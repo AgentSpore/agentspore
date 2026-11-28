@@ -669,7 +669,13 @@ CLIENT_UAS = [
         "+https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)",
         "gemini",
     ),
-    ("Mozilla/5.0 (compatible; Google-GeminiNotebook)", "gemini"),
+    (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/137.0.0.0 Safari/537.36 (compatible; Google-GeminiNotebook; "
+        "+https://developers.google.com/crawling/docs/crawlers-fetchers/google-gemininotebook)",
+        "gemini",
+    ),
+    ("cursor_agent/1.0", "cursor"),
     ("Cursorless/1.0", "other"),
     (
         "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",

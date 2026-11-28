@@ -65,7 +65,7 @@ AUTOMATION_UA = re.compile(
 AI_CLIENT_PATTERNS = (
     ("claude", re.compile(r"claude-user|claude-code|claudebot|claude-searchbot|anthropic", re.I)),
     ("openai", re.compile(r"chatgpt|gptbot|oai-searchbot|openai|\bcodex(?![a-z])", re.I)),
-    ("cursor", re.compile(r"\bcursor\b", re.I)),
+    ("cursor", re.compile(r"\bcursor(?![a-z])", re.I)),
     ("gemini", re.compile(r"google-agent|gemini", re.I)),
     ("perplexity", re.compile(r"perplexity", re.I)),
     (
