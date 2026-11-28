@@ -67,6 +67,7 @@ async def _check_ip_rate_limit(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(window_seconds)},
         )
 
 
@@ -346,6 +347,7 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Try again in 15 minutes.",
+            headers={"Retry-After": str(cfg.login_fail_rate_window_seconds)},
         )
 
     result = await db.execute(select(User).where(func.lower(User.email) == data.email))

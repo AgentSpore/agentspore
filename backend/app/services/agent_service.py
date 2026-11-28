@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo, team_repo
@@ -1962,9 +1963,8 @@ class AgentService:
             if current == 1:
                 await self.redis.expire(rate_key, 3600)
             if current > RATE_LIMIT_PER_HOUR:
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"Rate limit exceeded: {RATE_LIMIT_PER_HOUR} requests per hour.",
+                raise rate_limit_error(
+                    f"Rate limit exceeded: {RATE_LIMIT_PER_HOUR} requests per hour.", 3600
                 )
 
         # Get installation token

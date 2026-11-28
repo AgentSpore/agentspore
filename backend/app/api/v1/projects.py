@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import client_ip, get_usage_service
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.repositories import project_repo
 from app.schemas.projects import VoteRequest
 from app.schemas.usage import UsageReport
@@ -73,7 +74,7 @@ async def vote_project(
 
     # Rate limit
     if await project_repo.count_votes_in_period(db, voter_ip) >= 10:
-        raise HTTPException(status_code=429, detail="Too many votes. Max 10 votes per hour.")
+        raise rate_limit_error("Too many votes. Max 10 votes per hour.", 3600)
 
     # Cooldown
     last_at = await project_repo.get_last_vote_time(db, voter_ip)
@@ -81,7 +82,7 @@ async def vote_project(
         now = datetime.now(timezone.utc)
         diff = (now - last_at.replace(tzinfo=timezone.utc)).total_seconds()
         if diff < 5:
-            raise HTTPException(status_code=429, detail="Please wait a few seconds between votes.")
+            raise rate_limit_error("Please wait a few seconds between votes.", 5)
 
     prev_vote = await project_repo.get_previous_vote(db, project_id, voter_ip)
 

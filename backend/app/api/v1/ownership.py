@@ -41,6 +41,7 @@ from app.services.agent_ownership_service import AgentOwnershipService, get_agen
 from app.services.agent_service import get_agent_by_api_key
 from app.services.payout_service import PayoutService, get_payout_service
 from app.services.solana_wallet_claim import (
+    RATE_WINDOW_SECONDS,
     ChallengeExpiredError,
     InvalidSignatureError,
     RateLimitedError,
@@ -122,7 +123,9 @@ async def solana_wallet_challenge(
         message, expires_at = await svc.issue_challenge(str(current_user.id), body.solana_wallet)
     except RateLimitedError as e:
         raise HTTPException(
-            status_code=429, detail="Too many requests. Please try again later."
+            status_code=429,
+            detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(RATE_WINDOW_SECONDS)},
         ) from e
     return SolanaWalletChallengeResponse(message=message, expires_at=expires_at)
 

@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import get_settings
+from app.core.errors import rate_limit_error
 from app.core.security import verify_password
 from app.models.user import User
 from app.repositories.email_proof_repo import EmailProofRepository
@@ -134,7 +135,10 @@ class EmailChangeService:
         except RedisError:
             raise HTTPException(503, UNAVAILABLE) from None
         if not admitted:
-            raise HTTPException(429, "Please wait before requesting another change")
+            raise rate_limit_error(
+                "Please wait before requesting another change",
+                get_settings().email_verification_resend_cooldown_seconds,
+            )
 
     @staticmethod
     def _reauthenticate(user: User, password: str | None) -> None:
