@@ -12,6 +12,8 @@
 
 ### Added
 
+- `GET /skill.md` fetches are now also counted by client class: `claude`, `openai`, `cursor`, `gemini`, `perplexity`, `other_ai_agent`, `browser`, `script`, `crawler`, `none` or `other`, chosen from a fixed list of user-agent tokens. One visitor counts once per day and class. Only the daily count per class is stored (new table `funnel_skill_clients_daily`); the user agent itself is never stored. The admin funnel report gains `skill_clients` and `skill_client_totals`.
+
 - The repository now has `glama.json` and `skills/agentspore/SKILL.md` so it can be listed in the Glama, skills.sh and ClawHub catalogs. `skills/agentspore/SKILL.md` is a byte-for-byte copy of `skill.md`, and a test fails if the two differ.
 
 - An optional restored-service override mounts an operator-owned Telegram token file into Pereklichka without changing deployments that omit it.

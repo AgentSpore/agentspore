@@ -17,6 +17,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+import app.main as main
 from app.api.deps import get_admin_user
 from app.api.v1.auth import router as auth_router
 from app.api.v1.funnel import get_funnel_service, router
@@ -25,7 +26,7 @@ from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.repositories.agent_repo import AgentRepository
 from app.services.email_service import get_email_service
-from app.services.funnel_service import FunnelService
+from app.services.funnel_service import CLIENT_CLASSES, FunnelService
 
 MIGRATION_DIR = Path(__file__).resolve().parents[2] / "db/migrations"
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -55,6 +56,7 @@ MIGRATIONS = (
     "V114__email_ownership_proof.sql",
     "V116__welcome_beneficiary_identity.sql",
     "V120__funnel_pages_daily.sql",
+    "V121__funnel_skill_clients_daily.sql",
     "R__email_ownership_proof.sql",
 )
 
@@ -647,3 +649,127 @@ async def test_admin_report_lists_pages_and_totals(app, svc):
         ("blog", 1),
     ]
     assert body["pages"][0]["day"] == utc_today().isoformat()
+
+
+CLIENT_UAS = [
+    ("Claude-User/1.0; +Claude-User@anthropic.com", "claude"),
+    ("Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)", "claude"),
+    ("claude-code/2.0.1", "claude"),
+    (
+        "Mozilla/5.0 AppleWebKit/537.36 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)",
+        "openai",
+    ),
+    ("Mozilla/5.0 (compatible; GPTBot/1.1; +https://openai.com/gptbot)", "openai"),
+    ("codex_cli_rs/0.5", "openai"),
+    ("Cursor/0.45 (Electron)", "cursor"),
+    ("Mozilla/5.0 (compatible; Google-Extended)", "gemini"),
+    (
+        "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+        "perplexity",
+    ),
+    ("Perplexity-User/1.0", "perplexity"),
+    ("OpenClaw/2026.1", "other_ai_agent"),
+    ("Windsurf/1.2", "other_ai_agent"),
+    (CHROME, "browser"),
+    ("Mozilla/5.0 (Linux) AppleWebKit/537.36 HeadlessChrome/126.0 Safari/537.36", "script"),
+    ("curl/8.7.1", "script"),
+    ("Wget/1.21", "script"),
+    ("python-httpx/0.27.0", "script"),
+    ("axios/1.7.2", "script"),
+    ("Go-http-client/2.0", "script"),
+    ("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "crawler"),
+    ("", "none"),
+    ("   ", "none"),
+    ("Dalvik/2.1.0 (Linux; Android 14)", "other"),
+]
+
+
+@pytest.mark.parametrize(("ua", "expected"), CLIENT_UAS)
+def test_client_class_fixed_list(ua, expected):
+    assert FunnelService.client_class(ua) == expected
+    assert expected in CLIENT_CLASSES
+
+
+def test_client_class_case_insensitive_and_returns_listed_class_only():
+    assert FunnelService.client_class("CLAUDE-USER") == "claude"
+    assert {FunnelService.client_class(ua) for ua, _ in CLIENT_UAS} <= set(CLIENT_CLASSES)
+
+
+async def skill_clients(sessions):
+    async with sessions() as db:
+        r = await db.execute(
+            text("SELECT client, fetches FROM funnel_skill_clients_daily ORDER BY 1")
+        )
+        return [tuple(x) for x in r]
+
+
+async def test_skill_client_deduped_per_visitor_per_class(svc, sessions):
+    assert await svc.record_skill_client("203.0.113.5", "curl/8.7.1") is True
+    assert await svc.record_skill_client("203.0.113.5", "curl/8.7.1") is False
+    assert await svc.record_skill_client("203.0.113.5", "Claude-User/1.0") is True
+    assert await svc.record_skill_client("203.0.113.6", "curl/8.7.1") is True
+    assert await skill_clients(sessions) == [("claude", 1), ("script", 2)]
+
+
+async def test_every_listed_class_fits_the_table_check(svc, sessions):
+    async with sessions() as db:
+        for name in CLIENT_CLASSES:
+            await db.execute(
+                text("INSERT INTO funnel_skill_clients_daily (day, client) VALUES (:d, :c)"),
+                {"d": utc_today(), "c": name},
+            )
+        await db.commit()
+    async with sessions() as db:
+        with pytest.raises(DBAPIError):
+            await db.execute(
+                text("INSERT INTO funnel_skill_clients_daily (day, client) VALUES (:d, 'x')"),
+                {"d": utc_today()},
+            )
+
+
+async def test_skill_client_rows_hold_no_visitor_data(svc, sessions, redis):
+    await svc.record_skill_client("203.0.113.5", "curl/8.7.1")
+    async with sessions() as db:
+        cols = await db.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name='funnel_skill_clients_daily' AND table_schema=current_schema()"
+            )
+        )
+        assert sorted(r[0] for r in cols) == ["client", "day", "fetches"]
+    keys = await redis.keys("funnel:*skill_client*")
+    assert keys and not any("203.0.113.5" in k or "curl" in k for k in keys)
+
+
+async def test_skill_client_redis_down_not_counted(sessions):
+    dead = Redis(host="127.0.0.1", port=1, socket_connect_timeout=0.2)
+    svc = FunnelService(dead, session_factory=sessions)
+    assert await svc.record_skill_client("203.0.113.5", "curl/8.7.1") is False
+    assert await skill_clients(sessions) == []
+
+
+async def test_skill_fetch_hook_counts_step_and_client(svc, sessions, redis, monkeypatch):
+    async def fake_redis():
+        return redis
+
+    monkeypatch.setattr(main, "get_redis", fake_redis)
+    monkeypatch.setattr(main, "FunnelService", lambda r: FunnelService(r, session_factory=sessions))
+    await main._count_skill_fetch("direct", "203.0.113.5", "curl/8.7.1")
+    await main._count_skill_fetch("direct", "203.0.113.5", "curl/8.7.1")
+    assert await rows(sessions) == [("skill_fetch", "direct", 1)]
+    assert await skill_clients(sessions) == [("script", 1)]
+
+
+async def test_admin_report_lists_skill_clients_and_totals(app, svc):
+    app.dependency_overrides[get_admin_user] = lambda: object()
+    await svc.record_skill_client("203.0.113.5", "curl/8.7.1")
+    await svc.record_skill_client("203.0.113.6", "curl/8.7.1")
+    await svc.record_skill_client("203.0.113.7", "Claude-User/1.0")
+    async with visitor(app) as c:
+        body = (await c.get("/api/v1/admin/funnel?days=7")).json()
+    assert body["skill_client_totals"] == {"claude": 1, "script": 2}
+    assert sorted((r["client"], r["fetches"]) for r in body["skill_clients"]) == [
+        ("claude", 1),
+        ("script", 2),
+    ]
+    assert body["skill_clients"][0]["day"] == utc_today().isoformat()

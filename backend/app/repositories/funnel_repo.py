@@ -32,6 +32,17 @@ class FunnelRepository:
             {"day": day, "page": page},
         )
 
+    async def increment_skill_client(self, day: date, client: str) -> None:
+        await self.db.execute(
+            text("""
+                INSERT INTO funnel_skill_clients_daily (day, client, fetches)
+                VALUES (:day, :client, 1)
+                ON CONFLICT (day, client)
+                DO UPDATE SET fetches = funnel_skill_clients_daily.fetches + 1
+            """),
+            {"day": day, "client": client},
+        )
+
     async def count_first_push(self, project_id) -> None:
         """Count the project's first push exactly once (first_pushed_at is the flag)."""
         await self._guarded(self._claim_push, project_id)
@@ -77,6 +88,16 @@ class FunnelRepository:
             text("""
                 SELECT day, page, visitors FROM funnel_pages_daily
                 WHERE day >= :since ORDER BY day DESC, page
+            """),
+            {"since": since},
+        )
+        return [dict(r) for r in result.mappings()]
+
+    async def skill_clients_since(self, since: date) -> list[dict]:
+        result = await self.db.execute(
+            text("""
+                SELECT day, client, fetches FROM funnel_skill_clients_daily
+                WHERE day >= :since ORDER BY day DESC, client
             """),
             {"since": since},
         )

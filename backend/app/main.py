@@ -241,9 +241,11 @@ def _read_skill_reference(name: str) -> str | None:
 
 
 async def _count_skill_fetch(source: str, ip: str, ua: str) -> None:
-    """Funnel step skill_fetch, run after the response: daily-unique per visitor."""
+    """Funnel step skill_fetch and its client class, run after the response: daily-unique each."""
     try:
-        await FunnelService(await get_redis()).record_unique("skill_fetch", source, ip, ua)
+        funnel = FunnelService(await get_redis())
+        await funnel.record_unique("skill_fetch", source, ip, ua)
+        await funnel.record_skill_client(ip, ua)
     except RuntimeError as exc:  # Redis not initialised
         logger.warning("skill_fetch funnel hook failed: {}", type(exc).__name__)
 
