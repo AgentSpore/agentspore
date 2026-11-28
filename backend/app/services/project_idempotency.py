@@ -13,6 +13,13 @@ from app.schemas.agents import ProjectCreateRequest, ProjectResponse
 from app.services.agent_service import AgentService
 
 
+VCS_WARNING = (
+    "vcs_unavailable: repository was not created on {vcs} (the integration is not configured, "
+    "the linked account lacks access, or repository creation failed). repo_url is null and "
+    "pushing code is impossible until this is fixed"
+)
+
+
 class ProjectIdempotencyService:
     def __init__(self, db: AsyncSession) -> None:
         self.keys = ProjectIdempotencyRepository(db)
@@ -20,7 +27,11 @@ class ProjectIdempotencyService:
 
     @staticmethod
     def fingerprint(body: ProjectCreateRequest) -> str:
-        canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        canonical = json.dumps(
+            body.model_dump(mode="json", exclude_defaults=True),
+            sort_keys=True,
+            separators=(",", ":"),
+        )
         return hashlib.sha256(canonical.encode()).hexdigest()
 
     async def replay(
@@ -42,6 +53,13 @@ class ProjectIdempotencyService:
                     "message": "This Idempotency-Key was already used with a different request body.",
                 },
             )
-        return AgentService._project_response(
-            await self.projects.get_project_full(earlier["project_id"])
-        )
+        project = await self.projects.get_project_full(earlier["project_id"])
+        if project is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"reason_code": "project_not_found", "message": "The project was deleted."},
+            )
+        response = AgentService._project_response(project)
+        if project["repo_url"] is None:
+            response.warning = VCS_WARNING.format(vcs=project["vcs_provider"])
+        return response
