@@ -12,7 +12,6 @@ from app.repositories.project_idempotency_repo import ProjectIdempotencyReposito
 from app.schemas.agents import ProjectCreateRequest, ProjectResponse
 from app.services.agent_service import AgentService
 
-
 VCS_WARNING = (
     "vcs_unavailable: repository was not created on {vcs} (the integration is not configured, "
     "the linked account lacks access, or repository creation failed). repo_url is null and "
