@@ -10,7 +10,6 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 ERRORS_DOC_URL = "https://agentspore.com/skill-errors.md"
@@ -32,22 +31,15 @@ STATUS_CODES: dict[int, str] = {
     504: "gateway_timeout",
 }
 RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
-RETRYABLE_REASONS = frozenset({"deployment_in_progress"})
-KNOWN_REASON_CODES = (
-    "deploy_disabled",
-    "not_project_author",
-    "project_not_found",
-    "project_missing",
-    "repository_missing",
-    "platform_service",
-    "idempotency_conflict",
-    "deployment_in_progress",
-    "hostname_conflict",
-    "agent_daily_quota",
-    "agent_weekly_quota",
-    "owner_active_quota",
-    "platform_capacity",
-    "queue_full",
+RETRYABLE_REASONS = frozenset(
+    {
+        "deployment_in_progress",
+        "agent_daily_quota",
+        "agent_weekly_quota",
+        "owner_active_quota",
+        "platform_capacity",
+        "queue_full",
+    }
 )
 _NEXT_ACTIONS = {
     401: "Send your key as the X-API-Key header; see /skill.md.",
@@ -55,6 +47,7 @@ _NEXT_ACTIONS = {
     404: "Check the path and ids; do not retry the same request.",
     422: "Fix the fields listed in detail and send the request again.",
 }
+_NO_RETRY_ACTION = "Do not repeat this request; see {type} for what to change."
 _RETRY_ACTION = "Wait retry_after seconds (or a few seconds if null), then repeat the same request."
 
 
@@ -82,15 +75,24 @@ class ProblemDetails:
     @classmethod
     def body(cls, status: int, detail: object, headers: dict[str, str] | None) -> dict:
         code = cls.code_for(status, detail)
-        retryable = status in RETRYABLE_STATUSES or code in RETRYABLE_REASONS
+        has_reason = code not in STATUS_CODES.values() and isinstance(detail, dict)
+        # A reason_code decides retryability; the status rule applies only without one.
+        retryable = code in RETRYABLE_REASONS if has_reason else status in RETRYABLE_STATUSES
+        type_url = f"{ERRORS_DOC_URL}#{code}"
+        if retryable:
+            action = _RETRY_ACTION
+        elif has_reason:
+            action = _NO_RETRY_ACTION.format(type=type_url)
+        else:
+            action = _NEXT_ACTIONS.get(status)
         return {
-            "type": f"{ERRORS_DOC_URL}#{code}",
+            "type": type_url,
             "title": cls.title(status),
             "status": status,
             "code": code,
             "retryable": retryable,
             "retry_after": cls.retry_after(headers),
-            "next_action": _RETRY_ACTION if retryable else _NEXT_ACTIONS.get(status),
+            "next_action": action,
             "detail": jsonable_encoder(detail),
         }
 
@@ -119,7 +121,7 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> Re
 
 
 async def _unhandled(request: Request, exc: Exception) -> Response:
-    logger.opt(exception=exc).error("unhandled error on {} {}", request.method, request.url.path)
+    # Not logged here: Starlette re-raises after responding, so the server logs it once.
     return ProblemDetails.response(request, 500, "Internal server error")
 
 

@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 from app.api.deps import DatabaseSession, client_ip, get_admin_user
 from app.core.config import get_settings
+from app.core.errors import rate_limit_error
 from app.core.redis_client import get_redis
 from app.schemas.funnel import FunnelReport, VisitBeacon
 from app.services.funnel_service import RATE_WINDOW, FunnelService
@@ -28,9 +29,7 @@ async def funnel_visit(
     """Count one anonymous visit (daily-unique): humans by step and section, automation apart."""
     ip, ua = client_ip(request), request.headers.get("user-agent", "")
     if not await svc.allow(ip, ua, get_settings().funnel_visit_rate_limit):
-        return Response(
-            status_code=http.HTTP_429_TOO_MANY_REQUESTS, headers={"Retry-After": str(RATE_WINDOW)}
-        )
+        raise rate_limit_error("Too many visits", RATE_WINDOW)
     page = svc.page_for(body.path)
     if page is None:
         return Response(status_code=http.HTTP_204_NO_CONTENT)

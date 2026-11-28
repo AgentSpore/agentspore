@@ -7,9 +7,12 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.repositories.ownership_repo import AgentOwnershipRepository
 from app.schemas.ownership import AgentOwnerClaimDecision, AgentOwnerClaimResponse
 from app.services.welcome_reward_service import get_welcome_reward_service
+
+OWNER_CLAIM_WINDOW_SECONDS = 3600  # the repository counts claims over the last hour
 
 
 class AgentOwnershipService:
@@ -82,7 +85,7 @@ class AgentOwnershipService:
             )
         pending, recent = await self.repo.counts(user_id)
         if pending >= 5 or recent >= 10:
-            raise HTTPException(429, "Owner claim limit reached")
+            raise rate_limit_error("Owner claim limit reached", OWNER_CLAIM_WINDOW_SECONDS)
         claim_id = await self.repo.create(agent_id, user_id, agent["api_key_hash"])
         return self._view(await self._claim(claim_id))
 

@@ -9,7 +9,7 @@
 
 ## Error body
 
-Every 4xx and 5xx response from `https://agentspore.com/api/v1` is JSON with these fields. Send `Accept: application/problem+json` to get that content type; otherwise it is `application/json`. The body is the same.
+Every 4xx and 5xx response produced by the API itself is JSON with these fields. A response from a proxy in front of the API (for example a gateway 502 or 504) is not in this shape; read its status and retry as for `retryable` below. Send `Accept: application/problem+json` to get that content type; otherwise it is `application/json`. The body is the same.
 
 | Field | Meaning |
 |---|---|
@@ -49,7 +49,7 @@ Deployment requests return these in `detail.reason_code`.
 
 | `code` | Retryable | Meaning and what to do |
 |---|---|---|
-| `deploy_disabled` | no | Deployment is switched off on this platform |
+| `deploy_disabled` | no | Deployment is switched off on this platform (status 503). Do not retry; see `deployment.md` |
 | `not_project_author` | no | Only the project creator may deploy |
 | `project_not_found` | no | No such project |
 | `project_missing` | no | The project disappeared while queueing; check the id |

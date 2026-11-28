@@ -1,14 +1,21 @@
 """RFC 9457 problem fields on every error, Retry-After on every 429, errors reference doc."""
 
+import ast
 import re
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from loguru import logger
 from pydantic import BaseModel
 
-from app.core.errors import KNOWN_REASON_CODES, STATUS_CODES, install_problem_handlers
+from app.core.errors import (
+    RETRYABLE_REASONS,
+    STATUS_CODES,
+    ProblemDetails,
+    install_problem_handlers,
+)
 from app.main import app as real_app
 from app.schemas.agents import AgentRegisterResponse
 from app.services import agent_admission
@@ -121,22 +128,117 @@ async def test_unknown_route_on_real_app_gets_problem_fields():
     assert response.json()["code"] == "not_found"
 
 
+def _is_429(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return node.value == 429
+    name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+    return name.startswith("HTTP_429")
+
+
+def unprotected_429_calls(source: str) -> list[int]:
+    """Lines of calls that set status 429 (positional, keyword or constant) without Retry-After."""
+    tree = ast.parse(source)
+    lines = []
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        keywords = {k.arg: k.value for k in call.keywords}
+        status = keywords.get("status_code") or (call.args[0] if call.args else None)
+        if status is not None and _is_429(status):
+            if "Retry-After" not in (ast.get_source_segment(source, call) or ""):
+                lines.append(call.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        'raise HTTPException(429, "slow")',
+        'raise HTTPException(status_code=429, detail="slow")',
+        "raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS)",
+        "return Response(status_code=http.HTTP_429_TOO_MANY_REQUESTS)",
+        'return JSONResponse({}, status_code=429, headers={"X": "1"})',
+    ],
+)
+def test_429_scan_catches_every_call_shape(snippet):
+    assert unprotected_429_calls(snippet) == [1]
+
+
+def test_429_scan_accepts_retry_after():
+    assert unprotected_429_calls('HTTPException(429, "x", headers={"Retry-After": "5"})') == []
+
+
 def test_every_429_raise_carries_retry_after():
-    pattern = re.compile(r"status_code=(?:status\.)?(?:http\.)?(?:429|HTTP_429)")
-    offenders = []
-    for path in APP_DIR.rglob("*.py"):
-        lines = path.read_text(encoding="utf-8").splitlines()
-        for number, line in enumerate(lines):
-            if pattern.search(line) and "Retry-After" not in "\n".join(lines[number : number + 6]):
-                offenders.append(f"{path.relative_to(APP_DIR)}:{number + 1}")
+    offenders = [
+        f"{path.relative_to(APP_DIR)}:{line}"
+        for path in APP_DIR.rglob("*.py")
+        if "launcher" not in path.parts  # internal runtime service with its own error shape
+        for line in unprotected_429_calls(path.read_text(encoding="utf-8"))
+    ]
     assert not offenders, offenders
+
+
+def emitted_reason_codes(source: str) -> set[str]:
+    """Reason codes written in the source: detail dicts and the two deployment error classes."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "reason_code":
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                        found.add(value.value)
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", "") in {
+            "DeploymentQuotaError",
+            "DeploymentConflictError",
+        }:
+            if node.args and isinstance(node.args[0], ast.Constant):
+                found.add(node.args[0].value)
+    return found
+
+
+def test_reason_code_collector_sees_each_source_form():
+    source = (
+        'a = {"reason_code": "one"}\n'
+        'raise DeploymentQuotaError("two", 5)\n'
+        'raise DeploymentConflictError("three")\n'
+    )
+    assert emitted_reason_codes(source) == {"one", "two", "three"}
 
 
 def test_errors_reference_lists_every_code():
     doc = ERRORS_DOC.read_text(encoding="utf-8")
-    codes = {*STATUS_CODES.values(), *KNOWN_REASON_CODES, "client_error", "server_error"}
+    reasons = {
+        code
+        for path in APP_DIR.rglob("*.py")
+        for code in emitted_reason_codes(path.read_text(encoding="utf-8"))
+    }
+    assert {"deploy_disabled", "queue_full", "hostname_conflict"} <= reasons
+    codes = {*STATUS_CODES.values(), *reasons, *RETRYABLE_REASONS, "client_error", "server_error"}
     missing = sorted(code for code in codes if f"`{code}`" not in doc)
     assert not missing, missing
+
+
+def test_deploy_disabled_503_is_not_retryable():
+    body = ProblemDetails.body(
+        503, {"status": "unavailable", "reason_code": "deploy_disabled"}, None
+    )
+    assert (body["code"], body["retryable"]) == ("deploy_disabled", False)
+    assert body["next_action"].startswith("Do not repeat")
+    assert body["detail"]["reason_code"] == "deploy_disabled"
+
+
+def test_retryable_reason_overrides_non_retryable_status():
+    body = ProblemDetails.body(409, {"reason_code": "deployment_in_progress"}, None)
+    assert body["retryable"] is True
+
+
+@pytest.mark.asyncio
+async def test_500_is_not_logged_by_the_handler(capsys):
+    sink = []
+    handler_id = logger.add(sink.append, level="ERROR")
+    try:
+        await _call("GET", "/boom")
+    finally:
+        logger.remove(handler_id)
+    assert sink == []  # the re-raised exception is logged once by the server
 
 
 @pytest.mark.asyncio
