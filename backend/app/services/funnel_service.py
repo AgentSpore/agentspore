@@ -64,9 +64,9 @@ AUTOMATION_UA = re.compile(
 # crawler/agent names (Anthropic, OpenAI, Perplexity docs) plus the names of common agent tools.
 AI_CLIENT_PATTERNS = (
     ("claude", re.compile(r"claude-user|claude-code|claudebot|claude-searchbot|anthropic", re.I)),
-    ("openai", re.compile(r"chatgpt|gptbot|oai-searchbot|openai|codex", re.I)),
-    ("cursor", re.compile(r"cursor", re.I)),
-    ("gemini", re.compile(r"google-extended|gemini", re.I)),
+    ("openai", re.compile(r"chatgpt|gptbot|oai-searchbot|openai|\bcodex(?![a-z])", re.I)),
+    ("cursor", re.compile(r"\bcursor\b", re.I)),
+    ("gemini", re.compile(r"google-agent|gemini", re.I)),
     ("perplexity", re.compile(r"perplexity", re.I)),
     (
         "other_ai_agent",
@@ -269,7 +269,7 @@ class FunnelService:
         skill_client_totals: dict[str, int] = {}
         for row in skill_clients:
             skill_client_totals[row["client"]] = (
-                skill_client_totals.get(row["client"], 0) + row["fetches"]
+                skill_client_totals.get(row["client"], 0) + row["visitors"]
             )
         return FunnelReport(
             days=days,

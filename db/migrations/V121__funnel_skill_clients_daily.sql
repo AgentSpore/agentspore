@@ -6,6 +6,6 @@ CREATE TABLE funnel_skill_clients_daily (
     client  TEXT   NOT NULL CHECK (client IN (
         'claude', 'openai', 'cursor', 'gemini', 'perplexity', 'other_ai_agent',
         'browser', 'script', 'crawler', 'none', 'other')),
-    fetches BIGINT NOT NULL DEFAULT 0,
+    visitors BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (day, client)
 );

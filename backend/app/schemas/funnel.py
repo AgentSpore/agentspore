@@ -37,7 +37,7 @@ class FunnelPageRow(BaseModel):
 class FunnelSkillClientRow(BaseModel):
     day: date
     client: str
-    fetches: int
+    visitors: int
 
 
 class FunnelReport(BaseModel):

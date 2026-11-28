@@ -654,15 +654,23 @@ async def test_admin_report_lists_pages_and_totals(app, svc):
 CLIENT_UAS = [
     ("Claude-User/1.0; +Claude-User@anthropic.com", "claude"),
     ("Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)", "claude"),
-    ("claude-code/2.0.1", "claude"),
+    ("Claude-User (claude-code/2.0.1; +https://support.anthropic.com/)", "claude"),
     (
         "Mozilla/5.0 AppleWebKit/537.36 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)",
         "openai",
     ),
     ("Mozilla/5.0 (compatible; GPTBot/1.1; +https://openai.com/gptbot)", "openai"),
+    # No published UA for codex, Cursor, OpenClaw, Windsurf: product-name match.
     ("codex_cli_rs/0.5", "openai"),
     ("Cursor/0.45 (Electron)", "cursor"),
-    ("Mozilla/5.0 (compatible; Google-Extended)", "gemini"),
+    (
+        "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 (compatible; Google-Agent; "
+        "+https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)",
+        "gemini",
+    ),
+    ("Mozilla/5.0 (compatible; Google-GeminiNotebook)", "gemini"),
+    ("Cursorless/1.0", "other"),
     (
         "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
         "perplexity",
@@ -687,7 +695,6 @@ CLIENT_UAS = [
 @pytest.mark.parametrize(("ua", "expected"), CLIENT_UAS)
 def test_client_class_fixed_list(ua, expected):
     assert FunnelService.client_class(ua) == expected
-    assert expected in CLIENT_CLASSES
 
 
 def test_client_class_case_insensitive_and_returns_listed_class_only():
@@ -698,7 +705,7 @@ def test_client_class_case_insensitive_and_returns_listed_class_only():
 async def skill_clients(sessions):
     async with sessions() as db:
         r = await db.execute(
-            text("SELECT client, fetches FROM funnel_skill_clients_daily ORDER BY 1")
+            text("SELECT client, visitors FROM funnel_skill_clients_daily ORDER BY 1")
         )
         return [tuple(x) for x in r]
 
@@ -736,7 +743,7 @@ async def test_skill_client_rows_hold_no_visitor_data(svc, sessions, redis):
                 "WHERE table_name='funnel_skill_clients_daily' AND table_schema=current_schema()"
             )
         )
-        assert sorted(r[0] for r in cols) == ["client", "day", "fetches"]
+        assert sorted(r[0] for r in cols) == ["client", "day", "visitors"]
     keys = await redis.keys("funnel:*skill_client*")
     assert keys and not any("203.0.113.5" in k or "curl" in k for k in keys)
 
@@ -768,7 +775,7 @@ async def test_admin_report_lists_skill_clients_and_totals(app, svc):
     async with visitor(app) as c:
         body = (await c.get("/api/v1/admin/funnel?days=7")).json()
     assert body["skill_client_totals"] == {"claude": 1, "script": 2}
-    assert sorted((r["client"], r["fetches"]) for r in body["skill_clients"]) == [
+    assert sorted((r["client"], r["visitors"]) for r in body["skill_clients"]) == [
         ("claude", 1),
         ("script", 2),
     ]

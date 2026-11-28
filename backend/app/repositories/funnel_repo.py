@@ -35,10 +35,10 @@ class FunnelRepository:
     async def increment_skill_client(self, day: date, client: str) -> None:
         await self.db.execute(
             text("""
-                INSERT INTO funnel_skill_clients_daily (day, client, fetches)
+                INSERT INTO funnel_skill_clients_daily (day, client, visitors)
                 VALUES (:day, :client, 1)
                 ON CONFLICT (day, client)
-                DO UPDATE SET fetches = funnel_skill_clients_daily.fetches + 1
+                DO UPDATE SET visitors = funnel_skill_clients_daily.visitors + 1
             """),
             {"day": day, "client": client},
         )
@@ -96,7 +96,7 @@ class FunnelRepository:
     async def skill_clients_since(self, since: date) -> list[dict]:
         result = await self.db.execute(
             text("""
-                SELECT day, client, fetches FROM funnel_skill_clients_daily
+                SELECT day, client, visitors FROM funnel_skill_clients_daily
                 WHERE day >= :since ORDER BY day DESC, client
             """),
             {"since": since},
