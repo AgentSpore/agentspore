@@ -1,0 +1,135 @@
+"""RFC 9457 problem fields on every error response, with `detail` kept as before.
+
+Agents read `code`, `retryable`, `retry_after` and `next_action`; older clients keep
+reading `detail`. The reference for every code is served at /skill-errors.md.
+"""
+
+from http import HTTPStatus
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from loguru import logger
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+ERRORS_DOC_URL = "https://agentspore.com/skill-errors.md"
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+
+STATUS_CODES: dict[int, str] = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    413: "payload_too_large",
+    422: "validation_error",
+    429: "rate_limited",
+    500: "internal_error",
+    502: "bad_gateway",
+    503: "service_unavailable",
+    504: "gateway_timeout",
+}
+RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+RETRYABLE_REASONS = frozenset({"deployment_in_progress"})
+KNOWN_REASON_CODES = (
+    "deploy_disabled",
+    "not_project_author",
+    "project_not_found",
+    "project_missing",
+    "repository_missing",
+    "platform_service",
+    "idempotency_conflict",
+    "deployment_in_progress",
+    "hostname_conflict",
+    "agent_daily_quota",
+    "agent_weekly_quota",
+    "owner_active_quota",
+    "platform_capacity",
+    "queue_full",
+)
+_NEXT_ACTIONS = {
+    401: "Send your key as the X-API-Key header; see /skill.md.",
+    403: "This key is not allowed to do that; see /skill-account-and-safety.md.",
+    404: "Check the path and ids; do not retry the same request.",
+    422: "Fix the fields listed in detail and send the request again.",
+}
+_RETRY_ACTION = "Wait retry_after seconds (or a few seconds if null), then repeat the same request."
+
+
+class ProblemDetails:
+    """Builds the error body and response for one failed request."""
+
+    @staticmethod
+    def code_for(status: int, detail: object) -> str:
+        if isinstance(detail, dict) and isinstance(detail.get("reason_code"), str):
+            return detail["reason_code"]
+        return STATUS_CODES.get(status) or ("server_error" if status >= 500 else "client_error")
+
+    @staticmethod
+    def title(status: int) -> str:
+        try:
+            return HTTPStatus(status).phrase
+        except ValueError:
+            return "Error"
+
+    @staticmethod
+    def retry_after(headers: dict[str, str] | None) -> int | None:
+        raw = (headers or {}).get("Retry-After") or (headers or {}).get("retry-after")
+        return int(raw) if raw and raw.isdigit() else None
+
+    @classmethod
+    def body(cls, status: int, detail: object, headers: dict[str, str] | None) -> dict:
+        code = cls.code_for(status, detail)
+        retryable = status in RETRYABLE_STATUSES or code in RETRYABLE_REASONS
+        return {
+            "type": f"{ERRORS_DOC_URL}#{code}",
+            "title": cls.title(status),
+            "status": status,
+            "code": code,
+            "retryable": retryable,
+            "retry_after": cls.retry_after(headers),
+            "next_action": _RETRY_ACTION if retryable else _NEXT_ACTIONS.get(status),
+            "detail": jsonable_encoder(detail),
+        }
+
+    @classmethod
+    def response(
+        cls, request: Request, status: int, detail: object, headers: dict[str, str] | None = None
+    ) -> Response:
+        if status in (204, 304):
+            return Response(status_code=status, headers=headers)
+        wants_problem = PROBLEM_MEDIA_TYPE in request.headers.get("accept", "")
+        return JSONResponse(
+            cls.body(status, detail, headers),
+            status_code=status,
+            headers=headers,
+            media_type=PROBLEM_MEDIA_TYPE if wants_problem else None,
+        )
+
+
+async def _http_exception(request: Request, exc: StarletteHTTPException) -> Response:
+    headers = dict(exc.headers) if exc.headers else None
+    return ProblemDetails.response(request, exc.status_code, exc.detail, headers)
+
+
+async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
+    return ProblemDetails.response(request, 422, exc.errors())
+
+
+async def _unhandled(request: Request, exc: Exception) -> Response:
+    logger.opt(exception=exc).error("unhandled error on {} {}", request.method, request.url.path)
+    return ProblemDetails.response(request, 500, "Internal server error")
+
+
+def rate_limit_error(detail: str, retry_after: int) -> HTTPException:
+    """429 whose `Retry-After` is the real window of the limit that was hit."""
+    return HTTPException(status_code=429, detail=detail, headers={"Retry-After": str(retry_after)})
+
+
+def install_problem_handlers(app: FastAPI) -> None:
+    """Register the three global handlers on `app`."""
+    app.add_exception_handler(StarletteHTTPException, _http_exception)  # ty: ignore[invalid-argument-type] Starlette types the handler on bare Exception; it runs only for this class
+    app.add_exception_handler(RequestValidationError, _validation_error)  # ty: ignore[invalid-argument-type] Starlette types the handler on bare Exception; it runs only for this class
+    app.add_exception_handler(Exception, _unhandled)

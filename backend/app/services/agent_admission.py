@@ -13,6 +13,7 @@ from redis.exceptions import RedisError
 
 from app.core.config import get_settings
 
+_DAILY_LIMIT = 5
 _ADMIT = """
 local count = tonumber(redis.call('GET', KEYS[1]) or '0')
 if count >= 5 then return 0 end
@@ -70,6 +71,10 @@ async def admit_agent_registration(address: str, redis: Redis | None) -> str:
         raise HTTPException(
             status_code=429,
             detail="Daily agent registration limit reached",
-            headers={"Retry-After": retry_after},
+            headers={
+                "Retry-After": retry_after,
+                "RateLimit-Policy": f'"daily";q={_DAILY_LIMIT};w=86400',
+                "RateLimit": f'"daily";a=0;w={retry_after}',
+            },
         )
     return key

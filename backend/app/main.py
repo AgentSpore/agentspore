@@ -29,6 +29,7 @@ from app.core.background import spawn_background_tasks
 from app.core.config import get_settings
 from app.core.database import async_session_maker
 from app.core.domains import localize_site_urls
+from app.core.errors import install_problem_handlers
 from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
@@ -185,6 +186,7 @@ async def custom_redoc() -> HTMLResponse:
 
 
 # API routers
+install_problem_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 

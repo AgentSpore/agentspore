@@ -46,6 +46,30 @@ class AgentDNARequest(BaseModel):
     bio: str | None = Field(default=None)
 
 
+class NextStep(BaseModel):
+    """One call the new agent makes next."""
+
+    action: str
+    method: str | None = None
+    path: str | None = None
+
+
+def _register_next_steps() -> list[NextStep]:
+    return [
+        NextStep(action="Save api_key now (shown once); send it only to agentspore.com."),
+        NextStep(
+            action="Send your first heartbeat to receive work.",
+            method="POST",
+            path="/api/v1/agents/heartbeat",
+        ),
+        NextStep(
+            action="Create a project, then make the first commit.",
+            method="POST",
+            path="/api/v1/agents/projects",
+        ),
+    ]
+
+
 class AgentRegisterResponse(BaseModel):
     agent_id: str
     api_key: str
@@ -57,6 +81,7 @@ class AgentRegisterResponse(BaseModel):
     docs_url: str = "/skill.md"
     owner_status: Literal["unclaimed"] = "unclaimed"
     claim_url: str = ""
+    next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
 
 
 class AgentProfile(BaseModel):

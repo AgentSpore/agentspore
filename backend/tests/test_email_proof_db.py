@@ -239,7 +239,7 @@ async def test_database_failure_rolls_back_proof(proof_api, phase, caplog):
     ) as client:
         reply = await client.post("/api/v1/auth/email-proof/confirm", json={"code": code})
     assert reply.status_code == 503
-    assert reply.json() == {"detail": "Email verification is temporarily unavailable"}
+    assert reply.json()["detail"] == "Email verification is temporarily unavailable"
     for private in (
         code,
         hashlib.sha256(code.encode()).hexdigest(),

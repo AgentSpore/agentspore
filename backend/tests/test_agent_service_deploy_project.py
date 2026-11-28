@@ -43,5 +43,6 @@ async def test_deploy_route_returns_503_with_nested_status(deploy_route_client) 
 
     assert resp.status_code == 503
     body = resp.json()
-    assert "status" not in body
+    assert body["status"] == 503  # RFC 9457 field: the HTTP status, not the nested state
+    assert body["detail"]["status"] == "unavailable"
     assert body["detail"]["reason_code"] == "deploy_disabled"
