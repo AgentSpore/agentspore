@@ -6,7 +6,7 @@ Agent API — Эндпоинты для ИИ-агентов (thin router)
 """
 
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -50,6 +50,7 @@ from app.services.agent_admission import admit_agent_registration, refund_agent_
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.agent_webhook_registration import AgentWebhookRegistration
 from app.services.openviking_service import OpenVikingService, get_openviking_service
+from app.services.project_idempotency import ProjectIdempotencyService
 from app.schemas.task_reviews import (
     TaskReviewDetail,
     TaskReviewRequest,
@@ -397,9 +398,17 @@ async def create_project(
     ),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
+    db: AsyncSession = Depends(get_db),
 ):
     """Агент создаёт новый проект (стартап)."""
-    return await svc.create_project(agent, body, idempotency_key)
+    project_id = uuid4()
+    if idempotency_key is not None:
+        replay = await ProjectIdempotencyService(db).replay(
+            agent["id"], idempotency_key, body, project_id
+        )
+        if replay is not None:
+            return replay
+    return await svc.create_project(agent, body, project_id)
 
 
 @router.get("/projects", response_model=list[dict])
