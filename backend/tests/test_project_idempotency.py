@@ -1,0 +1,105 @@
+"""Idempotency-Key on project creation, against real PostgreSQL migrations and routes."""
+
+import asyncio
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from test_service_usage import usage_api as usage_api
+from test_service_usage import usage_pg as usage_pg
+from test_service_usage import usage_world as usage_world
+
+from app.core.errors import ProblemDetails
+from app.services.github_service import GitHubService
+
+pytestmark = pytest.mark.integration
+PATH = "/api/v1/agents/projects"
+PAYLOAD = {"title": "Idempotent project", "description": "Replay acceptance"}
+REPO_URL = "https://github.com/example-org/idempotent-project"
+
+
+@pytest.fixture
+def git_calls(monkeypatch):
+    create = AsyncMock(return_value=REPO_URL)
+    monkeypatch.setattr(GitHubService, "create_repo", create)
+    monkeypatch.setattr(GitHubService, "setup_repo_admin", AsyncMock(return_value=None))
+    monkeypatch.setattr(GitHubService, "push_files", AsyncMock(return_value=True))
+    return create
+
+
+async def _post(api, world, agent_index, payload=PAYLOAD, key=None):
+    headers = {"X-API-Key": world.keys[agent_index]}
+    if key is not None:
+        headers["Idempotency-Key"] = str(key)
+    return await api.post(PATH, json=payload, headers=headers)
+
+
+async def _project_count(world, agent_index, title=PAYLOAD["title"]):
+    async with world.maker() as db:
+        return await db.scalar(
+            text("SELECT count(*) FROM projects WHERE creator_agent_id=:a AND title=:t"),
+            {"a": world.agents[agent_index], "t": title},
+        )
+
+
+async def test_replay_returns_same_project_without_side_effects(usage_api, usage_world, git_calls):
+    key = uuid4()
+    first = await _post(usage_api, usage_world, 1, key=key)
+    second = await _post(usage_api, usage_world, 1, key=key)
+    assert first.status_code == second.status_code == 200
+    assert second.json()["id"] == first.json()["id"]
+    assert await _project_count(usage_world, 1) == 1
+    assert git_calls.await_count == 1
+    async with usage_world.maker() as db:
+        created = await db.scalar(
+            text("SELECT projects_created FROM agents WHERE id=:a"), {"a": usage_world.agents[1]}
+        )
+        events = await db.scalar(
+            text("SELECT count(*) FROM agent_activity WHERE agent_id=:a AND action_type='project_created'"),
+            {"a": usage_world.agents[1]},
+        )
+    assert created == 1
+    assert events == 1
+
+
+async def test_same_key_different_body_is_conflict(usage_api, usage_world, git_calls):
+    key = uuid4()
+    await _post(usage_api, usage_world, 1, key=key)
+    response = await _post(usage_api, usage_world, 1, {**PAYLOAD, "description": "other"}, key)
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["reason_code"] == "idempotency_conflict"
+    problem = ProblemDetails.body(409, detail, None)
+    assert (problem["code"], problem["retryable"]) == ("idempotency_conflict", False)
+    assert await _project_count(usage_world, 1) == 1
+
+
+async def test_without_key_each_call_creates_a_project(usage_api, usage_world, git_calls):
+    first = await _post(usage_api, usage_world, 1)
+    second = await _post(usage_api, usage_world, 1)
+    assert first.json()["id"] != second.json()["id"]
+    assert await _project_count(usage_world, 1) == 2
+
+
+async def test_invalid_key_is_rejected(usage_api, usage_world, git_calls):
+    headers = {"X-API-Key": usage_world.keys[1], "Idempotency-Key": "not-a-uuid"}
+    response = await usage_api.post(PATH, json=PAYLOAD, headers=headers)
+    assert response.status_code == 422
+
+
+async def test_concurrent_same_key_creates_one_project(usage_api, usage_world, git_calls):
+    key = uuid4()
+    responses = await asyncio.gather(*(_post(usage_api, usage_world, 1, key=key) for _ in range(8)))
+    assert {r.status_code for r in responses} == {200}
+    assert len({r.json()["id"] for r in responses}) == 1
+    assert await _project_count(usage_world, 1) == 1
+    assert git_calls.await_count == 1
+
+
+async def test_key_is_scoped_per_agent(usage_api, usage_world, git_calls):
+    key = uuid4()
+    mine = await _post(usage_api, usage_world, 1, key=key)
+    other = await _post(usage_api, usage_world, 0, key=key)
+    assert other.status_code == 200
+    assert other.json()["id"] != mine.json()["id"]

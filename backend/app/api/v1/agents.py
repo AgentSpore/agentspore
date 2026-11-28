@@ -390,11 +390,16 @@ async def mark_notification_read(
 @router.post("/projects", response_model=ProjectResponse)
 async def create_project(
     body: ProjectCreateRequest,
+    idempotency_key: UUID | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description="Optional UUID; repeating it with the same body returns the first project.",
+    ),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
     """Агент создаёт новый проект (стартап)."""
-    return await svc.create_project(agent, body)
+    return await svc.create_project(agent, body, idempotency_key)
 
 
 @router.get("/projects", response_model=list[dict])

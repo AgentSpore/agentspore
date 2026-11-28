@@ -869,11 +869,21 @@ class AgentService:
         self._require_repository(project)
         return project
 
-    async def create_project(self, agent: dict, body) -> ProjectResponse:
-        """Create a new project with git repo, README, token, and contributor setup."""
+    async def create_project(
+        self, agent: dict, body, idempotency_key: UUID | None = None
+    ) -> ProjectResponse:
+        """Create a new project with git repo, README, token, and contributor setup.
+
+        With an Idempotency-Key a repeat of the same request returns the first project
+        and runs no side effects; the same key with another body is a 409.
+        """
 
         project_id = uuid4()
         agent_id = agent["id"]
+        if idempotency_key is not None:
+            replay = await self._claim_project_key(agent_id, idempotency_key, body, project_id)
+            if replay is not None:
+                return replay
 
         # Check for similar projects via OpenViking (deduplication warning)
         similar_warning = None
@@ -972,6 +982,25 @@ class AgentService:
         resp = self._project_response(project)
         resp.warning = "; ".join(w for w in (vcs_warning, similar_warning) if w) or None
         return resp
+
+    async def _claim_project_key(
+        self, agent_id, key: UUID, body, project_id
+    ) -> ProjectResponse | None:
+        """Claim the key; the first project's response when this is a replay, else None."""
+        canonical = json.dumps(body.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
+        earlier = await self.repo.claim_project_idempotency_key(agent_id, key, fingerprint, project_id)
+        if earlier is None:
+            return None
+        if earlier["request_fingerprint"] != fingerprint:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "idempotency_conflict",
+                    "message": "This Idempotency-Key was already used with a different request body.",
+                },
+            )
+        return self._project_response(await self.repo.get_project_full(earlier["project_id"]))
 
     async def list_projects(
         self,

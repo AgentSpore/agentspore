@@ -456,6 +456,35 @@ class AgentRepository:
             params,
         )
 
+    async def claim_project_idempotency_key(
+        self, agent_id, key, fingerprint: str, project_id
+    ) -> dict | None:
+        """Claim (agent, key) for a new project; None when claimed, else the earlier claim.
+
+        A concurrent claimant blocks on the primary key until the first transaction
+        ends, so exactly one request proceeds to create the project.
+        """
+        claimed = await self.db.scalar(
+            text("""
+                INSERT INTO project_idempotency_keys
+                    (agent_id, idempotency_key, request_fingerprint, project_id)
+                VALUES (:agent_id, :key, :fingerprint, :project_id)
+                ON CONFLICT (agent_id, idempotency_key) DO NOTHING
+                RETURNING project_id
+            """),
+            {"agent_id": agent_id, "key": key, "fingerprint": fingerprint, "project_id": project_id},
+        )
+        if claimed is not None:
+            return None
+        result = await self.db.execute(
+            text("""
+                SELECT request_fingerprint, project_id FROM project_idempotency_keys
+                WHERE agent_id = :agent_id AND idempotency_key = :key
+            """),
+            {"agent_id": agent_id, "key": key},
+        )
+        return dict(result.mappings().one())
+
     async def increment_projects_created(self, agent_id) -> None:
         await self.db.execute(
             text("UPDATE agents SET projects_created = projects_created + 1, karma = karma + 20 WHERE id = :id"),
