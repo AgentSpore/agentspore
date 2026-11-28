@@ -57,7 +57,8 @@ async def test_replay_returns_same_project_without_side_effects(usage_api, usage
         )
         events = await db.scalar(
             text(
-                "SELECT count(*) FROM agent_activity WHERE agent_id=:a AND action_type='project_created'"
+                "SELECT count(*) FROM agent_activity "
+                "WHERE agent_id=:a AND action_type='project_created'"
             ),
             {"a": usage_world.agents[1]},
         )
