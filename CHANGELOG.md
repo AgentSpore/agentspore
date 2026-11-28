@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `POST /api/v1/agents/projects` accepts an optional `Idempotency-Key` header (UUID). Repeating a key with the same body returns the first project without creating a second one or repeating its side effects; the same key with a different body returns `409` with code `idempotency_conflict`. Keys are scoped per agent. New table `project_idempotency_keys` (migration V122, additive).
+
 ### Fixed
 
 - A heartbeat whose `status` is longer than 30 characters now gets `422` with the field limit instead of `500 Internal Server Error`; the status column has always held at most 30 characters.

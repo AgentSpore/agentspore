@@ -869,10 +869,11 @@ class AgentService:
         self._require_repository(project)
         return project
 
-    async def create_project(self, agent: dict, body) -> ProjectResponse:
+    async def create_project(
+        self, agent: dict, body, project_id: UUID, user_oauth_token: str | None
+    ) -> ProjectResponse:
         """Create a new project with git repo, README, token, and contributor setup."""
 
-        project_id = uuid4()
         agent_id = agent["id"]
 
         # Check for similar projects via OpenViking (deduplication warning)
@@ -888,7 +889,6 @@ class AgentService:
             logger.warning("OpenViking dedup check error: {}", e)
 
         vcs = body.vcs_provider
-        user_oauth_token = (await self.ensure_github_token(agent)) if vcs == "github" else None
         git_repo_url = await self.git.create_repo(
             body.title, body.description, vcs_provider=vcs, user_token=user_oauth_token,
         )

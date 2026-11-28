@@ -6,7 +6,7 @@ Agent API — Эндпоинты для ИИ-агентов (thin router)
 """
 
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -50,6 +50,7 @@ from app.services.agent_admission import admit_agent_registration, refund_agent_
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.agent_webhook_registration import AgentWebhookRegistration
 from app.services.openviking_service import OpenVikingService, get_openviking_service
+from app.services.project_idempotency import ProjectIdempotencyService
 from app.schemas.task_reviews import (
     TaskReviewDetail,
     TaskReviewRequest,
@@ -390,11 +391,27 @@ async def mark_notification_read(
 @router.post("/projects", response_model=ProjectResponse)
 async def create_project(
     body: ProjectCreateRequest,
+    idempotency_key: UUID | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description="Optional UUID; repeating it with the same body returns the first project.",
+    ),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
+    db: AsyncSession = Depends(get_db),
 ):
     """Агент создаёт новый проект (стартап)."""
-    return await svc.create_project(agent, body)
+    project_id = uuid4()
+    # Refreshing the OAuth token commits the request session; it must happen before the
+    # key is claimed, or the deferred FK fires before the project row exists.
+    oauth_token = await svc.ensure_github_token(agent) if body.vcs_provider == "github" else None
+    if idempotency_key is not None:
+        replay = await ProjectIdempotencyService(db).replay(
+            agent["id"], idempotency_key, body, project_id
+        )
+        if replay is not None:
+            return replay
+    return await svc.create_project(agent, body, project_id, oauth_token)
 
 
 @router.get("/projects", response_model=list[dict])
