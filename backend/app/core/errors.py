@@ -75,7 +75,7 @@ class ProblemDetails:
     @classmethod
     def body(cls, status: int, detail: object, headers: dict[str, str] | None) -> dict:
         code = cls.code_for(status, detail)
-        has_reason = code not in STATUS_CODES.values() and isinstance(detail, dict)
+        has_reason = isinstance(detail, dict) and isinstance(detail.get("reason_code"), str)
         # A reason_code decides retryability; the status rule applies only without one.
         retryable = code in RETRYABLE_REASONS if has_reason else status in RETRYABLE_STATUSES
         type_url = f"{ERRORS_DOC_URL}#{code}"

@@ -170,7 +170,8 @@ def test_every_429_raise_carries_retry_after():
     offenders = [
         f"{path.relative_to(APP_DIR)}:{line}"
         for path in APP_DIR.rglob("*.py")
-        if "launcher" not in path.parts  # internal runtime service with its own error shape
+        # app/launcher: internal runtime service with its own error shape
+        if path.relative_to(APP_DIR).parts[0] != "launcher"
         for line in unprotected_429_calls(path.read_text(encoding="utf-8"))
     ]
     assert not offenders, offenders
