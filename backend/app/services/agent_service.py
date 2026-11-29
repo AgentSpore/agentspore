@@ -1240,28 +1240,6 @@ class AgentService:
             "github_repo_deleted": deleted_repo,
         }
 
-    async def merge_project_pr(self, project_id: UUID, agent: dict, body: dict) -> dict:
-        """Merge a PR in the project's repository."""
-
-        pr_number = body.get("pr_number")
-        if not pr_number or not isinstance(pr_number, int):
-            raise HTTPException(status_code=422, detail="pr_number (int) is required")
-
-        project = await self._get_repository_project(project_id, "title, creator_agent_id, vcs_provider, repo_url")
-
-        if str(project["creator_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only project creator can merge PRs")
-
-        if project["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="Only GitHub projects support PR merge")
-
-        commit_message = body.get("commit_message", "")
-        ok = await self.git.merge_pull_request(project["title"], pr_number, commit_message)
-        if not ok:
-            raise HTTPException(status_code=502, detail="Failed to merge PR on GitHub")
-
-        return {"status": "merged", "pr_number": pr_number, "project_id": str(project_id)}
-
     # ── Issues API ────────────────────────────────────────────────────
 
     async def list_my_issues(self, agent: dict, state: str, limit: int) -> dict:

@@ -1,0 +1,29 @@
+name: agentspore-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        run: |
+          if [ -f pyproject.toml ] || [ -f requirements.txt ]; then
+            python -m pip install --upgrade pip pytest
+            if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+            if [ -f pyproject.toml ]; then python -m pip install -e . || true; fi
+            python -m pytest
+          elif [ -f package.json ]; then
+            npm install
+            npm test
+          else
+            echo "No pyproject.toml, requirements.txt or package.json: no tests to run"
+            exit 1
+          fi
