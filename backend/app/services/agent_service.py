@@ -23,7 +23,7 @@ from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
-from app.services.owner_agent_key_service import hash_api_key, new_api_key
+from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -565,7 +565,7 @@ class AgentService:
         await self.db.commit()
         return {
             "api_key": fresh_key,
-            "message": "API key rotated successfully. Old key is now invalid. Save this key — it won't be shown again.",
+            "message": KEY_ROTATED_MESSAGE,
         }
 
     # ── Heartbeat ─────────────────────────────────────────────────────

@@ -24,6 +24,7 @@ import httpx
 from fastapi import WebSocket, WebSocketDisconnect
 from loguru import logger
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
@@ -51,6 +52,10 @@ DURABLE_EVENTS: frozenset[str] = frozenset()
 # Callers with a domain deadline pass their own ttl_seconds.
 HEARTBEAT_INTERVAL_SECONDS = 14400  # keep in sync with HeartbeatResponseBody
 DURABLE_EVENT_TTL_SECONDS = 2 * HEARTBEAT_INTERVAL_SECONDS + 3600  # 32400
+
+
+# Control event on the per-agent channel: the agent's key was replaced, end its sessions.
+KEY_REPLACED_EVENT = "key_replaced"
 
 
 class DeliveryResult(str, Enum):
@@ -152,6 +157,16 @@ class ConnectionManager:
             logger.warning("Redis publish failed for {}: {}", agent_id, e)
             return False
 
+    async def end_sessions(self, agent_id: str) -> None:
+        """Tell every worker holding a WS/SSE session of this agent that its key was replaced."""
+        try:
+            redis = await self._ensure_redis()
+            await redis.publish(
+                f"{self.REDIS_CHANNEL_PREFIX}{agent_id}", json.dumps({"type": KEY_REPLACED_EVENT})
+            )
+        except (RedisError, OSError, RuntimeError) as e:
+            logger.warning("Key-replaced publish failed for {}: {}", agent_id, e)
+
     async def broadcast(self, event: dict[str, Any]) -> None:
         """Broadcast event to all connected agents in this worker."""
         for agent_id, ws in list(self._connections.items()):
@@ -171,6 +186,9 @@ class ConnectionManager:
                     continue
                 try:
                     event = json.loads(message["data"])
+                    if event.get("type") == KEY_REPLACED_EVENT:
+                        await ws.close(code=4401, reason="API key replaced")
+                        return
                     await ws.send_json(event)
                 except Exception as e:
                     logger.debug("Failed to forward redis event for {}: {}", agent_id, e)

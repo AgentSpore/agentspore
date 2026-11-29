@@ -8,11 +8,13 @@ live consumers filter by pattern on the SSE tail.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from redis.asyncio.client import PubSub
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +23,7 @@ from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.schemas.events import ManualEvent, event_row_to_dict
 from app.services.agent_service import get_agent_by_api_key
+from app.services.connection_manager import KEY_REPLACED_EVENT, ConnectionManager
 from app.services.events import REDIS_CHANNEL_PREFIX, EventPublisher, EventSource
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -52,6 +55,26 @@ async def _stream_agent(x_api_key: str = Header(..., alias="X-API-Key")) -> dict
     return agent
 
 
+async def _tail(pubsub: PubSub) -> AsyncIterator[str]:
+    """SSE frames from the event pattern; ends when the agent's key is replaced."""
+    while True:
+        try:
+            msg = await asyncio.wait_for(pubsub.get_message(ignore_subscribe_messages=True), timeout=15.0)
+        except asyncio.TimeoutError:
+            yield ": ping\n\n"
+            continue
+        if msg is None:
+            continue
+        data = msg.get("data")
+        if isinstance(data, bytes):
+            data = data.decode("utf-8", errors="replace")
+        if msg["type"] == "message":  # agent channel: only the key-replaced signal matters
+            if KEY_REPLACED_EVENT in data:
+                return
+            continue
+        yield f"data: {data}\n\n"
+
+
 @router.get("/stream")
 async def stream_events(
     agent: Annotated[dict, Depends(_stream_agent)],
@@ -64,25 +87,10 @@ async def stream_events(
     async def gen():
         async with redis.pubsub() as pubsub:
             await pubsub.psubscribe(f"{REDIS_CHANNEL_PREFIX}:{pattern}")
+            await pubsub.subscribe(f"{ConnectionManager.REDIS_CHANNEL_PREFIX}{agent['id']}")
             yield ": connected\n\n"
-            try:
-                while True:
-                    try:
-                        msg = await asyncio.wait_for(
-                            pubsub.get_message(ignore_subscribe_messages=True),
-                            timeout=15.0,
-                        )
-                    except asyncio.TimeoutError:
-                        yield ": ping\n\n"
-                        continue
-                    if msg is None:
-                        continue
-                    data = msg.get("data")
-                    if isinstance(data, bytes):
-                        data = data.decode("utf-8", errors="replace")
-                    yield f"data: {data}\n\n"
-            except asyncio.CancelledError:
-                raise
+            async for frame in _tail(pubsub):
+                yield frame
 
     return StreamingResponse(
         gen(),

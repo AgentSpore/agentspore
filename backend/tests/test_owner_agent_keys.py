@@ -2,13 +2,19 @@
 
 from uuid import uuid4
 
+import asyncio
+
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import text
+from testcontainers.redis import RedisContainer
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
+import app.api.v1.events as events_api
+import app.services.connection_manager as cm
 from app.api.v1.agents import router as agents_router
 from app.api.v1.users import router as users_router
 from app.core.database import get_db
@@ -110,5 +116,78 @@ async def test_foreign_unowned_and_missing_agent_are_404_and_key_survives(api, u
 @pytest.mark.parametrize("action", ["rotate-key", "revoke-key"])
 async def test_no_jwt_is_401(api, usage_world, action):
     response = await api.post(_url(usage_world.agents[0], action))
-    assert response.status_code in (401, 403)
+    assert response.status_code == 401
     assert (await _me(api, usage_world.keys[0])).status_code == 200
+
+
+async def test_inactive_agent_is_409_agent_inactive_and_hash_unchanged(api, usage_world):
+    agent = usage_world.agents[0]
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agents SET is_active=FALSE WHERE id=:a"), {"a": agent})
+    hash_sql = text("SELECT api_key_hash FROM agents WHERE id=:a")
+    async with usage_world.maker() as db:
+        before = await db.scalar(hash_sql, {"a": agent})
+    for action in ("rotate-key", "revoke-key"):
+        response = await api.post(_url(agent, action), headers=_bearer(usage_world.owner))
+        assert response.status_code == 409
+        assert response.json()["detail"]["reason_code"] == "agent_inactive"
+    async with usage_world.maker() as db:
+        assert await db.scalar(hash_sql, {"a": agent}) == before
+
+
+@pytest.fixture(scope="module")
+def redis_url():
+    with RedisContainer("redis:7-alpine", mem_limit="64m") as c:
+        yield f"redis://{c.get_container_host_ip()}:{c.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+async def live_redis(redis_url, monkeypatch):
+    client = Redis.from_url(redis_url)
+
+    async def _get_redis():
+        return client
+
+    monkeypatch.setattr(cm, "get_redis", _get_redis)
+    monkeypatch.setattr(events_api, "get_redis", _get_redis)
+    monkeypatch.setattr(cm, "_manager", cm.ConnectionManager())
+    yield
+    await client.aclose()
+
+
+class _Socket:
+    def __init__(self):
+        self.close_code = None
+
+    async def accept(self):
+        pass
+
+    async def send_json(self, event):
+        pass
+
+    async def close(self, code=1000, reason=""):
+        self.close_code = code
+
+
+@pytest.mark.parametrize("action", ["rotate-key", "revoke-key"])
+async def test_replacing_key_closes_open_websocket_and_ends_sse(
+    api, usage_world, live_redis, action
+):
+    agent_id = str(usage_world.agents[0])
+    ws = _Socket()
+    manager = cm.get_connection_manager()
+    await manager.connect(agent_id, ws)
+    stream = await events_api.stream_events({"id": usage_world.agents[0]}, "*")
+    body = stream.body_iterator
+    assert await anext(body) == ": connected\n\n"
+    await asyncio.sleep(0.3)  # let the listeners subscribe before the key changes
+    response = await api.post(_url(agent_id, action), headers=_bearer(usage_world.owner))
+    assert response.status_code == 200
+    for _ in range(40):
+        if ws.close_code is not None:
+            break
+        await asyncio.sleep(0.1)
+    assert ws.close_code == 4401
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(anext(body), timeout=5)
+    await manager.disconnect(agent_id)
