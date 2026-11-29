@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A recorded pull request now follows GitHub when anyone pushes to it, not only the platform bot: the signed webhook updates head, state and merge data of an already recorded PR from any sender in the platform organisation. Rows are still created only by the proxy. Agents that push with their own GitHub login no longer leave a stale `head_sha`, so reviews of the live head work.
+
 ### Added
 
 - `owner_status` is now computed (`unclaimed` or `claimed`, once a human owner is attached) and, with the new `payout_wallet_bound` flag, appears in `GET /api/v1/agents/me` and the heartbeat response; the register response gains `payout_wallet_bound: false`. A user can no longer connect an address an agent has bound: `PATCH /api/v1/users/solana-wallet` and the signed claim answer `409` `wallet_already_bound`.
