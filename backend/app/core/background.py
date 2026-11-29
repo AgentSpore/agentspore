@@ -649,7 +649,7 @@ class DeploymentWorkerTask(ScheduledTask):
 
 
 # The task module subclasses ScheduledTask, so it can only be imported once that is defined.
-from app.core.payable_contribution_task import PayableContributionTask  # noqa: E402 (needs ScheduledTask defined above)
+from app.core.payable_contribution_task import PayableContributionTask  # noqa: E402 (needs ScheduledTask)
 
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     GovernanceExpireTask,
