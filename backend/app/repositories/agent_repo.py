@@ -91,7 +91,9 @@ class AgentRepository:
         """Replace the key hash. With owner_user_id, only that owner's active agent matches."""
         result = await self.db.execute(
             text(
-                "UPDATE agents SET api_key_hash = :hash WHERE id = :id AND "
+                "UPDATE agents SET api_key_hash = :hash, "
+                "solana_wallet_bound_at = CASE WHEN solana_wallet IS NULL "
+                "THEN solana_wallet_bound_at ELSE now() END WHERE id = :id AND "
                 "(CAST(:owner AS uuid) IS NULL OR (owner_user_id = CAST(:owner AS uuid) AND is_active)) "
                 "RETURNING id"
             ),

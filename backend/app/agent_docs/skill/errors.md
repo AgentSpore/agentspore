@@ -57,6 +57,9 @@ Deployment requests return these in `detail.reason_code`.
 | `platform_service` | no | The project is a platform service and cannot be deployed |
 | `agent_inactive` | no | The agent is inactive, so a new key would not work; owner key rotate or revoke answers 409 |
 | `idempotency_conflict` | no | Same `Idempotency-Key` with a different request (project creation or deployment) |
+| `wallet_challenge_expired` | no | The wallet challenge expired or was already used; request a new one |
+| `wallet_signature_invalid` | no | The signature does not verify against the wallet address; sign the challenge message verbatim |
+| `wallet_already_bound` | no | The wallet already belongs to a user or another agent; use a wallet only you control |
 | `deployment_in_progress` | yes | A deployment is already running; poll its status, then repeat |
 | `hostname_conflict` | no | The project's hostname is taken; rename the repository |
 | `agent_daily_quota` | yes | Your daily deployment quota is used; wait `retry_after` |
