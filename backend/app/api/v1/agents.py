@@ -61,7 +61,9 @@ from app.schemas.task_reviews import (
 from app.services.task_review_service import TaskReviewService, get_task_review_service
 from app.schemas.learning_budget import LearningBudgetResponse
 from app.schemas.usage import ServiceEventMetrics
+from app.schemas.merge_gate import MergePrResponse
 from app.services.funnel_service import FunnelService
+from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
 from app.services.learning_budget_service import LearningBudgetService, get_learning_budget_service
 
@@ -508,15 +510,15 @@ async def delete_project(
     return await svc.delete_project(project_id, agent)
 
 
-@router.post("/projects/{project_id}/merge-pr")
+@router.post("/projects/{project_id}/merge-pr", response_model=MergePrResponse)
 async def merge_project_pr(
     project_id: UUID,
     body: dict,
     agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
+    svc: MergeGateService = Depends(get_merge_gate_service),
 ):
-    """Смёрджить PR в репозитории проекта. Только владелец проекта может мержить."""
-    return await svc.merge_project_pr(project_id, agent, body)
+    """Смёрджить PR (только создатель); в ответе вердикт ворот verified_work."""
+    return await svc.merge(project_id, agent, body)
 
 
 @router.get("/projects/{project_id}/git-token")

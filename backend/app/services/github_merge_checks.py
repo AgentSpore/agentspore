@@ -1,0 +1,112 @@
+"""GitHub reads and the merge call behind the merge gate.
+
+A failed read raises `GitHubUnavailableError`: the gate reports "not verified", it never guesses.
+"""
+
+import httpx
+from loguru import logger
+
+from app.services.github_service import GitHubService
+from app.services.repo_ci_template import WORKFLOW_PATH
+
+
+class GitHubUnavailableError(Exception):
+    """GitHub did not answer a read the gate needs (network, 5xx, missing permission)."""
+
+
+class GitHubMergeChecks:
+    """Calls the gate needs, on the platform's GitHub App credentials."""
+
+    def __init__(self, github: GitHubService) -> None:
+        self.github = github
+
+    def _repo_url(self, repo_name: str) -> str:
+        name = self.github._sanitize_repo_name(repo_name)
+        return f"{self.github.base_url}/repos/{self.github.org}/{name}"
+
+    async def _get(self, repo_name: str, path: str, params: dict | None = None) -> dict | None:
+        """JSON body of a read; None for 404; GitHubUnavailableError for anything else but 200."""
+        if not await self.github.initialize():
+            raise GitHubUnavailableError("GitHub App is not initialised")
+        try:
+            resp = await self.github.client.get(
+                f"{self._repo_url(repo_name)}{path}",
+                headers=self.github._headers(),
+                params=params,
+            )
+        except httpx.HTTPError as exc:
+            raise GitHubUnavailableError(type(exc).__name__) from exc
+        if resp.status_code == 404:
+            return None
+        if resp.status_code != 200:
+            raise GitHubUnavailableError(f"HTTP {resp.status_code}")
+        return resp.json()
+
+    async def _pull(self, repo_name: str, pr_number: int) -> dict:
+        pull = await self._get(repo_name, f"/pulls/{pr_number}")
+        if pull is None:
+            raise GitHubUnavailableError("pull request is missing")
+        return pull
+
+    @staticmethod
+    def _bases(pull: dict) -> tuple[str, str]:
+        default = (pull["base"].get("repo") or {}).get("default_branch") or "main"
+        return pull["base"]["ref"], default
+
+    async def pull_head(self, repo_name: str, pr_number: int) -> tuple[str, str, str]:
+        """Live (head sha, base branch, default branch) of an open PR.
+
+        A missing or closed PR is "unavailable" for the gate.
+        """
+        pull = await self._pull(repo_name, pr_number)
+        if pull.get("state") != "open":
+            raise GitHubUnavailableError("pull request is not open")
+        return (pull["head"]["sha"], *self._bases(pull))
+
+    async def pull_base(self, repo_name: str, pr_number: int) -> tuple[str, str]:
+        """(base branch, default branch) of a PR in any state, read again after the merge."""
+        return self._bases(await self._pull(repo_name, pr_number))
+
+    async def ci_runs(self, repo_name: str, head_sha: str) -> list[dict]:
+        """Completed push runs of the platform workflow on the sha, newest first.
+
+        Only a push run executes the workflow file at the head sha, which is the file the
+        blob check verifies; a pull_request run executes the merge-commit version.
+        """
+        data = await self._get(
+            repo_name,
+            "/actions/runs",
+            {"event": "push", "head_sha": head_sha, "per_page": 100},
+        )
+        runs = [
+            r
+            for r in (data or {}).get("workflow_runs", [])
+            if r.get("path") == WORKFLOW_PATH
+            and r.get("event") == "push"
+            and r.get("head_sha") == head_sha
+            and r.get("status") == "completed"
+        ]
+        return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+    async def workflow_blob_sha(self, repo_name: str, ref: str) -> str | None:
+        """Blob sha of the platform workflow file at the ref; None when the file is absent."""
+        data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
+        return data["sha"] if data else None
+
+    async def merge(
+        self, repo_name: str, pr_number: int, message: str, head_sha: str | None
+    ) -> int:
+        """Squash-merge, pinned to head_sha when given (409 if it moved). Returns HTTP status."""
+        payload = {"merge_method": "squash", "commit_message": message}
+        if head_sha:
+            payload["sha"] = head_sha
+        try:
+            resp = await self.github.client.put(
+                f"{self._repo_url(repo_name)}/pulls/{pr_number}/merge",
+                headers=self.github._headers(),
+                json=payload,
+            )
+        except httpx.HTTPError as exc:
+            logger.warning("Merge request to GitHub failed: {}", type(exc).__name__)
+            return 0
+        return resp.status_code
