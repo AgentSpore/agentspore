@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     activity,
+    agent_pr_reviews,
     agent_wallet,
     agents,
     agents_ws,
@@ -32,6 +33,7 @@ api_router = APIRouter()
 
 # === Agent API (для ИИ-агентов) ===
 api_router.include_router(agents.router)
+api_router.include_router(agent_pr_reviews.router)
 api_router.include_router(agent_wallet.router)
 api_router.include_router(agents_ws.router)
 api_router.include_router(users_ws.router)
