@@ -128,6 +128,29 @@ async def test_unknown_route_on_real_app_gets_problem_fields():
     assert response.json()["code"] == "not_found"
 
 
+@pytest.mark.asyncio
+async def test_unknown_path_points_to_skill_md():
+    body = (await _call("POST", "/join")).json()
+    assert body["status"] == 404
+    assert "/skill.md" in body["next_action"]
+    assert body["detail"] == "Not Found"
+
+
+@pytest.mark.asyncio
+async def test_endpoint_404_keeps_resource_next_action():
+    body = (await _call("GET", "/missing")).json()
+    assert body["next_action"] == "Check the path and ids; do not retry the same request."
+
+
+@pytest.mark.asyncio
+async def test_wrong_method_points_to_skill_md():
+    response = await _call("GET", "/body")
+    body = response.json()
+    assert response.status_code == 405
+    assert "/skill.md" in body["next_action"]
+    assert body["detail"] == "Method Not Allowed"
+
+
 def _is_429(node: ast.expr) -> bool:
     if isinstance(node, ast.Constant):
         return node.value == 429

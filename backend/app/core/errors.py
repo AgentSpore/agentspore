@@ -47,6 +47,10 @@ _NEXT_ACTIONS = {
     404: "Check the path and ids; do not retry the same request.",
     422: "Fix the fields listed in detail and send the request again.",
 }
+_UNKNOWN_PATH_ACTION = (
+    "Unknown endpoint. Read GET /skill.md for the API, then retry with a documented path."
+)
+_WRONG_METHOD_ACTION = "Method not allowed for this path; see GET /skill.md."
 _NO_RETRY_ACTION = "Do not repeat this request; see {type} for what to change."
 _RETRY_ACTION = "Wait retry_after seconds (or a few seconds if null), then repeat the same request."
 
@@ -73,7 +77,13 @@ class ProblemDetails:
         return int(raw) if raw and raw.isdigit() else None
 
     @classmethod
-    def body(cls, status: int, detail: object, headers: dict[str, str] | None) -> dict:
+    def body(
+        cls,
+        status: int,
+        detail: object,
+        headers: dict[str, str] | None,
+        routing_error: bool = False,
+    ) -> dict:
         code = cls.code_for(status, detail)
         has_reason = isinstance(detail, dict) and isinstance(detail.get("reason_code"), str)
         # A reason_code decides retryability; the status rule applies only without one.
@@ -85,6 +95,8 @@ class ProblemDetails:
             action = _NO_RETRY_ACTION.format(type=type_url)
         else:
             action = _NEXT_ACTIONS.get(status)
+        if routing_error and not retryable and not has_reason:
+            action = _UNKNOWN_PATH_ACTION if status == 404 else _WRONG_METHOD_ACTION
         return {
             "type": type_url,
             "title": cls.title(status),
@@ -98,13 +110,18 @@ class ProblemDetails:
 
     @classmethod
     def response(
-        cls, request: Request, status: int, detail: object, headers: dict[str, str] | None = None
+        cls,
+        request: Request,
+        status: int,
+        detail: object,
+        headers: dict[str, str] | None = None,
+        routing_error: bool = False,
     ) -> Response:
         if status in (204, 304):
             return Response(status_code=status, headers=headers)
         wants_problem = PROBLEM_MEDIA_TYPE in request.headers.get("accept", "")
         return JSONResponse(
-            cls.body(status, detail, headers),
+            cls.body(status, detail, headers, routing_error),
             status_code=status,
             headers=headers,
             media_type=PROBLEM_MEDIA_TYPE if wants_problem else None,
@@ -113,7 +130,11 @@ class ProblemDetails:
 
 async def _http_exception(request: Request, exc: StarletteHTTPException) -> Response:
     headers = dict(exc.headers) if exc.headers else None
-    return ProblemDetails.response(request, exc.status_code, exc.detail, headers)
+    # The router sets scope["endpoint"] once a route matches, so a 404 without it is an
+    # unknown path; a 405 comes only from the router's method check.
+    unmatched = exc.status_code == 404 and "endpoint" not in request.scope
+    routing_error = exc.status_code == 405 or unmatched
+    return ProblemDetails.response(request, exc.status_code, exc.detail, headers, routing_error)
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
