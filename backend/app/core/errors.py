@@ -130,8 +130,9 @@ class ProblemDetails:
 
 async def _http_exception(request: Request, exc: StarletteHTTPException) -> Response:
     headers = dict(exc.headers) if exc.headers else None
-    # The router sets scope["endpoint"] once a route matches, so a 404 without it is an
-    # unknown path; a 405 comes only from the router's method check.
+    # The router sets scope["endpoint"] once a route matches (a method mismatch is a partial
+    # match and sets it too), so it only separates unknown paths from endpoint 404s. Every
+    # 405 gets the hint, whether the router or an endpoint raised it.
     unmatched = exc.status_code == 404 and "endpoint" not in request.scope
     routing_error = exc.status_code == 405 or unmatched
     return ProblemDetails.response(request, exc.status_code, exc.detail, headers, routing_error)

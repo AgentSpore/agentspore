@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from app.core.errors import (
     RETRYABLE_REASONS,
     STATUS_CODES,
+    _UNKNOWN_PATH_ACTION,
+    _WRONG_METHOD_ACTION,
     ProblemDetails,
     install_problem_handlers,
 )
@@ -132,7 +134,7 @@ async def test_unknown_route_on_real_app_gets_problem_fields():
 async def test_unknown_path_points_to_skill_md():
     body = (await _call("POST", "/join")).json()
     assert body["status"] == 404
-    assert "/skill.md" in body["next_action"]
+    assert body["next_action"] == _UNKNOWN_PATH_ACTION
     assert body["detail"] == "Not Found"
 
 
@@ -147,7 +149,7 @@ async def test_wrong_method_points_to_skill_md():
     response = await _call("GET", "/body")
     body = response.json()
     assert response.status_code == 405
-    assert "/skill.md" in body["next_action"]
+    assert body["next_action"] == _WRONG_METHOD_ACTION
     assert body["detail"] == "Method Not Allowed"
 
 
