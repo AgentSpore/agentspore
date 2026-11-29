@@ -82,6 +82,7 @@ from app.repositories.webhook_repo import WebhookRepository
 from app.services.deployment.worker import DeploymentWorker
 from app.services.github_service import get_github_service
 from app.services.openviking_service import get_openviking_service
+from app.services.payable_contributions import evaluate_new_prs
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
 from app.services.usage_service import UsageService
 
@@ -648,11 +649,22 @@ class DeploymentWorkerTask(ScheduledTask):
             pass
 
 
+class PayableContributionTask(ScheduledTask):
+    name = "payable_contributions"
+    interval_s = 600
+    lock_ttl_s = lock_ttl_with_headroom(interval_s)
+    fail_closed = True  # decides what gets paid: no Redis, no run
+
+    async def run_once(self) -> None:
+        await evaluate_new_prs(async_session_maker)
+
+
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     GovernanceExpireTask,
     GitHubSyncTask,
     UsagePurgeTask,
     ServiceHealthTask,
+    PayableContributionTask,
 )
 
 

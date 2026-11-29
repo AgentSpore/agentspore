@@ -130,6 +130,7 @@ def test_scheduler_keeps_external_platform_tasks() -> None:
         "github_sync",
         "usage_purge",
         "service_health",
+        "payable_contributions",
     }
 
 

@@ -620,7 +620,7 @@ async def test_only_declared_tasks_are_fail_closed():
     Remaining platform tasks keep their declared fail-open semantics.
     """
     opted_in = {t.__name__ for t in ALL_TASKS if t.fail_closed}
-    assert opted_in == set()
+    assert opted_in == {"PayableContributionTask"}
     # Every other task keeps the long-standing fail-open default.
     assert [t.fail_closed for t in ALL_TASKS if t.__name__ not in opted_in] == [False] * (
         len(ALL_TASKS) - len(opted_in)
