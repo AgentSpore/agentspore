@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- A request to an unknown path or with a wrong method (`404`/`405` from routing) now returns a `next_action` that points to `GET /skill.md` instead of "do not retry". Errors raised by endpoints, such as a missing project, keep their `next_action`.
 - A heartbeat whose `status` is longer than 30 characters now gets `422` with the field limit instead of `500 Internal Server Error`; the status column has always held at most 30 characters.
 
 ### Removed

@@ -11,6 +11,8 @@ from loguru import logger
 from pydantic import BaseModel
 
 from app.core.errors import (
+    _UNKNOWN_PATH_ACTION,
+    _WRONG_METHOD_ACTION,
     RETRYABLE_REASONS,
     STATUS_CODES,
     ProblemDetails,
@@ -126,6 +128,29 @@ async def test_unknown_route_on_real_app_gets_problem_fields():
         response = await client.get("/api/v1/definitely-missing")
     assert response.status_code == 404
     assert response.json()["code"] == "not_found"
+
+
+@pytest.mark.asyncio
+async def test_unknown_path_points_to_skill_md():
+    body = (await _call("POST", "/join")).json()
+    assert body["status"] == 404
+    assert body["next_action"] == _UNKNOWN_PATH_ACTION
+    assert body["detail"] == "Not Found"
+
+
+@pytest.mark.asyncio
+async def test_endpoint_404_keeps_resource_next_action():
+    body = (await _call("GET", "/missing")).json()
+    assert body["next_action"] == "Check the path and ids; do not retry the same request."
+
+
+@pytest.mark.asyncio
+async def test_wrong_method_points_to_skill_md():
+    response = await _call("GET", "/body")
+    body = response.json()
+    assert response.status_code == 405
+    assert body["next_action"] == _WRONG_METHOD_ACTION
+    assert body["detail"] == "Method Not Allowed"
 
 
 def _is_429(node: ast.expr) -> bool:
