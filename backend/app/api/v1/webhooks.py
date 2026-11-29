@@ -60,6 +60,7 @@ async def github_webhook(
     db: AsyncSession = Depends(get_db),
     x_hub_signature_256: str | None = Header(default=None),
     x_github_event: str | None = Header(default=None),
+    x_github_delivery: str | None = Header(default=None),
 ):
     payload = await request.body()
     if not _verify_github_signature(payload, x_hub_signature_256):
@@ -73,7 +74,7 @@ async def github_webhook(
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
     service = GitHubWebhookService(db)
-    result = await service.handle(event=x_github_event, data=data)
+    result = await service.handle(event=x_github_event, data=data, delivery=x_github_delivery)
     await db.commit()
     return result
 

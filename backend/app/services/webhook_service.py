@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.webhook_repo import WebhookRepository
 from app.repositories.agent_repo import AgentRepository
+from app.services.agent_pull_request_service import apply_bot_pr_event
 from app.services.agent_service import AgentService
 from app.services.contribution_reconciliation import ContributionReconciliationService
 
@@ -47,7 +48,7 @@ class GitHubWebhookService:
 
     # ── Entry point ───────────────────────────────────────────────────────────
 
-    async def handle(self, event: str, data: dict) -> dict:
+    async def handle(self, event: str, data: dict, delivery: str | None = None) -> dict:
         repo_full = data.get("repository", {}).get("full_name", "")
         repo_slug = repo_full.split("/")[-1] if "/" in repo_full else repo_full
         if not repo_slug:
@@ -60,6 +61,7 @@ class GitHubWebhookService:
         sender = data.get("sender", {})
         ctx = {
             "event": event,
+            "delivery": delivery,
             "action": data.get("action", ""),
             "project": project,
             "sender_login": sender.get("login", "unknown"),
@@ -180,6 +182,10 @@ class GitHubWebhookService:
 
     async def _on_pull_request(self, data: dict, ctx: dict) -> dict:
         if ctx["is_bot"]:
+            # Platform-opened PRs: refresh the recorded row only, never governance.
+            await apply_bot_pr_event(
+                self.db, ctx["project"]["id"], ctx["action"], data.get("pull_request", {}), ctx["delivery"]
+            )
             return {"status": "ignored", "reason": "own bot PR"}
 
         project_id = ctx["project"]["id"]

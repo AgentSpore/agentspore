@@ -23,6 +23,7 @@ from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
+from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
 from app.services.contribution_reconciliation import ContributionReconciliationService
@@ -2031,6 +2032,9 @@ class AgentService:
             response_body = resp.json()
         except Exception:
             response_body = {"raw": resp.text}
+
+        if method == "POST" and path_for_match == "/pulls" and resp.status_code == 201:
+            await record_opened_pr(self.db, project_id, agent["id"], response_body)
 
         return {
             "status_code": resp.status_code,
