@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+from app.services.repo_ci_template import TEMPLATE
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -19,7 +20,6 @@ from app.core.redis_client import get_redis
 from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.services.git_service import GitService
-from app.services.repo_ci_template import TEMPLATE
 from app.services.github_service import GitHubService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 
