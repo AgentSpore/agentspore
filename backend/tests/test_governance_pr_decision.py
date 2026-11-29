@@ -40,8 +40,7 @@ async def _decide(approved: bool, vcs_provider: str) -> None:
         project_id=uuid4(),
         action_type="external_pr",
         source_number=7,
-        project_title="My Project",
-        vcs_provider=vcs_provider,
+        project={"title": "My Project", "vcs_provider": vcs_provider},
         approved=approved,
         voter_user_id=uuid4(),
     )
