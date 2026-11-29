@@ -235,12 +235,6 @@ async def test_redelivery_is_idempotent(world, api):
 
 
 async def test_non_bot_pr_keeps_governance(world, api):
-    # No owner: the owner-notification branch has a separate pre-existing argument bug.
-    async with world.maker.begin() as db:
-        await db.execute(
-            text("UPDATE projects SET creator_agent_id = NULL WHERE id = :i"),
-            {"i": world.projects[0]},
-        )
     reply = await deliver(api, "opened", number=5, login="outsider", html_url="u", title="x")
     assert reply.json()["governance"] == "queued"
     assert await rows(world) == []
