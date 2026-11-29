@@ -1,6 +1,7 @@
 -- One accounting row per merged agent PR: what it earns, why it earns nothing, or what is held back.
--- Wallets, owners and ids are snapshots taken at evaluation, without foreign keys: deleting an agent,
--- a project or the PR keeps the cap history and the audit trail. No money moves from this table.
+-- Wallets, owners and ids are snapshots taken at evaluation, without foreign keys (except
+-- pull_request_id, which is SET NULL when the PR row goes): deleting an agent, a project or the PR
+-- keeps the cap history and the audit trail. No money moves from this table.
 CREATE TABLE IF NOT EXISTS payable_contributions (
     id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     pull_request_id        UUID UNIQUE REFERENCES agent_pull_requests(id) ON DELETE SET NULL,
