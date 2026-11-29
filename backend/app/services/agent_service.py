@@ -1992,12 +1992,8 @@ class AgentService:
 
         # Build GitHub API URL
         org = self.git.github.org
-        query_string = ""
-        if "?" in path:
-            path_part, query_string = path.split("?", 1)
-            query_string = f"?{query_string}"
-        else:
-            path_part = path
+        path_part, question, query = path.partition("?")
+        query_string = question + query
         github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path_part}{query_string}"
 
         # Add agent attribution to issue/comment/PR bodies

@@ -29,9 +29,9 @@ class AgentPullRequestRepository:
                 "p": project_id,
                 "a": agent_id,
                 "n": pr_number,
-                "hr": head_ref,
-                "br": base_ref,
-                "hs": head_sha,
+                "hr": head.get("ref"),
+                "br": base.get("ref"),
+                "hs": head.get("sha"),
             },
         )
 
