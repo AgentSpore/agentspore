@@ -65,14 +65,12 @@ def _parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-async def apply_bot_pr_event(
-    db: AsyncSession, data: dict, delivery: str | None, bot_login: str
-) -> bool:
+async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> bool:
     """Update an already recorded PR from a signed event in the platform org.
 
     The sender does not matter: rows are created only by the proxy, so this path can only
     move a PR the platform already knows. Another owner is ignored and an unknown PR is
-    never created. bot_login is kept for the caller's signature and is not consulted.
+    never created.
     """
     # INVARIANT(D8-3): no sender check here. An agent that pushes with its own OAuth user
     # moves the head; the event is signed by the platform App and is a real GitHub fact,
@@ -93,7 +91,5 @@ async def apply_bot_pr_event(
         repo_url, number, fields, delivery and delivery[:64]
     )
     if not updated:
-        logger.info(
-            "Platform bot PR event without a recorded PR: {} #{} {}", full_name, number, action
-        )
+        logger.info("PR event without a recorded PR: {} #{} {}", full_name, number, action)
     return updated
