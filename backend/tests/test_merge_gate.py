@@ -1,11 +1,9 @@
 """merge-pr gate: foreign approval on the live sha, platform CI run, untouched workflow blob."""
 
-import hashlib
 import json
 
 import httpx
 import pytest
-from app.services.repo_ci_template import TEMPLATE
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -22,6 +20,7 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.services.git_service import GitService
 from app.services.github_service import GitHubService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
+from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
 
 pytestmark = pytest.mark.integration
 
@@ -29,7 +28,6 @@ LIVE = "c" * 40
 OLD = "a" * 40
 WORKFLOW = ".github/workflows/agentspore-ci.yml"
 REPO = "/repos/synthetic-org/merge-gate-repo"
-TEMPLATE_BLOB = hashlib.sha1(b"blob %d\0" % len(TEMPLATE) + TEMPLATE).hexdigest()  # noqa: S324 - git object id
 
 
 class FakeGitHub:
@@ -46,9 +44,9 @@ class FakeGitHub:
             },
         )
         self.runs = (200, {"workflow_runs": [self.run()]})
-        self.blob = (200, {"sha": TEMPLATE_BLOB})
+        self.blob = (200, {"sha": TEMPLATE_BLOB_SHA})
         self.merge = (200, {"merged": True})
-        self.put_file = (201, {})
+        self.pull_after_merge = None
 
     @staticmethod
     def run(
@@ -74,17 +72,15 @@ class FakeGitHub:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
-        url, verb = request.url.path, request.method
-        if url == "/orgs/synthetic-org/repos":
-            return httpx.Response(201, json={})
+        url = request.url.path
         if url.endswith("/merge"):
             status, body = self.merge
+            if status == 200 and self.pull_after_merge:
+                self.pull = self.pull_after_merge
         elif url.endswith("/pulls/7"):
             status, body = self.pull
         elif url.endswith("/actions/runs"):
             status, body = self.runs
-        elif verb == "PUT":
-            status, body = self.put_file
         else:
             status, body = self.blob
         return httpx.Response(status, json=body)
@@ -328,6 +324,40 @@ async def test_wrong_base_branch_is_not_verified(api, world, github, pr):
     )
     reply = await merge(api, world)
     assert reply.status_code == 200 and reply.json()["reasons"] == ["wrong_base_branch"]
+
+
+async def test_base_changed_after_the_read_is_not_verified(api, world, github, pr):
+    await approve(world)
+    github.pull_after_merge = (
+        200,
+        {
+            "state": "closed",
+            "head": {"sha": LIVE},
+            "base": {"ref": "scratch", "repo": {"default_branch": "main"}},
+        },
+    )
+    reply = await merge(api, world)
+    assert reply.status_code == 200 and reply.json()["reasons"] == ["wrong_base_branch"]
+    assert reply.json()["verified_work"] is False
+    assert (await gate_row(world))["gate_passed"] is False
+
+
+async def test_base_unreadable_after_merge_is_not_verified(api, world, github, pr):
+    await approve(world)
+    github.pull_after_merge = (500, {})
+    reply = await merge(api, world)
+    assert reply.status_code == 200 and reply.json()["reasons"] == ["github_unavailable"]
+
+
+async def test_blob_of_an_older_known_template_passes(api, world, github, pr, monkeypatch):
+    await approve(world)
+    older = "e" * 40
+    monkeypatch.setattr(
+        "app.services.merge_gate_service.KNOWN_TEMPLATE_BLOB_SHAS", (older, TEMPLATE_BLOB_SHA)
+    )
+    github.blob = (200, {"sha": older})
+    reply = await merge(api, world)
+    assert reply.json()["verified_work"] is True
 
 
 async def test_modified_workflow_blob(api, world, github, pr):

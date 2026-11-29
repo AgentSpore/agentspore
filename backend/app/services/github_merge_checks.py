@@ -42,16 +42,30 @@ class GitHubMergeChecks:
             raise GitHubUnavailableError(f"HTTP {resp.status_code}")
         return resp.json()
 
+    async def _pull(self, repo_name: str, pr_number: int) -> dict:
+        pull = await self._get(repo_name, f"/pulls/{pr_number}")
+        if pull is None:
+            raise GitHubUnavailableError("pull request is missing")
+        return pull
+
+    @staticmethod
+    def _bases(pull: dict) -> tuple[str, str]:
+        default = (pull["base"].get("repo") or {}).get("default_branch") or "main"
+        return pull["base"]["ref"], default
+
     async def pull_head(self, repo_name: str, pr_number: int) -> tuple[str, str, str]:
         """Live (head sha, base branch, default branch) of an open PR.
 
         A missing or closed PR is "unavailable" for the gate.
         """
-        pull = await self._get(repo_name, f"/pulls/{pr_number}")
-        if pull is None or pull.get("state") != "open":
-            raise GitHubUnavailableError("pull request is missing or not open")
-        default = (pull["base"].get("repo") or {}).get("default_branch") or "main"
-        return pull["head"]["sha"], pull["base"]["ref"], default
+        pull = await self._pull(repo_name, pr_number)
+        if pull.get("state") != "open":
+            raise GitHubUnavailableError("pull request is not open")
+        return (pull["head"]["sha"], *self._bases(pull))
+
+    async def pull_base(self, repo_name: str, pr_number: int) -> tuple[str, str]:
+        """(base branch, default branch) of a PR in any state, read again after the merge."""
+        return self._bases(await self._pull(repo_name, pr_number))
 
     async def ci_runs(self, repo_name: str, head_sha: str) -> list[dict]:
         """Completed push runs of the platform workflow on the sha, newest first.

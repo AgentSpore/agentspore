@@ -12,7 +12,7 @@ from app.schemas.merge_gate import GateReason, MergePrResponse
 from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
-from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
+from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
 
 
 @dataclass
@@ -65,6 +65,7 @@ class MergeGateService:
         message = message or f"Merge PR #{pr_number}"
         status = await self.checks.merge(repo_name, pr_number, message, gate.head_sha)
         if status == 200:
+            await self._confirm_base(repo_name, pr_number, gate)
             return
         if status == 409 and gate.head_sha:
             raise HTTPException(
@@ -75,6 +76,18 @@ class MergeGateService:
                 },
             )
         raise HTTPException(status_code=502, detail="Failed to merge PR on GitHub")
+
+    async def _confirm_base(self, repo_name: str, pr_number: int, gate: Gate) -> None:
+        """The merge pins only the head sha: re-read the base to catch a later change."""
+        if gate.reasons:
+            return
+        try:
+            base, default_branch = await self.checks.pull_base(repo_name, pr_number)
+        except GitHubUnavailableError:
+            gate.reasons.append("github_unavailable")
+            return
+        if base != default_branch:
+            gate.reasons.append("wrong_base_branch")
 
     async def _evaluate(self, repo_name: str, pr_number: int, recorded: dict | None) -> Gate:
         gate = Gate()
@@ -117,7 +130,9 @@ class MergeGateService:
             gate.reasons.append("ci_missing")
         elif runs[0]["conclusion"] != "success":
             gate.reasons.append("ci_failed")
-        elif await self.checks.workflow_blob_sha(repo_name, head_sha) != TEMPLATE_BLOB_SHA:
+        elif (
+            await self.checks.workflow_blob_sha(repo_name, head_sha) not in KNOWN_TEMPLATE_BLOB_SHAS
+        ):
             gate.reasons.append("ci_workflow_modified")
         else:
             gate.ci_run_id = runs[0]["id"]
