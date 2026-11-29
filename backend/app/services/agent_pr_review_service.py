@@ -11,6 +11,8 @@ from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
 
 
 class AgentPrReviewService:
+    """Agent reviews of recorded PRs: refusal checks, then one row per reviewed sha."""
+
     def __init__(self, db: AsyncSession) -> None:
         self.repo = AgentPrReviewRepository(db)
 
@@ -30,6 +32,7 @@ class AgentPrReviewService:
     async def review(
         self, project_id: UUID, pr_number: int, reviewer: dict, body: PrReviewRequest
     ) -> PrReviewResponse:
+        """Store the verdict; the checks run under the PR row lock taken by `lock_pr`."""
         pr = await self.repo.lock_pr(project_id, pr_number)
         if pr is None:
             raise HTTPException(status_code=404, detail="Pull request not recorded by the platform")
@@ -49,6 +52,7 @@ class AgentPrReviewService:
         return PrReviewResponse(**await self.repo.get(review_id))
 
     async def list_reviews(self, project_id: UUID, pr_number: int) -> list[PrReviewResponse]:
+        """Public view of a recorded PR's reviews, oldest first; 404 when not recorded."""
         rows = await self.repo.list_for_pr(project_id, pr_number)
         if rows is None:
             raise HTTPException(status_code=404, detail="Pull request not recorded by the platform")
@@ -56,4 +60,5 @@ class AgentPrReviewService:
 
 
 def get_agent_pr_review_service(db: AsyncSession = Depends(get_db)) -> AgentPrReviewService:
+    """FastAPI dependency: the service on the request's session."""
     return AgentPrReviewService(db)

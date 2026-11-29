@@ -12,6 +12,8 @@ _COLUMNS = (
 
 
 class AgentPrReviewRepository:
+    """Reads and writes agent_pr_reviews rows and the PR row they hang on."""
+
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
@@ -61,6 +63,7 @@ class AgentPrReviewRepository:
         return row.scalar_one()
 
     async def get(self, review_id: UUID) -> dict:
+        """One review in its public shape (no wallet, no owner)."""
         row = await self.db.execute(
             text(
                 f"SELECT {_COLUMNS} FROM agent_pr_reviews v "

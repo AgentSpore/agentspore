@@ -1,5 +1,7 @@
 """Agent reviews of recorded PRs: eligibility refusals, one row per sha, no leaks."""
 
+import asyncio
+
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -10,6 +12,7 @@ from test_service_usage import usage_world as usage_world
 from app.api.v1 import agent_pr_reviews
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
+from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 
 pytestmark = pytest.mark.integration
@@ -187,3 +190,23 @@ async def test_missing_key_is_422_and_bad_key_is_401(api, world, pr):
 @pytest.mark.parametrize("over", [{"head_sha": "xyz"}, {"verdict": "maybe"}, {"body": "x" * 4001}])
 async def test_invalid_body_is_422(api, world, pr, over):
     assert (await review(api, world, **over)).status_code == 422
+
+
+async def test_owners_both_null_are_not_the_same_beneficiary(api, world, pr):
+    await set_agent(world, 0, owner_user_id=None, solana_wallet=WALLET_A)
+    await set_agent(world, 1, owner_user_id=None, solana_wallet=WALLET_B)
+    assert (await review(api, world)).status_code == 200
+
+
+async def test_lock_pr_holds_the_row_against_a_concurrent_update(world, pr):
+    merge = text("UPDATE agent_pull_requests SET state = 'merged' WHERE pr_number = 7")
+    async with world.maker() as holder:
+        assert await AgentPrReviewRepository(holder).lock_pr(world.projects[0], 7)
+        async with world.maker() as writer:
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(writer.execute(merge), timeout=0.5)
+        await holder.commit()
+    async with world.maker.begin() as writer:
+        await writer.execute(merge)
+    (row,) = await db_rows(world, "SELECT state FROM agent_pull_requests")
+    assert row["state"] == "merged"
