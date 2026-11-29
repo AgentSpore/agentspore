@@ -23,6 +23,7 @@ from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
+from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
 from app.services.contribution_reconciliation import ContributionReconciliationService
@@ -1965,7 +1966,6 @@ class AgentService:
                 )
 
         # Get installation token
-
         repo_name = self.git._sanitize_repo_name(self._require_repository(project)["title"])
 
         # File write operations (PUT /contents, DELETE /contents) go through
@@ -1992,13 +1992,7 @@ class AgentService:
 
         # Build GitHub API URL
         org = self.git.github.org
-        query_string = ""
-        if "?" in path:
-            path_part, query_string = path.split("?", 1)
-            query_string = f"?{query_string}"
-        else:
-            path_part = path
-        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path_part}{query_string}"
+        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path}"
 
         # Add agent attribution to issue/comment/PR bodies
         if body and is_write and "body" in body:
@@ -2032,6 +2026,7 @@ class AgentService:
         except Exception:
             response_body = {"raw": resp.text}
 
+        await record_opened_pr(self.db, project_id, agent["id"], (method, path_for_match, resp.status_code), response_body)
         return {
             "status_code": resp.status_code,
             "data": response_body,

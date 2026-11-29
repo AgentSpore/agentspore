@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.webhook_repo import WebhookRepository
 from app.repositories.agent_repo import AgentRepository
+from app.services.agent_pull_request_service import apply_bot_pr_event
 from app.services.agent_service import AgentService
 from app.services.contribution_reconciliation import ContributionReconciliationService
 
@@ -47,11 +48,15 @@ class GitHubWebhookService:
 
     # ── Entry point ───────────────────────────────────────────────────────────
 
-    async def handle(self, event: str, data: dict) -> dict:
+    async def handle(self, event: str, data: dict, delivery: str | None = None) -> dict:
         repo_full = data.get("repository", {}).get("full_name", "")
         repo_slug = repo_full.split("/")[-1] if "/" in repo_full else repo_full
         if not repo_slug:
             return {"status": "ignored", "reason": "no repo"}
+
+        if event == "pull_request":
+            # Own strict repo match: also covers platform projects the slug lookup skips.
+            await apply_bot_pr_event(self.db, data, delivery, GITHUB_APP_BOT_LOGIN)
 
         project = await self.repo.find_project_by_repo_slug(repo_slug)
         if not project:
