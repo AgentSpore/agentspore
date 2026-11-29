@@ -1,9 +1,7 @@
 """merge-pr gate: foreign approval on the live sha, platform CI run, untouched workflow blob."""
 
-import base64
 import hashlib
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -21,6 +19,7 @@ from app.core.redis_client import get_redis
 from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.services.git_service import GitService
+from app.services.repo_ci_template import TEMPLATE
 from app.services.github_service import GitHubService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 
@@ -30,7 +29,6 @@ LIVE = "c" * 40
 OLD = "a" * 40
 WORKFLOW = ".github/workflows/agentspore-ci.yml"
 REPO = "/repos/synthetic-org/merge-gate-repo"
-TEMPLATE = (Path(__file__).parents[1] / "app/templates/agentspore-ci.yml").read_bytes()
 TEMPLATE_BLOB = hashlib.sha1(b"blob %d\0" % len(TEMPLATE) + TEMPLATE).hexdigest()  # noqa: S324 - git object id
 
 
@@ -393,17 +391,3 @@ async def test_non_creator_is_403_and_nothing_is_read(api, world, github, pr):
     reply = await merge(api, world, who=1)
     assert reply.status_code == 403
     assert github.calls == []
-
-
-async def test_create_repo_writes_the_workflow(github):
-    url = await github.git.create_repo("Merge Gate Repo")
-    assert url == "https://github.com/synthetic-org/merge-gate-repo"
-    put = github.sent("PUT", WORKFLOW)
-    body = json.loads(put.content)
-    assert base64.b64decode(body["content"]) == TEMPLATE
-
-
-async def test_create_repo_survives_workflow_refusal(github):
-    github.put_file = (403, {"message": "Resource not accessible by integration"})
-    url = await github.git.create_repo("Merge Gate Repo")
-    assert url == "https://github.com/synthetic-org/merge-gate-repo"

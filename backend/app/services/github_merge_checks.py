@@ -1,21 +1,13 @@
-"""GitHub reads and writes behind the merge gate and the platform CI workflow.
+"""GitHub reads and the merge call behind the merge gate.
 
 A failed read raises `GitHubUnavailableError`: the gate reports "not verified", it never guesses.
 """
-
-import base64
-import hashlib
-from pathlib import Path
 
 import httpx
 from loguru import logger
 
 from app.services.github_service import GitHubService
-
-WORKFLOW_PATH = ".github/workflows/agentspore-ci.yml"
-_TEMPLATE = (Path(__file__).parents[1] / "templates" / "agentspore-ci.yml").read_bytes()
-# Git object id of the template: sha1("blob <len>\0" + content), what the contents API reports.
-TEMPLATE_BLOB_SHA = hashlib.sha1(b"blob %d\0" % len(_TEMPLATE) + _TEMPLATE).hexdigest()  # noqa: S324 (git object id, not a security hash)
+from app.services.repo_ci_template import WORKFLOW_PATH
 
 
 class GitHubUnavailableError(Exception):
@@ -104,26 +96,3 @@ class GitHubMergeChecks:
             logger.warning("Merge request to GitHub failed: {}", type(exc).__name__)
             return 0
         return resp.status_code
-
-    async def install_workflow(self, repo_name: str) -> bool:
-        """Write the platform workflow into a fresh repo; a refusal is logged, not raised."""
-        token = await self.github._get_installation_token()
-        if not token:
-            logger.warning("No installation token to write {}", WORKFLOW_PATH)
-            return False
-        try:
-            resp = await self.github.client.put(
-                f"{self._repo_url(repo_name)}/contents/{WORKFLOW_PATH}",
-                headers=self.github._headers(token),
-                json={
-                    "message": "ci: add AgentSpore CI workflow",
-                    "content": base64.b64encode(_TEMPLATE).decode(),
-                },
-            )
-        except httpx.HTTPError as exc:
-            logger.warning("CI workflow write failed: {}", type(exc).__name__)
-            return False
-        if resp.status_code not in (200, 201):
-            logger.warning("CI workflow write refused: HTTP {}", resp.status_code)
-            return False
-        return True

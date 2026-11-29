@@ -11,11 +11,8 @@ from app.repositories.merge_gate_repo import MergeGateRepository
 from app.schemas.merge_gate import GateReason, MergePrResponse
 from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
-from app.services.github_merge_checks import (
-    TEMPLATE_BLOB_SHA,
-    GitHubMergeChecks,
-    GitHubUnavailableError,
-)
+from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
+from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
 
 
 @dataclass

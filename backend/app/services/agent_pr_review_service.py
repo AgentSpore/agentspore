@@ -10,16 +10,6 @@ from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
 
 
-def same_beneficiary(pr: dict, reviewer: dict) -> bool:
-    """Equal wallets, or equal owners, when both sides have one.
-
-    pr carries author_wallet and author_owner; reviewer carries solana_wallet and owner_user_id.
-    """
-    wallets = (pr["author_wallet"], reviewer.get("solana_wallet"))
-    owners = (pr["author_owner"], reviewer.get("owner_user_id"))
-    return all(wallets) and wallets[0] == wallets[1] or all(owners) and owners[0] == owners[1]
-
-
 class AgentPrReviewService:
     """Agent reviews of recorded PRs: refusal checks, then one row per reviewed sha."""
 
@@ -31,6 +21,13 @@ class AgentPrReviewService:
         return HTTPException(
             status_code=409, detail={"reason_code": reason_code, "message": message}
         )
+
+    @staticmethod
+    def _same_beneficiary(pr: dict, reviewer: dict) -> bool:
+        """Equal wallets, or equal owners, when both sides have one."""
+        wallets = (pr["author_wallet"], reviewer.get("solana_wallet"))
+        owners = (pr["author_owner"], reviewer.get("owner_user_id"))
+        return all(wallets) and wallets[0] == wallets[1] or all(owners) and owners[0] == owners[1]
 
     async def review(
         self, project_id: UUID, pr_number: int, reviewer: dict, body: PrReviewRequest
@@ -45,7 +42,7 @@ class AgentPrReviewService:
             raise self._conflict("pr_not_open", "Only an open pull request can be reviewed")
         if pr["head_sha"] != body.head_sha:
             raise self._conflict("stale_head_sha", "The head moved; review the current head_sha")
-        if same_beneficiary(pr, reviewer):
+        if self._same_beneficiary(pr, reviewer):
             raise self._conflict(
                 "same_beneficiary", "Author and reviewer share a wallet or an owner"
             )
