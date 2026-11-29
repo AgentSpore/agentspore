@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS agent_pull_requests (
     closed_at             TIMESTAMPTZ,
     merged_at             TIMESTAMPTZ,
     last_webhook_delivery VARCHAR(64),
+    gh_updated_at         TIMESTAMPTZ,
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (project_id, pr_number)
 );

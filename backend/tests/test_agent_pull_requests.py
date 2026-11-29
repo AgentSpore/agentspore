@@ -22,6 +22,7 @@ pytestmark = pytest.mark.integration
 
 SECRET = "synthetic-github-secret"
 SLUG = "prsvc"
+ORG = "AgentSpore"
 HEAD = "a" * 40
 MERGE = "b" * 40
 
@@ -48,7 +49,7 @@ async def world(usage_world, monkeypatch):  # noqa: F811 - fixture imported from
     async with usage_world.maker.begin() as db:
         await db.execute(
             text("UPDATE projects SET title=:t, repo_url=:u, vcs_provider='github' WHERE id=:id"),
-            {"t": SLUG, "u": f"https://github.com/org/{SLUG}", "id": usage_world.projects[0]},
+            {"t": SLUG, "u": f"https://github.com/{ORG}/{SLUG}", "id": usage_world.projects[0]},
         )
     monkeypatch.setattr(agent_service, "httpx", SimpleNamespace(AsyncClient=FakeGitHub))
     monkeypatch.setattr(FakeGitHub, "status", 201)
@@ -102,13 +103,13 @@ async def api(world, monkeypatch):
         yield client
 
 
-async def deliver(api, action, number=7, login="agentspore[bot]", delivery="d-1", **pr):
+async def deliver(api, action, number=7, login="agentspore[bot]", delivery="d-1", owner=ORG, **pr):
     pull = {"number": number, "head": {"sha": HEAD}, **pr}
     body = json.dumps(
         {
             "action": action,
             "pull_request": pull,
-            "repository": {"full_name": f"org/{SLUG}"},
+            "repository": {"full_name": f"{owner}/{SLUG}", "owner": {"login": owner.upper()}},
             "sender": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
         }
     ).encode()
@@ -154,6 +155,9 @@ async def test_recording_failure_keeps_proxy_response(world, monkeypatch):
     reply = await proxy(world)
     assert reply == {"status_code": 201, "data": FakeGitHub.payload}
     assert await rows(world) == []
+    async with world.maker() as db:
+        audit = await db.execute(text("SELECT count(*) FROM agent_github_actions"))
+    assert audit.scalar_one() == 1  # the savepoint keeps the request's own audit row
 
 
 async def test_repeat_creation_keeps_first_row(world):
@@ -240,3 +244,55 @@ async def test_non_bot_pr_keeps_governance(world, api):
     reply = await deliver(api, "opened", number=5, login="outsider", html_url="u", title="x")
     assert reply.json()["governance"] == "queued"
     assert await rows(world) == []
+
+
+async def test_other_github_bot_cannot_merge_row(world, api):
+    await seed(world)
+    await deliver(api, "closed", login="github-actions[bot]", merged=True, merge_commit_sha=MERGE)
+    (row,) = await rows(world)
+    assert row["state"] == "open" and row["merge_commit_sha"] is None
+
+
+async def test_platform_bot_login_in_other_org_cannot_merge_row(world, api):
+    await seed(world)
+    await deliver(api, "closed", owner="attacker-org", merged=True, merge_commit_sha=MERGE)
+    (row,) = await rows(world)
+    assert row["state"] == "open" and row["last_webhook_delivery"] is None
+
+
+async def test_edited_updates_refs(world, api):
+    await seed(world)
+    await deliver(api, "edited", head={"sha": HEAD, "ref": "feat2"}, base={"ref": "other"})
+    (row,) = await rows(world)
+    assert (row["head_ref"], row["base_ref"]) == ("feat2", "other")
+
+
+async def test_late_older_closed_keeps_newer_reopened(world, api):
+    await seed(world)
+    await deliver(api, "reopened", updated_at="2026-11-29T12:00:00Z")
+    await deliver(api, "closed", delivery="late", merged=False, updated_at="2026-11-29T11:00:00Z")
+    (row,) = await rows(world)
+    assert row["state"] == "open" and row["last_webhook_delivery"] == "d-1"
+
+
+async def test_internal_creator_project_is_reachable(world, api):
+    await seed(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET agent_type = 'internal' WHERE id = :i"), {"i": world.agents[0]}
+        )
+    await deliver(api, "closed", merged=True, merge_commit_sha=MERGE)
+    (row,) = await rows(world)
+    assert row["state"] == "merged"
+
+
+async def test_repo_url_is_matched_exactly_not_by_slug_suffix(world, api):
+    await seed(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET repo_url = :u WHERE id = :i"),
+            {"u": f"https://github.com/{ORG}/x-{SLUG}", "i": world.projects[0]},
+        )
+    await deliver(api, "closed", merged=True, merge_commit_sha=MERGE)
+    (row,) = await rows(world)
+    assert row["state"] == "open"

@@ -7,6 +7,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+from app.services.github_service import GITHUB_ORG
 
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}
 
@@ -36,6 +37,9 @@ def _event_fields(action: str, pr: dict, now: datetime) -> dict | None:
     """Columns to change for a webhook action; None when the action is not tracked."""
     fields = {
         "head_sha": (pr.get("head") or {}).get("sha"),
+        "head_ref": (pr.get("head") or {}).get("ref"),
+        "base_ref": (pr.get("base") or {}).get("ref"),
+        "gh_updated_at": _parse_time(pr.get("updated_at")),
         "additions": pr.get("additions"),
         "deletions": pr.get("deletions"),
         "changed_files": pr.get("changed_files"),
@@ -62,14 +66,26 @@ def _parse_time(value: str | None) -> datetime | None:
 
 
 async def apply_bot_pr_event(
-    db: AsyncSession, project_id: UUID, data: dict, delivery: str | None
+    db: AsyncSession, data: dict, delivery: str | None, bot_login: str
 ) -> bool:
-    """Update the recorded PR from a signed bot webhook; unknown PRs are not recorded."""
+    """Update the recorded PR from a signed event of the platform bot in the platform org.
+
+    Any other sender (including other GitHub bots) or another owner is ignored, and an
+    unknown PR is never created.
+    """
+    if (data.get("sender") or {}).get("login") != bot_login:
+        return False
+    repo = data.get("repository") or {}
+    full_name = repo.get("full_name") or ""
+    owner = ((repo.get("owner") or {}).get("login") or "").lower()
+    if owner != GITHUB_ORG.lower() or full_name.split("/")[0].lower() != owner:
+        return False
     action, pr = data.get("action", ""), data.get("pull_request") or {}
     fields = _event_fields(action, pr, datetime.now(timezone.utc))
     number = pr.get("number")
     if fields is None or not number:
         return False
+    repo_url = f"https://github.com/{full_name}".lower()
     return await AgentPullRequestRepository(db).apply_event(
-        project_id, number, fields, delivery and delivery[:64]
+        repo_url, number, fields, delivery and delivery[:64]
     )

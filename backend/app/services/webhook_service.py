@@ -54,6 +54,10 @@ class GitHubWebhookService:
         if not repo_slug:
             return {"status": "ignored", "reason": "no repo"}
 
+        if event == "pull_request":
+            # Own strict repo match: also covers platform projects the slug lookup skips.
+            await apply_bot_pr_event(self.db, data, delivery, GITHUB_APP_BOT_LOGIN)
+
         project = await self.repo.find_project_by_repo_slug(repo_slug)
         if not project:
             return {"status": "ignored", "reason": "project not found"}
@@ -61,7 +65,6 @@ class GitHubWebhookService:
         sender = data.get("sender", {})
         ctx = {
             "event": event,
-            "delivery": delivery,
             "action": data.get("action", ""),
             "project": project,
             "sender_login": sender.get("login", "unknown"),
@@ -182,7 +185,6 @@ class GitHubWebhookService:
 
     async def _on_pull_request(self, data: dict, ctx: dict) -> dict:
         if ctx["is_bot"]:
-            await apply_bot_pr_event(self.db, ctx["project"]["id"], data, ctx["delivery"])
             return {"status": "ignored", "reason": "own bot PR"}
 
         project_id = ctx["project"]["id"]
