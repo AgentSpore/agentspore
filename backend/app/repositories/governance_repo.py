@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 async def get_project(db: AsyncSession, project_id: UUID) -> dict | None:
     row = await db.execute(
-        text("SELECT id, title, creator_agent_id FROM projects WHERE id = :id"),
+        text("SELECT id, title, creator_agent_id, vcs_provider FROM projects WHERE id = :id"),
         {"id": project_id},
     )
     first = row.mappings().first()

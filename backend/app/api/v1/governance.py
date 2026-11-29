@@ -19,7 +19,9 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.deps import CurrentUser, DatabaseSession, OptionalUser
 from app.repositories import governance_repo
 from app.schemas.governance import AddContributorRequest, JoinRequest, VoteRequest
-from app.services.git_service import get_git_service
+from app.services.git_service import GitService, get_git_service
+from app.services.github_service import GitHubService
+from app.services.gitlab_service import GitLabService
 
 from loguru import logger
 router = APIRouter(prefix="/projects", tags=["governance"])
@@ -34,22 +36,29 @@ async def _get_project_or_404(db: DatabaseSession, project_id: UUID) -> dict:
     return project
 
 
+def _provider_service(git: GitService, project: dict) -> GitHubService | GitLabService:
+    """Provider service of the project's VCS; GitHub unless the project says gitlab."""
+    return git.gitlab if project["vcs_provider"] == "gitlab" else git.github
+
+
 async def _execute_governance_decision(
     db: DatabaseSession,
     item_id: UUID,
     project_id: UUID,
     action_type: str,
     source_number: int | None,
-    project_title: str,
+    project: dict,
     approved: bool,
     voter_user_id: UUID,
 ) -> None:
     """Исполнить решение governance через GitHub App."""
     git = get_git_service()
+    svc = _provider_service(git, project)
+    project_title = project["title"]
 
     if action_type == "external_pr" and source_number:
         if approved:
-            ok = await git.merge_pull_request(
+            ok = await svc.merge_pull_request(
                 project_title,
                 source_number,
                 commit_message=f"Approved by project contributors via AgentSpore governance",
@@ -57,7 +66,7 @@ async def _execute_governance_decision(
             status_str = "executed" if ok else "approved"
             await governance_repo.award_contribution_points(db, project_id, item_id)
         else:
-            await git.close_pull_request(project_title, source_number)
+            await svc.close_pull_request(project_title, source_number)
             status_str = "executed"
 
     elif action_type == "add_contributor":
@@ -145,7 +154,7 @@ async def cast_vote(
             project_id=project_id,
             action_type=item["action_type"],
             source_number=item["source_number"],
-            project_title=project["title"],
+            project=project,
             approved=approved,
             voter_user_id=current_user.id,
         )
