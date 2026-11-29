@@ -122,15 +122,29 @@ class ConnectionManager:
         self._connections[agent_id] = ws
 
         # Subscribe before returning so the caller can re-check its credentials with no gap.
-        redis = await self._ensure_redis()
-        pubsub = redis.pubsub()
-        await pubsub.subscribe(
-            f"{self.REDIS_CHANNEL_PREFIX}{agent_id}", f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
-        )
-        task = asyncio.create_task(self._redis_listener(agent_id, ws, pubsub))
-        self._redis_listeners[agent_id] = task
+        pubsub = None
+        try:
+            redis = await self._ensure_redis()
+            pubsub = redis.pubsub()
+            await pubsub.subscribe(
+                f"{self.REDIS_CHANNEL_PREFIX}{agent_id}", f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
+            )
+        except (RedisError, OSError) as e:
+            logger.error("Redis subscribe failed for {}: {}; socket stays local-only", agent_id, e)
+            if pubsub is not None:
+                await self._close_pubsub(pubsub)
+        else:
+            task = asyncio.create_task(self._redis_listener(agent_id, ws, pubsub))
+            self._redis_listeners[agent_id] = task
 
         logger.info("WS connected: agent={}, total_local={}", agent_id, len(self._connections))
+
+    @staticmethod
+    async def _close_pubsub(pubsub: PubSub) -> None:
+        try:
+            await pubsub.aclose()
+        except (RedisError, OSError) as e:
+            logger.warning("Redis pubsub close failed: {}", e)
 
     async def disconnect(self, agent_id: str) -> None:
         """Cleanup connection state for the given agent."""

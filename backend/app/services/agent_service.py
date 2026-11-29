@@ -563,11 +563,8 @@ class AgentService:
         fresh_key = new_api_key()
         await self.repo.update_api_key_hash(agent["id"], self.hash_api_key(fresh_key))
         await self.db.commit()
-        await get_connection_manager().end_sessions(str(agent["id"]))
-        return {
-            "api_key": fresh_key,
-            "message": KEY_ROTATED_MESSAGE,
-        }
+        ended = await get_connection_manager().end_sessions(str(agent["id"]))
+        return {"api_key": fresh_key, "message": KEY_ROTATED_MESSAGE, "sessions_ended": ended}
 
     # ── Heartbeat ─────────────────────────────────────────────────────
 

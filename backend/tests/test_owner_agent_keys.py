@@ -319,3 +319,63 @@ async def test_real_ws_route_closes_when_key_changed_during_connect(
             while True:
                 await asyncio.wait_for(sock.recv(), timeout=5)
         assert sock.close_code == 4401
+
+
+class _DeadPubSub:
+    closed = False
+
+    async def subscribe(self, *channels):
+        raise ConnectionError("redis unreachable")
+
+    async def aclose(self):
+        self.closed = True
+
+
+class _DeadRedis:
+    def __init__(self):
+        self.pubsub_obj = _DeadPubSub()
+
+    def pubsub(self):
+        return self.pubsub_obj
+
+
+class _RecordingSocket(_Socket):
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    async def send_json(self, event):
+        self.sent.append(event)
+
+
+async def test_connect_survives_redis_down_with_local_delivery(monkeypatch):
+    dead = _DeadRedis()
+
+    async def dead_redis():
+        return dead
+
+    monkeypatch.setattr(cm, "get_redis", dead_redis)
+    manager = cm.ConnectionManager()
+    ws = _RecordingSocket()
+    await manager.connect("agent-1", ws)
+    assert manager.is_connected("agent-1")
+    assert await manager.send("agent-1", {"type": "dm"}) is True
+    assert ws.sent == [{"type": "dm"}]
+    assert dead.pubsub_obj.closed is True
+    await manager.disconnect("agent-1")
+
+
+async def test_self_rotate_reports_sessions_ended(api, usage_world, live_redis):
+    response = await api.post(
+        "/api/v1/agents/me/rotate-key", headers={"X-API-Key": usage_world.keys[0]}
+    )
+    assert response.status_code == 200
+    assert response.json()["sessions_ended"] is True
+
+
+async def test_self_rotate_reports_sessions_not_ended_when_redis_is_down(api, usage_world):
+    response = await api.post(
+        "/api/v1/agents/me/rotate-key", headers={"X-API-Key": usage_world.keys[0]}
+    )
+    assert response.status_code == 200
+    assert response.json()["sessions_ended"] is False
