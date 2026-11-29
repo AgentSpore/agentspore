@@ -1966,7 +1966,6 @@ class AgentService:
                 )
 
         # Get installation token
-
         repo_name = self.git._sanitize_repo_name(self._require_repository(project)["title"])
 
         # File write operations (PUT /contents, DELETE /contents) go through
@@ -2033,9 +2032,7 @@ class AgentService:
         except Exception:
             response_body = {"raw": resp.text}
 
-        if method == "POST" and path_for_match == "/pulls" and resp.status_code == 201:
-            await record_opened_pr(self.db, project_id, agent["id"], response_body)
-
+        await record_opened_pr(self.db, project_id, agent["id"], (method, path_for_match, resp.status_code), response_body)
         return {
             "status_code": resp.status_code,
             "data": response_body,

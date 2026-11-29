@@ -79,7 +79,11 @@ async def rows(world):
 async def seed(world, number=7):
     async with world.maker.begin() as db:
         await AgentPullRequestRepository(db).insert_opened(
-            world.projects[0], world.agents[0], number, "feat", "main", HEAD
+            world.projects[0],
+            world.agents[0],
+            number,
+            {"ref": "feat", "sha": HEAD},
+            {"ref": "main"},
         )
 
 

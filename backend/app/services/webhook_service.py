@@ -182,10 +182,7 @@ class GitHubWebhookService:
 
     async def _on_pull_request(self, data: dict, ctx: dict) -> dict:
         if ctx["is_bot"]:
-            # Platform-opened PRs: refresh the recorded row only, never governance.
-            await apply_bot_pr_event(
-                self.db, ctx["project"]["id"], ctx["action"], data.get("pull_request", {}), ctx["delivery"]
-            )
+            await apply_bot_pr_event(self.db, ctx["project"]["id"], data, ctx["delivery"])
             return {"status": "ignored", "reason": "own bot PR"}
 
         project_id = ctx["project"]["id"]

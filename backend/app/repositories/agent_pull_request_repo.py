@@ -15,9 +15,8 @@ class AgentPullRequestRepository:
         project_id: UUID,
         agent_id: UUID,
         pr_number: int,
-        head_ref: str | None,
-        base_ref: str | None,
-        head_sha: str | None = None,
+        head: dict,
+        base: dict,
     ) -> None:
         await self.db.execute(
             text(

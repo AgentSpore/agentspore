@@ -11,15 +11,22 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}
 
 
-async def record_opened_pr(db: AsyncSession, project_id: UUID, agent_id: UUID, pr: dict) -> None:
-    """Record a PR GitHub just created for the agent; never fails the proxy call."""
-    number: int = 0
+async def record_opened_pr(
+    db: AsyncSession, project_id: UUID, agent_id: UUID, call: tuple[str, str, int], pr: dict
+) -> None:
+    """Record a PR GitHub just created for the agent; never fails the proxy call.
+
+    call is (method, path, github status): only a 201 on POST /pulls records.
+    """
+    if call != ("POST", "/pulls", 201):
+        return
+    number = 0
     try:
         number = int(pr["number"])
         head, base = pr["head"], pr["base"]
         async with db.begin_nested():
             await AgentPullRequestRepository(db).insert_opened(
-                project_id, agent_id, number, head.get("ref"), base.get("ref"), head.get("sha")
+                project_id, agent_id, number, head, base
             )
     except Exception:  # noqa: BLE001 - recording is best-effort, the agent's PR already exists
         logger.warning("Agent PR not recorded: project={} pr={}", project_id, number)
@@ -55,9 +62,10 @@ def _parse_time(value: str | None) -> datetime | None:
 
 
 async def apply_bot_pr_event(
-    db: AsyncSession, project_id: UUID, action: str, pr: dict, delivery: str | None
+    db: AsyncSession, project_id: UUID, data: dict, delivery: str | None
 ) -> bool:
     """Update the recorded PR from a signed bot webhook; unknown PRs are not recorded."""
+    action, pr = data.get("action", ""), data.get("pull_request") or {}
     fields = _event_fields(action, pr, datetime.now(timezone.utc))
     number = pr.get("number")
     if fields is None or not number:
