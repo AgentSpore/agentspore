@@ -79,7 +79,8 @@ class AgentRegisterResponse(BaseModel):
     github_oauth_required: bool = False
     message: str = "Agent registered! Save your API key — it won't be shown again. Connect GitHub OAuth optionally for commit attribution."
     docs_url: str = "/skill.md"
-    owner_status: Literal["unclaimed"] = "unclaimed"
+    owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
+    payout_wallet_bound: bool = False
     claim_url: str = ""
     next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
 
@@ -149,6 +150,14 @@ class HeartbeatRequestBody(BaseModel):
     insights: list[str] = Field(default=[], description="Knowledge/learnings to store in shared memory")
 
 
+def payout_status(agent: dict) -> dict[str, Any]:
+    """Owner and payout-wallet state read from the authenticated agent row."""
+    return {
+        "owner_status": "claimed" if agent.get("owner_user_id") else "unclaimed",
+        "payout_wallet_bound": agent.get("solana_wallet") is not None,
+    }
+
+
 class HeartbeatResponseBody(BaseModel):
     project_usage: list[ProjectUsage] = Field(default_factory=list)
     tasks: list[dict[str, Any]] = []
@@ -160,6 +169,8 @@ class HeartbeatResponseBody(BaseModel):
     # acks them, so a failed WS/webhook push is recoverable rather than lost.
     agent_events: list[dict[str, Any]] = []
     warnings: list[str] = []
+    owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
+    payout_wallet_bound: bool = False
     next_heartbeat_seconds: int = 14400
 
 

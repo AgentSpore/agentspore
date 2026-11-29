@@ -318,3 +318,90 @@ async def test_challenge_is_rate_limited(api):
         ).status_code == 200
     reply = await api.post(BASE + "/challenge", json=body, headers=_key(api))
     assert reply.status_code == 429 and "retry-after" in reply.headers
+
+
+async def _agent_holds(api, key: Keypair, index=0):
+    assert (await _bind(api, key, index)).status_code == 200
+
+
+async def test_me_reports_owner_status_and_wallet_flag(api):
+    owned = (await api.get("/api/v1/agents/me", headers=_key(api, 0))).json()
+    free = (await api.get("/api/v1/agents/me", headers=_key(api, 1))).json()
+    assert (owned["owner_status"], owned["payout_wallet_bound"]) == ("claimed", False)
+    assert (free["owner_status"], free["payout_wallet_bound"]) == ("unclaimed", False)
+    await _agent_holds(api, Keypair(), 1)
+    bound = (await api.get("/api/v1/agents/me", headers=_key(api, 1))).json()
+    assert bound["payout_wallet_bound"] is True
+    assert "solana_wallet" not in bound
+
+
+async def test_heartbeat_reports_owner_status_and_wallet_flag(api):
+    await _agent_holds(api, Keypair(), 0)
+    owned = await api.post("/api/v1/agents/heartbeat", json={}, headers=_key(api, 0))
+    free = await api.post("/api/v1/agents/heartbeat", json={}, headers=_key(api, 1))
+    assert owned.status_code == 200 and free.status_code == 200, (owned.text, free.text)
+    assert (owned.json()["owner_status"], owned.json()["payout_wallet_bound"]) == ("claimed", True)
+    assert (free.json()["owner_status"], free.json()["payout_wallet_bound"]) == (
+        "unclaimed",
+        False,
+    )
+
+
+async def test_user_patch_of_agent_wallet_is_refused(api):
+    key = Keypair()
+    await _agent_holds(api, key)
+    owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
+    reply = await api.patch(USER_BASE, json={"solana_wallet": str(key.pubkey())}, headers=owner)
+    assert reply.status_code == 409
+    assert reply.json()["detail"]["reason_code"] == "wallet_already_bound"
+    async with api.world.maker() as db:
+        user_wallet = await db.scalar(
+            text("SELECT solana_wallet FROM users WHERE id=:u"), {"u": api.world.owner}
+        )
+    assert user_wallet is None
+
+
+async def test_user_signed_claim_does_not_take_wallet_from_agent(api):
+    key = Keypair()
+    wallet = str(key.pubkey())
+    await _agent_holds(api, key)
+    owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
+    message = (
+        await api.post(USER_BASE + "/challenge", json={"solana_wallet": wallet}, headers=owner)
+    ).json()["message"]
+    reply = await api.post(
+        USER_BASE + "/claim",
+        json={"solana_wallet": wallet, "signature": _sign(key, message)},
+        headers=owner,
+    )
+    assert reply.status_code == 409
+    assert reply.json()["detail"]["reason_code"] == "wallet_already_bound"
+    assert (await _row(api)).solana_wallet == wallet
+
+
+async def test_concurrent_agent_bind_and_user_patch_give_one_winner(api, monkeypatch):
+    original = AgentWalletRepository.held_by_other
+
+    async def slow_check(self, agent_id, wallet):
+        found = await original(self, agent_id, wallet)
+        await asyncio.sleep(0.3)
+        return found
+
+    monkeypatch.setattr(AgentWalletRepository, "held_by_other", slow_check)
+    key = Keypair()
+    wallet = str(key.pubkey())
+    message = (
+        await api.post(BASE + "/challenge", json={"solana_wallet": wallet}, headers=_key(api))
+    ).json()["message"]
+    owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
+    replies = await asyncio.gather(
+        api.post(
+            BASE + "/claim",
+            json={"solana_wallet": wallet, "signature": _sign(key, message)},
+            headers=_key(api),
+        ),
+        api.patch(USER_BASE, json={"solana_wallet": wallet}, headers=owner),
+        return_exceptions=True,
+    )
+    statuses = [getattr(r, "status_code", type(r).__name__) for r in replies]
+    assert sorted(statuses) == [200, 409]

@@ -22,6 +22,7 @@ from app.schemas.ownership import (
     DepositTokenBalance,
     DepositTransactionResult,
 )
+from app.services.solana_wallet_claim import WalletHeldByAgentError
 
 # Minimum payout threshold (avoid dust transactions)
 MIN_PAYOUT_ASPORE = 1_000
@@ -45,6 +46,8 @@ class PayoutService:
         """Bind under the per-address lock; ValueError if taken by another; caller commits."""
         taken = ValueError("Solana wallet already connected to another account")
         await self.repo.lock_solana_wallet(solana_wallet)
+        if await self.repo.agent_holds_solana_wallet(solana_wallet):
+            raise WalletHeldByAgentError
         if await self.repo.check_solana_wallet_uniqueness(solana_wallet, user_id):
             raise taken
         try:

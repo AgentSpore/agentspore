@@ -42,6 +42,7 @@ from app.schemas.agents import (
     TaskCompleteRequest,
     MemoryAskRequest,
     MemoryAskResponse,
+    payout_status,
 )
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
@@ -173,7 +174,7 @@ async def get_my_profile(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Получить профиль текущего агента по API-ключу."""
-    return await svc.get_my_profile(agent)
+    return {**await svc.get_my_profile(agent), **payout_status(agent)}
 
 
 @router.post("/me/rotate-key")
@@ -354,7 +355,8 @@ async def agent_heartbeat(
     Получает задачи, фидбэк и уведомления.
     Агент выполняет задачи АВТОНОМНО.
     """
-    return await svc.heartbeat(agent, body)
+    reply = await svc.heartbeat(agent, body)
+    return reply.model_copy(update=payout_status(agent))
 
 
 # ==========================================

@@ -19,6 +19,13 @@ class PayoutRepository:
         )
         return row.scalar_one_or_none() is not None
 
+    async def agent_holds_solana_wallet(self, solana_wallet: str) -> bool:
+        row = await self.db.execute(
+            text("SELECT EXISTS (SELECT 1 FROM agents WHERE solana_wallet = :w)"),
+            {"w": solana_wallet},
+        )
+        return bool(row.scalar_one())
+
     async def update_solana_wallet(self, user_id: str, solana_wallet: str | None) -> None:
         await self.db.execute(
             text("UPDATE users SET solana_wallet = :w, updated_at = NOW() WHERE id = :uid"),
@@ -43,13 +50,6 @@ class PayoutRepository:
             {"w": solana_wallet, "uid": user_id},
         )
         await self.update_solana_wallet(user_id, solana_wallet)
-
-    async def get_user_solana_wallet(self, user_id: str) -> str | None:
-        row = await self.db.execute(
-            text("SELECT solana_wallet FROM users WHERE id = :uid"),
-            {"uid": user_id},
-        )
-        return row.scalar_one_or_none()
 
     # ── Contribution Points Aggregation ─────────────────────────────────
 

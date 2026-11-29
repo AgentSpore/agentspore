@@ -50,6 +50,7 @@ async def api(ledger, a3_redis, monkeypatch):
     app.dependency_overrides[get_db] = database
     app.dependency_overrides[get_redis] = lambda: a3_redis
     async with ledger.maker.begin() as db:
+        await db.execute(text("CREATE TABLE IF NOT EXISTS agents (solana_wallet varchar)"))
         await db.execute(
             text("CREATE UNIQUE INDEX idx_users_solana_wallet ON users(solana_wallet)")
         )
