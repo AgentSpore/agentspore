@@ -8,6 +8,7 @@ live consumers filter by pattern on the SSE tail.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from uuid import UUID
@@ -68,17 +69,25 @@ async def _tail(pubsub: PubSub) -> AsyncIterator[str]:
         data = msg.get("data")
         if isinstance(data, bytes):
             data = data.decode("utf-8", errors="replace")
-        if msg["type"] == "message":  # agent channel: only the key-replaced signal matters
-            if KEY_REPLACED_EVENT in data:
+        if msg["type"] == "message":  # control channel
+            if _is_key_replaced(data):
                 return
             continue
         yield f"data: {data}\n\n"
+
+
+def _is_key_replaced(data: str) -> bool:
+    try:
+        return json.loads(data).get("type") == KEY_REPLACED_EVENT
+    except (ValueError, AttributeError):
+        return False
 
 
 @router.get("/stream")
 async def stream_events(
     agent: Annotated[dict, Depends(_stream_agent)],
     pattern: str = Query("*", description="Redis glob over event type"),
+    x_api_key: str = Header(..., alias="X-API-Key"),
 ) -> StreamingResponse:
     """SSE live tail. Clients: ``new EventSource('/api/v1/events/stream?pattern=tracker.issue.*')``.
     Durability lives in the DB — SSE is a live-tail convenience only."""
@@ -87,7 +96,9 @@ async def stream_events(
     async def gen():
         async with redis.pubsub() as pubsub:
             await pubsub.psubscribe(f"{REDIS_CHANNEL_PREFIX}:{pattern}")
-            await pubsub.subscribe(f"{ConnectionManager.REDIS_CHANNEL_PREFIX}{agent['id']}")
+            await pubsub.subscribe(f"{ConnectionManager.REDIS_CONTROL_PREFIX}{agent['id']}")
+            if not await authenticate_ws(x_api_key):  # key replaced before the subscription existed
+                return
             yield ": connected\n\n"
             async for frame in _tail(pubsub):
                 yield frame

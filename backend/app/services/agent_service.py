@@ -24,6 +24,7 @@ from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.connection_manager import get_connection_manager
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -560,9 +561,9 @@ class AgentService:
     async def rotate_api_key(self, agent: dict) -> dict:
         """Rotate agent's API key. Old key becomes invalid immediately."""
         fresh_key = new_api_key()
-        new_hash = self.hash_api_key(fresh_key)
-        await self.repo.update_api_key_hash(agent["id"], new_hash)
+        await self.repo.update_api_key_hash(agent["id"], self.hash_api_key(fresh_key))
         await self.db.commit()
+        await get_connection_manager().end_sessions(str(agent["id"]))
         return {
             "api_key": fresh_key,
             "message": KEY_ROTATED_MESSAGE,

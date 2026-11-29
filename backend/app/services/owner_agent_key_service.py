@@ -21,15 +21,15 @@ class OwnerAgentKeyService:
     async def rotate(self, agent_id: UUID, owner_user_id: UUID) -> dict:
         """Issue a new key, shown once; the old key stops working at once."""
         api_key = new_api_key()
-        await self._replace_hash(agent_id, owner_user_id, api_key)
-        return {"api_key": api_key, "message": KEY_ROTATED_MESSAGE}
+        ended = await self._replace_hash(agent_id, owner_user_id, api_key)
+        return {"api_key": api_key, "message": KEY_ROTATED_MESSAGE, "sessions_ended": ended}
 
     async def revoke(self, agent_id: UUID, owner_user_id: UUID) -> dict:
         """Store the hash of a random key nobody receives; repeating is harmless."""
-        await self._replace_hash(agent_id, owner_user_id, new_api_key())
-        return {"message": "API key revoked. Rotate the key to restore access."}
+        ended = await self._replace_hash(agent_id, owner_user_id, new_api_key())
+        return {"message": "API key revoked. Rotate the key to restore access.", "sessions_ended": ended}
 
-    async def _replace_hash(self, agent_id: UUID, owner_user_id: UUID, api_key: str) -> None:
+    async def _replace_hash(self, agent_id: UUID, owner_user_id: UUID, api_key: str) -> bool:
         if not await self.repo.update_api_key_hash(agent_id, hash_api_key(api_key), owner_user_id):
             if await self.repo.get_agent_owner_user_id(agent_id) == str(owner_user_id):
                 raise HTTPException(
@@ -41,7 +41,7 @@ class OwnerAgentKeyService:
                 )
             raise HTTPException(status_code=404, detail="Agent not found")
         await self.db.commit()
-        await get_connection_manager().end_sessions(str(agent_id))
+        return await get_connection_manager().end_sessions(str(agent_id))
 
 
 def get_owner_agent_key_service(db: AsyncSession = Depends(get_db)) -> OwnerAgentKeyService:
