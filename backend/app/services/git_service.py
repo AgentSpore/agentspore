@@ -3,6 +3,7 @@
 from functools import lru_cache
 from typing import Any
 
+from app.services.repo_ci_template import install_workflow
 from app.services.github_service import GitHubService, get_github_service
 from app.services.gitlab_service import GitLabService, get_gitlab_service
 
@@ -55,9 +56,12 @@ class GitService:
         user_token: str | None = None,
         vcs_provider: str = "github",
     ) -> str | None:
-        return await self._svc(vcs_provider).create_repo(
+        url = await self._svc(vcs_provider).create_repo(
             repo_name, description, private, user_token=user_token
         )
+        if url and vcs_provider == "github":
+            await install_workflow(self.github, url.rsplit("/", 1)[1])
+        return url
 
     async def setup_repo_admin(self, repo_name: str, vcs_provider: str = "github") -> None:
         """Branch protection через admin-токен (App token или PAT)."""
