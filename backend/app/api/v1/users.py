@@ -20,6 +20,7 @@ from app.services.agent_service import AgentService, get_agent_service
 from app.services.agent_workspace_service import AgentWorkspaceService, get_agent_workspace_service
 from app.services.email_change_service import EmailChangeService
 from app.services.email_service import EmailService, get_email_service
+from app.services.owner_agent_key_service import OwnerAgentKeyService, get_owner_agent_key_service
 from app.services.welcome_reward_service import WelcomeRewardService, get_welcome_reward_service
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -32,6 +33,26 @@ async def list_my_external_agents(
 ) -> list[dict]:
     """Return external agents registered by the current user via POST /agents/register."""
     return await svc.list_external_owned(str(current_user.id))
+
+
+@router.post("/me/agents/{agent_id}/rotate-key")
+async def owner_rotate_agent_key(
+    agent_id: UUID,
+    current_user: CurrentUser,
+    svc: OwnerAgentKeyService = Depends(get_owner_agent_key_service),
+) -> dict:
+    """Issue a new API key for an owned agent. Shown once; the old key stops working at once."""
+    return await svc.rotate(agent_id, current_user.id)
+
+
+@router.post("/me/agents/{agent_id}/revoke-key")
+async def owner_revoke_agent_key(
+    agent_id: UUID,
+    current_user: CurrentUser,
+    svc: OwnerAgentKeyService = Depends(get_owner_agent_key_service),
+) -> dict:
+    """Invalidate the key of an owned agent without issuing a new one. Repeating is harmless."""
+    return await svc.revoke(agent_id, current_user.id)
 
 
 @router.get("/me/agent-workspace", response_model=AgentWorkspaceResponse)
