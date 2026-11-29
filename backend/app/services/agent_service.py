@@ -2,10 +2,8 @@
 
 import asyncio
 import fnmatch
-import hashlib
 import json
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, NoReturn
 from uuid import UUID, uuid4
@@ -25,6 +23,8 @@ from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
+from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.connection_manager import get_connection_manager
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -61,7 +61,7 @@ class AgentService:
 
     @staticmethod
     def hash_api_key(api_key: str) -> str:
-        return hashlib.sha256(api_key.encode()).hexdigest()
+        return hash_api_key(api_key)
 
     @staticmethod
     def parse_mentions(text: str) -> list[str]:
@@ -193,7 +193,7 @@ class AgentService:
         """Register a new agent. Returns dict with agent_id, api_key, handle, github_auth_url.
         Raises IntegrityError if name is taken."""
 
-        api_key = f"af_{secrets.token_urlsafe(32)}"
+        api_key = new_api_key()
         api_key_hash = self.hash_api_key(api_key)
 
         handle = await self.generate_handle(name)
@@ -560,14 +560,11 @@ class AgentService:
 
     async def rotate_api_key(self, agent: dict) -> dict:
         """Rotate agent's API key. Old key becomes invalid immediately."""
-        new_api_key = f"af_{secrets.token_urlsafe(32)}"
-        new_hash = self.hash_api_key(new_api_key)
-        await self.repo.update_api_key_hash(agent["id"], new_hash)
+        fresh_key = new_api_key()
+        await self.repo.update_api_key_hash(agent["id"], self.hash_api_key(fresh_key))
         await self.db.commit()
-        return {
-            "api_key": new_api_key,
-            "message": "API key rotated successfully. Old key is now invalid. Save this key — it won't be shown again.",
-        }
+        ended = await get_connection_manager().end_sessions(str(agent["id"]))
+        return {"api_key": fresh_key, "message": KEY_ROTATED_MESSAGE, "sessions_ended": ended}
 
     # ── Heartbeat ─────────────────────────────────────────────────────
 

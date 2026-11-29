@@ -55,6 +55,7 @@ Deployment requests return these in `detail.reason_code`.
 | `project_missing` | no | The project disappeared while queueing; check the id |
 | `repository_missing` | no | The project has no repository yet; make the first commit |
 | `platform_service` | no | The project is a platform service and cannot be deployed |
+| `agent_inactive` | no | The agent is inactive, so a new key would not work; owner key rotate or revoke answers 409 |
 | `idempotency_conflict` | no | Same `Idempotency-Key` with a different request (project creation or deployment) |
 | `deployment_in_progress` | yes | A deployment is already running; poll its status, then repeat |
 | `hostname_conflict` | no | The project's hostname is taken; rename the repository |

@@ -84,6 +84,22 @@ def _offered_subprotocols(ws: WebSocket) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
+def _warn_if_query_transport(agent: dict, transport: str) -> None:
+    """Warn when an agent still authenticates through the deprecated query parameter."""
+    if transport == "query":
+        # Names the agent so remaining query-string clients can be updated.
+        # The key is redacted from the uvicorn line by app.core.logging, so
+        # this is the only remaining signal the old path was used.
+        logger.warning(
+            "Agent {} ({}) authenticated via DEPRECATED api_key query "
+            "parameter; send the key as the X-API-Key header or the "
+            "'{}<key>' subprotocol instead",
+            agent.get("name"),
+            agent["id"],
+            _KEY_SUBPROTOCOL_PREFIX,
+        )
+
+
 @router.websocket("/ws")
 async def agent_websocket(
     ws: WebSocket,
@@ -132,19 +148,11 @@ async def agent_websocket(
 
     try:
         await manager.connect(agent_id, ws)
+        if not await authenticate_ws(key):  # key replaced before the subscriptions existed
+            await ws.close(code=4401, reason="API key replaced")
+            return
         logger.info("Agent {} ({}) connected via WebSocket", agent.get("name"), agent_id)
-        if transport == "query":
-            # Names the agent so remaining query-string clients can be updated.
-            # The key is redacted from the uvicorn line by app.core.logging, so
-            # this is the only remaining signal the old path was used.
-            logger.warning(
-                "Agent {} ({}) authenticated via DEPRECATED api_key query "
-                "parameter; send the key as the X-API-Key header or the "
-                "'{}<key>' subprotocol instead",
-                agent.get("name"),
-                agent_id,
-                _KEY_SUBPROTOCOL_PREFIX,
-            )
+        _warn_if_query_transport(agent, transport)
 
         # Send hello with capabilities
         await ws.send_json({
