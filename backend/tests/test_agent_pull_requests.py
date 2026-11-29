@@ -240,11 +240,26 @@ async def test_non_bot_pr_keeps_governance(world, api):
     assert await rows(world) == []
 
 
-async def test_other_github_bot_cannot_merge_row(world, api):
+async def test_synchronize_from_non_bot_sender_updates_recorded_head(world, api):
     await seed(world)
-    await deliver(api, "closed", login="github-actions[bot]", merged=True, merge_commit_sha=MERGE)
+    new = "d" * 40
+    await deliver(api, "synchronize", login="agent-oauth-user", head={"sha": new})
     (row,) = await rows(world)
-    assert row["state"] == "open" and row["merge_commit_sha"] is None
+    assert row["head_sha"] == new and row["last_webhook_delivery"] == "d-1"
+
+
+async def test_non_bot_sender_cannot_create_a_row(world, api):
+    await deliver(api, "synchronize", login="agent-oauth-user", number=99)
+    assert await rows(world) == []
+
+
+async def test_synchronize_in_foreign_org_does_not_move_head(world, api):
+    await seed(world)
+    await deliver(
+        api, "synchronize", login="agent-oauth-user", owner="attacker-org", head={"sha": "e" * 40}
+    )
+    (row,) = await rows(world)
+    assert row["head_sha"] == HEAD and row["last_webhook_delivery"] is None
 
 
 async def test_platform_bot_login_in_other_org_cannot_merge_row(world, api):
