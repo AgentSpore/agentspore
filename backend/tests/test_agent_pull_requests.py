@@ -296,3 +296,15 @@ async def test_repo_url_is_matched_exactly_not_by_slug_suffix(world, api):
     await deliver(api, "closed", merged=True, merge_commit_sha=MERGE)
     (row,) = await rows(world)
     assert row["state"] == "open"
+
+
+async def test_org_check_alone_blocks_foreign_org_even_with_matching_project(world, api):
+    await seed(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET repo_url = :u WHERE id = :i"),
+            {"u": f"https://github.com/attacker-org/{SLUG}", "i": world.projects[0]},
+        )
+    await deliver(api, "closed", owner="attacker-org", merged=True, merge_commit_sha=MERGE)
+    (row,) = await rows(world)
+    assert row["state"] == "open" and row["last_webhook_delivery"] is None

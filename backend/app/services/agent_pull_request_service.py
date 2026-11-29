@@ -86,6 +86,11 @@ async def apply_bot_pr_event(
     if fields is None or not number:
         return False
     repo_url = f"https://github.com/{full_name}".lower()
-    return await AgentPullRequestRepository(db).apply_event(
+    updated = await AgentPullRequestRepository(db).apply_event(
         repo_url, number, fields, delivery and delivery[:64]
     )
+    if not updated:
+        logger.info(
+            "Platform bot PR event without a recorded PR: {} #{} {}", full_name, number, action
+        )
+    return updated
