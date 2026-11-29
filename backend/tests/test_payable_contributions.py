@@ -1,10 +1,12 @@
 """D8-4a accounting of payable verified work: every refusal reason, points, caps, idempotency."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from uuid import uuid4
 
 import pytest
+from loguru import logger
 from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
@@ -108,25 +110,28 @@ async def add_pr(world, author, merged_at=MERGED, reviewer=None, **opts):
     return pr
 
 
-async def add_row(world, wallet, points, merged_at, reviewer_wallet="R" * 43, status="held"):
-    """A previous accounting row of `wallet`, on a PR of its own."""
-    agent, _ = await add_agent(world)
+async def add_row(world, wallet, points, merged_at, reviewer_wallet="R" * 43, **opts):
+    """A previous accounting row of `wallet`; opts: status, agent (author), reviewer (agent)."""
+    agent = opts.get("agent") or (await add_agent(world))[0]
     pr = await add_pr(world, agent, merged_at)
     async with world.maker.begin() as db:
         await db.execute(
             text(
-                "INSERT INTO payable_contributions (pull_request_id, author_agent_id, "
-                "author_wallet, reviewer_wallet, lines, points, period, status, merged_at, "
-                "hold_until) VALUES (:p, :a, :w, :rw, 500, :pts, :per, :st, :m, :m)"
+                "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
+                "author_wallet, reviewer_agent_id, reviewer_wallet, lines, points, period, "
+                "status, merged_at, hold_until) VALUES (:p, :proj, :a, :w, :rid, :rw, 500, :pts, "
+                ":per, :st, :m, :m)"
             ),
             {
                 "p": pr,
+                "proj": world.projects[0],
                 "a": agent,
                 "w": wallet,
+                "rid": opts.get("reviewer"),
                 "rw": reviewer_wallet,
                 "pts": points,
                 "per": merged_at.strftime("%Y-%m"),
-                "st": status,
+                "st": opts.get("status", "held"),
                 "m": merged_at,
             },
         )
@@ -440,3 +445,163 @@ async def test_task_orders_by_merged_at_not_by_insertion(scene, on_world):
 
 def test_task_is_fail_closed_with_ten_minute_interval():
     assert (PayableContributionTask.fail_closed, PayableContributionTask.interval_s) == (True, 600)
+
+
+async def test_too_frequent_when_evaluated_out_of_merge_order(scene):
+    w = scene["world"]
+    later = await add_pr(w, scene["author"], MERGED + timedelta(hours=2), scene["reviewer"])
+    earlier = await add_pr(w, scene["author"], MERGED, scene["reviewer"])
+    assert (await evaluate(w, later))["status"] == "held"
+    assert (await evaluate(w, earlier))["reasons"] == ["too_frequent"]
+
+
+async def test_diversity_counts_only_gate_passing_prs(world):
+    author, _ = await add_agent(world, wallet=new_wallet())
+    reviewer, _ = await add_agent(world, wallet=new_wallet())
+    for day, gate in ((2, False), (3, None)):
+        other, _ = await add_agent(world, wallet=new_wallet())
+        await add_pr(world, other, datetime(2026, 12, day, tzinfo=UTC), reviewer, gate=gate)
+    pr = await add_pr(world, author, reviewer=reviewer)
+    assert (await evaluate(world, pr))["reasons"] == ["project_not_diverse"]
+
+
+async def rebind(world, agent):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET solana_wallet = :w WHERE id = :i"),
+            {"w": new_wallet(), "i": agent},
+        )
+
+
+async def test_caps_survive_a_wallet_rebind(scene):
+    w = scene["world"]
+    await add_row(
+        w,
+        await author_wallet(w, scene["author"]),
+        500,
+        datetime(2026, 12, 5, tzinfo=UTC),
+        agent=scene["author"],
+    )
+    await rebind(w, scene["author"])
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    assert (await evaluate(w, pr))["status"] == "capped"
+
+
+async def test_frequency_survives_a_wallet_rebind(scene):
+    w = scene["world"]
+    await add_row(
+        w,
+        await author_wallet(w, scene["author"]),
+        10,
+        MERGED - timedelta(hours=1),
+        agent=scene["author"],
+    )
+    await rebind(w, scene["author"])
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    assert (await evaluate(w, pr))["reasons"] == ["too_frequent"]
+
+
+async def test_pair_cap_survives_a_wallet_rebind_of_both_sides(scene):
+    w = scene["world"]
+    mine = await author_wallet(w, scene["author"])
+    theirs = await author_wallet(w, scene["reviewer"])
+    for day in (4, 5, 6):
+        await add_row(
+            w,
+            mine,
+            10,
+            datetime(2026, 12, day, tzinfo=UTC),
+            theirs,
+            agent=scene["author"],
+            reviewer=scene["reviewer"],
+        )
+    await rebind(w, scene["author"])
+    await rebind(w, scene["reviewer"])
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    assert (await evaluate(w, pr))["reasons"] == ["pair_cap"]
+
+
+async def waiting_locks(world):
+    async with world.maker() as db:
+        found = await db.execute(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        )
+        return found.scalar_one()
+
+
+async def test_second_evaluation_of_one_author_waits_for_the_first(scene):
+    """Without the author lock both read 480 used and both earn points over the 500 cap."""
+    w = scene["world"]
+    await add_row(
+        w,
+        await author_wallet(w, scene["author"]),
+        480,
+        datetime(2026, 12, 4, tzinfo=UTC),
+        agent=scene["author"],
+    )
+    first = await add_pr(w, scene["author"], MERGED, scene["reviewer"])
+    second = await add_pr(w, scene["author"], MERGED + timedelta(hours=7), scene["reviewer"])
+    async with w.maker() as one, one.begin():
+        await PayableContributionService(one).evaluate(first)
+        waiter = asyncio.create_task(evaluate(w, second))
+        for _ in range(100):
+            if await waiting_locks(w):
+                break
+            await asyncio.sleep(0.05)
+        assert await waiting_locks(w) == 1, "the second evaluation did not wait for the author lock"
+    row = await waiter
+    assert (row["status"], row["points"]) == ("capped", 0)
+    assert (await row_of(w, first))["points"] == 20
+
+
+async def test_locked_pr_is_skipped_not_waited_for(scene):
+    w = scene["world"]
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    async with w.maker() as one, one.begin():
+        assert await PayableContributionService(one).repo.lock_and_load(pr) is not None
+        async with w.maker() as two, two.begin():
+            assert await asyncio.wait_for(PayableContributionService(two).evaluate(pr), 3) is False
+    assert await row_of(w, pr) is None
+    assert (await evaluate(w, pr))["status"] == "held"
+
+
+async def test_a_failing_pr_stops_the_run_and_is_logged(scene, on_world, monkeypatch):
+    w = scene["world"]
+    broken = await add_pr(w, scene["author"], MERGED, scene["reviewer"])
+    after = await add_pr(w, scene["author"], MERGED + timedelta(hours=7), scene["reviewer"])
+    real = PayableContributionService.evaluate
+
+    async def evaluate_or_fail(self, pull_request_id):
+        if pull_request_id == broken:
+            raise RuntimeError("boom")
+        return await real(self, pull_request_id)
+
+    monkeypatch.setattr(PayableContributionService, "evaluate", evaluate_or_fail)
+    seen = []
+    sink = logger.add(seen.append, level="ERROR")
+    try:
+        with pytest.raises(RuntimeError):
+            await PayableContributionTask().run_once()
+    finally:
+        logger.remove(sink)
+    assert any(str(broken) in str(message) for message in seen)
+    assert await row_of(w, after) is None
+
+
+async def test_deleting_the_agent_keeps_the_row(scene):
+    w = scene["world"]
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    await evaluate(w, pr)
+    async with w.maker.begin() as db:
+        await db.execute(text("DELETE FROM agents WHERE id = :i"), {"i": scene["author"]})
+    async with w.maker() as db:
+        kept = (
+            await db.execute(
+                text(
+                    "SELECT pull_request_id, points FROM payable_contributions "
+                    "WHERE author_agent_id = :i"
+                ),
+                {"i": scene["author"]},
+            )
+        ).one()
+    assert kept.pull_request_id is None and kept.points > 0

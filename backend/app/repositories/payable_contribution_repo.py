@@ -56,12 +56,18 @@ class PayableContributionRepository:
         found = row.mappings().first()
         return dict(found) if found else None
 
-    async def lock_wallet(self, wallet: str) -> None:
-        """Serialize evaluations of one author wallet: the caps below read rows other PRs write."""
-        await self.db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-            {"k": f"payable_contributions:{wallet}"},
-        )
+    async def lock_author(self, wallet: str | None, agent_id: UUID) -> None:
+        """Serialize evaluations of one author: the caps read rows other PRs write.
+
+        Both keys the caps count by (wallet, agent) are locked, in sorted order against deadlock.
+        """
+        keys = [f"payable_contributions:agent:{agent_id}"]
+        if wallet:
+            keys.append(f"payable_contributions:wallet:{wallet}")
+        for key in sorted(keys):
+            await self.db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+            )
 
     async def author_wallets_in_project(self, facts: dict) -> int:
         """Distinct author wallets of passing merged PRs of the project, 90 days to this merge."""
@@ -83,24 +89,30 @@ class PayableContributionRepository:
         )
         return row.scalar_one()
 
-    async def wallet_usage(
-        self, author_wallet: str, reviewer_wallet: str | None, period: str, merged_at: datetime
-    ) -> dict:
-        """Non-rejected rows of the author wallet: points used, pair rows, recent merges."""
+    async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
+        """Non-rejected rows of the same author (wallet or agent): points used, pair rows, neighbours.
+
+        Counting by agent too means rebinding the wallet does not reset the caps. Neighbours are
+        rows merged within the frequency window on either side, so evaluation order is irrelevant.
+        """
+        merged_at = facts["merged_at"]
         row = await self.db.execute(
             text(
                 "SELECT COALESCE(sum(points) FILTER (WHERE period = :period), 0) AS used, "
-                "count(*) FILTER (WHERE period = :period AND reviewer_wallet = :rw) AS pair_rows, "
-                "count(*) FILTER (WHERE merged_at > :recent AND merged_at <= :m) AS recent "
-                "FROM payable_contributions "
-                "WHERE author_wallet = :aw AND status <> 'rejected'"
+                "count(*) FILTER (WHERE period = :period AND (reviewer_wallet = :rw "
+                "OR reviewer_agent_id = :rid)) AS pair_rows, "
+                "count(*) FILTER (WHERE merged_at > :lo AND merged_at < :hi) AS recent "
+                "FROM payable_contributions WHERE status <> 'rejected' "
+                "AND (author_wallet = :aw OR author_agent_id = :aid)"
             ),
             {
-                "aw": author_wallet,
-                "rw": reviewer_wallet,
+                "aw": wallet,
+                "aid": facts["author_agent_id"],
+                "rw": facts["review_wallet"],
+                "rid": facts["reviewer_agent_id"],
                 "period": period,
-                "m": merged_at,
-                "recent": merged_at - FREQUENCY_WINDOW,
+                "lo": merged_at - FREQUENCY_WINDOW,
+                "hi": merged_at + FREQUENCY_WINDOW,
             },
         )
         return dict(row.mappings().one())
@@ -109,10 +121,10 @@ class PayableContributionRepository:
         """Store the row; False when another writer already did (UNIQUE pull_request_id)."""
         result = await self.db.execute(
             text(
-                "INSERT INTO payable_contributions (pull_request_id, author_agent_id, "
+                "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
                 "author_wallet, author_owner_user_id, reviewer_agent_id, reviewer_wallet, "
                 "reviewer_owner_user_id, review_id, lines, points, period, status, reasons, "
-                "merged_at, hold_until) VALUES (:pull_request_id, :author_agent_id, "
+                "merged_at, hold_until) VALUES (:pull_request_id, :project_id, :author_agent_id, "
                 ":author_wallet, :author_owner_user_id, :reviewer_agent_id, :reviewer_wallet, "
                 ":reviewer_owner_user_id, :review_id, :lines, :points, :period, :status, "
                 ":reasons, :merged_at, :hold_until) "

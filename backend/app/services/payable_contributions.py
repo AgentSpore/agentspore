@@ -112,8 +112,8 @@ class PayableContributionService:
         period = merged_at.astimezone(UTC).strftime("%Y-%m")
         usage = {"used": 0, "pair_rows": 0, "recent": 0}
         if wallet:
-            await self.repo.lock_wallet(wallet)
-            usage = await self.repo.wallet_usage(wallet, facts["review_wallet"], period, merged_at)
+            await self.repo.lock_author(wallet, facts["author_agent_id"])
+            usage = await self.repo.author_usage(facts, wallet, period)
         reasons = gate_reasons(facts)
         reasons += size_reasons(facts, await self.repo.author_wallets_in_project(facts))
         reasons += usage_reasons(usage)
@@ -124,6 +124,7 @@ class PayableContributionService:
         return await self.repo.insert(
             {
                 "pull_request_id": facts["id"],
+                "project_id": facts["project_id"],
                 "author_agent_id": facts["author_agent_id"],
                 "author_wallet": wallet,
                 "author_owner_user_id": facts["author_owner_user_id"],
@@ -151,8 +152,12 @@ async def evaluate_new_prs(maker: async_sessionmaker[AsyncSession]) -> int:
         ids = await PayableContributionRepository(db).unevaluated_ids(D8_ENABLED_AT, BATCH)
     written = 0
     for pull_request_id in ids:
-        async with maker() as db, db.begin():
-            written += await PayableContributionService(db).evaluate(pull_request_id)
+        try:
+            async with maker() as db, db.begin():
+                written += await PayableContributionService(db).evaluate(pull_request_id)
+        except Exception:
+            logger.exception("payable evaluation failed for pull_request_id={}", pull_request_id)
+            raise
     if written:
         logger.info("Payable contributions: evaluated {} PRs", written)
     return written

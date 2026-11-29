@@ -1,8 +1,10 @@
 -- One accounting row per merged agent PR: what it earns, why it earns nothing, or what is held back.
--- Wallets and owners are snapshots taken at evaluation. No money moves from this table.
+-- Wallets, owners and ids are snapshots taken at evaluation, without foreign keys: deleting an agent,
+-- a project or the PR keeps the cap history and the audit trail. No money moves from this table.
 CREATE TABLE IF NOT EXISTS payable_contributions (
     id                     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    pull_request_id        UUID NOT NULL UNIQUE REFERENCES agent_pull_requests(id) ON DELETE CASCADE,
+    pull_request_id        UUID UNIQUE REFERENCES agent_pull_requests(id) ON DELETE SET NULL,
+    project_id             UUID NOT NULL,
     author_agent_id        UUID NOT NULL,
     author_wallet          VARCHAR(44),
     author_owner_user_id   UUID,
@@ -25,3 +27,5 @@ CREATE INDEX IF NOT EXISTS idx_payable_contributions_wallet_period
     ON payable_contributions (author_wallet, period);
 CREATE INDEX IF NOT EXISTS idx_payable_contributions_wallet_merged
     ON payable_contributions (author_wallet, merged_at);
+CREATE INDEX IF NOT EXISTS idx_payable_contributions_agent_period
+    ON payable_contributions (author_agent_id, period);
