@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.repositories.merge_gate_repo import MergeGateRepository
 from app.schemas.merge_gate import GateReason, MergePrResponse
-from app.services.agent_pr_review_service import AgentPrReviewService
+from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import (
     TEMPLATE_BLOB_SHA,
@@ -82,10 +82,13 @@ class MergeGateService:
     async def _evaluate(self, repo_name: str, pr_number: int, recorded: dict | None) -> Gate:
         gate = Gate()
         try:
-            head = await self.checks.pull_head(repo_name, pr_number)
+            head, base, default_branch = await self.checks.pull_head(repo_name, pr_number)
             gate.head_sha = head
             if recorded is None:
                 gate.reasons.append("pr_not_recorded")
+                return gate
+            if base != default_branch:
+                gate.reasons.append("wrong_base_branch")
                 return gate
             self._check_approval(gate, recorded, await self.repo.approvals(recorded["id"]))
             await self._check_ci(gate, repo_name, head)
@@ -100,7 +103,7 @@ class MergeGateService:
             a
             for a in approvals
             if a["reviewer_agent_id"] != recorded["author_agent_id"]
-            and not AgentPrReviewService._same_beneficiary(recorded, a)
+            and not same_beneficiary(recorded, a)
         ]
         on_head = [a for a in foreign if a["head_sha"] == gate.head_sha]
         if on_head:
@@ -113,7 +116,7 @@ class MergeGateService:
     async def _check_ci(self, gate: Gate, repo_name: str, head_sha: str) -> None:
         """Newest platform-workflow run on the head must be green on an untouched workflow file."""
         runs = await self.checks.ci_runs(repo_name, head_sha)
-        if not runs or runs[0].get("conclusion") is None:
+        if not runs:
             gate.reasons.append("ci_missing")
         elif runs[0]["conclusion"] != "success":
             gate.reasons.append("ci_failed")

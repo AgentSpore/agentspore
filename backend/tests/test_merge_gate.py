@@ -39,19 +39,38 @@ class FakeGitHub:
 
     def __init__(self):
         self.calls: list[httpx.Request] = []
-        self.pull = (200, {"state": "open", "head": {"sha": LIVE}})
+        self.pull = (
+            200,
+            {
+                "state": "open",
+                "head": {"sha": LIVE},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            },
+        )
         self.runs = (200, {"workflow_runs": [self.run()]})
         self.blob = (200, {"sha": TEMPLATE_BLOB})
         self.merge = (200, {"merged": True})
         self.put_file = (201, {})
 
     @staticmethod
-    def run(run_id=11, path=WORKFLOW, conclusion="success"):
+    def run(
+        run_id=11,
+        path=WORKFLOW,
+        conclusion="success",
+        event="push",
+        status="completed",
+        head_sha=LIVE,
+    ):
         return {
             "id": run_id,
+            "name": "agentspore-ci",
             "path": path,
+            "event": event,
+            "status": status,
             "conclusion": conclusion,
-            "head_sha": LIVE,
+            "head_sha": head_sha,
+            "head_branch": "feature-x",
+            "pull_requests": [{"number": 7}] if event == "pull_request" else [],
             "created_at": f"2026-11-29T10:00:{run_id:02d}Z",
         }
 
@@ -264,6 +283,53 @@ async def test_newest_run_decides(api, world, github, pr):
         {"workflow_runs": [github.run(run_id=11), github.run(run_id=12, conclusion="failure")]},
     )
     assert (await merge(api, world)).json()["reasons"] == ["ci_failed"]
+
+
+async def test_newer_pull_request_run_is_ignored(api, world, github, pr):
+    await approve(world)
+    newer = github.run(run_id=12, event="pull_request")
+    github.runs = (200, {"workflow_runs": [github.run(run_id=11, conclusion="failure"), newer]})
+    assert (await merge(api, world)).json()["reasons"] == ["ci_failed"]
+
+
+async def test_only_pull_request_run_is_ci_missing(api, world, github, pr):
+    await approve(world)
+    github.runs = (200, {"workflow_runs": [github.run(event="pull_request")]})
+    assert (await merge(api, world)).json()["reasons"] == ["ci_missing"]
+
+
+async def test_push_run_on_another_sha_is_ignored(api, world, github, pr):
+    await approve(world)
+    github.runs = (200, {"workflow_runs": [github.run(head_sha=OLD)]})
+    assert (await merge(api, world)).json()["reasons"] == ["ci_missing"]
+
+
+async def test_unfinished_run_is_ci_missing(api, world, github, pr):
+    await approve(world)
+    unfinished = github.run(status="in_progress", conclusion=None)
+    github.runs = (200, {"workflow_runs": [unfinished]})
+    assert (await merge(api, world)).json()["reasons"] == ["ci_missing"]
+
+
+async def test_runs_are_asked_for_push_on_the_live_sha(api, world, github, pr):
+    await approve(world)
+    await merge(api, world)
+    params = github.sent("GET", "/actions/runs").url.params
+    assert (params["event"], params["head_sha"]) == ("push", LIVE)
+
+
+async def test_wrong_base_branch_is_not_verified(api, world, github, pr):
+    await approve(world)
+    github.pull = (
+        200,
+        {
+            "state": "open",
+            "head": {"sha": LIVE},
+            "base": {"ref": "scratch", "repo": {"default_branch": "main"}},
+        },
+    )
+    reply = await merge(api, world)
+    assert reply.status_code == 200 and reply.json()["reasons"] == ["wrong_base_branch"]
 
 
 async def test_modified_workflow_blob(api, world, github, pr):

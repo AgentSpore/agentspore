@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 GateReason = Literal[
     "pr_not_recorded",
+    "wrong_base_branch",
     "no_foreign_approval",
     "approval_on_old_sha",
     "ci_missing",

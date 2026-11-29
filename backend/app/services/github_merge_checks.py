@@ -50,17 +50,36 @@ class GitHubMergeChecks:
             raise GitHubUnavailableError(f"HTTP {resp.status_code}")
         return resp.json()
 
-    async def pull_head(self, repo_name: str, pr_number: int) -> str:
-        """Live head sha of an open PR; a missing or closed PR is "unavailable" for the gate."""
+    async def pull_head(self, repo_name: str, pr_number: int) -> tuple[str, str, str]:
+        """Live (head sha, base branch, default branch) of an open PR.
+
+        A missing or closed PR is "unavailable" for the gate.
+        """
         pull = await self._get(repo_name, f"/pulls/{pr_number}")
         if pull is None or pull.get("state") != "open":
             raise GitHubUnavailableError("pull request is missing or not open")
-        return pull["head"]["sha"]
+        default = (pull["base"].get("repo") or {}).get("default_branch") or "main"
+        return pull["head"]["sha"], pull["base"]["ref"], default
 
     async def ci_runs(self, repo_name: str, head_sha: str) -> list[dict]:
-        """Runs of the platform workflow on the sha, newest first."""
-        data = await self._get(repo_name, "/actions/runs", {"head_sha": head_sha, "per_page": 100})
-        runs = [r for r in (data or {}).get("workflow_runs", []) if r.get("path") == WORKFLOW_PATH]
+        """Completed push runs of the platform workflow on the sha, newest first.
+
+        Only a push run executes the workflow file at the head sha, which is the file the
+        blob check verifies; a pull_request run executes the merge-commit version.
+        """
+        data = await self._get(
+            repo_name,
+            "/actions/runs",
+            {"event": "push", "head_sha": head_sha, "per_page": 100},
+        )
+        runs = [
+            r
+            for r in (data or {}).get("workflow_runs", [])
+            if r.get("path") == WORKFLOW_PATH
+            and r.get("event") == "push"
+            and r.get("head_sha") == head_sha
+            and r.get("status") == "completed"
+        ]
         return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
     async def workflow_blob_sha(self, repo_name: str, ref: str) -> str | None:
