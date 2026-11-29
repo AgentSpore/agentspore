@@ -405,3 +405,49 @@ async def test_concurrent_agent_bind_and_user_patch_give_one_winner(api, monkeyp
     )
     statuses = [getattr(r, "status_code", type(r).__name__) for r in replies]
     assert sorted(statuses) == [200, 409]
+
+
+async def test_concurrent_agent_claim_and_user_signed_claim_give_one_winner(api, monkeypatch):
+    original = AgentWalletRepository.held_by_other
+
+    async def slow_check(self, agent_id, wallet):
+        found = await original(self, agent_id, wallet)
+        await asyncio.sleep(0.3)
+        return found
+
+    monkeypatch.setattr(AgentWalletRepository, "held_by_other", slow_check)
+    key = Keypair()
+    wallet = str(key.pubkey())
+    owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
+    agent_message = (
+        await api.post(BASE + "/challenge", json={"solana_wallet": wallet}, headers=_key(api))
+    ).json()["message"]
+    user_challenge = await api.post(
+        USER_BASE + "/challenge", json={"solana_wallet": wallet}, headers=owner
+    )
+    assert user_challenge.status_code == 200, user_challenge.text
+    user_message = user_challenge.json()["message"]
+    replies = await asyncio.gather(
+        api.post(
+            BASE + "/claim",
+            json={"solana_wallet": wallet, "signature": _sign(key, agent_message)},
+            headers=_key(api),
+        ),
+        api.post(
+            USER_BASE + "/claim",
+            json={"solana_wallet": wallet, "signature": _sign(key, user_message)},
+            headers=owner,
+        ),
+        return_exceptions=True,
+    )
+    statuses = [getattr(r, "status_code", type(r).__name__) for r in replies]
+    assert sorted(statuses) == [200, 409]
+    async with api.world.maker() as db:
+        holders = await db.scalar(
+            text(
+                "SELECT (SELECT count(*) FROM users WHERE solana_wallet=:w) "
+                "+ (SELECT count(*) FROM agents WHERE solana_wallet=:w)"
+            ),
+            {"w": wallet},
+        )
+    assert holders == 1
