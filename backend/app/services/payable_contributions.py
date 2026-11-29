@@ -1,9 +1,10 @@
 """Accounting of payable verified agent work: one row per merged PR, no money moves here."""
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from loguru import logger
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.payable_contribution_repo import PayableContributionRepository
 
@@ -13,6 +14,9 @@ MIN_LINES = 20
 PAIR_CAP = 3
 MONTHLY_POINT_CAP = 500
 HOLD = timedelta(days=7)
+# Earning rule E6: PRs merged before this moment never earn.
+D8_ENABLED_AT = datetime(2026, 12, 1, tzinfo=UTC)
+BATCH = 200
 
 
 def beneficiaries(*ids: object) -> set[str]:
@@ -83,10 +87,13 @@ def usage_reasons(usage: dict) -> list[str]:
     return reasons
 
 
-def award(lines: int, used: int) -> tuple[int, str]:
-    """Points for the change, cut to what is left of the wallet's monthly cap, and the status."""
-    points = min(10 + min(40, lines // 25), max(0, MONTHLY_POINT_CAP - used))
-    return points, "held" if points else "capped"
+def award(lines: int, used: int) -> tuple[int, str, list[str]]:
+    """Points cut to what is left of the wallet's monthly cap, the status and the cap reason."""
+    base = 10 + min(40, lines // 25)
+    points = min(base, max(0, MONTHLY_POINT_CAP - used))
+    if not points:
+        return 0, "capped", ["monthly_cap"]
+    return points, "held", ["monthly_cap_partial"] if points < base else []
 
 
 class PayableContributionService:
@@ -111,7 +118,9 @@ class PayableContributionService:
         reasons += size_reasons(facts, await self.repo.author_wallets_in_project(facts))
         reasons += usage_reasons(usage)
         lines = lines_of(facts)
-        points, status = (0, "rejected") if reasons else award(lines, usage["used"])
+        points, status = 0, "rejected"
+        if not reasons:
+            points, status, reasons = award(lines, usage["used"])
         return await self.repo.insert(
             {
                 "pull_request_id": facts["id"],
@@ -131,3 +140,19 @@ class PayableContributionService:
                 "hold_until": merged_at + HOLD,
             }
         )
+
+
+async def evaluate_new_prs(maker: async_sessionmaker[AsyncSession]) -> int:
+    """Evaluate merged PRs that have no row, oldest merge first, one transaction per PR.
+
+    An error stops the run so later PRs never overtake an earlier one (the caps depend on order).
+    """
+    async with maker() as db:
+        ids = await PayableContributionRepository(db).unevaluated_ids(D8_ENABLED_AT, BATCH)
+    written = 0
+    for pull_request_id in ids:
+        async with maker() as db, db.begin():
+            written += await PayableContributionService(db).evaluate(pull_request_id)
+    if written:
+        logger.info("Payable contributions: evaluated {} PRs", written)
+    return written

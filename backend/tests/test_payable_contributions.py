@@ -9,9 +9,9 @@ from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
-from app.core import payable_contribution_task as task_module
-from app.core.payable_contribution_task import D8_ENABLED_AT, PayableContributionTask
-from app.services.payable_contributions import PayableContributionService
+from app.core import background as task_module
+from app.core.background import PayableContributionTask
+from app.services.payable_contributions import D8_ENABLED_AT, PayableContributionService
 
 pytestmark = pytest.mark.integration
 
@@ -343,7 +343,7 @@ async def test_monthly_cap_reduces_points(scene):
     await add_row(w, mine, 480, datetime(2026, 12, 5, tzinfo=UTC))
     pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"], lines=500)
     row = await evaluate(w, pr)
-    assert (row["status"], row["points"], row["reasons"]) == ("held", 20, [])
+    assert (row["status"], row["points"], row["reasons"]) == ("held", 20, ["monthly_cap_partial"])
 
 
 async def test_monthly_cap_exhausted_is_capped(scene):
@@ -352,7 +352,7 @@ async def test_monthly_cap_exhausted_is_capped(scene):
     await add_row(w, mine, 500, datetime(2026, 12, 5, tzinfo=UTC))
     pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
     row = await evaluate(w, pr)
-    assert (row["status"], row["points"]) == ("capped", 0)
+    assert (row["status"], row["points"], row["reasons"]) == ("capped", 0, ["monthly_cap"])
 
 
 async def test_rejected_row_keeps_every_reason(scene):
