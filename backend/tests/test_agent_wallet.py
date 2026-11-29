@@ -1,5 +1,6 @@
 """Agent-bound Solana payout wallet against real PostgreSQL migrations and Redis."""
 
+import asyncio
 import base64
 from datetime import timedelta
 from typing import Any
@@ -23,6 +24,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
+from app.repositories.agent_wallet_repo import AgentWalletRepository
 
 a3_redis = test_agent_registration_limits.a3_redis
 a3_redis_container = test_agent_registration_limits.a3_redis_container
@@ -181,49 +183,90 @@ async def test_wrong_signature_is_refused(api):
     assert (await _row(api)).solana_wallet is None
 
 
-async def test_agent_challenge_does_not_work_for_user_and_reverse(api):
+async def test_agent_signature_is_refused_on_user_claim(api):
     key = Keypair()
     wallet = str(key.pubkey())
     owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
-    agent_msg = (
+    message = (
         await api.post(BASE + "/challenge", json={"solana_wallet": wallet}, headers=_key(api))
     ).json()["message"]
-    assert f"Agent: {api.world.agents[0]}" in agent_msg and "Account:" not in agent_msg
-    user_msg = (
-        await api.post(USER_BASE + "/challenge", json={"solana_wallet": wallet}, headers=owner)
-    ).json()["message"]
-    assert f"Account: {api.world.owner}" in user_msg and "Agent:" not in user_msg
-
-    on_user = await api.post(
+    assert f"Agent: {api.world.agents[0]}" in message and "Account:" not in message
+    reply = await api.post(
         USER_BASE + "/claim",
-        json={"solana_wallet": wallet, "signature": _sign(key, agent_msg)},
+        json={"solana_wallet": wallet, "signature": _sign(key, message)},
         headers=owner,
     )
-    assert on_user.status_code == 400
-    # own user challenge was never consumed above; the agent path must still refuse it
-    other = Keypair()
-    other_wallet = str(other.pubkey())
-    foreign = (
-        await api.post(
-            USER_BASE + "/challenge", json={"solana_wallet": other_wallet}, headers=owner
+    assert reply.status_code == 400
+    async with api.world.maker() as db:
+        bound = await db.scalar(
+            text("SELECT solana_wallet FROM users WHERE id=:u"), {"u": api.world.owner}
         )
+    assert bound is None
+
+
+async def test_user_signature_is_refused_on_agent_claim(api):
+    key = Keypair()
+    wallet = str(key.pubkey())
+    owner = {"Authorization": "Bearer " + create_access_token(str(api.world.owner))}
+    message = (
+        await api.post(USER_BASE + "/challenge", json={"solana_wallet": wallet}, headers=owner)
     ).json()["message"]
-    on_agent = await api.post(
+    assert f"Account: {api.world.owner}" in message and "Agent:" not in message
+    reply = await api.post(
         BASE + "/claim",
-        json={"solana_wallet": other_wallet, "signature": _sign(other, foreign)},
+        json={"solana_wallet": wallet, "signature": _sign(key, message)},
         headers=_key(api),
     )
-    assert on_agent.status_code == 400
+    assert reply.status_code == 400
     assert (await _row(api)).solana_wallet is None
 
 
-async def test_no_key_is_401(api):
-    for method, path, kwargs in (
-        ("post", "/challenge", {"json": {"solana_wallet": str(Keypair().pubkey())}}),
+async def test_concurrent_binds_of_one_wallet_give_one_winner(api, monkeypatch):
+    original = AgentWalletRepository.held_by_other
+
+    async def slow_check(self, agent_id, wallet):
+        found = await original(self, agent_id, wallet)
+        await asyncio.sleep(0.3)
+        return found
+
+    monkeypatch.setattr(AgentWalletRepository, "held_by_other", slow_check)
+    key = Keypair()
+    wallet = str(key.pubkey())
+    messages = [
+        (
+            await api.post(
+                BASE + "/challenge", json={"solana_wallet": wallet}, headers=_key(api, i)
+            )
+        ).json()["message"]
+        for i in (0, 1)
+    ]
+    replies = await asyncio.gather(
+        *(
+            api.post(
+                BASE + "/claim",
+                json={"solana_wallet": wallet, "signature": _sign(key, messages[i])},
+                headers=_key(api, i),
+            )
+            for i in (0, 1)
+        ),
+        return_exceptions=True,
+    )
+    statuses = [getattr(r, "status_code", type(r).__name__) for r in replies]
+    assert sorted(statuses) == [200, 409]
+
+
+async def test_wrong_or_missing_key_is_refused_on_every_route(api):
+    wallet = str(Keypair().pubkey())
+    routes = (
+        ("post", "/challenge", {"json": {"solana_wallet": wallet}}),
+        ("post", "/claim", {"json": {"solana_wallet": wallet, "signature": _sign(Keypair(), "x")}}),
         ("delete", "", {}),
-    ):
-        reply = await getattr(api, method)(BASE + path, headers={"X-API-Key": "af_wrong"}, **kwargs)
-        assert reply.status_code == 401
+    )
+    for method, path, kwargs in routes:
+        wrong = await getattr(api, method)(BASE + path, headers={"X-API-Key": "af_wrong"}, **kwargs)
+        assert wrong.status_code == 401, path
+        missing = await getattr(api, method)(BASE + path, **kwargs)
+        assert missing.status_code == 422, path
 
 
 async def test_delete_clears_wallet(api):

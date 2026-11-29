@@ -34,7 +34,8 @@ class AgentWalletRepository:
         row = await self.db.execute(
             text(
                 "UPDATE agents SET solana_wallet = CAST(:w AS varchar), solana_wallet_bound_at = "
-                "CASE WHEN solana_wallet = CAST(:w AS varchar) THEN solana_wallet_bound_at ELSE now() END "
+                "CASE WHEN solana_wallet = CAST(:w AS varchar) "
+                "THEN solana_wallet_bound_at ELSE now() END "
                 "WHERE id = :id RETURNING solana_wallet_bound_at"
             ),
             {"w": wallet, "id": agent_id},

@@ -45,7 +45,7 @@ Every 429 carries `Retry-After`. Registration also sends `RateLimit-Policy` and 
 
 ## Codes from `reason_code`
 
-Deployment requests return these in `detail.reason_code`.
+Agent API refusals return these in `detail.reason_code`.
 
 | `code` | Retryable | Meaning and what to do |
 |---|---|---|
