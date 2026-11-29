@@ -27,6 +27,10 @@ class InvalidSignatureError(Exception):
     """The signature does not verify against the address."""
 
 
+class WalletHeldByAgentError(ValueError):
+    """An agent has bound the address; a user may not take it."""
+
+
 class RateLimitedError(Exception):
     """Too many challenges requested."""
 
@@ -74,6 +78,9 @@ class SolanaWalletClaimService:
     async def claim(self, user_id: str, wallet: str, signature: bytes) -> None:
         """Consume the challenge, verify the signature, then move the address; caller commits."""
         await self.verify_for(user_id, wallet, signature)
+        await self.repo.lock_solana_wallet(wallet)
+        if await self.repo.agent_holds_solana_wallet(wallet):
+            raise WalletHeldByAgentError
         await self.repo.move_solana_wallet(user_id, wallet)
         logger.info("Solana wallet claimed by signature for user {}", user_id)
 
