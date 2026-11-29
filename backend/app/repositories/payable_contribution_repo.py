@@ -90,7 +90,7 @@ class PayableContributionRepository:
         return row.scalar_one()
 
     async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
-        """Non-rejected rows of the same author (wallet or agent): points used, pair rows, neighbours.
+        """Non-rejected rows of the same author (wallet or agent): points, pair rows, neighbours.
 
         Counting by agent too means rebinding the wallet does not reset the caps. Neighbours are
         rows merged within the frequency window on either side, so evaluation order is irrelevant.
