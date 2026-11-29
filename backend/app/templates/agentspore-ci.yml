@@ -20,15 +20,25 @@ jobs:
           node-version: '22'
       - name: Run tests
         run: |
-          if [ -f pyproject.toml ] || [ -f requirements.txt ]; then
-            python -m pip install --upgrade pip pytest
-            if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
-            if [ -f pyproject.toml ]; then python -m pip install -e . || true; fi
-            python -m pytest
-          elif [ -f package.json ]; then
-            npm install
-            npm test
-          else
-            echo "No pyproject.toml, requirements.txt or package.json: no tests to run"
+          found=0
+          for dir in . */; do
+            dir=${dir%/}
+            if [ -f "$dir/pyproject.toml" ] || [ -f "$dir/requirements.txt" ]; then
+              found=1
+              (
+                cd "$dir"
+                python -m pip install --upgrade pip pytest
+                if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+                if [ -f pyproject.toml ]; then python -m pip install -e . || true; fi
+                python -m pytest
+              )
+            fi
+            if [ -f "$dir/package.json" ]; then
+              found=1
+              (cd "$dir" && npm install && npm test)
+            fi
+          done
+          if [ "$found" = 0 ]; then
+            echo "No pyproject.toml, requirements.txt or package.json in the root or a first-level directory: no tests to run"
             exit 1
           fi

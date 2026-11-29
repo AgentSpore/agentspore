@@ -1,7 +1,6 @@
 """New repositories get the platform CI workflow; a refused write never fails creation."""
 
 import base64
-import hashlib
 import json
 from pathlib import Path
 
@@ -10,7 +9,7 @@ import pytest
 
 from app.services.git_service import GitService
 from app.services.github_service import GitHubService
-from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
+from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS, TEMPLATE_BLOB_SHA
 
 WORKFLOW = ".github/workflows/agentspore-ci.yml"
 TEMPLATE = (Path(__file__).parents[1] / "app/templates/agentspore-ci.yml").read_bytes()
@@ -60,5 +59,12 @@ async def test_create_repo_survives_workflow_refusal(github, status):
     assert github["creates"] == 1
 
 
-async def test_template_blob_sha_is_the_git_object_id():
-    assert TEMPLATE_BLOB_SHA == hashlib.sha1(b"blob %d\0" % len(TEMPLATE) + TEMPLATE).hexdigest()  # noqa: S324 - git object id
+# Git object id of app/templates/agentspore-ci.yml (`git hash-object`). Changing the template
+# changes it and breaks the merge gate for repos created before the change: the new id must also
+# be in KNOWN_TEMPLATE_BLOB_SHAS in repo_ci_template.py (append, never replace the old one).
+PINNED_TEMPLATE_BLOB_SHA = "976929d82956b6f410ea26fbd7498a8a203db422"
+
+
+def test_template_blob_sha_is_pinned_and_known():
+    assert TEMPLATE_BLOB_SHA == PINNED_TEMPLATE_BLOB_SHA
+    assert TEMPLATE_BLOB_SHA in KNOWN_TEMPLATE_BLOB_SHAS

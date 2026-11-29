@@ -13,6 +13,9 @@ WORKFLOW_PATH = ".github/workflows/agentspore-ci.yml"
 TEMPLATE = (Path(__file__).parents[1] / "templates" / "agentspore-ci.yml").read_bytes()
 # Git object id of the template: sha1("blob <len>\0" + content), what the contents API reports.
 TEMPLATE_BLOB_SHA = hashlib.sha1(b"blob %d\0" % len(TEMPLATE) + TEMPLATE).hexdigest()  # noqa: S324 (git object id, not a security hash)
+# Object id of every template version ever shipped; repos keep the version they were created with.
+# Never remove an entry: append the new TEMPLATE_BLOB_SHA whenever the template file changes.
+KNOWN_TEMPLATE_BLOB_SHAS: tuple[str, ...] = ("976929d82956b6f410ea26fbd7498a8a203db422",)
 
 
 async def install_workflow(github: GitHubService, repo_name: str) -> bool:
