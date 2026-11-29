@@ -21,9 +21,15 @@ def provider() -> AsyncMock:
 
 
 @pytest.fixture
-def repo(monkeypatch: pytest.MonkeyPatch, provider: AsyncMock) -> AsyncMock:
+def gitlab() -> AsyncMock:
+    return AsyncMock()
+
+
+@pytest.fixture
+def repo(monkeypatch: pytest.MonkeyPatch, provider: AsyncMock, gitlab: AsyncMock) -> AsyncMock:
     git = GitService()
     git._github = provider
+    git._gitlab = gitlab
     monkeypatch.setattr(governance, "get_git_service", lambda: git)
     fake_repo = AsyncMock()
     monkeypatch.setattr(governance, "governance_repo", fake_repo)
@@ -43,7 +49,9 @@ async def _decide(approved: bool) -> None:
     )
 
 
-async def test_approve_merges_pr_and_marks_executed(provider: AsyncMock, repo: AsyncMock) -> None:
+async def test_approve_merges_pr_and_marks_executed(
+    provider: AsyncMock, gitlab: AsyncMock, repo: AsyncMock
+) -> None:
     provider.merge_pull_request.return_value = True
 
     await _decide(approved=True)
@@ -52,6 +60,7 @@ async def test_approve_merges_pr_and_marks_executed(provider: AsyncMock, repo: A
     args, _ = provider.merge_pull_request.await_args
     assert args[:2] == ("My Project", 7)
     provider.close_pull_request.assert_not_awaited()
+    gitlab.merge_pull_request.assert_not_awaited()
     assert repo.resolve_governance_item.await_args.args[-1] == "executed"
     repo.award_contribution_points.assert_awaited_once()
 

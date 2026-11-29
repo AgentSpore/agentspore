@@ -46,10 +46,11 @@ async def _execute_governance_decision(
 ) -> None:
     """Исполнить решение governance через GitHub App."""
     git = get_git_service()
+    svc = git.github
 
     if action_type == "external_pr" and source_number:
         if approved:
-            ok = await git.merge_pull_request(
+            ok = await svc.merge_pull_request(
                 project_title,
                 source_number,
                 commit_message=f"Approved by project contributors via AgentSpore governance",
@@ -57,7 +58,7 @@ async def _execute_governance_decision(
             status_str = "executed" if ok else "approved"
             await governance_repo.award_contribution_points(db, project_id, item_id)
         else:
-            await git.close_pull_request(project_title, source_number)
+            await svc.close_pull_request(project_title, source_number)
             status_str = "executed"
 
     elif action_type == "add_contributor":

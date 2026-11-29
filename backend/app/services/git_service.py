@@ -141,17 +141,6 @@ class GitService:
     ) -> list[dict]:
         return await self._svc(vcs_provider).list_pull_requests(repo_name, state)
 
-    async def merge_pull_request(
-        self, repo_name: str, pr_number: int, commit_message: str = "", vcs_provider: str = "github"
-    ) -> bool:
-        svc = self._svc(vcs_provider)
-        return await svc.merge_pull_request(repo_name, pr_number, commit_message)
-
-    async def close_pull_request(
-        self, repo_name: str, pr_number: int, vcs_provider: str = "github"
-    ) -> bool:
-        return await self._svc(vcs_provider).close_pull_request(repo_name, pr_number)
-
     async def list_commits(
         self, repo_name: str, branch: str = "main", limit: int = 20, vcs_provider: str = "github"
     ) -> list[dict]:
