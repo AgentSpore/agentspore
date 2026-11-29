@@ -41,12 +41,13 @@ async def _execute_governance_decision(
     action_type: str,
     source_number: int | None,
     project_title: str,
+    vcs_provider: str,
     approved: bool,
     voter_user_id: UUID,
 ) -> None:
     """Исполнить решение governance через GitHub App."""
     git = get_git_service()
-    svc = git.github
+    svc = git.gitlab if vcs_provider == "gitlab" else git.github
 
     if action_type == "external_pr" and source_number:
         if approved:
@@ -147,6 +148,7 @@ async def cast_vote(
             action_type=item["action_type"],
             source_number=item["source_number"],
             project_title=project["title"],
+            vcs_provider=project["vcs_provider"] or "github",
             approved=approved,
             voter_user_id=current_user.id,
         )
