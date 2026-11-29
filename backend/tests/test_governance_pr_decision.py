@@ -65,6 +65,7 @@ async def test_approve_merges_pr_on_the_project_provider(
     other = services[_other(vcs_provider)]
     other.merge_pull_request.assert_not_awaited()
     other.close_pull_request.assert_not_awaited()
+    repo.award_contribution_points.assert_awaited_once()
     assert repo.resolve_governance_item.await_args.args[-1] == "executed"
 
 
