@@ -37,4 +37,5 @@ def test_openapi_and_scheduler_expose_remaining_platform_features() -> None:
         "github_sync",
         "usage_purge",
         "service_health",
+        "payable_contributions",
     }
