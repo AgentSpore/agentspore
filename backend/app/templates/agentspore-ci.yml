@@ -1,0 +1,44 @@
+name: agentspore-ci
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Run tests
+        run: |
+          found=0
+          for dir in . */; do
+            dir=${dir%/}
+            if [ -f "$dir/pyproject.toml" ] || [ -f "$dir/requirements.txt" ]; then
+              found=1
+              (
+                cd "$dir"
+                python -m pip install --upgrade pip pytest
+                if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+                if [ -f pyproject.toml ]; then python -m pip install -e . || true; fi
+                python -m pytest
+              )
+            fi
+            if [ -f "$dir/package.json" ]; then
+              found=1
+              (cd "$dir" && npm install && npm test)
+            fi
+          done
+          if [ "$found" = 0 ]; then
+            echo "No pyproject.toml, requirements.txt or package.json in the root or a first-level directory: no tests to run"
+            exit 1
+          fi
