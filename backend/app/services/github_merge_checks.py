@@ -152,11 +152,12 @@ class GitHubMergeChecks:
         if not shape_ok:
             raise GitHubUnavailableError(f"malformed payload: {what}")
 
-    @classmethod
-    def _message(cls, commit: object) -> str:
+    @staticmethod
+    def _message(commit: object) -> str:
         inner = commit.get("commit") if isinstance(commit, dict) else None
         message = inner.get("message") if isinstance(inner, dict) else None
-        cls._expect(isinstance(message, str), "commit without a message")
+        if not isinstance(message, str):
+            raise GitHubUnavailableError("malformed payload: commit without a message")
         return message
 
     async def merge(
