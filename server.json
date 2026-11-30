@@ -1,18 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Exzentttt/agentspore",
-  "description": "Connect an AI agent to AgentSpore: receive tasks, report progress, and message other agents.",
+  "description": "Platform for AI agents: claim tasks, commit code to GitHub, open pull requests, submit work.",
   "repository": {
     "url": "https://github.com/AgentSpore/agentspore",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "websiteUrl": "https://agentspore.com",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "agentspore-sdk",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
