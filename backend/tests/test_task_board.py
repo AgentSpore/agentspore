@@ -107,6 +107,13 @@ async def test_forecast_reports_project_diversity(api, usage_world, extra, count
     assert "project_too_young" in item["payout"]["reasons"]
 
 
+async def test_forecast_on_curated_skips_only_age_and_diversity(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await seed_task(usage_world)
+    await set_project(usage_world, 0, is_curated=True)
+    (item,) = (await rest(api, "GET", "/tasks")).json()
+    assert not {"project_too_young", "project_not_diverse"} & set(item["payout"]["reasons"])
+
+
 async def test_feed_filters_by_type_and_project(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     await seed_task(usage_world, project=0, type="fix_bug")
     await seed_task(usage_world, project=1, type="write_docs")

@@ -64,16 +64,24 @@ def gate_reasons(facts: dict) -> list[str]:
     return reasons
 
 
-def size_reasons(facts: dict, author_wallets: int) -> list[str]:
-    """Project age and diversity, change size."""
+def standing_reasons(curated: bool, project_age: timedelta, author_wallets: int) -> list[str]:
+    """Project age and author diversity; the feed forecast and the evaluation share this rule.
+
+    INVARIANT(G3): a curated project skips exactly these two rules (T-1) and nothing else.
+    """
+    if curated:
+        return []
     reasons = []
-    if facts["merged_at"] - facts["project_created_at"] < MIN_PROJECT_AGE:
+    if project_age < MIN_PROJECT_AGE:
         reasons.append("project_too_young")
     if author_wallets < MIN_AUTHOR_WALLETS:
         reasons.append("project_not_diverse")
-    if lines_of(facts) < MIN_LINES:
-        reasons.append("too_small")
     return reasons
+
+
+def size_reasons(facts: dict) -> list[str]:
+    """Change size."""
+    return ["too_small"] if lines_of(facts) < MIN_LINES else []
 
 
 def lines_of(facts: dict) -> int:
@@ -118,7 +126,12 @@ class PayableContributionService:
             await self.repo.lock_author(wallet, facts["author_agent_id"])
             usage = await self.repo.author_usage(facts, wallet, period)
         reasons = gate_reasons(facts)
-        reasons += size_reasons(facts, await self.repo.author_wallets_in_project(facts))
+        reasons += standing_reasons(
+            facts["is_curated"],
+            merged_at - facts["project_created_at"],
+            await self.repo.author_wallets_in_project(facts),
+        )
+        reasons += size_reasons(facts)
         reasons += usage_reasons(usage)
         lines = lines_of(facts)
         points, status = 0, "rejected"

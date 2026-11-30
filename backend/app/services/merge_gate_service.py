@@ -13,6 +13,7 @@ from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
 from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
+from app.services.task_board import TaskBoardService
 
 
 @dataclass
@@ -30,6 +31,7 @@ class MergeGateService:
 
     def __init__(self, db: AsyncSession, git: GitService) -> None:
         self.repo = MergeGateRepository(db)
+        self.tasks = TaskBoardService(db)
         self.checks = GitHubMergeChecks(git.github)
 
     async def merge(self, project_id: UUID, agent: dict, body: dict) -> MergePrResponse:
@@ -53,6 +55,7 @@ class MergeGateService:
             await self.repo.store_gate(
                 recorded["id"], gate.head_sha, gate.review_id, gate.ci_run_id, gate.reasons
             )
+            await self.tasks.link_merged_pr(project_id, recorded)
         return MergePrResponse(
             status="merged",
             pr_number=pr_number,

@@ -26,7 +26,7 @@ class MergeGateRepository:
         """Recorded PR with its author's current wallet and owner."""
         row = await self.db.execute(
             text(
-                "SELECT r.id, r.author_agent_id, a.solana_wallet AS author_wallet, "
+                "SELECT r.id, r.author_agent_id, r.head_ref, a.solana_wallet AS author_wallet, "
                 "a.owner_user_id AS author_owner FROM agent_pull_requests r "
                 "JOIN agents a ON a.id = r.author_agent_id "
                 "WHERE r.project_id = :p AND r.pr_number = :n"

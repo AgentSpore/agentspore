@@ -7,6 +7,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.github_service import GITHUB_ORG
 
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}
@@ -29,6 +30,7 @@ async def record_opened_pr(
             await AgentPullRequestRepository(db).insert_opened(
                 project_id, agent_id, number, head, base
             )
+            await TaskBoardRepository(db).record_pr_link(project_id, agent_id, number)
     except Exception:  # noqa: BLE001 - recording is best-effort, the agent's PR already exists
         logger.warning("Agent PR not recorded: project={} pr={}", project_id, number)
 
