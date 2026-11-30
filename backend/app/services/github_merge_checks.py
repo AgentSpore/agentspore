@@ -3,11 +3,17 @@
 A failed read raises `GitHubUnavailableError`: the gate reports "not verified", it never guesses.
 """
 
+import re
+from datetime import UTC, datetime
+
 import httpx
 from loguru import logger
 
 from app.services.github_service import GitHubService
 from app.services.repo_ci_template import WORKFLOW_PATH
+
+REVERT_PAGES = 5
+REVERT_PAGE_SIZE = 100
 
 
 class GitHubUnavailableError(Exception):
@@ -92,6 +98,40 @@ class GitHubMergeChecks:
         """Blob sha of the platform workflow file at the ref; None when the file is absent."""
         data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
         return data["sha"] if data else None
+
+    @staticmethod
+    def _reverts(message: str, merge_sha: str, slug: str, pr_number: int) -> bool:
+        """Git's "This reverts commit <sha>", or the revert button's "Reverts <org>/<repo>#<n>"."""
+        for found in re.findall(r"This reverts commit ([0-9a-f]{7,40})", message, re.IGNORECASE):
+            if merge_sha.lower().startswith(found.lower()):
+                return True
+        button = rf"\bReverts\s+{re.escape(slug)}#{pr_number}(?!\d)"
+        return re.search(button, message, re.IGNORECASE) is not None
+
+    async def is_reverted(
+        self, repo_name: str, merge_sha: str, pr_number: int, since: datetime
+    ) -> bool | None:
+        """Whether a default-branch commit since `since` reverts the merge.
+
+        None when the page cap was reached without a match: the answer is not known.
+        """
+        slug = f"{self.github.org}/{self.github._sanitize_repo_name(repo_name)}"
+        stamp = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for page in range(1, REVERT_PAGES + 1):
+            commits = await self._get(
+                repo_name,
+                "/commits",
+                {"since": stamp, "per_page": REVERT_PAGE_SIZE, "page": page},
+            )
+            if commits is None:
+                raise GitHubUnavailableError("repository is missing")
+            if any(
+                self._reverts(c["commit"]["message"], merge_sha, slug, pr_number) for c in commits
+            ):
+                return True
+            if len(commits) < REVERT_PAGE_SIZE:
+                return False
+        return None
 
     async def merge(
         self, repo_name: str, pr_number: int, message: str, head_sha: str | None

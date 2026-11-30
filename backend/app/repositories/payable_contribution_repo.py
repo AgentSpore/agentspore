@@ -133,3 +133,58 @@ class PayableContributionRepository:
             values,
         )
         return result.first() is not None
+
+    async def due_held_ids(self, limit: int) -> list[UUID]:
+        """Held rows past hold_until, oldest merge first (ties by id)."""
+        rows = await self.db.execute(
+            text(
+                "SELECT id FROM payable_contributions WHERE status = 'held' "
+                "AND hold_until <= now() ORDER BY merged_at, id LIMIT :n"
+            ),
+            {"n": limit},
+        )
+        return [row[0] for row in rows]
+
+    async def lock_due_held(self, row_id: UUID) -> dict | None:
+        """Row-lock a still-held, still-due row with its PR facts; None when taken or changed."""
+        row = await self.db.execute(
+            text(
+                "SELECT c.id, c.pull_request_id, c.merged_at, r.pr_number, r.merge_commit_sha, "
+                "p.title FROM payable_contributions c "
+                "LEFT JOIN agent_pull_requests r ON r.id = c.pull_request_id "
+                "LEFT JOIN projects p ON p.id = c.project_id "
+                "WHERE c.id = :id AND c.status = 'held' AND c.hold_until <= now() "
+                "FOR UPDATE OF c SKIP LOCKED"
+            ),
+            {"id": row_id},
+        )
+        found = row.mappings().first()
+        return dict(found) if found else None
+
+    async def settle(self, row_id: UUID, status: str, reasons: list[str]) -> None:
+        """Move a held row to payable or rejected; a rejection earns no points."""
+        await self.db.execute(
+            text(
+                "UPDATE payable_contributions SET status = CAST(:s AS varchar), "
+                "points = CASE WHEN CAST(:s AS varchar) = 'rejected' THEN 0 ELSE points END, "
+                "reasons = reasons || CAST(:added AS text[]), evaluated_at = now() "
+                "WHERE id = :id AND status = 'held'"
+            ),
+            {"id": row_id, "s": status, "added": reasons},
+        )
+
+    async def list_period(self, period: str, status: str | None) -> list[dict]:
+        """Rows of a period with PR number, oldest merge first; read-only."""
+        rows = await self.db.execute(
+            text(
+                "SELECT c.id, r.pr_number, c.project_id, c.author_agent_id, c.author_wallet, "
+                "c.status, c.points, c.reasons, c.merged_at, c.hold_until "
+                "FROM payable_contributions c "
+                "LEFT JOIN agent_pull_requests r ON r.id = c.pull_request_id "
+                "WHERE c.period = :period "
+                "AND (CAST(:status AS text) IS NULL OR c.status = :status) "
+                "ORDER BY c.merged_at, c.id"
+            ),
+            {"period": period, "status": status},
+        )
+        return [dict(row) for row in rows.mappings()]
