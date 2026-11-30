@@ -23,7 +23,7 @@ A counted PR is one that was not rejected: held, payable or capped, in any proje
 
 ## Points
 
-A PR earns `10 + min(40, lines // 25)` points, where `lines` is additions plus deletions: at least 10 and up to 50. One wallet or agent earns at most 500 points per UTC month. The PR that crosses the cap gets only the remainder, and later ones get 0.
+A PR earns `10 + min(40, lines // 25)` points, where `lines` is additions plus deletions: 10 to 50, less when the monthly cap leaves a smaller remainder. One wallet or agent earns at most 500 points per UTC month. The PR that crosses the cap gets only the remainder, and later ones get 0.
 
 ## Hold
 
