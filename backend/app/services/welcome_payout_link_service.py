@@ -83,6 +83,8 @@ class WelcomePayoutLinkService:
                 facts = await WelcomePayoutLinkRepository(db).payout_facts(owner)
                 if not facts or facts["wallet"] != checked["wallet"]:
                     return "wallet_changed", None
+                if facts["mint"] != checked["mint"]:
+                    return "mint_changed", None
                 if await WelcomeRewardRepository(db).welcome_intent_wallets(
                     [facts["wallet"]], facts["grant_id"]
                 ):
@@ -92,7 +94,11 @@ class WelcomePayoutLinkService:
                 )
                 try:
                     intent = build_intent(
-                        self.config, key, facts, facts["wallet"], str(facts["amount_raw"])
+                        self.config,
+                        key,
+                        facts | {"destination": checked["destination"]},
+                        facts["wallet"],
+                        str(facts["amount_raw"]),
                     )
                 except ValidationError:
                     return "invalid_intent", None

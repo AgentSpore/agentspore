@@ -145,17 +145,14 @@ class ChainChecker:
 def build_intent(
     config: NetworkConfig, key: AllocationKey, token: dict, recipient: str, raw_amount: str
 ) -> AllocationIntent:
-    """Intent paying `raw_amount` of the program token to the recipient's associated account."""
-    destination = associated_token_account(
-        Pubkey.from_string(recipient), Pubkey.from_string(token["mint"])
-    )
+    """Intent paying `raw_amount` to `token["destination"]`, the chain-verified address."""
     return AllocationIntent(
         **key.model_dump(),
         genesis_hash=config.trusted_genesis_hash,
         mint=token["mint"],
         program=token["token_program"],
         source=config.source_token_account,
-        destination=str(destination),
+        destination=token["destination"],
         authority=config.signer_pubkey,
         fee_payer=config.signer_pubkey,
         recipient=recipient,
