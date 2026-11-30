@@ -35,14 +35,15 @@ class ContribPayoutRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def period_agents(self, period: str, limit: int) -> list[UUID]:
-        """Agents that have any accounting row in the period, in a stable order."""
+    async def period_agents(self, period: str, limit: int, after: UUID | None) -> list[UUID]:
+        """One keyset page of agents that have accounting rows in the period, by id."""
         rows = await self.db.execute(
             text(
                 "SELECT DISTINCT author_agent_id FROM payable_contributions "
-                "WHERE period = :period ORDER BY author_agent_id LIMIT :limit"
+                "WHERE period = :period AND (CAST(:after AS uuid) IS NULL "
+                "OR author_agent_id > CAST(:after AS uuid)) ORDER BY author_agent_id LIMIT :limit"
             ),
-            {"period": period, "limit": limit},
+            {"period": period, "limit": limit, "after": after},
         )
         return [row[0] for row in rows]
 

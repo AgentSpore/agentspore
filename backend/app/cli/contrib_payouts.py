@@ -26,7 +26,7 @@ else:
 
 CONFIG_ERRORS = (ValueError, OSError, RuntimeError, ArgumentError)
 STORAGE_ERRORS = (SQLAlchemyError, OSError, RuntimeError, ValueError)
-PERIOD = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+PERIOD = re.compile(r"^20(2[6-9]|[3-9]\d)-(0[1-9]|1[0-2])$")
 SessionFactory = async_sessionmaker[AsyncSession]
 
 

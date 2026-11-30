@@ -1,7 +1,7 @@
 """Turn a closed month of payable agent work into one payout intent per agent; never signs."""
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -21,7 +21,7 @@ from app.services.payout_destination import (
 )
 
 CLOSE_DELAY = timedelta(days=7, hours=1)
-MAX_AGENTS = 500
+PAGE_SIZE = 100
 
 
 def utcnow() -> datetime:
@@ -35,8 +35,10 @@ class ContribPayoutService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         clock: Callable[[], datetime] | None = None,
+        page_size: int = PAGE_SIZE,
     ) -> None:
         self.session_factory = session_factory
+        self.page_size = page_size
         self.clock = clock or utcnow
 
     def _period_closed(self, period: str) -> bool:
@@ -63,10 +65,13 @@ class ContribPayoutService:
             return "program_disabled", {}
         key = AllocationKey(producer_namespace=NAMESPACE, allocation_id=f"contrib:{period}:{agent}")
         if existing := await PayoutDeliveryRepository(db).read(key):
-            return "replayed", {"intent_id": str(existing["intent_id"])}
+            return "replayed", {
+                "intent_id": str(existing["intent_id"]),
+                "admitted": int(existing["raw_amount"]),
+            }
         facts = await repo.agent_period(agent, period, D8_ENABLED_AT)
         if facts is None:
-            return "period_open", {"points": 0, "amount": 0}
+            return "agent_missing", {}
         amount = facts["points"] * program["amount_raw"]
         shown = {"points": facts["points"], "amount": amount}
         if not self._period_closed(period) or facts["held"] or facts["unrecorded"]:
@@ -78,23 +83,49 @@ class ContribPayoutService:
             refusal = "unfunded"
         return refusal, shown | {"wallet": wallet, "program": program, "key": key}
 
+    async def _pages(self, period: str) -> AsyncIterator[list[UUID]]:
+        """Agents with accounting rows in keyset pages, so none is cut off."""
+        after = None
+        while True:
+            async with self.session_factory() as db:
+                try:
+                    repo = ContribPayoutRepository(db)
+                    page = await repo.period_agents(period, self.page_size, after)
+                finally:
+                    await db.rollback()
+            if not page:
+                return
+            yield page
+            after = page[-1]
+
+    async def _listed(self, db: AsyncSession, period: str, agent: UUID) -> dict:
+        """One list row; an admitted agent shows the admitted and the current amount."""
+        reason, facts = await self._decide(db, period, agent)
+        row = {
+            "agent_id": str(agent),
+            "points": facts.get("points", 0),
+            "amount_raw": facts.get("amount", 0),
+            "status": reason or "ready",
+        }
+        if reason == "replayed":
+            repo = ContribPayoutRepository(db)
+            now = await repo.agent_period(agent, period, D8_ENABLED_AT)
+            rate = (await repo.program())["amount_raw"]
+            current = (now["points"] if now else 0) * rate
+            row |= {"amount_raw": current, "admitted_raw": facts["admitted"]}
+            if current > facts["admitted"]:
+                row["status"] = "late_points"
+        return row
+
     async def listing(self, period: str) -> list[dict]:
         """Read-only view per agent: points, amount and the refusal reason; no addresses."""
         rows = []
-        async with self.session_factory() as db:
-            try:
-                for agent in await ContribPayoutRepository(db).period_agents(period, MAX_AGENTS):
-                    reason, facts = await self._decide(db, period, agent)
-                    rows.append(
-                        {
-                            "agent_id": str(agent),
-                            "points": facts.get("points", 0),
-                            "amount_raw": facts.get("amount", 0),
-                            "status": reason or "ready",
-                        }
-                    )
-            finally:
-                await db.rollback()
+        async for page in self._pages(period):
+            async with self.session_factory() as db:
+                try:
+                    rows += [await self._listed(db, period, agent) for agent in page]
+                finally:
+                    await db.rollback()
         return rows
 
     async def _precheck(self, period: str, agent: UUID, chain: ChainChecker) -> tuple:
@@ -146,26 +177,27 @@ class ContribPayoutService:
             finally:
                 await db.rollback()
 
+    async def _targets(self, period: str, agent: UUID | None) -> AsyncIterator[list[UUID]]:
+        if agent:
+            yield [agent]
+            return
+        async for page in self._pages(period):
+            yield page
+
     async def approve(
         self, period: str, apply: bool, chain: ChainChecker, agent: UUID | None = None
     ) -> dict:
         """Admit one intent per agent with payable points; counts and ids only."""
-        async with self.session_factory() as db:
-            try:
-                agents = (
-                    [agent]
-                    if agent
-                    else await ContribPayoutRepository(db).period_agents(period, MAX_AGENTS)
-                )
-            finally:
-                await db.rollback()
-        if agents and (failure := await chain.bind_network()):
-            return {"verdict": failure}
         counts: Counter[str] = Counter()
-        intents = []
-        for item in agents:
-            outcome, intent_id = await self.approve_one(period, item, apply, chain)
-            counts[outcome] += 1
-            if intent_id and outcome == "linked":
-                intents.append(intent_id)
+        intents: list[str] = []
+        bound = False
+        async for page in self._targets(period, agent):
+            if not bound and (failure := await chain.bind_network()):
+                return {"verdict": failure}
+            bound = True
+            for item in page:
+                outcome, intent_id = await self.approve_one(period, item, apply, chain)
+                counts[outcome] += 1
+                if intent_id and outcome == "linked":
+                    intents.append(intent_id)
         return run_summary(counts, apply, intents)

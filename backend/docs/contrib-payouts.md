@@ -7,7 +7,7 @@ one payout intent per agent. It only admits intents; the payout pipeline signs a
 
 The program row `reward_programs.id = 'contrib.v1'` is seeded disabled with `amount_raw` =
 100000000 (100 tokens per point, 6 decimals). To pay: insert a funding row into
-`reward_funding_entries` with `program_id = 'contrib.v1'`, then set `enabled = true`.
+`reward_funding_entries` with `program_id = 'contrib.v1'`, then set `enabled = true` together with `admission_start = now()` (the table check requires both).
 Free funding is funded raw units minus the raw units of every admitted `contrib.v1` intent.
 
 ## Commands
@@ -31,6 +31,9 @@ Free funding is funded raw units minus the raw units of every admitted `contrib.
 - `wallet_paused`: the agent's wallet is bound less than 72 hours ago (or has no bind time).
   The owner's wallet is used only when the agent has no wallet at all.
 - `unfunded`: free funding is below the amount. `program_disabled`: the program is off.
+- `agent_missing`: the agent no longer exists.
+- `late_points`: shown by `list` only. The agent already has an intent and has more payable points
+  now than were admitted; approve keeps `replayed` and pays nothing more, so follow up by hand.
 - `nothing_payable`: no `payable` points (`capped`, `rejected` and `held` rows pay nothing).
 - `wallet_changed`, `mint_changed`: the wallet or program mint moved between the chain check and
   the lock; the next run checks again.
