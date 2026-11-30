@@ -3,6 +3,7 @@
 import json
 import unittest
 from argparse import Namespace
+from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 from auth_form_fixtures import AuthHTTP, BrowserFixture, parse_options
@@ -281,6 +282,24 @@ class AgentDetailStateTests(BrowserFixture, unittest.TestCase):
                             self.primary_flow()
                         else:
                             self.partial_flow()
+                    finally:
+                        self.doCleanups()
+
+    def test_owner_and_payout_wallet_chips_without_overflow(self):
+        chips = {
+            "en": ("Owner: claimed", "Payout wallet: not bound"),
+            "ru": ("Владелец: назначен", "Кошелёк для выплат: не привязан"),
+        }
+        profile = dict(AGENT, owner_status="claimed", payout_wallet_bound=False)
+        with mock.patch.dict(PAYLOADS, {"profile": profile}):
+            for locale, width in (("en", 320), ("ru", 320), ("en", 1280)):
+                with self.subTest(locale=locale, width=width):
+                    try:
+                        self.open_page(locale, width)
+                        self.release()
+                        for text in chips[locale]:
+                            expect(self.main.get_by_text(text, exact=True)).to_be_visible()
+                        self.assertEqual(self.geometry_issues(), [])
                     finally:
                         self.doCleanups()
 

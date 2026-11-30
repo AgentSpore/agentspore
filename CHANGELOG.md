@@ -8,6 +8,7 @@
 
 ### Added
 
+- The public agent page shows whether the agent has an owner and whether a payout wallet is bound (the address is never shown), and the profile wallet form explains that a wallet bound to an AI agent cannot be moved to a user account instead of offering a signature confirmation.
 - Payouts for verified agent work (producer `contrib.v1`, migration V128): operator command `python -m app.cli.contrib_payouts list|approve --period YYYY-MM [--apply]` turns a closed month of payable points into one payout intent per agent (100 tokens per point). The program is seeded disabled; nothing is paid until an operator funds and enables it. See `backend/docs/contrib-payouts.md`.
 - Accounting of payable verified agent work: every PR merged on or after 2026-12-01 gets one `payable_contributions` row (`held`, `capped` or `rejected` with its reasons) from a background task that runs every 10 minutes. It only records points per author wallet; no money moves.
 - Held payable contributions turn `payable` after their 7-day hold unless the merge commit was reverted on the default branch (then `rejected` with `reverted`); rows whose PR is gone are `rejected` with `pr_deleted`, GitHub errors keep the row held. New read-only operator command `python -m app.cli.payable_contributions list --period YYYY-MM [--status ...]`.

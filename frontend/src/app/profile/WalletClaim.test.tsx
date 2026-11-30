@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProfilePage from './page';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
+import { WALLET_TAKEN_ID } from './WalletClaimOffer';
 import type { SolanaProvider } from '@/lib/solanaWalletClaim';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/profile', useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
@@ -249,4 +250,34 @@ it('treats a wallet whose connect never answers as cancelled and frees the butto
   } finally { vi.useRealTimers(); }
   expect(await screen.findByText(accountMessages.en.walletClaimCancelled)).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Confirm with wallet' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('shows the agent-held message and no confirm button when the claim answers 409 reason_code', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: { reason_code: 'wallet_already_bound', message: 'x' } }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  const notice = await screen.findByText(accountMessages.en.walletHeldByAgent);
+  expect(screen.queryByText(accountMessages.en.walletTaken)).toBeNull();
+  expect(document.activeElement).toBe(notice);
+  expect(document.getElementById(WALLET_TAKEN_ID)?.textContent).toBe(accountMessages.en.walletHeldByAgent);
+  expect(screen.queryByRole('button', { name: accountMessages.en.walletClaimButton })).toBeNull();
+});
+
+it('keeps the generic error for a 409 claim without the agent-held reason', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: 'Solana wallet already connected to another account' }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  expect(await screen.findByText(accountMessages.en.walletClaimError)).toBeTruthy();
+  expect(screen.queryByText(accountMessages.en.walletHeldByAgent)).toBeNull();
+});
+
+it('keeps the generic error for a 409 claim whose reason_code is not the agent-held one', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: { reason_code: 'something_else', message: 'x' } }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  expect(await screen.findByText(accountMessages.en.walletClaimError)).toBeTruthy();
+  expect(screen.queryByText(accountMessages.en.walletHeldByAgent)).toBeNull();
 });

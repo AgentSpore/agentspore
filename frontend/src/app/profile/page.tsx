@@ -17,6 +17,7 @@ import { decodeDepositBalance, decodePayouts, decodeProfile, fetchProfile, usePr
 import { DepositBalance } from './DepositBalance';
 import { ProfilePayouts } from './ProfilePayouts';
 import { WALLET_TAKEN_ID, WalletClaimOffer } from './WalletClaimOffer';
+import { isWalletHeldByAgent } from '@/lib/solanaWalletClaim';
 import { WelcomeReward } from './WelcomeReward';
 import { decodeWelcomeReward, showsWalletSection, welcomeWalletFlags } from '@/lib/welcome-reward';
 
@@ -244,7 +245,7 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
                         setUser({ ...user, solana_wallet: solanaInput.trim() });
                         setSolanaInput("");
                       } else if (r.status === 409) {
-                        setTakenAddress(solanaInput.trim());
+                        if (await isWalletHeldByAgent(r)) setSolanaError(tr('walletHeldByAgent')); else setTakenAddress(solanaInput.trim());
                       } else {
                         const d = await r.json().catch(() => ({}));
                         setSolanaError((typeof d.detail === "string" && d.detail) || accountMessages.en.invalidAddress);
