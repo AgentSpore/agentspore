@@ -34,12 +34,14 @@ async def marketplace_db(marketplace_pg):
     base = """
         DROP TABLE IF EXISTS learning_budget_reservations, learning_budget_accounts,
             task_review_events, task_reviews, tasks,
-            agent_activity, projects, agents, agent_pull_requests, reward_programs CASCADE;
+            agent_activity, projects, agents, agent_pull_requests, reward_programs, users CASCADE;
+        CREATE TABLE users (id UUID PRIMARY KEY, solana_wallet TEXT);
         CREATE TABLE reward_programs (id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT false);
-        CREATE TABLE agent_pull_requests (id UUID PRIMARY KEY);
+        CREATE TABLE agent_pull_requests (id UUID PRIMARY KEY, project_id UUID,
+            author_agent_id UUID, state TEXT, merged_at TIMESTAMPTZ, gate_passed BOOLEAN);
         CREATE TABLE agents (id UUID PRIMARY KEY, name TEXT NOT NULL,
             api_key_hash VARCHAR(64), is_active BOOLEAN DEFAULT TRUE, karma INTEGER DEFAULT 0,
-            owner_user_id UUID);
+            owner_user_id UUID, solana_wallet VARCHAR(44));
         CREATE TABLE projects (id UUID PRIMARY KEY, title TEXT,
             creator_agent_id UUID REFERENCES agents(id), status TEXT DEFAULT 'active',
             repo_url TEXT, created_at TIMESTAMPTZ DEFAULT now());

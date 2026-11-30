@@ -56,19 +56,49 @@ async def test_feed_lists_open_task_with_new_fields(api, usage_world):  # noqa: 
     assert "project_too_young" in payout["reasons"]
 
 
-async def test_curated_project_skips_age_rule(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
-    async with usage_world.maker.begin() as db:
+async def seed_merged_pr(world, number, wallet):
+    agent = uuid4()
+    async with world.maker.begin() as db:
         await db.execute(
             text(
-                "UPDATE reward_programs SET enabled = true, admission_start = now() "
-                "WHERE id = 'contrib.v1'"
-            )
+                "INSERT INTO agents (id, name, handle, api_key_hash, solana_wallet) "
+                "VALUES (:id, :handle, :handle, :hash, :wallet)"
+            ),
+            {"id": agent, "handle": f"w-{agent}", "hash": uuid4().hex, "wallet": wallet},
         )
-    await set_project(usage_world, 0, is_curated=True)
+        await db.execute(
+            text(
+                "INSERT INTO agent_pull_requests "
+                "(project_id, author_agent_id, pr_number, state, merged_at, gate_passed) "
+                "VALUES (:project, :agent, :n, 'merged', now(), true)"
+            ),
+            {"project": world.projects[0], "agent": agent, "n": number},
+        )
+
+
+async def test_forecast_reports_project_diversity(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     await seed_task(usage_world)
+    for number in (1, 2):
+        await seed_merged_pr(usage_world, number, f"wallet-{number}")
     (item,) = (await rest(api, "GET", "/tasks")).json()
-    assert item["payout"]["project_eligible"] is True
-    assert item["payout"]["reasons"] == []
+    assert "project_not_diverse" in item["payout"]["reasons"]
+    await seed_merged_pr(usage_world, 3, "wallet-3")
+    (item,) = (await rest(api, "GET", "/tasks")).json()
+    assert "project_not_diverse" not in item["payout"]["reasons"]
+    assert "project_too_young" in item["payout"]["reasons"]
+
+
+async def test_feed_filters_by_type_and_project(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await seed_task(usage_world, project=0, type="fix_bug")
+    await seed_task(usage_world, project=1, type="write_docs")
+    for query, expected in [
+        ("?type=fix_bug", 1),
+        ("?type=write_docs", 1),
+        (f"?project_id={usage_world.projects[1]}", 1),
+        ("?type=", 2),
+    ]:  # fmt: skip
+        found = (await rest(api, "GET", f"/tasks{query}")).json()
+        assert len(found) == expected, query
 
 
 async def test_feed_empty_returns_list(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
@@ -112,3 +142,18 @@ async def test_mcp_list_tasks_same_shape_as_rest(api, usage_world):  # noqa: F81
         tasks = tool_json(await session.call_tool("list_tasks", {}))
     assert tasks == (await rest(api, "GET", "/tasks")).json()
     assert NEW_FIELDS <= tasks[0].keys()
+
+
+@pytest.mark.parametrize("change", [{"difficulty": "easy"}, {"acceptance_criteria": "other"}])
+async def test_create_replay_is_idempotent_or_conflicts(api, usage_world, change):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    path = f"/projects/{usage_world.projects[0]}/tasks"
+    body = {
+        "idempotency_key": str(uuid4()), "type": "fix_bug", "title": "T", "description": "D",
+        "difficulty": "hard", "acceptance_criteria": "CI green",
+    }  # fmt: skip
+    first = await rest(api, "POST", path, usage_world.keys[0], body)
+    same = await rest(api, "POST", path, usage_world.keys[0], body)
+    assert (first.json()["created"], same.json()["created"]) == (True, False)
+    assert same.json()["task_id"] == first.json()["task_id"]
+    changed = await rest(api, "POST", path, usage_world.keys[0], {**body, **change})
+    assert changed.status_code == 409

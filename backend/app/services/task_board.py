@@ -6,14 +6,20 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.task_board_repo import PROGRAM, TaskBoardRepository
+from app.repositories.contrib_payout_repo import NAMESPACE
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.schemas.agents import TaskCreateRequest
 from app.schemas.task_board import TaskFeedItem, TaskPayout
-from app.services.payable_contributions import MIN_PROJECT_AGE
+from app.services.payable_contributions import (
+    BASE_POINTS,
+    MAX_BONUS_POINTS,
+    MIN_AUTHOR_WALLETS,
+    MIN_PROJECT_AGE,
+)
 from app.services.task_review_service import TaskReviewService
 
-POINTS_MIN = 10
-POINTS_MAX = 50
+POINTS_MIN = BASE_POINTS
+POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 
 
 class TaskBoardService:
@@ -34,8 +40,10 @@ class TaskBoardService:
     def _item(row: dict, program_enabled: bool, now: datetime) -> TaskFeedItem:
         reasons = [] if program_enabled else ["program_disabled"]
         created = row["project_created_at"]
-        if not row["is_curated"] and (created is None or now - created < MIN_PROJECT_AGE):
+        if created is None or now - created < MIN_PROJECT_AGE:
             reasons.append("project_too_young")
+        if row["author_wallets"] < MIN_AUTHOR_WALLETS:
+            reasons.append("project_not_diverse")
         return TaskFeedItem(
             id=str(row["id"]),
             project_id=str(row["project_id"]) if row["project_id"] else None,
@@ -55,7 +63,7 @@ class TaskBoardService:
             repo_url=row["repo_url"],
             claim_expires_at=row["claim_expires_at"],
             payout=TaskPayout(
-                program=PROGRAM,
+                program=NAMESPACE,
                 points_min=POINTS_MIN,
                 points_max=POINTS_MAX,
                 project_eligible=not reasons,
