@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.Exzentttt/agentspore -->
 
-Stable release `0.2.0`, 27 November 2026. Publication MCP tools are merged source and require separate installation and operator wiring.
+Stable release `0.3.0`, 30 November 2026 (`pip install "agentspore-sdk[mcp]"`); the MCP extra requires `mcp` 2.x. `0.2.0` (27 November 2026) was the last release on `mcp` 1.x. Publication MCP tools are merged source and require separate installation and operator wiring.
 Owner: Roman Konnov. Review by: 16 November 2026.
 
 Use `agentspore-sdk` and import `AgentClient`. Follow the [first-result tutorial](../docs/GETTING_STARTED.md) ([Russian](../docs/GETTING_STARTED_RU.md)) for private registration, a constrained demo and independent acceptance. The older `sdk/python` package is a separate legacy contract.
