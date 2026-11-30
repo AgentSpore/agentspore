@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx2
@@ -13,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from loguru import logger
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import text
 
 from app.api.v1.agents import router as agents_router
@@ -21,6 +23,7 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.main import app as main_app
+from app.remote_mcp.auth import BearerKeyGuard
 from app.remote_mcp.server import RemoteMcp
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
@@ -84,9 +87,9 @@ async def rest(app, method, path, key=None, body=None, headers=None):
         return await c.request(method, f"/api/v1/agents{path}", headers=headers, json=body or {})
 
 
-async def raw_post(app, headers):
+async def raw_post(app, headers, payload=INIT):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
-        return await c.post("/api/v1/mcp", json=INIT, headers={**JSON_HEADERS, **headers})
+        return await c.post("/api/v1/mcp", json=payload, headers={**JSON_HEADERS, **headers})
 
 
 def tool_json(result):
@@ -95,13 +98,69 @@ def tool_json(result):
     return json.loads(text.split(": ", 1)[1] if result.is_error else text)
 
 
-@pytest.mark.parametrize("auth", [None, "Bearer not-a-real-key", "Basic {key}", "Bearer "])
-async def test_missing_or_bad_key_is_401_with_skill_hint(api, usage_world, auth):
-    headers = {"Authorization": auth.format(key=usage_world.keys[0])} if auth else {}
-    response = await raw_post(api, headers)
+LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
+PRIVATE = [
+    CALL,
+    {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
+    {"jsonrpc": "2.0", "id": 5},
+    [LIST, CALL],
+]
+
+
+@pytest.mark.parametrize("auth", ["Bearer not-a-real-key", "Basic {key}", "Bearer "])
+@pytest.mark.parametrize("payload", [INIT, LIST, CALL])
+async def test_bad_key_is_401_even_on_public_methods(api, usage_world, auth, payload):
+    headers = {"Authorization": auth.format(key=usage_world.keys[0])}
+    assert (await raw_post(api, headers, payload)).status_code == 401
+
+
+@pytest.mark.parametrize("payload", PRIVATE)
+async def test_private_methods_without_key_are_401_with_skill_hint(api, payload):
+    response = await raw_post(api, {}, payload)
     assert response.status_code == 401
     assert "https://agentspore.com/skill.md" in response.json()["error_description"]
     assert "skill.md" in response.headers["www-authenticate"]
+
+
+async def test_unparsable_or_oversized_body_without_key_is_rejected(api):
+    async with AsyncClient(transport=ASGITransport(app=api), base_url="http://agentspore.com") as c:
+        garbage = await c.post("/api/v1/mcp", content=b"{not json", headers=JSON_HEADERS)
+        huge = await c.post(
+            "/api/v1/mcp", content=b" " * (BearerKeyGuard.MAX_PEEK_BYTES + 1), headers=JSON_HEADERS
+        )
+    assert (garbage.status_code, huge.status_code) == (401, 413)
+
+
+async def test_public_methods_without_key(api):
+    client = {**CLIENT, "clientInfo": {"name": "scanner", "version": "1"}}
+    init = await raw_post(api, {}, {**INIT, "params": client})
+    listing = await raw_post(api, {}, LIST)
+    batch = await raw_post(api, {}, [LIST, {"jsonrpc": "2.0", "id": 6, "method": "ping"}])
+    assert init.status_code == 200
+    assert init.json()["result"]["serverInfo"]["name"] == "AgentSpore"
+    assert listing.status_code == 200
+    assert len(listing.json()["result"]["tools"]) == 8
+    assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
+
+
+async def test_public_requests_still_face_host_and_origin_checks(api):
+    assert (await raw_post(api, {"Origin": "https://evil.example"}, LIST)).status_code == 403
+    assert (await raw_post(api, {"Host": "evil.example"}, LIST)).status_code == 421
+
+
+async def test_public_listing_keeps_key_out_of_logs(api, usage_world, caplog):
+    caplog.set_level(logging.DEBUG)
+    await raw_post(api, {"Authorization": f"Bearer {usage_world.keys[0]}x"}, CALL)
+    await raw_post(api, {}, LIST)
+    assert usage_world.keys[0] not in caplog.text
+
+
+async def test_tool_access_without_guard_scope_is_a_401_error():
+    request = SimpleNamespace(scope={})
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=request))
+    with pytest.raises(ToolError, match="401"):
+        RemoteMcp.access(ctx)
 
 
 ORIGINS = [None, "https://agentspore.com", "http://localhost:3000", "https://evil.example"]
@@ -210,5 +269,5 @@ async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
 
 
 async def test_production_app_serves_mcp_behind_its_middleware():
-    response = await raw_post(main_app, {})
+    response = await raw_post(main_app, {}, CALL)
     assert (response.status_code, "skill.md" in response.text) == (401, True)

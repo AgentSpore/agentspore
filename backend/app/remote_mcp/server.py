@@ -80,11 +80,15 @@ class RemoteMcp:
 
     @staticmethod
     def access(ctx: Context) -> AccessToken:
-        """The verified token BearerKeyGuard stored on this request."""
+        """The verified token BearerKeyGuard stored on this request; 401 error without one."""
         request = ctx.request_context.request
         if request is None:
             raise ToolError("This tool needs the HTTP transport")
-        return request.scope[BearerKeyGuard.SCOPE_KEY]
+        access = request.scope.get(BearerKeyGuard.SCOPE_KEY)
+        if access is None:  # public methods pass the guard without a key (M-9)
+            body = ProblemDetails.body(401, BearerKeyGuard.HINT, None)
+            raise ToolError(json.dumps(body))
+        return access
 
     @staticmethod
     def agent(ctx: Context) -> dict:
