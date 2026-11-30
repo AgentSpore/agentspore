@@ -16,6 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import text
 
 from app.api.v1.agents import router as agents_router
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
@@ -24,7 +25,7 @@ from app.remote_mcp.server import RemoteMcp
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
-URL = "http://testserver/api/v1/mcp"
+URL = "http://agentspore.com/api/v1/mcp"
 CLIENT = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}}
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": CLIENT}
 JSON_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -35,7 +36,8 @@ async def no_redis():
 
 
 @pytest.fixture
-async def api(usage_world):
+async def api(usage_world, monkeypatch):
+    monkeypatch.setattr(get_settings(), "debug", False)  # production transport policy
     remote = RemoteMcp(usage_world.maker, no_redis)
     app = FastAPI()
     install_problem_handlers(app)
@@ -78,12 +80,12 @@ async def mcp_session(app, key):
 
 async def rest(app, method, path, key=None):
     headers = {"X-API-Key": key} if key else {}
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as c:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
         return await c.request(method, f"/api/v1/agents{path}", headers=headers, json={})
 
 
 async def raw_post(app, headers):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as c:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
         return await c.post("/api/v1/mcp", json=INIT, headers={**JSON_HEADERS, **headers})
 
 
@@ -110,7 +112,9 @@ async def test_origin_policy(api, usage_world, origin):
     headers = {"Authorization": f"Bearer {usage_world.keys[0]}"}
     if origin:
         headers["Origin"] = origin
-    expected = 403 if origin == "https://evil.example" else 200  # M-4
+    expected = (
+        403 if origin in ("https://evil.example", "http://localhost:3000") else 200
+    )  # M-4, prod mode
     assert (await raw_post(api, headers)).status_code == expected
 
 
