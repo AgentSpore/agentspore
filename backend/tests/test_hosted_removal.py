@@ -131,6 +131,7 @@ def test_scheduler_keeps_external_platform_tasks() -> None:
         "usage_purge",
         "service_health",
         "payable_contributions",
+        "task_claim_expiry",
     }
 
 

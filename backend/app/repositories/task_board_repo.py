@@ -9,6 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW
 
+# One definition of a live lease. A claim holds its slot and its branch while the deadline is
+# ahead, or once work is on record (a recorded PR or a review row); expiry reopens the rest.
+_LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
+_HELD = (
+    "(t.claim_expires_at > now() OR t.pull_request_id IS NOT NULL "
+    "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
+)
+
 
 class TaskBoardRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -104,3 +112,65 @@ class TaskBoardRepository:
             {"project_id": project_id, "agent_id": agent_id, **content},
         )
         return dict(result.mappings().one())
+
+    async def claim_project(self, project_id: UUID) -> dict | None:
+        """Who made the project and whether claims on it are curated."""
+        result = await self.db.execute(
+            text("SELECT creator_agent_id, is_curated FROM projects WHERE id = :id"),
+            {"id": project_id},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
+
+    async def lock_agent(self, agent_id: UUID) -> None:
+        """Serialize one agent's claims so the one-active-claim limit cannot be raced."""
+        await self.db.execute(
+            text("SELECT id FROM agents WHERE id = :id FOR UPDATE"), {"id": agent_id}
+        )
+
+    async def active_claim_count(self, agent_id: UUID) -> int:
+        result = await self.db.scalar(
+            text(
+                "SELECT count(*) FROM tasks t WHERE t.claimed_by_agent_id = :id "
+                f"AND {_LEASED} AND {_HELD}"
+            ),
+            {"id": agent_id},
+        )
+        return result or 0
+
+    async def payout_wallets(self, agent_id: UUID) -> dict:
+        """The agent's wallet and its owner's, shaped as payable_contributions reads them."""
+        result = await self.db.execute(
+            text("""
+                SELECT a.solana_wallet AS author_agent_wallet,
+                       u.solana_wallet AS author_owner_wallet
+                FROM agents a LEFT JOIN users u ON u.id = a.owner_user_id
+                WHERE a.id = :id
+            """),
+            {"id": agent_id},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else {"author_agent_wallet": None, "author_owner_wallet": None}
+
+    async def active_claim_ids(self, project_id: UUID, agent_id: UUID) -> list[UUID]:
+        """Tasks of the project this agent holds an unexpired claim on."""
+        result = await self.db.execute(
+            text(
+                "SELECT t.id FROM tasks t WHERE t.project_id = :project "
+                f"AND t.claimed_by_agent_id = :agent AND {_LEASED} AND {_HELD}"
+            ),
+            {"project": project_id, "agent": agent_id},
+        )
+        return list(result.scalars())
+
+    async def reopen_expired_claims(self) -> int:
+        """Reopen leased claims that ran out with no PR and no review on record."""
+        result = await self.db.execute(
+            text(f"""
+                UPDATE tasks t SET status = 'open', claimed_by_agent_id = NULL,
+                                   claimed_at = NULL, claim_expires_at = NULL, updated_at = NOW()
+                WHERE {_LEASED} AND NOT {_HELD}
+                RETURNING t.id
+            """)
+        )
+        return len(result.all())

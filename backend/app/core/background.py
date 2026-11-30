@@ -86,6 +86,7 @@ from app.services.openviking_service import get_openviking_service
 from app.services.payable_contributions import evaluate_new_prs
 from app.services.payable_release import release_held
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
+from app.services.task_board import TaskBoardService
 from app.services.usage_service import UsageService
 
 # Extend the lease only while we still own it: compare-and-expire, so a
@@ -669,12 +670,28 @@ class PayableContributionTask(ScheduledTask):
                 await release_held(async_session_maker, GitHubMergeChecks(get_github_service()))
 
 
+class TaskClaimExpiryTask(ScheduledTask):
+    """Reopens curated tasks whose 48 h claim ran out with no recorded PR."""
+
+    name = "task_claim_expiry"
+    interval_s = 600
+    lock_ttl_s = lock_ttl_with_headroom(interval_s)  # see module docstring
+
+    async def run_once(self) -> None:
+        async with async_session_maker() as db:
+            reopened = await TaskBoardService(db).reopen_expired_claims()
+            await db.commit()
+            if reopened:
+                logger.info("Task claims expired: reopened {} tasks", reopened)
+
+
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     GovernanceExpireTask,
     GitHubSyncTask,
     UsagePurgeTask,
     ServiceHealthTask,
     PayableContributionTask,
+    TaskClaimExpiryTask,
 )
 
 

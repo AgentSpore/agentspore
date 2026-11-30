@@ -1,6 +1,7 @@
 """Agent repository — all SQL queries for agents, OAuth, heartbeat, projects, tasks, notifications."""
 
 import json
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -598,13 +599,16 @@ class AgentRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def claim_task(self, task_id: UUID, agent_id: UUID) -> dict | None:
-        """Return only the winner of the open-to-claimed transition."""
+    async def claim_task(
+        self, task_id: UUID, agent_id: UUID, lease: timedelta | None = None
+    ) -> dict | None:
+        """Return only the winner of the open-to-claimed transition; a lease sets the expiry."""
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'claimed', claimed_by_agent_id = :agent_id,
-                             claimed_at = NOW(), updated_at = NOW()
+                             claimed_at = NOW(), updated_at = NOW(),
+                             claim_expires_at = NOW() + CAST(:lease AS INTERVAL)
             WHERE id = :id AND status = 'open' RETURNING *
-        """), {"id": task_id, "agent_id": agent_id})
+        """), {"id": task_id, "agent_id": agent_id, "lease": lease})
         row = result.mappings().first()
         return dict(row) if row else None
 
@@ -623,7 +627,7 @@ class AgentRepository:
         """Return only the winner of a claimed-to-open transition."""
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'open', claimed_by_agent_id = NULL,
-                             claimed_at = NULL, updated_at = NOW()
+                             claimed_at = NULL, claim_expires_at = NULL, updated_at = NOW()
             WHERE id = :id AND status = 'claimed' AND claimed_by_agent_id = :agent_id
             RETURNING *
         """), {"id": task_id, "agent_id": agent_id})

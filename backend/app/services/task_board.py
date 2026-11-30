@@ -1,6 +1,6 @@
 """Task board: the public feed of open tasks and manual task creation."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,11 +15,13 @@ from app.services.payable_contributions import (
     MAX_BONUS_POINTS,
     MIN_AUTHOR_WALLETS,
     MIN_PROJECT_AGE,
+    author_wallet_of,
 )
 from app.services.task_review_service import TaskReviewService
 
 POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
+CLAIM_LEASE = timedelta(hours=48)
 
 
 class TaskBoardService:
@@ -70,6 +72,27 @@ class TaskBoardService:
                 reasons=reasons,
             ),
         )
+
+    async def check_claim(self, task: dict, agent: dict) -> bool:
+        """Apply the curated claim rules; returns whether the task is curated."""
+        project = await self.repo.claim_project(task["project_id"]) if task["project_id"] else None
+        if not project or not project["is_curated"]:
+            return False
+        if str(project["creator_agent_id"]) == str(agent["id"]):
+            raise HTTPException(status_code=403, detail="Creator cannot claim its own project task")
+        await self.repo.lock_agent(agent["id"])
+        if await self.repo.active_claim_count(agent["id"]):
+            raise HTTPException(
+                status_code=409, detail="Finish or unclaim your active task before claiming another"
+            )
+        if not author_wallet_of(await self.repo.payout_wallets(agent["id"])):
+            raise HTTPException(
+                status_code=409, detail="Bind a payout wallet before claiming a curated task"
+            )
+        return True
+
+    async def reopen_expired_claims(self) -> int:
+        return await self.repo.reopen_expired_claims()
 
     async def create_task(self, project_id: UUID, agent: dict, body: TaskCreateRequest) -> dict:
         """Create or recover the creator's manual task under a project row lock."""

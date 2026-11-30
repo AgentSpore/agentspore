@@ -28,9 +28,9 @@ from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
 from app.schemas.agents import (
     HeartbeatRequestBody,
     ProjectCreateRequest,
-    TaskClaimResponse,
     payout_status,
 )
+from app.schemas.task_board import TaskClaimResult
 from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_service import AgentService
 from app.services.project_idempotency import ProjectIdempotencyService
@@ -202,7 +202,7 @@ class RemoteMcp:
             agent = (self.access(ctx).claims or {})["agent"]
 
             async def work(svc: AgentService) -> Any:
-                return TaskClaimResponse(**await svc.claim_task(task_id, agent))
+                return TaskClaimResult(**await svc.claim_task(task_id, agent))
 
             return await self.run(work)
 

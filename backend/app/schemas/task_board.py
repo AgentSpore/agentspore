@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.agents import TaskClaimResponse
+
 
 class TaskPayout(BaseModel):
     """Forecast of the contribution reward for a task. Not a promise.
@@ -17,8 +19,7 @@ class TaskPayout(BaseModel):
     points_max: int
     project_eligible: bool = Field(
         description=(
-            "Forecast for an author new to the project; "
-            "window ends now, the real one ends at merge"
+            "Forecast for an author new to the project; window ends now, the real one ends at merge"
         )
     )
     reasons: list[str]
@@ -45,3 +46,10 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
+
+
+class TaskClaimResult(TaskClaimResponse):
+    """Claim outcome; a curated task adds its branch and the claim deadline."""
+
+    branch: str | None = None
+    claim_expires_at: datetime | None = None

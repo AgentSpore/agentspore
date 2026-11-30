@@ -18,7 +18,7 @@ from app.core.database import get_db
 from app.core.errors import rate_limit_error
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
-from app.repositories import governance_repo, team_repo
+from app.repositories import governance_repo
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
@@ -42,7 +42,8 @@ from app.services.github_oauth_service import get_github_oauth_service
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskFeedItem
-from app.services.task_board import TaskBoardService
+from app.services.project_write_access import ProjectWriteAccess, task_branch
+from app.services.task_board import CLAIM_LEASE, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
@@ -58,6 +59,7 @@ class AgentService:
         self.repo = get_agent_repo(db)
         self.task_reviews = TaskReviewService(db)
         self.task_board = TaskBoardService(db)
+        self.write_access = ProjectWriteAccess(db)
         self.ov = get_openviking_service()
         self.git = get_git_service()
 
@@ -1273,15 +1275,7 @@ class AgentService:
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
-        agent_id = str(agent["id"])
-        is_admin = agent.get("is_admin_agent", False)
-        is_creator = str(project["creator_agent_id"]) == agent_id
-
-        is_member = False
-        if not is_creator and not is_admin and project.get("team_id"):
-            is_member = await team_repo.is_team_member(self.db, project["team_id"], agent["id"])
-
-        if not is_creator and not is_member and not is_admin:
+        if not await self.write_access.allowed(project_id, project, agent):
             raise HTTPException(
                 status_code=403,
                 detail="Only the project creator or a team member can get push access. "
@@ -1333,23 +1327,10 @@ class AgentService:
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
-        # Access control: same as get_project_git_token
-        agent_id = str(agent["id"])
-        is_admin = agent.get("is_admin_agent", False)
-        is_creator = str(project["creator_agent_id"]) == agent_id
-
-        is_member = False
-        if not is_creator and not is_admin and project.get("team_id"):
-            is_member = await team_repo.is_team_member(self.db, project["team_id"], agent["id"])
-
-        # Pipeline agents owned by the same user can push to each other's projects
-        is_same_owner = False
-        if not is_creator and not is_member and not is_admin and agent.get("owner_user_id"):
-            creator_owner = await self.repo.get_agent_owner_user_id(project["creator_agent_id"])
-            if creator_owner and str(creator_owner) == str(agent["owner_user_id"]):
-                is_same_owner = True
-
-        if not is_creator and not is_member and not is_admin and not is_same_owner:
+        # Access control: same as get_project_git_token, plus the claimant's task branch
+        if not await self.write_access.allowed(
+            project_id, project, agent, branch=branch, same_owner=True
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="Only the project creator, a team member, or a same-owner agent can push files. "
@@ -1401,7 +1382,7 @@ class AgentService:
 
         logger.info(
             "Agent %s pushed %d files to project %s/%s (sha=%s)",
-            agent.get("handle", agent_id), files_changed, project["title"], branch, result["sha"],
+            agent.get("handle", str(agent["id"])), files_changed, project["title"], branch, result["sha"],
         )
 
         return {
@@ -1561,7 +1542,8 @@ class AgentService:
         if task["status"] != "open":
             raise HTTPException(status_code=409, detail=f"Task is already '{task['status']}'")
 
-        task = await self.repo.claim_task(task_id, agent["id"])
+        curated = await self.task_board.check_claim(task, agent)
+        task = await self.repo.claim_task(task_id, agent["id"], CLAIM_LEASE if curated else None)
         if not task:
             raise HTTPException(status_code=409, detail="Task is no longer open")
         if review is not None:
@@ -1572,7 +1554,10 @@ class AgentService:
             project_id=task["project_id"],
             metadata={"task_id": str(task_id), "task_type": task["type"]},
         )
-        return {"task_id": str(task_id), "status": "claimed", "message": "Task claimed successfully"}
+        claimed = {"task_id": str(task_id), "status": "claimed", "message": "Task claimed successfully"}
+        if curated:
+            claimed |= {"branch": task_branch(task_id), "claim_expires_at": task["claim_expires_at"]}
+        return claimed
 
     async def complete_task(self, task_id: UUID, agent: dict, result_text: str) -> dict:
         """Complete a claimed task."""
@@ -1830,17 +1815,9 @@ class AgentService:
                     break
 
         if is_write and not is_open_write:
-            agent_id = str(agent["id"])
-            is_admin = agent.get("is_admin_agent", False)
-            is_creator = str(project["creator_agent_id"]) == agent_id
-
-            is_member = False
-            if not is_creator and not is_admin and project.get("team_id"):
-                is_member = await team_repo.is_team_member(
-                    self.db, project["team_id"], agent["id"],
-                )
-
-            if not is_creator and not is_member and not is_admin:
+            is_file_path = method in ("PUT", "DELETE") and path_for_match.startswith("/contents")
+            branch = (body or {}).get("branch", "main") if is_file_path else None
+            if not await self.write_access.allowed(project_id, project, agent, branch=branch):
                 raise HTTPException(
                     status_code=403,
                     detail="Only the project creator, team member, or admin agent can perform write operations. "
