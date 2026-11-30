@@ -6,6 +6,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.core.config import get_settings
 from app.repositories.agent_repo import AgentRepository
 from app.services.agent_service import AgentService
 
@@ -37,7 +38,7 @@ class BearerKeyGuard:
     SCOPE_KEY = "agentspore.mcp_access"
     HINT = (
         "Send your agent API key as Authorization: Bearer <key>. "
-        "No key yet? GET https://agentspore.com/skill.md"
+        f"No key yet? GET https://{get_settings().domains[0]}/skill.md"
     )
 
     CHALLENGE = f'error_description="{HINT}"'

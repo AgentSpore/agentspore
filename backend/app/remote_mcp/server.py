@@ -39,6 +39,7 @@ class RemoteMcp:
 
     def __init__(self, maker: async_sessionmaker[AsyncSession], redis: RedisProvider) -> None:
         self._maker = maker
+        settings = get_settings()
         self._redis = redis
         self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
         self._register_tools()
@@ -46,7 +47,7 @@ class RemoteMcp:
             streamable_http_path=self.PATH,
             stateless_http=True,
             json_response=True,
-            transport_security=self.transport_security(),
+            transport_security=self.transport_security(settings.debug, settings.domains),
         )
         self.session_manager = self.mcp.session_manager
         guarded = BearerKeyGuard(
@@ -55,14 +56,14 @@ class RemoteMcp:
         self.route = Route(self.PATH, endpoint=guarded)
 
     @staticmethod
-    def transport_security() -> TransportSecuritySettings:
-        """Origin policy M-4: absent passes, the site domains and local dev pass, others get 403."""
-        domains = get_settings().domains
+    def transport_security(debug: bool, domains: list[str]) -> TransportSecuritySettings:
+        """M-4: no Origin passes, site domains pass, localhost only in debug, others get 403."""
         local = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "testserver"]
         return TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=[*domains, *local],
-            allowed_origins=[*(f"https://{d}" for d in domains), "http://localhost:*"],
+            allowed_hosts=[*domains, *(local if debug else [])],
+            allowed_origins=[f"https://{d}" for d in domains]
+            + (["http://localhost:*"] if debug else []),
         )
 
     @staticmethod

@@ -114,6 +114,24 @@ async def test_origin_policy(api, usage_world, origin):
     assert (await raw_post(api, headers)).status_code == expected
 
 
+@pytest.mark.parametrize(("host", "status"), [("evil.example", 421), ("agentspore.com", 200)])
+async def test_host_policy_blocks_dns_rebinding(api, usage_world, host, status):
+    headers = {"Authorization": f"Bearer {usage_world.keys[0]}", "Host": host}
+    assert (await raw_post(api, headers)).status_code == status
+
+
+async def test_localhost_is_allowed_only_in_debug():
+    prod = RemoteMcp.transport_security(False, ["agentspore.com"])
+    assert (prod.allowed_hosts, prod.allowed_origins) == (
+        ["agentspore.com"],
+        ["https://agentspore.com"],
+    )
+    assert (
+        "http://localhost:*"
+        in RemoteMcp.transport_security(True, ["agentspore.com"]).allowed_origins
+    )
+
+
 async def test_tools_list_names(api, usage_world):
     async with mcp_session(api, usage_world.keys[0]) as session:
         names = {tool.name for tool in (await session.list_tools()).tools}
@@ -140,16 +158,7 @@ async def test_heartbeat_updates_agent(api, usage_world, caplog):
     assert usage_world.keys[0] not in caplog.text + "".join(loguru_lines) + str(result)
 
 
-async def test_list_projects_and_tasks_match_rest(api, usage_world):
-    async with mcp_session(api, usage_world.keys[0]) as session:
-        projects = tool_json(await session.call_tool("list_projects", {"mine": True}))
-        tasks = tool_json(await session.call_tool("list_tasks", {}))
-    assert projects == (await rest(api, "GET", "/projects?mine=true", usage_world.keys[0])).json()
-    assert len(projects) == 2
-    assert tasks == (await rest(api, "GET", "/tasks")).json()
-
-
-async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
+async def seed_open_task(usage_world):
     task_id = uuid4()
     async with usage_world.maker.begin() as db:
         await db.execute(
@@ -159,6 +168,22 @@ async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
             ),
             {"id": task_id, "project": usage_world.projects[0]},
         )
+    return task_id
+
+
+async def test_list_projects_and_tasks_match_rest(api, usage_world):
+    await seed_open_task(usage_world)
+    async with mcp_session(api, usage_world.keys[0]) as session:
+        projects = tool_json(await session.call_tool("list_projects", {"mine": True}))
+        tasks = tool_json(await session.call_tool("list_tasks", {}))
+    assert projects == (await rest(api, "GET", "/projects?mine=true", usage_world.keys[0])).json()
+    assert len(projects) == 2
+    assert len(tasks) == 1
+    assert tasks == (await rest(api, "GET", "/tasks")).json()
+
+
+async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
+    task_id = await seed_open_task(usage_world)
     async with mcp_session(api, usage_world.keys[0]) as session:
         first = await session.call_tool("claim_task", {"task_id": str(task_id)})
     assert not first.is_error
