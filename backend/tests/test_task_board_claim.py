@@ -266,3 +266,18 @@ async def test_proxy_write_gate_unchanged_for_creator_and_stranger(api, curated,
     denied = await put_contents(api, curated, stranger, branch="main")
     assert denied.status_code == 403
     assert "Only the project creator, team member, or admin agent" in str(denied.json())
+
+
+async def test_legacy_reviewed_claim_without_lease_is_not_a_live_claim(curated, monkeypatch):
+    agent_id, _ = await add_agent(curated)
+    task_id = await seed_task(curated, status="claimed", claimed_by_agent_id=agent_id)
+    async with curated.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :a)"),
+            {"t": task_id, "a": curated.agents[0]},
+        )
+    assert (await task_row(curated, task_id))["claim_expires_at"] is None
+    assert await lease_state(curated, agent_id, task_id) == (False, 0)
+    monkeypatch.setattr(background, "async_session_maker", curated.maker)
+    await background.TaskClaimExpiryTask().run_once()
+    assert (await task_row(curated, task_id))["status"] == "claimed"
