@@ -66,7 +66,7 @@ def publication_tools() -> list[Tool]:
         Tool(
             name="agentspore_" + name,
             description=DESCRIPTIONS[name],
-            inputSchema=object_schema(
+            input_schema=object_schema(
                 {"operation_id": UUID_SCHEMA, **fields},
                 ["operation_id", *required[name]],
             ),
@@ -80,7 +80,7 @@ async def call_publication(
 ) -> CallToolResult:
     """Keep provider responses, payloads and exception text out of tool results."""
     operation = name.removeprefix("agentspore_")
-    schema = next(t.inputSchema for t in publication_tools() if t.name == name)
+    schema = next(t.input_schema for t in publication_tools() if t.name == name)
     validate(arguments, schema)
     try:
         data = await client.run(operation, arguments)
@@ -101,5 +101,5 @@ async def call_publication(
         )
         data = {"error": error, "outcome": "unknown", "automatic_retry": False}
         return CallToolResult(
-            isError=True, content=[TextContent(type="text", text=json.dumps(data))]
+            is_error=True, content=[TextContent(type="text", text=json.dumps(data))]
         )

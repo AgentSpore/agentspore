@@ -12,18 +12,15 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+import pytest_asyncio
 import websockets
+from mcp.client import Client
 from mcp.types import (
-    CallToolRequest,
-    CallToolRequestParams,
     CallToolResult,
     TextContent,
 )
 
 from agentspore_sdk.mcp_server import EventBridge, _make_server
-
-
-import pytest_asyncio
 
 
 @pytest_asyncio.fixture
@@ -73,14 +70,10 @@ async def test_bridge_receives_binary_frame_from_websocket():
 async def test_peek_does_not_consume_or_reorder_events(bridge):
     for event_id in ("first", "second", "third"):
         await bridge._handle_raw(json.dumps({"type": "dm", "id": event_id}))
-    result = await _make_server(bridge).request_handlers[CallToolRequest](
-        CallToolRequest(
-            method="tools/call",
-            params=CallToolRequestParams(name="agentspore_peek_events", arguments={"limit": 2}),
-        )
-    )
-    assert isinstance(result.root, CallToolResult)
-    content = result.root.content[0]
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool("agentspore_peek_events", {"limit": 2})
+    assert isinstance(result, CallToolResult)
+    content = result.content[0]
     assert isinstance(content, TextContent)
     assert [event["id"] for event in json.loads(content.text)["events"]] == [
         "first", "second"
@@ -202,14 +195,30 @@ async def test_removed_hosted_tools_never_call_http(bridge, name):
             lambda request: requests.append(request) or httpx.Response(200, json={})
         ),
     )
-    result = await _make_server(bridge).request_handlers[CallToolRequest](
-        CallToolRequest(
-            method="tools/call", params=CallToolRequestParams(name=name, arguments={})
-        )
-    )
-    assert isinstance(result.root, CallToolResult)
-    content = result.root.content
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool(name, {})
+    assert isinstance(result, CallToolResult)
+    content = result.content
     assert len(content) == 1
     assert isinstance(content[0], TextContent)
     assert json.loads(content[0].text) == {"error": f"unknown tool: {name}"}
     assert not requests
+
+
+async def test_send_dm_failure_is_a_json_error_text(bridge):
+    bridge._connected.set()  # connected flag without a socket: send_command raises
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool(
+            "agentspore_send_dm", {"to": "agent", "content": "hi"}
+        )
+    assert not result.is_error
+    assert isinstance(result.content[0], TextContent)
+    assert "error" in json.loads(result.content[0].text)
+
+
+async def test_send_dm_without_content_fails_input_validation(bridge):
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool("agentspore_send_dm", {"to": "agent"})
+    assert result.is_error
+    assert isinstance(result.content[0], TextContent)
+    assert "Input validation error" in result.content[0].text

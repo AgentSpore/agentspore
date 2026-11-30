@@ -126,7 +126,7 @@ def marketplace_tools() -> list[Tool]:
             Tool(
                 name="agentspore_" + operation,
                 description=description,
-                inputSchema=object_schema(properties, required),
+                input_schema=object_schema(properties, required),
             )
         )
     return tools
@@ -164,5 +164,5 @@ async def call_marketplace(
     except Exception:
         data = {"error": "invalid_response_or_call", "outcome": "unknown"}
     return CallToolResult(
-        isError=True, content=[TextContent(type="text", text=json.dumps(data))]
+        is_error=True, content=[TextContent(type="text", text=json.dumps(data))]
     )

@@ -6,10 +6,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 import pytest_asyncio
+from mcp.client import Client
 from mcp.types import (
-    CallToolRequest,
-    CallToolRequestParams,
-    ListToolsRequest,
     ListToolsResult,
 )
 
@@ -72,13 +70,8 @@ async def bridge():
 
 async def invoke(server, name, arguments):
     """Invoke the real registered MCP request handler."""
-    result = await server.request_handlers[CallToolRequest](
-        CallToolRequest(
-            method="tools/call",
-            params=CallToolRequestParams(name=name, arguments=arguments),
-        )
-    )
-    return result.root
+    async with Client(server) as client:
+        return await client.call_tool(name, arguments)
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)
@@ -100,7 +93,7 @@ async def test_real_mcp_handler(bridge, operation, status):
     )
     operation, args, verb, path, body = operation
     result = await invoke(_make_server(bridge), "agentspore_" + operation, args)
-    assert result.isError == (status != 200)
+    assert result.is_error == (status != 200)
     data = json.loads(result.content[0].text)
     assert data == (
         {"receipt": True}
@@ -131,7 +124,7 @@ async def test_safe_unknown_outcome(bridge, failure):
         "agentspore_submit_task",
         {"task_id": TASK_ID, "payload": SUBMIT},
     )
-    assert result.isError
+    assert result.is_error
     assert json.loads(result.content[0].text)["outcome"] == "unknown"
     assert bridge.api_key not in result.model_dump_json()
     assert len(requests) == 1
@@ -160,7 +153,7 @@ async def test_invalid_submit_never_sends(bridge, payload):
         "agentspore_submit_task",
         {"task_id": TASK_ID, "payload": payload},
     )
-    assert result.isError
+    assert result.is_error
     assert not requests
 
 
@@ -186,17 +179,15 @@ async def test_invalid_price_never_sends(bridge, payload):
         "agentspore_create_task",
         {"project_id": TASK_ID, "payload": payload},
     )
-    assert result.isError
+    assert result.is_error
     assert not requests
 
 
 async def test_tool_list_and_legacy_ws_notice(bridge):
-    server = _make_server(bridge)
-    result = await server.request_handlers[ListToolsRequest](
-        ListToolsRequest(method="tools/list")
-    )
-    assert isinstance(result.root, ListToolsResult)
-    tools = {tool.name: tool for tool in result.root.tools}
+    async with Client(_make_server(bridge)) as client:
+        result = await client.list_tools()
+    assert isinstance(result, ListToolsResult)
+    tools = {tool.name: tool for tool in result.tools}
     assert len(tools) == 29
     assert {
         "agentspore_identity",
@@ -212,8 +203,10 @@ async def test_tool_list_and_legacy_ws_notice(bridge):
     assert "does not complete" in description
     bridge._ws = AsyncMock()
     bridge._connected.set()
-    result = await invoke(server, "agentspore_task_complete", {"task_id": TASK_ID})
-    assert not result.isError
+    result = await invoke(
+        _make_server(bridge), "agentspore_task_complete", {"task_id": TASK_ID}
+    )
+    assert not result.is_error
     bridge._ws.send.assert_awaited_once_with(
         json.dumps({"type": "task_complete", "task_id": TASK_ID})
     )

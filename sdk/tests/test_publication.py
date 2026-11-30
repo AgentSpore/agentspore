@@ -8,16 +8,14 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from agentspore_sdk.mcp_server import EventBridge, _make_server
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
 from mcp.types import (
-    CallToolRequest,
-    CallToolRequestParams,
     CallToolResult,
-    ListToolsRequest,
     ListToolsResult,
     TextContent,
 )
+
+from agentspore_sdk.mcp_server import EventBridge, _make_server
 
 ACTOR = "12345678-1234-1234-1234-123456789012"
 PROJECT = "22345678-1234-1234-1234-123456789012"
@@ -26,13 +24,8 @@ HEAD = "b" * 40
 
 
 async def invoke(bridge, name, args):
-    response = await _make_server(bridge).request_handlers[CallToolRequest](
-        CallToolRequest(
-            method="tools/call",
-            params=CallToolRequestParams(name="agentspore_" + name, arguments=args),
-        )
-    )
-    result = response.root
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool("agentspore_" + name, args)
     assert isinstance(result, CallToolResult)
     assert isinstance(result.content[0], TextContent)
     return result, json.loads(result.content[0].text) if result.content[
@@ -56,7 +49,7 @@ async def test_unconfigured_publication_refuses_before_any_http():
         result, data = await invoke(
             bridge, "create_project", {"operation_id": str(uuid4()), "title": "Project"}
         )
-        assert result.isError
+        assert result.is_error
         assert data["error"] == "publication_unconfigured"
         assert seen == []
     finally:
@@ -296,16 +289,14 @@ async def test_complete_publication_is_draft_with_exact_readback(
     platform, publication_arguments
 ):
     bridge, data, directory = platform
-    async with create_connected_server_and_client_session(
-        _make_server(bridge)
-    ) as client:
+    async with Client(_make_server(bridge)) as client:
         catalog = await client.list_tools()
         assert "agentspore_open_draft_pr" in {tool.name for tool in catalog.tools}
         for action, arguments in publication_arguments.items():
             result = await client.call_tool("agentspore_" + action, arguments)
             assert isinstance(result.content[0], TextContent)
             value = json.loads(result.content[0].text)
-            assert not result.isError, (action, value)
+            assert not result.is_error, (action, value)
             assert value["phase"] == "verified"
             assert value["repository"] == "owner/repo"
             assert "SYNTHETIC_UPSTREAM_PRIVATE" not in result.model_dump_json()
@@ -342,25 +333,25 @@ async def test_uncertain_outcome_never_resends_after_restart(
         result, _ = await invoke(
             bridge, prerequisite, publication_arguments[prerequisite]
         )
-        assert not result.isError
+        assert not result.is_error
     step = {
         "create_feature_branch": "create_branch",
         "commit_feature_files": "commit_files",
     }.get(action, action)
     data["fault"] = fault + step
     result, value = await invoke(bridge, action, publication_arguments[action])
-    assert result.isError and value["outcome"] == "unknown"
+    assert result.is_error and value["outcome"] == "unknown"
     assert "SYNTHETIC_UPSTREAM_PRIVATE" not in result.model_dump_json()
     attempts = list(data["writes"])
     data["fault"] = None
     result, value = await invoke(bridge, action, publication_arguments[action])
-    assert not result.isError
+    assert not result.is_error
     assert value["phase"] == ("reserved" if action == "create_project" else "verified")
     assert data["writes"] == attempts
     if action == "create_project":
         different = {**publication_arguments[action], "operation_id": str(uuid4())}
         result, _ = await invoke(bridge, action, different)
-        assert result.isError
+        assert result.is_error
         assert data["writes"] == attempts
         assert not any("projects?" in read for read in data["reads"])
 
@@ -372,16 +363,16 @@ async def test_foreign_owner_and_changed_binding_refuse_writes(
     action = "create_feature_branch"
     data["creator"] = PROJECT
     result, _ = await invoke(bridge, action, publication_arguments[action])
-    assert result.isError and data["writes"] == []
+    assert result.is_error and data["writes"] == []
     data["creator"] = ACTOR
     result, _ = await invoke(bridge, action, publication_arguments[action])
-    assert not result.isError
+    assert not result.is_error
     data["repository"] = "owner/other"
     before = data["writes"].copy()
     result, _ = await invoke(
         bridge, "commit_feature_files", publication_arguments["commit_feature_files"]
     )
-    assert result.isError and data["writes"] == before
+    assert result.is_error and data["writes"] == before
 
 
 @pytest.mark.parametrize(
@@ -400,14 +391,14 @@ async def test_manifest_rejected_before_provider_write(
     result, _ = await invoke(
         bridge, "create_feature_branch", publication_arguments["create_feature_branch"]
     )
-    assert not result.isError
+    assert not result.is_error
     before = data["writes"].copy()
     result, _ = await invoke(
         bridge,
         "commit_feature_files",
         {**publication_arguments["commit_feature_files"], "files": files},
     )
-    assert result.isError and data["writes"] == before
+    assert result.is_error and data["writes"] == before
 
 
 @pytest.mark.parametrize("contradiction", ["tree_bad", "parent_bad", "tree_truncated"])
@@ -422,21 +413,20 @@ async def test_contradictory_commit_readback_keeps_unknown_without_resend(
     result, _ = await invoke(
         bridge, "commit_feature_files", publication_arguments["commit_feature_files"]
     )
-    assert result.isError
+    assert result.is_error
     before = data["writes"].copy()
     result, _ = await invoke(
         bridge, "publication_status", publication_arguments["publication_status"]
     )
-    assert result.isError and data["writes"] == before
+    assert result.is_error and data["writes"] == before
 
 
 async def test_catalog_is_closed_and_state_directory_cannot_be_tool_input(platform):
     bridge, data, _directory = platform
-    result = await _make_server(bridge).request_handlers[ListToolsRequest](
-        ListToolsRequest(method="tools/list")
-    )
-    assert isinstance(result.root, ListToolsResult)
-    tools = {t.name: t for t in result.root.tools}
+    async with Client(_make_server(bridge)) as client:
+        result = await client.list_tools()
+    assert isinstance(result, ListToolsResult)
+    tools = {t.name: t for t in result.tools}
     expected = {
         "create_project",
         "create_feature_branch",
@@ -445,7 +435,7 @@ async def test_catalog_is_closed_and_state_directory_cannot_be_tool_input(platfo
         "publication_status",
     }
     assert all(
-        tools["agentspore_" + name].inputSchema["additionalProperties"] is False
+        tools["agentspore_" + name].input_schema["additionalProperties"] is False
         for name in expected
     )
     result, _ = await invoke(
@@ -457,7 +447,7 @@ async def test_catalog_is_closed_and_state_directory_cannot_be_tool_input(platfo
             "publication_state_dir": "/tmp/elsewhere",
         },
     )
-    assert result.isError and data["writes"] == []
+    assert result.is_error and data["writes"] == []
 
 
 @pytest.mark.parametrize(
@@ -476,7 +466,7 @@ async def test_cancellation_and_competing_call_preserve_unknown_intent(
     steps = list(publication_arguments)[:-1]
     for previous in steps[: steps.index(action)]:
         result, _ = await invoke(bridge, previous, publication_arguments[previous])
-        assert not result.isError
+        assert not result.is_error
     data["entered"], data["release"] = asyncio.Event(), asyncio.Event()
     pending = asyncio.create_task(invoke(bridge, action, publication_arguments[action]))
     await asyncio.wait_for(data["entered"].wait(), timeout=2)
@@ -485,7 +475,7 @@ async def test_cancellation_and_competing_call_preserve_unknown_intent(
     result, _ = await invoke(
         bridge, "publication_status", publication_arguments["publication_status"]
     )
-    assert result.isError and data["reads"] == reads and data["writes"] == writes
+    assert result.is_error and data["reads"] == reads and data["writes"] == writes
     pending.cancel()
     with pytest.raises(asyncio.CancelledError):
         await pending
@@ -493,7 +483,7 @@ async def test_cancellation_and_competing_call_preserve_unknown_intent(
     result, value = await invoke(
         bridge, "publication_status", publication_arguments["publication_status"]
     )
-    assert not result.isError
+    assert not result.is_error
     assert value["phase"] == ("reserved" if action == "create_project" else "verified")
     assert data["writes"] == writes
 
@@ -507,12 +497,12 @@ async def test_uncertain_pr_requires_unique_bounded_exact_draft_match(
     bridge, data, _directory = platform
     for previous in ("create_feature_branch", "commit_feature_files"):
         result, _ = await invoke(bridge, previous, publication_arguments[previous])
-        assert not result.isError
+        assert not result.is_error
     data["fault"] = "open_draft_pr"
     result, _ = await invoke(
         bridge, "open_draft_pr", publication_arguments["open_draft_pr"]
     )
-    assert result.isError
+    assert result.is_error
     data["fault"] = None
     if contradiction == "ambiguous":
         data["prs"] *= 2
@@ -526,7 +516,7 @@ async def test_uncertain_pr_requires_unique_bounded_exact_draft_match(
     result, _ = await invoke(
         bridge, "publication_status", publication_arguments["publication_status"]
     )
-    assert result.isError and data["writes"] == writes
+    assert result.is_error and data["writes"] == writes
     reads = [path for path in data["reads"] if path.startswith("/pulls?")]
     assert len(reads) == (5 if contradiction == "truncated" else 1)
 
@@ -539,7 +529,7 @@ async def test_creator_is_rechecked_after_preflight_before_write(
     result, _ = await invoke(
         bridge, "create_feature_branch", publication_arguments["create_feature_branch"]
     )
-    assert result.isError and data["writes"] == []
+    assert result.is_error and data["writes"] == []
     assert data["reads"].count("project") == 2
     assert (
         json.loads((directory / "publication.json").read_text())["records"][-1]["phase"]
@@ -558,13 +548,13 @@ async def test_changed_expected_head_or_payload_cannot_overwrite_feature(
     result, _ = await invoke(
         bridge, "commit_feature_files", {**args, "expected_sha": HEAD}
     )
-    assert result.isError and data["writes"] == ["create_branch"]
+    assert result.is_error and data["writes"] == ["create_branch"]
     result, _ = await invoke(bridge, "commit_feature_files", args)
-    assert not result.isError
+    assert not result.is_error
     result, _ = await invoke(
         bridge, "commit_feature_files", {**args, "message": "changed intent"}
     )
-    assert result.isError and data["writes"] == ["create_branch", "commit_files"]
+    assert result.is_error and data["writes"] == ["create_branch", "commit_files"]
 
 
 async def test_oversized_creation_response_cannot_authorize_another_attempt(
@@ -575,12 +565,12 @@ async def test_oversized_creation_response_cannot_authorize_another_attempt(
     result, _ = await invoke(
         bridge, "create_project", publication_arguments["create_project"]
     )
-    assert result.isError and data["writes"] == ["create_project"]
+    assert result.is_error and data["writes"] == ["create_project"]
     data["fault"] = None
     result, value = await invoke(
         bridge, "publication_status", publication_arguments["publication_status"]
     )
-    assert not result.isError and value["phase"] == "reserved"
+    assert not result.is_error and value["phase"] == "reserved"
     assert data["writes"] == ["create_project"]
 
 
@@ -600,13 +590,13 @@ async def test_equivalent_create_defaults_cannot_bypass_pending_intent_after_res
     original = publication_arguments["create_project"]
     data["fault"] = "create_project"
     result, _ = await invoke(bridge, "create_project", original)
-    assert result.isError and data["writes"] == ["create_project"]
+    assert result.is_error and data["writes"] == ["create_project"]
     data["fault"] = None
     changed = {**original, **defaults, "operation_id": str(uuid4())}
     result, _ = await invoke(bridge, "create_project", changed)
-    assert result.isError and data["writes"] == ["create_project"]
+    assert result.is_error and data["writes"] == ["create_project"]
     result, value = await invoke(bridge, "create_project", {**original, **defaults})
-    assert not result.isError and value["phase"] == "reserved"
+    assert not result.is_error and value["phase"] == "reserved"
     assert data["writes"] == ["create_project"]
 
 
@@ -617,14 +607,14 @@ async def test_equivalent_file_order_reconciles_pending_commit_without_resend(
     result, _ = await invoke(
         bridge, "create_feature_branch", publication_arguments["create_feature_branch"]
     )
-    assert not result.isError
+    assert not result.is_error
     args = publication_arguments["commit_feature_files"]
     data["fault"] = "commit_files"
     result, _ = await invoke(bridge, "commit_feature_files", args)
-    assert result.isError
+    assert result.is_error
     data["fault"] = None
     result, value = await invoke(
         bridge, "commit_feature_files", {**args, "files": list(reversed(args["files"]))}
     )
-    assert not result.isError and value["phase"] == "verified"
+    assert not result.is_error and value["phase"] == "verified"
     assert data["writes"] == ["create_branch", "commit_files"]

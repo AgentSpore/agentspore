@@ -6,10 +6,8 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
+from mcp.client import Client
 from mcp.types import (
-    CallToolRequest,
-    CallToolRequestParams,
-    ListToolsRequest,
     ListToolsResult,
 )
 
@@ -91,33 +89,23 @@ def transport(bridge, handler):
 
 
 async def invoke(bridge, operation, arguments):
-    server = _make_server(bridge)
-    result = await server.request_handlers[CallToolRequest](
-        CallToolRequest(
-            method="tools/call",
-            params=CallToolRequestParams(
-                name="agentspore_" + operation, arguments=arguments
-            ),
-        )
-    )
-    return result.root
+    async with Client(_make_server(bridge)) as client:
+        return await client.call_tool("agentspore_" + operation, arguments)
 
 
 async def test_real_catalog_closed_schemas(bridge):
-    server = _make_server(bridge)
-    result = await server.request_handlers[ListToolsRequest](
-        ListToolsRequest(method="tools/list")
-    )
-    assert isinstance(result.root, ListToolsResult)
-    tools = {tool.name: tool for tool in result.root.tools}
+    async with Client(_make_server(bridge)) as client:
+        result = await client.list_tools()
+    assert isinstance(result, ListToolsResult)
+    tools = {tool.name: tool for tool in result.tools}
     for operation, *_ in OPERATIONS:
         assert (
-            tools["agentspore_" + operation].inputSchema["additionalProperties"]
+            tools["agentspore_" + operation].input_schema["additionalProperties"]
             is False
         )
     assert "capacity zero" in (tools["agentspore_heartbeat"].description or "")
     assert (
-        tools["agentspore_list_projects"].inputSchema["properties"]["mine"]["default"]
+        tools["agentspore_list_projects"].input_schema["properties"]["mine"]["default"]
         is True
     )
 
@@ -143,7 +131,7 @@ async def test_success_exact_transport_and_projection(bridge, operation):
 
     transport(bridge, handle)
     result = await invoke(bridge, name, args)
-    assert not result.isError
+    assert not result.is_error
     assert SECRET not in result.model_dump_json()
     assert len(requests) == 1
     request = requests[0]
@@ -204,7 +192,7 @@ async def test_denials_safe_no_retry(bridge, operation, status, code):
     transport(bridge, handle)
     result = await invoke(bridge, operation[0], operation[1])
     assert (
-        result.isError and SECRET not in result.model_dump_json() and len(requests) == 1
+        result.is_error and SECRET not in result.model_dump_json() and len(requests) == 1
     )
     data = json.loads(result.content[0].text)
     assert data["status_code"] == status and data["automatic_retry"] is False
@@ -225,7 +213,7 @@ async def test_uncertain_write_never_retried(bridge, operation, failure):
     result = await invoke(bridge, operation[0], operation[1])
     data = json.loads(result.content[0].text)
     assert (
-        result.isError
+        result.is_error
         and data["outcome"] == "unknown"
         and data["automatic_retry"] is False
     )
@@ -257,7 +245,7 @@ async def test_invalid_schema_prevents_http(bridge, operation, args):
 
     transport(bridge, handle)
     result = await invoke(bridge, operation, args)
-    assert result.isError and requests == []
+    assert result.is_error and requests == []
 
 
 async def test_public_catalog_not_auth_proof(bridge):
@@ -299,7 +287,7 @@ async def test_unsafe_urls_never_returned(bridge, url):
 async def test_malformed_success_fails_closed(bridge, operation):
     transport(bridge, lambda request: httpx.Response(200, json={"secret": SECRET}))
     result = await invoke(bridge, operation[0], operation[1])
-    assert result.isError and SECRET not in result.model_dump_json()
+    assert result.is_error and SECRET not in result.model_dump_json()
     if operation[2] == "POST":
         assert json.loads(result.content[0].text)["outcome"] == "unknown"
 
@@ -316,9 +304,9 @@ async def test_caller_controlled_idempotency_reconciliation(bridge):
     transport(bridge, handle)
     args = {"project_id": ID, "commit_sha": SHA.upper(), "idempotency_key": ID}
     first = await invoke(bridge, "submit_deployment", args)
-    assert first.isError and len(requests) == 1
+    assert first.is_error and len(requests) == 1
     second = await invoke(bridge, "submit_deployment", args)
-    assert not second.isError and len(requests) == 2
+    assert not second.is_error and len(requests) == 2
     assert (
         requests[0].content
         == requests[1].content
@@ -356,7 +344,7 @@ async def test_redirect_never_forwards_authenticated_request(bridge):
     transport(bridge, handle)
     bridge._http.follow_redirects = True
     result = await invoke(bridge, "identity", {})
-    assert result.isError and len(requests) == 1
+    assert result.is_error and len(requests) == 1
     assert "other.example" not in result.model_dump_json()
 
 
@@ -364,10 +352,27 @@ async def test_redirect_never_forwards_authenticated_request(bridge):
 async def test_empty_projects_prove_no_general_write_authority(bridge, mine):
     transport(bridge, lambda request: httpx.Response(200, json=[]))
     result = await invoke(bridge, "list_projects", {"mine": mine})
-    assert not result.isError
+    assert not result.is_error
     data = json.loads(result.content[0].text)
     assert data["projects"] == []
     assert data["authenticated"] is mine
     assert data["creator_filter_applied"] is mine
     assert "creator_authorization_proven" not in data
     assert "can_deploy" not in data
+
+
+async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge, caplog):
+    def boom(request):
+        raise RuntimeError(SECRET)
+
+    transport(bridge, boom)
+    result = await invoke(bridge, "identity", {})
+    assert result.is_error
+    assert json.loads(result.content[0].text) == {
+        "error": "unavailable_or_invalid_response",
+        "outcome": "unknown",
+        "automatic_retry": False,
+    }
+    assert SECRET not in result.model_dump_json()
+    assert "REST tool agentspore_identity failed: RuntimeError" in caplog.text
+    assert SECRET not in caplog.text
