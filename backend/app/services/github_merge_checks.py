@@ -4,7 +4,6 @@ A failed read raises `GitHubUnavailableError`: the gate reports "not verified", 
 """
 
 import re
-from datetime import UTC, datetime
 
 import httpx
 from loguru import logger
@@ -14,6 +13,9 @@ from app.services.repo_ci_template import WORKFLOW_PATH
 
 REVERT_PAGES = 5
 REVERT_PAGE_SIZE = 100
+MERGE_OK = "ok"
+REVERTED = "reverted"
+OFF_DEFAULT = "merge_not_on_default"
 
 
 class GitHubUnavailableError(Exception):
@@ -108,29 +110,33 @@ class GitHubMergeChecks:
         button = rf"\bReverts\s+{re.escape(slug)}#{pr_number}(?!\d)"
         return re.search(button, message, re.IGNORECASE) is not None
 
-    async def is_reverted(
-        self, repo_name: str, merge_sha: str, pr_number: int, since: datetime
-    ) -> bool | None:
-        """Whether a default-branch commit since `since` reverts the merge.
+    async def verify_merge(self, repo_name: str, merge_sha: str, pr_number: int) -> str | None:
+        """MERGE_OK, REVERTED or OFF_DEFAULT for a merge commit; None when the page cap hit.
 
-        None when the page cap was reached without a match: the answer is not known.
+        The merge must be an ancestor of the default branch (compare says identical or ahead);
+        the commits after it are scanned for a revert. A repository GitHub does not know is
+        "unavailable"; a commit it does not know is off the default branch.
         """
         slug = f"{self.github.org}/{self.github._sanitize_repo_name(repo_name)}"
-        stamp = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        repo = await self._get(repo_name, "")
+        if repo is None:
+            raise GitHubUnavailableError("repository is missing")
+        default = repo.get("default_branch") or "main"
         for page in range(1, REVERT_PAGES + 1):
-            commits = await self._get(
+            cmp = await self._get(
                 repo_name,
-                "/commits",
-                {"since": stamp, "per_page": REVERT_PAGE_SIZE, "page": page},
+                f"/compare/{merge_sha}...{default}",
+                {"per_page": REVERT_PAGE_SIZE, "page": page},
             )
-            if commits is None:
-                raise GitHubUnavailableError("repository is missing")
+            if cmp is None or cmp.get("status") not in ("identical", "ahead"):
+                return OFF_DEFAULT
+            commits = cmp.get("commits") or []
             if any(
                 self._reverts(c["commit"]["message"], merge_sha, slug, pr_number) for c in commits
             ):
-                return True
+                return REVERTED
             if len(commits) < REVERT_PAGE_SIZE:
-                return False
+                return MERGE_OK
         return None
 
     async def merge(

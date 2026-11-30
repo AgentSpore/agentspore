@@ -1,4 +1,4 @@
-"""D8-4b: held rows turn payable after hold_until unless reverted; read-only CLI over a period."""
+"""D8-4b: held rows turn payable after hold_until unless undone; read-only CLI over a period."""
 
 import io
 from datetime import UTC, datetime, timedelta
@@ -6,7 +6,9 @@ from itertools import count
 
 import httpx
 import pytest
+from loguru import logger
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from test_payable_contributions import add_agent, add_pr, new_wallet
 from test_payable_contributions import world as world  # noqa: F401 - fixture
 from test_service_usage import usage_pg as usage_pg  # fixture, imported
@@ -15,6 +17,7 @@ from test_service_usage import usage_world as usage_world  # fixture, imported
 from app.cli import payable_contributions as cli
 from app.core import background as task_module
 from app.core.background import PayableContributionTask
+from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.services.github_merge_checks import GitHubMergeChecks
 from app.services.github_service import GitHubService
 from app.services.payable_release import release_held
@@ -25,26 +28,49 @@ MERGED = datetime(2026, 12, 10, 12, tzinfo=UTC)
 SHA = "d" * 40
 OTHER_SHA = "e" * 40
 SLUG = "synthetic-org/release-repo"
+COMPARE = f"/repos/{SLUG}/compare/"
 shas = count(1)
 
 
+def fresh_sha() -> str:
+    return f"{next(shas):040x}"
+
+
 class FakeGitHub:
-    """Commit listing of the default branch behind an httpx MockTransport."""
+    """Repository and compare endpoints of one repo behind an httpx MockTransport."""
 
     def __init__(self):
-        self.pages: list[list[str]] = [[]]  # commit messages per page
-        self.status = 200
+        self.pages: list[list[str]] = [[]]  # commit messages per compare page
+        self.compare_status = "ahead"
+        self.status = 200  # answer for every request when not 200
+        self.missing: set[str] = set()  # shas GitHub does not know (404)
+        self.broken: set[str] = set()  # shas whose compare answers 500
         self.calls: list[httpx.Request] = []
         self.service: GitHubService | None = None
         self.checks: GitHubMergeChecks | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
+        path = request.url.path
         if self.status != 200:
             return httpx.Response(self.status, json={"message": "boom"})
+        if "/compare/" not in path:
+            return httpx.Response(200, json={"default_branch": "main"})
+        sha = path.rsplit("/", 1)[1].split("...")[0]
+        if sha in self.broken:
+            return httpx.Response(500, json={})
+        if sha in self.missing:
+            return httpx.Response(404, json={})
         page = int(request.url.params.get("page", "1"))
         messages = self.pages[page - 1] if page <= len(self.pages) else []
-        return httpx.Response(200, json=[{"commit": {"message": m}} for m in messages])
+        body = {
+            "status": self.compare_status,
+            "commits": [{"commit": {"message": m}} for m in messages],
+        }
+        return httpx.Response(200, json=body)
+
+    def compares(self) -> list[httpx.Request]:
+        return [c for c in self.calls if "/compare/" in c.url.path]
 
 
 @pytest.fixture
@@ -98,8 +124,7 @@ async def seed_held(w, hold_until=None, status="held", sha=SHA, points=14, **opt
                     "author_agent_id, author_wallet, lines, points, period, status, reasons, "
                     "merged_at, hold_until, evaluated_at) "
                     "SELECT :pr, :proj, a.id, a.solana_wallet, 500, :pts, :per, :st, :rs, :m, :h, "
-                    "'2026-01-01' FROM agents a "
-                    "WHERE a.id = :a RETURNING id"
+                    ":ev FROM agents a WHERE a.id = :a RETURNING id"
                 ),
                 {
                     "pr": pr,
@@ -111,6 +136,7 @@ async def seed_held(w, hold_until=None, status="held", sha=SHA, points=14, **opt
                     "rs": opts.get("reasons", []),
                     "m": merged_at,
                     "h": hold_until or datetime.now(UTC) - timedelta(hours=1),
+                    "ev": opts.get("evaluated_at", datetime(2026, 1, 1, tzinfo=UTC)),
                 },
             )
         ).scalar_one()
@@ -125,8 +151,8 @@ async def row_state(w, row_id):
         return dict(found.mappings().one())
 
 
-async def release(w, github):
-    return await release_held(w.maker, github.checks)
+async def release(w, github, **limits):
+    return await release_held(w.maker, github.checks, **limits)
 
 
 async def test_clean_due_row_becomes_payable(repo_world, github):
@@ -140,9 +166,33 @@ async def test_clean_due_row_becomes_payable(repo_world, github):
         ["monthly_cap_partial"],
     )
     assert state["evaluated_at"] > datetime(2026, 11, 1, tzinfo=UTC)
-    (call,) = github.calls
-    assert call.url.path == f"/repos/{SLUG}/commits"
-    assert call.url.params["since"] == MERGED.isoformat().replace("+00:00", "Z")
+    (call,) = github.compares()
+    assert call.url.path == f"{COMPARE}{SHA}...main"
+
+
+async def test_identical_to_default_branch_is_payable(repo_world, github):
+    row, _ = await seed_held(repo_world)
+    github.compare_status = "identical"
+    await release(repo_world, github)
+    assert (await row_state(repo_world, row))["status"] == "payable"
+
+
+@pytest.mark.parametrize("compare_status", ["behind", "diverged"])
+async def test_merge_off_default_branch_is_rejected(repo_world, github, compare_status):
+    row, _ = await seed_held(repo_world, reasons=["monthly_cap_partial"])
+    github.compare_status = compare_status
+    await release(repo_world, github)
+    state = await row_state(repo_world, row)
+    assert (state["status"], state["points"]) == ("rejected", 0)
+    assert state["reasons"] == ["monthly_cap_partial", "merge_not_on_default"]
+
+
+async def test_commit_unknown_to_existing_repo_is_off_default_branch(repo_world, github):
+    row, _ = await seed_held(repo_world)
+    github.missing = {SHA}
+    await release(repo_world, github)
+    state = await row_state(repo_world, row)
+    assert (state["status"], state["reasons"]) == ("rejected", ["merge_not_on_default"])
 
 
 @pytest.mark.parametrize(
@@ -219,7 +269,7 @@ async def test_github_unavailable_stays_held_and_next_row_proceeds(repo_world, g
     await release(repo_world, github)
     held = await row_state(repo_world, stuck)
     assert (held["status"], held["reasons"]) == ("held", [])
-    assert held["evaluated_at"] == datetime(2026, 1, 1, tzinfo=UTC)
+    assert held["evaluated_at"] > datetime(2026, 11, 1, tzinfo=UTC)
     assert (await row_state(repo_world, deleted))["status"] == "rejected"
 
 
@@ -244,7 +294,7 @@ async def test_page_cap_without_match_stays_held(repo_world, github):
     github.pages = [[f"noise {i}-{n}" for n in range(100)] for i in range(7)]
     await release(repo_world, github)
     assert (await row_state(repo_world, row))["status"] == "held"
-    assert [c.url.params["page"] for c in github.calls] == ["1", "2", "3", "4", "5"]
+    assert [c.url.params["page"] for c in github.compares()] == ["1", "2", "3", "4", "5"]
 
 
 async def test_revert_found_within_page_cap_rejects(repo_world, github):
@@ -253,7 +303,7 @@ async def test_revert_found_within_page_cap_rejects(repo_world, github):
     github.pages = [noise, noise, [*noise[:99], f"This reverts commit {SHA}."], noise, noise]
     await release(repo_world, github)
     assert (await row_state(repo_world, row))["status"] == "rejected"
-    assert len(github.calls) == 3
+    assert len(github.compares()) == 3
 
 
 async def test_short_last_page_ends_pagination(repo_world, github):
@@ -261,17 +311,80 @@ async def test_short_last_page_ends_pagination(repo_world, github):
     github.pages = [[f"noise {n}" for n in range(100)], ["last"]]
     await release(repo_world, github)
     assert (await row_state(repo_world, row))["status"] == "payable"
-    assert len(github.calls) == 2
+    assert len(github.compares()) == 2
 
 
-async def test_oldest_row_goes_first(repo_world, github):
-    await seed_held(repo_world, merged_at=MERGED + timedelta(days=3))
-    await seed_held(repo_world, merged_at=MERGED)
+async def test_least_recently_checked_row_goes_first(repo_world, github):
+    first, second = fresh_sha(), fresh_sha()
+    await seed_held(repo_world, sha=second, evaluated_at=datetime(2026, 1, 2, tzinfo=UTC))
+    await seed_held(repo_world, sha=first, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC))
     await release(repo_world, github)
-    assert [c.url.params["since"] for c in github.calls] == [
-        "2026-12-10T12:00:00Z",
-        "2026-12-13T12:00:00Z",
+    assert [c.url.path for c in github.compares()] == [
+        f"{COMPARE}{first}...main",
+        f"{COMPARE}{second}...main",
     ]
+
+
+async def test_stuck_rows_do_not_starve_a_newer_clean_row(repo_world, github):
+    stuck = [fresh_sha(), fresh_sha()]
+    github.broken = set(stuck)
+    for sha in stuck:
+        await seed_held(repo_world, sha=sha, evaluated_at=datetime(2026, 1, 1, tzinfo=UTC))
+    clean, _ = await seed_held(
+        repo_world, sha=fresh_sha(), evaluated_at=datetime(2026, 2, 1, tzinfo=UTC)
+    )
+    await release(repo_world, github, batch=2)
+    assert (await row_state(repo_world, clean))["status"] == "held"
+    await release(repo_world, github, batch=2)
+    assert (await row_state(repo_world, clean))["status"] == "payable"
+    assert len(github.compares()) == 3  # stuck rows are not asked again within the hour
+
+
+async def test_recently_checked_row_is_skipped(repo_world, github):
+    recent = datetime.now(UTC) - timedelta(minutes=10)
+    row, _ = await seed_held(repo_world, evaluated_at=recent)
+    await release(repo_world, github)
+    assert (await row_state(repo_world, row))["status"] == "held"
+    assert github.calls == []
+
+
+async def test_github_budget_stops_the_batch(repo_world, github):
+    rows = [(await seed_held(repo_world, sha=fresh_sha()))[0] for _ in range(3)]
+    gone, _ = await seed_held(repo_world, sha=fresh_sha(), merged_at=MERGED + timedelta(days=1))
+    async with repo_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE payable_contributions SET pull_request_id = NULL WHERE id = :i"),
+            {"i": gone},
+        )
+    assert await release(repo_world, github, budget=2) == 2
+    states = [(await row_state(repo_world, r))["status"] for r in rows]
+    assert sorted(states) == ["held", "payable", "payable"]
+    assert (await row_state(repo_world, gone))["status"] == "held"  # past the budget, next run
+    assert len(github.compares()) == 2
+
+
+async def test_database_error_on_one_row_skips_only_that_row(repo_world, github, monkeypatch):
+    first, _ = await seed_held(repo_world, sha=fresh_sha())
+    second, _ = await seed_held(
+        repo_world, sha=fresh_sha(), evaluated_at=datetime(2026, 1, 2, tzinfo=UTC)
+    )
+    original = PayableContributionRepository.settle
+
+    async def flaky(self, row_id, status, reasons):
+        if row_id == first:
+            raise DBAPIError("UPDATE", {}, Exception("synthetic failure"))
+        return await original(self, row_id, status, reasons)
+
+    monkeypatch.setattr(PayableContributionRepository, "settle", flaky)
+    errors: list[str] = []
+    sink = logger.add(lambda m: errors.append(str(m)), level="ERROR")
+    try:
+        assert await release(repo_world, github) == 1
+    finally:
+        logger.remove(sink)
+    assert (await row_state(repo_world, first))["status"] == "held"
+    assert (await row_state(repo_world, second))["status"] == "payable"
+    assert any(str(first) in e for e in errors)
 
 
 async def test_task_run_once_releases_due_rows(repo_world, github, monkeypatch):
@@ -279,6 +392,20 @@ async def test_task_run_once_releases_due_rows(repo_world, github, monkeypatch):
     monkeypatch.setattr(task_module, "get_github_service", lambda: github.service)
     row, _ = await seed_held(repo_world)
     await PayableContributionTask().run_once()
+    assert (await row_state(repo_world, row))["status"] == "payable"
+
+
+async def test_failing_evaluation_does_not_block_release(repo_world, github, monkeypatch):
+    monkeypatch.setattr(task_module, "async_session_maker", repo_world.maker)
+    monkeypatch.setattr(task_module, "get_github_service", lambda: github.service)
+
+    async def broken(_maker):
+        raise RuntimeError("synthetic evaluation failure")
+
+    monkeypatch.setattr(task_module, "evaluate_new_prs", broken)
+    row, _ = await seed_held(repo_world)
+    with pytest.raises(RuntimeError, match="synthetic evaluation failure"):
+        await PayableContributionTask().run_once()
     assert (await row_state(repo_world, row))["status"] == "payable"
 
 
