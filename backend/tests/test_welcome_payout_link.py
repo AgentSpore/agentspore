@@ -23,12 +23,14 @@ from test_welcome_rewards import ledger as _ledger
 
 from app.cli import welcome_payouts as cli
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
-from app.schemas.payout_delivery import SYSTEM_PROGRAM, NetworkConfig
-from app.services.welcome_payout_link_service import (
+from app.schemas.payout_delivery import SYSTEM_PROGRAM, AllocationKey, NetworkConfig
+from app.services.payout_destination import (
     TOKEN_2022,
-    WelcomePayoutLinkService,
+    admit_and_commit,
     associated_token_account,
+    build_intent,
 )
+from app.services.welcome_payout_link_service import WelcomePayoutLinkService
 from app.services.welcome_reward_decision_service import WelcomeRewardDecisionService
 from app.services.welcome_reward_service import WelcomeRewardService
 
@@ -330,6 +332,60 @@ async def test_dry_run_leaves_no_rows(linker):
             "SELECT count(*) FROM welcome_reward_grants WHERE state='available'",
         )
         == 0
+    )
+
+
+async def set_program_mint(maker, mint):
+    """Only a later migration can move the program mint: lift the pinning check for the test."""
+    async with maker.begin() as db:
+        await db.execute(
+            text("ALTER TABLE reward_programs DROP CONSTRAINT reward_programs_mint_check")
+        )
+        await db.execute(text("UPDATE reward_programs SET mint=:m"), {"m": mint})
+
+
+async def test_mint_changed_between_precheck_and_lock_refuses_row(linker, monkeypatch):
+    service = linker.service
+    precheck = service._precheck
+
+    async def changed_after_check(owner):
+        verdict = await precheck(owner)
+        await set_program_mint(linker.ledger.maker, OTHER_KEY)
+        return verdict
+
+    monkeypatch.setattr(service, "_precheck", changed_after_check)
+    outcome, intent_id = await service.link_one(linker.ledger.owner, apply=True)
+    assert (outcome, intent_id) == ("mint_changed", None)
+    assert await intents(linker.ledger.maker) == 0
+
+
+async def test_invalid_mint_string_refuses_row_and_run_continues(linker):
+    await set_program_mint(linker.ledger.maker, "not-a-pubkey")
+    out = await linker.service.link(10, apply=True)
+    assert (out["verdict"], out["linked"], out["skipped"]) == ("ok", 0, {"invalid_wallet": 1})
+    assert await intents(linker.ledger.maker) == 0
+
+
+async def test_conflict_rolls_back_writes_of_the_same_transaction(linker):
+    await linker.service.link(10, apply=True)
+    maker = linker.ledger.maker
+    async with maker.begin() as db:
+        row = (await db.execute(text("SELECT * FROM payout_delivery_intents"))).mappings().one()
+    token = {
+        "mint": row["mint"],
+        "token_program": row["program"],
+        "decimals": row["decimals"],
+        "destination": OTHER_ATA,
+    }
+    key = AllocationKey(producer_namespace="welcome", allocation_id=row["allocation_id"])
+    conflicting = build_intent(CONFIG, key, token, OTHER_WALLET, str(row["raw_amount"]))
+    async with maker() as db:
+        await db.execute(text("UPDATE users SET solana_wallet=:w"), {"w": OTHER_WALLET})
+        outcome, _ = await admit_and_commit(db, conflicting, apply=True)
+        assert outcome == "conflict"
+    assert (
+        await scalar(maker, "SELECT solana_wallet FROM users WHERE id=:o", o=linker.ledger.owner)
+        == WALLET
     )
 
 

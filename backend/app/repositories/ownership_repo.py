@@ -152,13 +152,4 @@ class AgentOwnershipRepository:
         """),
             {"a": agent_id, "u": user_id, "h": key_hash},
         )
-        if result.scalar_one_or_none() is None:
-            return False
-        await self.db.execute(
-            text("""
-            UPDATE project_contributors SET owner_user_id=:u
-            WHERE agent_id=:a AND owner_user_id IS NULL
-        """),
-            {"a": agent_id, "u": user_id},
-        )
-        return True
+        return result.scalar_one_or_none() is not None

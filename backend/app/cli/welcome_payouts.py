@@ -1,13 +1,14 @@
 """`welcome-payouts link [--apply]`: bind available welcome grants to payout intents."""
 
 import asyncio
-import json
 import sys
 from typing import TextIO
 
 import httpx
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.cli.payout_bootstrap import EXIT_CODES, emit, storage
 
 # Model imports initialize database settings, and a settings ValidationError echoes env input.
 # Only configuration failures are masked; a code defect propagates as an ordinary traceback.
@@ -21,14 +22,6 @@ else:
     IMPORT_READY = True
 
 BATCH_LIMIT = 50
-EXIT_CODES = {
-    "ok": 0,
-    "invalid_input": 5,
-    "storage_error": 8,
-    "configuration_error": 9,
-    "rpc_error": 2,
-}
-CONFLICT_EXIT = 7
 CONFIG_ERRORS = (ValueError, OSError, RuntimeError, ArgumentError)
 STORAGE_ERRORS = (SQLAlchemyError, OSError, RuntimeError, ValueError)
 
@@ -40,32 +33,22 @@ async def run_link(
     transport: httpx.BaseTransport | None = None,
 ) -> int:
     """Emit one JSON object of counts and intent ids; failures are fixed verdicts only."""
-    engine = None
     if not IMPORT_READY:
-        output = {"verdict": "configuration_error"}
-    else:
-        try:
-            settings = get_settings()
-            config = load_network_config(settings.payout_network_config_path)
-        except (ConfigurationError, *CONFIG_ERRORS):
-            output = {"verdict": "configuration_error"}
-        else:
-            try:
-                if session_factory is None:
-                    engine = create_async_engine(
-                        settings.database_url, echo=False, isolation_level="READ COMMITTED"
-                    )
-                    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-                with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
-                    service = WelcomePayoutLinkService(session_factory, config, client)
-                    output = await service.link(BATCH_LIMIT, apply)
-            except STORAGE_ERRORS:
-                output = {"verdict": "storage_error"}
-            finally:
-                if engine is not None:
-                    await engine.dispose()
-    destination.write(json.dumps(output) + "\n")
-    return CONFLICT_EXIT if output.get("conflict") else EXIT_CODES[output["verdict"]]
+        return emit(destination, {"verdict": "configuration_error"})
+    try:
+        settings = get_settings()
+        config = load_network_config(settings.payout_network_config_path)
+    except (ConfigurationError, *CONFIG_ERRORS):
+        return emit(destination, {"verdict": "configuration_error"})
+    try:
+        async with storage(settings, session_factory) as factory:
+            with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
+                output = await WelcomePayoutLinkService(factory, config, client).link(
+                    BATCH_LIMIT, apply
+                )
+    except STORAGE_ERRORS:
+        output = {"verdict": "storage_error"}
+    return emit(destination, output)
 
 
 def main(arguments: list[str], destination: TextIO) -> int:
