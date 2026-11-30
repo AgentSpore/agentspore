@@ -339,6 +339,7 @@ async def test_list_flags_points_added_after_admission(funded, paying):
     assert [row["status"] for row in await service.listing(PERIOD)] == ["replayed"]
     await add_row(funded, agent, 5)
     (row,) = await service.listing(PERIOD)
+    assert row["points"] == 15
     assert (row["status"], row["admitted_raw"], row["amount_raw"]) == (
         "late_points",
         10 * RATE,

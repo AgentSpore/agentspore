@@ -34,6 +34,8 @@ Free funding is funded raw units minus the raw units of every admitted `contrib.
 - `agent_missing`: the agent no longer exists.
 - `late_points`: shown by `list` only. The agent already has an intent and has more payable points
   now than were admitted; approve keeps `replayed` and pays nothing more, so follow up by hand.
+  It assumes the rate has not changed since admission: change the rate only while the program is
+  disabled and before any admission for the period.
 - `nothing_payable`: no `payable` points (`capped`, `rejected` and `held` rows pay nothing).
 - `wallet_changed`, `mint_changed`: the wallet or program mint moved between the chain check and
   the lock; the next run checks again.

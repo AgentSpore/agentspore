@@ -111,8 +111,9 @@ class ContribPayoutService:
         if reason == "replayed":
             repo = ContribPayoutRepository(db)
             now = await repo.agent_period(agent, period, D8_ENABLED_AT)
-            current = (now["points"] if now else 0) * facts["rate"]
-            row |= {"amount_raw": current, "admitted_raw": facts["admitted"]}
+            points = now["points"] if now else 0
+            current = points * facts["rate"]
+            row |= {"points": points, "amount_raw": current, "admitted_raw": facts["admitted"]}
             if current > facts["admitted"]:
                 row["status"] = "late_points"
         return row
