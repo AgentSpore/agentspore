@@ -68,7 +68,10 @@ class BearerKeyGuard:
             return False
         messages = parsed if isinstance(parsed, list) else [parsed]
         return bool(messages) and all(
-            isinstance(m, dict) and m.get("method") in cls.PUBLIC_METHODS for m in messages
+            isinstance(m, dict)
+            and isinstance(m.get("method"), str)
+            and m["method"] in cls.PUBLIC_METHODS
+            for m in messages
         )
 
     async def _peek_body(self, receive: Receive) -> tuple[bytes | None, list[Message]]:
@@ -111,8 +114,9 @@ class BearerKeyGuard:
         await self.app(scope, replayed, send)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        header = Headers(scope=scope).get("authorization", "")
-        if not header and scope["method"] == "POST":
+        headers = Headers(scope=scope)
+        header = headers.get("authorization", "")
+        if "authorization" not in headers and scope["method"] == "POST":
             await self._serve_public(scope, receive, send)
             return
         scheme, _, token = header.partition(" ")

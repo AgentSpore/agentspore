@@ -104,6 +104,8 @@ PRIVATE = [
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
     {"jsonrpc": "2.0", "id": 5},
+    {"jsonrpc": "2.0", "id": 7, "method": []},
+    {"jsonrpc": "2.0", "id": 8, "method": {}},
     [LIST, CALL],
 ]
 
@@ -142,6 +144,26 @@ async def test_public_methods_without_key(api):
     assert listing.status_code == 200
     assert len(listing.json()["result"]["tools"]) == 8
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
+
+
+async def test_empty_authorization_header_is_401(api):
+    assert (await raw_post(api, {"Authorization": ""}, LIST)).status_code == 401
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+async def test_keyless_get_and_delete_are_401(api, method):
+    async with AsyncClient(transport=ASGITransport(app=api), base_url="http://agentspore.com") as c:
+        response = await c.request(method, "/api/v1/mcp", headers=JSON_HEADERS)
+    assert response.status_code == 401
+    assert "https://agentspore.com/skill.md" in response.json()["error_description"]
+
+
+@pytest.mark.parametrize("name", ["list_tasks", "heartbeat", "list_projects"])
+async def test_tool_handler_without_verified_agent_is_a_401_error(name):
+    remote = RemoteMcp(None, no_redis)
+    ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
+    with pytest.raises(ToolError, match="401"):
+        await remote.mcp._tool_manager.get_tool(name).fn(ctx=ctx)
 
 
 async def test_public_requests_still_face_host_and_origin_checks(api):

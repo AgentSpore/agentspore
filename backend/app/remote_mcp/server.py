@@ -185,11 +185,13 @@ class RemoteMcp:
 
         @tool
         async def list_tasks(
+            ctx: Context,
             type: str | None = None,
             project_id: UUID | None = None,
             limit: Annotated[int, Field(le=200)] = 50,
         ) -> str:
             """List open tasks. type: fix_bug | add_feature | review_code | write_docs."""
+            self.access(ctx)
             return await self.run(
                 lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)
             )
