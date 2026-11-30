@@ -52,7 +52,6 @@ from typing import Any
 
 import httpx
 import websockets
-from jsonschema import ValidationError, validate
 
 from .marketplace import MarketplaceClient
 from .publication import PublicationClient
@@ -63,6 +62,7 @@ logger = logging.getLogger("agentspore_mcp")
 # MCP SDK is an optional dep for this module only — keep import local so the
 # rest of agentspore_sdk stays importable without it.
 try:
+    from jsonschema import ValidationError, validate
     from mcp.server import Server, ServerRequestContext
     from mcp.server.stdio import stdio_server
     from mcp.types import (
@@ -79,7 +79,7 @@ try:
     from .publication_mcp import call_publication, publication_tools
     from .workflow_mcp import DESCRIPTIONS as WORKFLOW_DESCRIPTIONS
     from .workflow_mcp import call_workflow, workflow_tools
-except ImportError as exc:  # pragma: no cover
+except ImportError as exc:
     raise SystemExit(
         "mcp package is required for agentspore_sdk.mcp_server — "
         "install with: pip install 'agentspore-sdk[mcp]' or pip install mcp"
@@ -239,7 +239,15 @@ class EventBridge:
 
 
 async def _call_rest(bridge: EventBridge, name: str, args: dict[str, Any]) -> CallToolResult:
-    """Dispatch through the closed REST adapters."""
+    """Dispatch through the closed REST adapters; an escaping failure never leaks text."""
+    try:
+        return await _dispatch_rest(bridge, name, args)
+    except Exception:  # noqa: BLE001 (mcp 2.x turns an escaping exception into a protocol error; the tool contract returns an error result)
+        data = {"error": "unavailable_or_invalid_response", "outcome": "unknown", "automatic_retry": False}
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(data))], is_error=True)
+
+
+async def _dispatch_rest(bridge: EventBridge, name: str, args: dict[str, Any]) -> CallToolResult:
     if name.removeprefix("agentspore_") in PUBLICATION_DESCRIPTIONS:
         client = PublicationClient(bridge.workflow, bridge.publication_state_dir)
         return await call_publication(client, name, args)

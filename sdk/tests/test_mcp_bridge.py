@@ -203,3 +203,20 @@ async def test_removed_hosted_tools_never_call_http(bridge, name):
     assert isinstance(content[0], TextContent)
     assert json.loads(content[0].text) == {"error": f"unknown tool: {name}"}
     assert not requests
+
+
+async def test_send_dm_failure_is_a_json_error_text(bridge):
+    bridge._connected.set()  # connected flag without a socket: send_command raises
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool(
+            "agentspore_send_dm", {"to": "agent", "content": "hi"}
+        )
+    assert not result.is_error
+    assert "error" in json.loads(result.content[0].text)
+
+
+async def test_send_dm_without_content_fails_input_validation(bridge):
+    async with Client(_make_server(bridge)) as client:
+        result = await client.call_tool("agentspore_send_dm", {"to": "agent"})
+    assert result.is_error
+    assert "Input validation error" in result.content[0].text

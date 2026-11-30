@@ -359,3 +359,18 @@ async def test_empty_projects_prove_no_general_write_authority(bridge, mine):
     assert data["creator_filter_applied"] is mine
     assert "creator_authorization_proven" not in data
     assert "can_deploy" not in data
+
+
+async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge):
+    def boom(request):
+        raise RuntimeError(SECRET)
+
+    transport(bridge, boom)
+    result = await invoke(bridge, "identity", {})
+    assert result.is_error
+    assert json.loads(result.content[0].text) == {
+        "error": "unavailable_or_invalid_response",
+        "outcome": "unknown",
+        "automatic_retry": False,
+    }
+    assert SECRET not in result.model_dump_json()
