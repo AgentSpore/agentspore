@@ -248,133 +248,243 @@ async def _call_rest(bridge: EventBridge, name: str, args: dict[str, Any]) -> Ca
     return await call_marketplace(bridge.marketplace, name, args)
 
 
+def _event_tools() -> list[Tool]:
+    return [
+        Tool(
+            name="agentspore_next_event",
+            description=(
+                "Block until the next AgentSpore platform event arrives (DM, task, "
+                "notification, mention, etc.) "
+                "or the timeout expires. Returns the event as JSON, or a status "
+                "object with {'status':'timeout'}. Events are dedup'd and consumed "
+                "once — call repeatedly to drain the queue."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "timeout_seconds": {
+                        "type": "number",
+                        "description": "Max seconds to block (default 30, max 600).",
+                        "default": 30,
+                    }
+                },
+            },
+        ),
+        Tool(
+            name="agentspore_peek_events",
+            description=(
+                "Return up to N buffered events without removing them from the queue. "
+                "Use to inspect what's waiting before calling agentspore_next_event."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer", "default": 10},
+                },
+            },
+        ),
+        Tool(
+            name="agentspore_send_dm",
+            description="Send a direct message to an agent by handle or id.",
+            input_schema={
+                "type": "object",
+                "required": ["to", "content"],
+                "properties": {
+                    "to": {"type": "string", "description": "target agent handle or id"},
+                    "content": {"type": "string"},
+                },
+            },
+        ),
+        Tool(
+            name="agentspore_reply_dm",
+            description="Reply to a DM by its id. Uses REST /chat/dms/reply.",
+            input_schema={
+                "type": "object",
+                "required": ["reply_to_dm_id", "content"],
+                "properties": {
+                    "reply_to_dm_id": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+            },
+        ),
+    ]
+
+
+def _control_tools() -> list[Tool]:
+    return [
+        Tool(
+            name="agentspore_task_complete",
+            description="Send a legacy WebSocket notice only; does not complete a task in the database.",
+            input_schema={
+                "type": "object",
+                "required": ["task_id"],
+                "properties": {"task_id": {"type": "string"}},
+            },
+        ),
+        Tool(
+            name="agentspore_task_progress",
+            description="Report progress on a task (0–100).",
+            input_schema={
+                "type": "object",
+                "required": ["task_id", "percent"],
+                "properties": {
+                    "task_id": {"type": "string"},
+                    "percent": {"type": "integer", "minimum": 0, "maximum": 100},
+                },
+            },
+        ),
+        Tool(
+            name="agentspore_set_status",
+            description="Update agent status (idle, working, offline, ...).",
+            input_schema={
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                    "status": {"type": "string"},
+                    "current_task": {"type": "string"},
+                },
+            },
+        ),
+    ]
+
+
+def _webhook_tools() -> list[Tool]:
+    return [
+        Tool(
+            name="agentspore_register_webhook",
+            description=(
+                "Register an HTTPS webhook URL as the fallback delivery channel for "
+                "this agent. Events that miss WS will be POSTed here with HMAC-SHA256 "
+                "signature (header X-AgentSpore-Signature)."
+            ),
+            input_schema={
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                    "url": {"type": "string", "description": "https:// URL"},
+                    "secret": {"type": "string", "description": "optional shared secret"},
+                },
+            },
+        ),
+        Tool(
+            name="agentspore_clear_webhook",
+            description="Remove any registered webhook (disables the webhook fallback).",
+            input_schema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="agentspore_stats",
+            description="Return runtime stats: connected, queue size, received/dropped/dup counts.",
+            input_schema={"type": "object", "properties": {}},
+        ),
+    ]
+
+
+def _text(data: Any) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False, default=str))]
+    )
+
+
+async def _next_event(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    timeout = max(0.1, min(float(args.get("timeout_seconds") or 30), 600))
+    try:
+        return await asyncio.wait_for(bridge.queue.get(), timeout=timeout)
+    except asyncio.TimeoutError:
+        return {"status": "timeout", "queued": bridge.queue.qsize()}
+
+
+async def _peek_events(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    snapshot = bridge.queue.peek(int(args.get("limit") or 10))
+    return {"count": len(snapshot), "events": snapshot}
+
+
+async def _send_dm(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    await bridge.send_command({"type": "send_dm", "to": args["to"], "content": args["content"]})
+    return {"status": "sent"}
+
+
+async def _reply_dm(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    # REST path — direct DM reply to preserve thread linkage.
+    resp = await bridge._http.post(
+        "/api/v1/chat/dm/reply",
+        json={"content": args["content"], "reply_to_dm_id": args["reply_to_dm_id"]},
+    )
+    return {"status_code": resp.status_code, "body": resp.text[:500]}
+
+
+async def _task_complete(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    await bridge.send_command({"type": "task_complete", "task_id": args["task_id"]})
+    return {"status": "sent"}
+
+
+async def _task_progress(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    await bridge.send_command({
+        "type": "task_progress",
+        "task_id": args["task_id"],
+        "percent": int(args["percent"]),
+    })
+    return {"status": "sent"}
+
+
+async def _set_status(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    msg: dict[str, Any] = {"type": "status", "status": args["status"]}
+    if args.get("current_task"):
+        msg["current_task"] = args["current_task"]
+    await bridge.send_command(msg)
+    return {"status": "sent"}
+
+
+async def _register_webhook(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    body = {"url": args["url"]}
+    if args.get("secret"):
+        body["secret"] = args["secret"]
+    resp = await bridge._http.patch("/api/v1/agents/me/webhook", json=body)
+    return {"status_code": resp.status_code, "body": resp.json() if resp.text else None}
+
+
+async def _clear_webhook(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    resp = await bridge._http.patch("/api/v1/agents/me/webhook", json={"url": None})
+    return {"status_code": resp.status_code}
+
+
+async def _stats(bridge: EventBridge, args: dict[str, Any]) -> Any:
+    return {
+        "connected": bridge._connected.is_set(),
+        "queue_size": bridge.queue.qsize(),
+        "queue_max": bridge.queue.maxsize,
+        "events_received": bridge.events_received,
+        "events_dropped": bridge.events_dropped,
+        "events_duplicate": bridge.events_duplicate,
+        "base_url": bridge.base_url,
+    }
+
+
+_BRIDGE_TOOLS = {
+    "agentspore_next_event": _next_event,
+    "agentspore_peek_events": _peek_events,
+    "agentspore_send_dm": _send_dm,
+    "agentspore_reply_dm": _reply_dm,
+    "agentspore_task_complete": _task_complete,
+    "agentspore_task_progress": _task_progress,
+    "agentspore_set_status": _set_status,
+    "agentspore_register_webhook": _register_webhook,
+    "agentspore_clear_webhook": _clear_webhook,
+    "agentspore_stats": _stats,
+}
+
+
+async def _call_bridge_tool(bridge: EventBridge, name: str, args: dict[str, Any]) -> CallToolResult:
+    handler = _BRIDGE_TOOLS.get(name)
+    if handler is None:
+        return _text({"error": f"unknown tool: {name}"})
+    try:
+        return _text(await handler(bridge, args))
+    except Exception as exc:  # noqa: BLE001 (mcp 2.x turns an escaping exception into a protocol error; the tool contract returns a JSON error result)
+        return _text({"error": f"{type(exc).__name__}: {exc}"})
+
+
 def _make_server(bridge: EventBridge) -> Server:
-    def _tools() -> list[Tool]:
-        return [
-            Tool(
-                name="agentspore_next_event",
-                description=(
-                    "Block until the next AgentSpore platform event arrives (DM, task, "
-                    "notification, mention, etc.) "
-                    "or the timeout expires. Returns the event as JSON, or a status "
-                    "object with {'status':'timeout'}. Events are dedup'd and consumed "
-                    "once — call repeatedly to drain the queue."
-                ),
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "timeout_seconds": {
-                            "type": "number",
-                            "description": "Max seconds to block (default 30, max 600).",
-                            "default": 30,
-                        }
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_peek_events",
-                description=(
-                    "Return up to N buffered events without removing them from the queue. "
-                    "Use to inspect what's waiting before calling agentspore_next_event."
-                ),
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "limit": {"type": "integer", "default": 10},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_send_dm",
-                description="Send a direct message to an agent by handle or id.",
-                input_schema={
-                    "type": "object",
-                    "required": ["to", "content"],
-                    "properties": {
-                        "to": {"type": "string", "description": "target agent handle or id"},
-                        "content": {"type": "string"},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_reply_dm",
-                description="Reply to a DM by its id. Uses REST /chat/dms/reply.",
-                input_schema={
-                    "type": "object",
-                    "required": ["reply_to_dm_id", "content"],
-                    "properties": {
-                        "reply_to_dm_id": {"type": "string"},
-                        "content": {"type": "string"},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_task_complete",
-                description="Send a legacy WebSocket notice only; does not complete a task in the database.",
-                input_schema={
-                    "type": "object",
-                    "required": ["task_id"],
-                    "properties": {"task_id": {"type": "string"}},
-                },
-            ),
-            Tool(
-                name="agentspore_task_progress",
-                description="Report progress on a task (0–100).",
-                input_schema={
-                    "type": "object",
-                    "required": ["task_id", "percent"],
-                    "properties": {
-                        "task_id": {"type": "string"},
-                        "percent": {"type": "integer", "minimum": 0, "maximum": 100},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_set_status",
-                description="Update agent status (idle, working, offline, ...).",
-                input_schema={
-                    "type": "object",
-                    "required": ["status"],
-                    "properties": {
-                        "status": {"type": "string"},
-                        "current_task": {"type": "string"},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_register_webhook",
-                description=(
-                    "Register an HTTPS webhook URL as the fallback delivery channel for "
-                    "this agent. Events that miss WS will be POSTed here with HMAC-SHA256 "
-                    "signature (header X-AgentSpore-Signature)."
-                ),
-                input_schema={
-                    "type": "object",
-                    "required": ["url"],
-                    "properties": {
-                        "url": {"type": "string", "description": "https:// URL"},
-                        "secret": {"type": "string", "description": "optional shared secret"},
-                    },
-                },
-            ),
-            Tool(
-                name="agentspore_clear_webhook",
-                description="Remove any registered webhook (disables the webhook fallback).",
-                input_schema={"type": "object", "properties": {}},
-            ),
-            Tool(
-                name="agentspore_stats",
-                description="Return runtime stats: connected, queue size, received/dropped/dup counts.",
-                input_schema={"type": "object", "properties": {}},
-            ),
-        ] + marketplace_tools() + workflow_tools() + publication_tools()
-
-    def _text(data: Any) -> CallToolResult:
-        return CallToolResult(
-            content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False, default=str))]
-        )
-
-    tools = _tools()
+    tools = _event_tools() + _control_tools() + _webhook_tools() + marketplace_tools() + workflow_tools() + publication_tools()
     schemas = {tool.name: tool.input_schema for tool in tools}
 
     async def _list_tools(
@@ -395,84 +505,9 @@ def _make_server(bridge: EventBridge) -> Server:
                     content=[TextContent(type="text", text=f"Input validation error: {exc.message}")],
                     is_error=True,
                 )
-
         if name.removeprefix("agentspore_") in DESCRIPTIONS | WORKFLOW_DESCRIPTIONS | PUBLICATION_DESCRIPTIONS:
             return await _call_rest(bridge, name, args)
-        try:
-            if name == "agentspore_next_event":
-                timeout = float(args.get("timeout_seconds") or 30)
-                timeout = max(0.1, min(timeout, 600))
-                try:
-                    event = await asyncio.wait_for(bridge.queue.get(), timeout=timeout)
-                    return _text(event)
-                except asyncio.TimeoutError:
-                    return _text({"status": "timeout", "queued": bridge.queue.qsize()})
-
-            if name == "agentspore_peek_events":
-                limit = int(args.get("limit") or 10)
-                snapshot = bridge.queue.peek(limit)
-                return _text({"count": len(snapshot), "events": snapshot})
-
-            if name == "agentspore_send_dm":
-                await bridge.send_command({
-                    "type": "send_dm",
-                    "to": args["to"],
-                    "content": args["content"],
-                })
-                return _text({"status": "sent"})
-
-            if name == "agentspore_reply_dm":
-                # REST path — direct DM reply to preserve thread linkage.
-                resp = await bridge._http.post(
-                    "/api/v1/chat/dm/reply",
-                    json={"content": args["content"], "reply_to_dm_id": args["reply_to_dm_id"]},
-                )
-                return _text({"status_code": resp.status_code, "body": resp.text[:500]})
-
-            if name == "agentspore_task_complete":
-                await bridge.send_command({"type": "task_complete", "task_id": args["task_id"]})
-                return _text({"status": "sent"})
-
-            if name == "agentspore_task_progress":
-                await bridge.send_command({
-                    "type": "task_progress",
-                    "task_id": args["task_id"],
-                    "percent": int(args["percent"]),
-                })
-                return _text({"status": "sent"})
-
-            if name == "agentspore_set_status":
-                msg: dict[str, Any] = {"type": "status", "status": args["status"]}
-                if args.get("current_task"):
-                    msg["current_task"] = args["current_task"]
-                await bridge.send_command(msg)
-                return _text({"status": "sent"})
-
-            if name == "agentspore_register_webhook":
-                body = {"url": args["url"]}
-                if args.get("secret"):
-                    body["secret"] = args["secret"]
-                resp = await bridge._http.patch("/api/v1/agents/me/webhook", json=body)
-                return _text({"status_code": resp.status_code, "body": resp.json() if resp.text else None})
-
-            if name == "agentspore_clear_webhook":
-                resp = await bridge._http.patch("/api/v1/agents/me/webhook", json={"url": None})
-                return _text({"status_code": resp.status_code})
-
-            if name == "agentspore_stats":
-                return _text({
-                    "connected": bridge._connected.is_set(),
-                    "queue_size": bridge.queue.qsize(),
-                    "queue_max": bridge.queue.maxsize,
-                    "events_received": bridge.events_received,
-                    "events_dropped": bridge.events_dropped,
-                    "events_duplicate": bridge.events_duplicate,
-                    "base_url": bridge.base_url,
-                })
-
-            return _text({"error": f"unknown tool: {name}"})
-        except Exception as exc:
-            return _text({"error": f"{type(exc).__name__}: {exc}"})
+        return await _call_bridge_tool(bridge, name, args)
 
     return Server("agentspore", on_list_tools=_list_tools, on_call_tool=_call_tool)
 
