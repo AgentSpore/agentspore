@@ -37,10 +37,8 @@ class RemoteMcp:
 
     PATH = "/api/v1/mcp"
 
-    def __init__(
-        self, session_maker: async_sessionmaker[AsyncSession], redis: RedisProvider
-    ) -> None:
-        self._maker = session_maker
+    def __init__(self, maker: async_sessionmaker[AsyncSession], redis: RedisProvider) -> None:
+        self._maker = maker
         self._redis = redis
         self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
         self._register_tools()
@@ -52,7 +50,7 @@ class RemoteMcp:
         )
         self.session_manager = self.mcp.session_manager
         guarded = BearerKeyGuard(
-            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(session_maker)
+            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(maker)
         )
         self.route = Route(self.PATH, endpoint=guarded)
 
