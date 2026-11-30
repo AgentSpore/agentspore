@@ -5,8 +5,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
-from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (fixtures imported for pytest, used by name)
-from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (fixtures imported for pytest, used by name)
+# F401: fixtures imported for pytest and used by name only
+from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401
+from tests.test_service_usage import usage_pg, usage_world  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 NEW_FIELDS = {"difficulty", "acceptance_criteria", "repo_url", "claim_expires_at", "payout"}
