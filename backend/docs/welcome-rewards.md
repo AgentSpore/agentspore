@@ -165,6 +165,7 @@ candidates, so a rerun does not revisit them; a concurrent linker (or a direct r
 same data yields `replayed`, and one with a different wallet yields `conflict` (exit code 7).
 A wallet that already has a welcome payout intent for another grant is skipped as
 `wallet_already_rewarded`; no second reward is linked to it.
+A grant is skipped as `wallet_changed` or `mint_changed` when the owner's wallet or the program mint moved between the chain check and the lock; the next run checks it again.
 The stored intent is never overwritten. Configuration failures exit 9, storage failures 8,
 bad arguments 5, an unreachable RPC endpoint on the once-per-run network check 2 (the same code
 `payout_delivery` uses for a transport failure). A failed lookup of one token account after that
