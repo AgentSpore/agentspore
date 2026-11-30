@@ -212,6 +212,7 @@ async def test_send_dm_failure_is_a_json_error_text(bridge):
             "agentspore_send_dm", {"to": "agent", "content": "hi"}
         )
     assert not result.is_error
+    assert isinstance(result.content[0], TextContent)
     assert "error" in json.loads(result.content[0].text)
 
 
@@ -219,4 +220,5 @@ async def test_send_dm_without_content_fails_input_validation(bridge):
     async with Client(_make_server(bridge)) as client:
         result = await client.call_tool("agentspore_send_dm", {"to": "agent"})
     assert result.is_error
+    assert isinstance(result.content[0], TextContent)
     assert "Input validation error" in result.content[0].text
