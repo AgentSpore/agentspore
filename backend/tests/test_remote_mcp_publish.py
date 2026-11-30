@@ -27,6 +27,7 @@ class FakeGitHub:
         self.calls: list[tuple] = []
         self.branches = {"main": MAIN_SHA}
         self.ref_status = 201
+        self.lookup_status: int | None = None
 
     def client(self, **_: object) -> "FakeGitHub":
         return self
@@ -41,7 +42,9 @@ class FakeGitHub:
         self.calls.append((method, url, headers, json))
         path = url.split(f"/{SLUG}/", 1)[1]
         status, data = 404, {"message": "Not Found"}
-        if method == "GET" and path.startswith("branches/"):
+        if method == "GET" and path.startswith("branches/") and self.lookup_status:
+            status, data = self.lookup_status, {"message": "Bad credentials"}
+        elif method == "GET" and path.startswith("branches/"):
             sha = self.branches.get(path.removeprefix("branches/"))
             status, data = (200, {"commit": {"sha": sha}}) if sha else (status, data)
         elif (method, path) == ("POST", "git/refs"):
@@ -143,16 +146,35 @@ async def test_commit_files_skips_existing_branch_and_stops_on_failed_step(
     assert any(c[0] == "PUSH" for c in github.calls) is pushed
 
 
-async def test_commit_files_by_non_member_is_the_rest_error(api, usage_world, github):
+async def test_commit_files_stops_when_branch_lookup_fails(api, usage_world, github):
+    github.lookup_status = 401
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    args = {"project_id": project, "branch": "feature/mcp", "message": "m", "files": FILES}
+    result = tool_json(await call(api, key, "commit_files", args))
+    assert result["status_code"] == 401
+    assert [c[0] for c in github.calls] == ["GET"]  # no ref, no commit
+
+
+@pytest.mark.parametrize(("branch", "ref_audits"), [("main", 0), ("feature/x", 1)])
+async def test_commit_files_by_non_member_is_the_rest_error(
+    api, usage_world, github, branch, ref_audits
+):
     project, key = usage_world.projects[0], usage_world.keys[1]
-    args = {"project_id": str(project), "branch": "main", "message": "m", "files": FILES}
+    args = {"project_id": str(project), "branch": branch, "message": "m", "files": FILES}
     result = await call(api, key, "commit_files", args)
-    proxied = {"files": FILES, "message": "m", "branch": "main"}
+    proxied = {"files": FILES, "message": "m", "branch": branch}
     body = {"method": "PUT", "path": "/contents", "body": proxied}
     twin = await rest(api, "POST", f"/projects/{project}/github", key, body)
     assert result.is_error
     assert twin.status_code == 403
     assert tool_json(result) == twin.json()
+    # Anyone may create a branch (open write), so the ref and its audit row stay as over REST.
+    async with usage_world.maker() as db:
+        audits = await db.scalar(
+            text("SELECT count(*) FROM agent_github_actions WHERE agent_id = :a AND path = :p"),
+            {"a": usage_world.agents[1], "p": "/git/refs"},
+        )
+    assert audits == ref_audits
 
 
 async def test_open_pull_request_opens_draft_against_main(api, usage_world, github):

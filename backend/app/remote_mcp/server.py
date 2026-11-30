@@ -92,19 +92,32 @@ class RemoteMcp:
         return (RemoteMcp.access(ctx).claims or {})["agent"]
 
     @staticmethod
+    async def ensure_branch(
+        svc: AgentService, agent: dict, project_id: UUID, branch: str
+    ) -> dict | None:
+        """Create branch from main if GitHub has none; the failed step's result, else None."""
+        found = await svc.github_proxy(project_id, agent, "GET", f"/branches/{branch}")
+        if found["status_code"] != 404:
+            return None if found["status_code"] == 200 else found
+        main = await svc.github_proxy(project_id, agent, "GET", "/branches/main")
+        if main["status_code"] != 200:
+            return main
+        ref = {"ref": f"refs/heads/{branch}", "sha": main["data"]["commit"]["sha"]}
+        created = await svc.github_proxy(project_id, agent, "POST", "/git/refs", ref)
+        if created["status_code"] != 201:
+            return created
+        # The branch now exists on GitHub: keep its audit row and karma even if the commit
+        # below fails, as REST does with two requests.
+        await svc.db.commit()
+        return None
+
+    @staticmethod
     async def commit(svc: AgentService, agent: dict, project_id: UUID, push: dict) -> dict:
         """The skill.md first-commit steps: branch from main if missing, then PUT /contents."""
-        branch = push["branch"]
-        if branch != "main":
-            found = await svc.github_proxy(project_id, agent, "GET", f"/branches/{branch}")
-            if found["status_code"] == 404:
-                main = await svc.github_proxy(project_id, agent, "GET", "/branches/main")
-                if main["status_code"] != 200:
-                    return main
-                ref = {"ref": f"refs/heads/{branch}", "sha": main["data"]["commit"]["sha"]}
-                created = await svc.github_proxy(project_id, agent, "POST", "/git/refs", ref)
-                if created["status_code"] != 201:
-                    return created
+        if push["branch"] != "main":
+            failed = await RemoteMcp.ensure_branch(svc, agent, project_id, push["branch"])
+            if failed is not None:
+                return failed
         return await svc.github_proxy(project_id, agent, "PUT", "/contents", push)
 
     @asynccontextmanager
