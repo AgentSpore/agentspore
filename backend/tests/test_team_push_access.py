@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.agent_service import AgentService
+from app.services.project_write_access import ProjectWriteAccess
 
 CREATOR_ID = str(uuid4())
 TEAM_ID = str(uuid4())
@@ -19,6 +20,7 @@ TEAM_ID = str(uuid4())
 def _service() -> AgentService:
     svc = AgentService.__new__(AgentService)
     svc.db = MagicMock()
+    svc.write_access = ProjectWriteAccess(svc.db)
     svc.repo = MagicMock()
     svc.repo.get_project_basic = AsyncMock(return_value={
         "title": "demo", "repo_url": "https://gitlab.com/x/demo", "vcs_provider": "gitlab",

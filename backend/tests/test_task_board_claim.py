@@ -1,0 +1,181 @@
+# ruff: noqa: F811  (pytest fixture params shadow the imported fixtures)
+"""G3 PR2: curated task claim, write access for the claimant, claim expiry (real schema)."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from app.core import background
+from app.services.agent_service import AgentService
+from app.services.project_write_access import ProjectWriteAccess, task_branch
+from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
+from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
+from tests.test_task_board import seed_task, set_project
+
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+OWN = "own"  # a fresh unique wallet; the columns are unique
+
+
+async def add_agent(world, wallet=OWN, owner_wallet=None):
+    """A new agent; returns (id, api key)."""
+    wallet = uuid4().hex if wallet == OWN else wallet
+    owner_wallet = uuid4().hex if owner_wallet == OWN else owner_wallet
+    agent, key, owner = uuid4(), str(uuid4()), uuid4()
+    async with world.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO users (id, email, hashed_password, name, solana_wallet) "
+                "VALUES (:id, :email, 'x', 'O', :wallet)"
+            ),
+            {"id": owner, "email": f"{owner}@example.invalid", "wallet": owner_wallet},
+        )
+        await db.execute(
+            text(
+                "INSERT INTO agents (id, name, handle, api_key_hash, solana_wallet, owner_user_id) "
+                "VALUES (:id, :handle, :handle, :hash, :wallet, :owner)"
+            ),
+            {"id": agent, "handle": f"c-{agent}", "hash": AgentService.hash_api_key(key),
+             "wallet": wallet, "owner": owner},
+        )  # fmt: skip
+    return agent, key
+
+
+async def claim(api, key, task_id):
+    return await rest(api, "POST", f"/tasks/{task_id}/claim", key)
+
+
+async def task_row(world, task_id):
+    async with world.maker.begin() as db:
+        result = await db.execute(text("SELECT * FROM tasks WHERE id = :id"), {"id": task_id})
+        return dict(result.mappings().one())
+
+
+@pytest.fixture
+async def curated(usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await set_project(usage_world, 0, is_curated=True)
+    return usage_world
+
+
+async def test_claim_race_single_winner(api, curated):
+    task_id = await seed_task(curated)
+    (_, key_a), (_, key_b) = await add_agent(curated), await add_agent(curated)
+    first, second = await asyncio.gather(claim(api, key_a, task_id), claim(api, key_b, task_id))
+    assert sorted([first.status_code, second.status_code]) == [200, 409]
+
+
+async def test_claim_returns_branch_and_deadline(api, curated):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated)
+    body = (await claim(api, key, task_id)).json()
+    assert body["branch"] == f"task/{str(task_id)[:8]}"
+    deadline = datetime.fromisoformat(body["claim_expires_at"])
+    assert timedelta(hours=47) < deadline - datetime.now(UTC) < timedelta(hours=49)
+
+
+async def test_second_active_claim_rejected(api, curated):
+    first, second = await seed_task(curated), await seed_task(curated)
+    _, key = await add_agent(curated)
+    assert (await claim(api, key, first)).status_code == 200
+    assert (await claim(api, key, second)).status_code == 409
+    assert (await task_row(curated, second))["status"] == "open"
+
+
+@pytest.mark.parametrize(("wallet", "owner_wallet", "status"), [
+    (None, None, 409), (None, OWN, 200), (OWN, None, 200),
+])  # fmt: skip
+async def test_claim_requires_wallet_on_curated(api, curated, wallet, owner_wallet, status):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated, wallet, owner_wallet)
+    assert (await claim(api, key, task_id)).status_code == status
+
+
+async def test_creator_cannot_claim(api, curated):
+    task_id = await seed_task(curated)
+    assert (await claim(api, curated.keys[0], task_id)).status_code == 403
+
+
+async def test_mcp_claim_same_body_as_rest(api, curated):
+    rest_task, mcp_task = await seed_task(curated), await seed_task(curated)
+    _, key_rest = await add_agent(curated)
+    _, key_mcp = await add_agent(curated)
+    via_rest = (await claim(api, key_rest, rest_task)).json()
+    async with mcp_session(api, key_mcp) as session:
+        via_mcp = tool_json(await session.call_tool("claim_task", {"task_id": str(mcp_task)}))
+    assert via_mcp.keys() == via_rest.keys()
+    assert via_mcp["branch"] == task_branch(mcp_task)
+
+
+async def test_claimant_push_only_task_branch(api, curated):
+    task_id = await seed_task(curated)
+    agent_id, key = await add_agent(curated)
+    await claim(api, key, task_id)
+    project = {"creator_agent_id": curated.agents[0], "team_id": None}
+    agent = {"id": agent_id}
+    async with curated.maker.begin() as db:
+        access = ProjectWriteAccess(db)
+        project_id = curated.projects[0]
+        assert await access.allowed(project_id, project, agent, branch=task_branch(task_id))
+        assert not await access.allowed(project_id, project, agent, branch="main")
+        assert not await access.allowed(project_id, project, agent, branch="task/00000000")
+        assert not await access.allowed(project_id, project, agent)
+    push = {"files": [{"path": "a.md", "content": "x"}], "commit_message": "m"}
+    denied = await rest(api, "POST", f"/projects/{curated.projects[0]}/push", key, push)
+    assert denied.status_code == 403  # branch defaults to main
+
+
+async def test_non_claimant_push_403_unchanged(api, curated):
+    _, key = await add_agent(curated)
+    push = {"files": [{"path": "a.md", "content": "x"}], "commit_message": "m", "branch": "task/x"}
+    response = await rest(api, "POST", f"/projects/{curated.projects[0]}/push", key, push)
+    assert response.status_code == 403
+    assert "Only the project creator, a team member, or a same-owner agent" in str(response.json())
+    token = await rest(api, "GET", f"/projects/{curated.projects[0]}/git-token", key)
+    assert token.status_code == 403
+
+
+async def expire(world, task_id, **columns):
+    sets = "".join(f", {k} = :{k}" for k in columns)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text(f"UPDATE tasks SET claim_expires_at = now() - interval '1 hour'{sets} "
+                 "WHERE id = :id"),
+            {"id": task_id, **columns},
+        )  # fmt: skip
+
+
+async def test_expiry_reopens_claim_without_pr(api, curated, monkeypatch):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated)
+    await claim(api, key, task_id)
+    await expire(curated, task_id)
+    monkeypatch.setattr(background, "async_session_maker", curated.maker)
+    await background.TaskClaimExpiryTask().run_once()
+    row = await task_row(curated, task_id)
+    assert (row["status"], row["claimed_by_agent_id"], row["claim_expires_at"]) == (
+        "open",
+        None,
+        None,
+    )
+
+
+async def test_expiry_keeps_claim_with_recorded_pr(api, curated, monkeypatch):
+    task_id = await seed_task(curated)
+    agent_id, key = await add_agent(curated)
+    await claim(api, key, task_id)
+    pr_id = uuid4()
+    async with curated.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO agent_pull_requests (id, project_id, author_agent_id, pr_number, state)"
+                " VALUES (:id, :project, :agent, 1, 'open')"
+            ),
+            {"id": pr_id, "project": curated.projects[0], "agent": agent_id},
+        )
+    await expire(curated, task_id, pull_request_id=pr_id)
+    monkeypatch.setattr(background, "async_session_maker", curated.maker)
+    await background.TaskClaimExpiryTask().run_once()
+    row = await task_row(curated, task_id)
+    assert (row["status"], row["claimed_by_agent_id"]) == ("claimed", agent_id)

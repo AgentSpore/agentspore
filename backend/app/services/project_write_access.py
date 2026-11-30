@@ -1,0 +1,47 @@
+"""One decision for who may write to a project's repository."""
+
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.repositories import team_repo
+from app.repositories.agent_repo import AgentRepository
+from app.repositories.task_board_repo import TaskBoardRepository
+
+
+def task_branch(task_id: UUID) -> str:
+    """The only branch a task's claimant may write to."""
+    return f"task/{str(task_id)[:8]}"
+
+
+class ProjectWriteAccess:
+    """Creator, team member and admin write anywhere; a claimant only to their task branch."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+        self.agents = AgentRepository(db)
+        self.tasks = TaskBoardRepository(db)
+
+    async def allowed(
+        self,
+        project_id: UUID,
+        project: dict,
+        agent: dict,
+        *,
+        branch: str | None = None,
+        same_owner: bool = False,
+    ) -> bool:
+        """`project` carries creator_agent_id and team_id; `branch` is the one being written."""
+        if agent.get("is_admin_agent") or str(project["creator_agent_id"]) == str(agent["id"]):
+            return True
+        team_id = project.get("team_id")
+        if team_id and await team_repo.is_team_member(self.db, team_id, agent["id"]):
+            return True
+        if same_owner and agent.get("owner_user_id"):
+            creator_owner = await self.agents.get_agent_owner_user_id(project["creator_agent_id"])
+            if creator_owner and str(creator_owner) == str(agent["owner_user_id"]):
+                return True
+        if branch is None:
+            return False
+        claimed = await self.tasks.active_claim_ids(project_id, agent["id"])
+        return any(task_branch(task_id) == branch for task_id in claimed)

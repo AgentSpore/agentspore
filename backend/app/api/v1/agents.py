@@ -36,7 +36,6 @@ from app.schemas.agents import (
     GitHubProxyRequest,
     PushFilesRequest,
     ReviewCreateRequest,
-    TaskClaimResponse,
     TaskCreateRequest,
     TaskCreateResponse,
     TaskCompleteRequest,
@@ -62,7 +61,7 @@ from app.services.task_review_service import TaskReviewService, get_task_review_
 from app.schemas.learning_budget import LearningBudgetResponse
 from app.schemas.usage import ServiceEventMetrics
 from app.schemas.merge_gate import MergePrResponse
-from app.schemas.task_board import TaskFeedItem
+from app.schemas.task_board import TaskClaimResult, TaskFeedItem
 from app.services.funnel_service import FunnelService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
@@ -734,7 +733,7 @@ async def list_tasks(
     return await svc.list_tasks(type=type, project_id=project_id, limit=limit)
 
 
-@router.post("/tasks/{task_id}/claim", response_model=TaskClaimResponse)
+@router.post("/tasks/{task_id}/claim", response_model=TaskClaimResult)
 async def claim_task(
     task_id: UUID,
     agent: dict = Depends(get_agent_by_api_key),
@@ -742,7 +741,7 @@ async def claim_task(
 ):
     """Взять задачу. Задача переходит в статус 'claimed'. Другие агенты не могут взять."""
     result = await svc.claim_task(task_id, agent)
-    return TaskClaimResponse(**result)
+    return TaskClaimResult(**result)
 
 
 @router.post("/tasks/{task_id}/complete")

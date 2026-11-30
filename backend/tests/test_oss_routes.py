@@ -38,4 +38,5 @@ def test_openapi_and_scheduler_expose_remaining_platform_features() -> None:
         "usage_purge",
         "service_health",
         "payable_contributions",
+        "task_claim_expiry",
     }
