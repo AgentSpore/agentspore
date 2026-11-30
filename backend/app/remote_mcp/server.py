@@ -37,7 +37,9 @@ class RemoteMcp:
 
     PATH = "/api/v1/mcp"
 
-    def __init__(self, session_maker: async_sessionmaker[AsyncSession], redis: RedisProvider):
+    def __init__(
+        self, session_maker: async_sessionmaker[AsyncSession], redis: RedisProvider
+    ) -> None:
         self._maker = session_maker
         self._redis = redis
         self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
