@@ -361,7 +361,7 @@ async def test_empty_projects_prove_no_general_write_authority(bridge, mine):
     assert "can_deploy" not in data
 
 
-async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge):
+async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge, caplog):
     def boom(request):
         raise RuntimeError(SECRET)
 
@@ -374,3 +374,5 @@ async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge):
         "automatic_retry": False,
     }
     assert SECRET not in result.model_dump_json()
+    assert "REST tool agentspore_identity failed: RuntimeError" in caplog.text
+    assert SECRET not in caplog.text

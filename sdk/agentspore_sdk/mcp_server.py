@@ -242,7 +242,8 @@ async def _call_rest(bridge: EventBridge, name: str, args: dict[str, Any]) -> Ca
     """Dispatch through the closed REST adapters; an escaping failure never leaks text."""
     try:
         return await _dispatch_rest(bridge, name, args)
-    except Exception:  # noqa: BLE001 (mcp 2.x turns an escaping exception into a protocol error; the tool contract returns an error result)
+    except Exception as exc:  # noqa: BLE001 (mcp 2.x turns an escaping exception into a protocol error; the tool contract returns an error result)
+        logger.warning("REST tool %s failed: %s", name, type(exc).__name__)
         data = {"error": "unavailable_or_invalid_response", "outcome": "unknown", "automatic_retry": False}
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(data))], is_error=True)
 
