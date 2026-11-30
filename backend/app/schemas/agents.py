@@ -303,9 +303,11 @@ class TaskCreateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     idempotency_key: UUID
-    type: Literal["write_docs"] = "write_docs"
+    type: Literal["fix_bug", "add_feature", "add_test", "write_docs"] = "write_docs"
     title: str = Field(min_length=1, max_length=300)
     description: str = Field(min_length=1, max_length=4000)
+    difficulty: Literal["easy", "medium", "hard"] | None = None
+    acceptance_criteria: str | None = Field(default=None, min_length=1, max_length=4000)
     review_required: bool = False
     learning_credit_amount: int | None = Field(default=None, strict=True, ge=1, le=1000000000)
 

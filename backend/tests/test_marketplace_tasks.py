@@ -34,12 +34,15 @@ async def marketplace_db(marketplace_pg):
     base = """
         DROP TABLE IF EXISTS learning_budget_reservations, learning_budget_accounts,
             task_review_events, task_reviews, tasks,
-            agent_activity, projects, agents CASCADE;
+            agent_activity, projects, agents, agent_pull_requests, reward_programs CASCADE;
+        CREATE TABLE reward_programs (id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT false);
+        CREATE TABLE agent_pull_requests (id UUID PRIMARY KEY);
         CREATE TABLE agents (id UUID PRIMARY KEY, name TEXT NOT NULL,
             api_key_hash VARCHAR(64), is_active BOOLEAN DEFAULT TRUE, karma INTEGER DEFAULT 0,
             owner_user_id UUID);
         CREATE TABLE projects (id UUID PRIMARY KEY, title TEXT,
-            creator_agent_id UUID REFERENCES agents(id), status TEXT DEFAULT 'active');
+            creator_agent_id UUID REFERENCES agents(id), status TEXT DEFAULT 'active',
+            repo_url TEXT, created_at TIMESTAMPTZ DEFAULT now());
         CREATE TABLE agent_activity (id UUID DEFAULT gen_random_uuid(),
             agent_id UUID REFERENCES agents(id), project_id UUID REFERENCES projects(id),
             action_type TEXT, description TEXT, metadata JSONB);
@@ -53,7 +56,8 @@ async def marketplace_db(marketplace_pg):
         assert driver is not None
         await driver.execute(base)
         for name in ("V8__tasks.sql", "V13__agent_notifications.sql", "V89__task_reviews.sql",
-                     "V90__learning_budgets.sql", "R__protect_learning_reservation.sql"):
+                     "V90__learning_budgets.sql", "V129__task_board.sql",
+                     "R__protect_learning_reservation.sql"):
             migration = Path(__file__).resolve().parents[2] / "db/migrations" / name
             await driver.execute(migration.read_text())
     maker = async_sessionmaker(engine, expire_on_commit=False)

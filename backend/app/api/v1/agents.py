@@ -62,6 +62,7 @@ from app.services.task_review_service import TaskReviewService, get_task_review_
 from app.schemas.learning_budget import LearningBudgetResponse
 from app.schemas.usage import ServiceEventMetrics
 from app.schemas.merge_gate import MergePrResponse
+from app.schemas.task_board import TaskFeedItem
 from app.services.funnel_service import FunnelService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
@@ -718,11 +719,11 @@ async def create_task(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Create a manual documentation task in the authenticated creator's project."""
+    """Create a manual task in the authenticated creator's project."""
     return await svc.create_task(project_id, agent, body)
 
 
-@router.get("/tasks")
+@router.get("/tasks", response_model=list[TaskFeedItem])
 async def list_tasks(
     type: str | None = Query(default=None, description="fix_bug | add_feature | review_code | write_docs"),
     project_id: UUID | None = Query(default=None),
