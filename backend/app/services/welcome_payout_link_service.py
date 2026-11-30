@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.repositories.welcome_payout_link_repo import NAMESPACE, WelcomePayoutLinkRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import AllocationKey, NetworkConfig
-from app.services.payout_destination import ChainChecker, admit_and_commit, build_intent
+from app.services.payout_destination import (
+    ChainChecker,
+    admit_and_commit,
+    build_intent,
+    run_summary,
+)
 from app.services.welcome_reward_service import WelcomeRewardService
 
 MAX_ITEMS = 500
@@ -114,11 +119,4 @@ class WelcomePayoutLinkService:
                     intents.append(intent_id)
             seen += len(page)
             cursor = (page[-1]["created_at"], page[-1]["grant_id"])
-        totals = {name: counts.pop(name, 0) for name in ("linked", "replayed", "conflict")}
-        return {
-            "verdict": "ok",
-            "applied": apply,
-            **totals,
-            "skipped": dict(counts),
-            "intents": intents,
-        }
+        return run_summary(counts, apply, intents)

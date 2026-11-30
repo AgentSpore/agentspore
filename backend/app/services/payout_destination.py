@@ -1,6 +1,7 @@
 """Token-2022 destination checks shared by payout producers: ATA derivation and chain verdicts."""
 
 import asyncio
+from collections import Counter
 
 import httpx
 from solders.pubkey import Pubkey
@@ -174,3 +175,15 @@ async def admit_and_commit(
     if apply and outcome != "conflict":
         await db.commit()
     return outcome, result.get("intent_id") if apply else None
+
+
+def run_summary(counts: Counter[str], apply: bool, intents: list[str]) -> dict:
+    """Operator verdict: linked/replayed/conflict totals, other outcomes as skipped."""
+    totals = {name: counts.pop(name, 0) for name in ("linked", "replayed", "conflict")}
+    return {
+        "verdict": "ok",
+        "applied": apply,
+        **totals,
+        "skipped": dict(counts),
+        "intents": intents,
+    }
