@@ -48,6 +48,7 @@ class FakeGitHub:
         self.broken: set[str] = set()  # shas whose compare answers 500
         self.not_json: set[str] = set()  # shas whose compare answers 200 with a non-JSON body
         self.malformed: set[str] = set()  # shas whose commits lack the commit message
+        self.bodies: dict[str, object] = {}  # sha -> raw compare body, 200
         self.calls: list[httpx.Request] = []
         self.service: GitHubService | None = None
         self.checks: GitHubMergeChecks | None = None
@@ -62,6 +63,8 @@ class FakeGitHub:
         sha = path.rsplit("/", 1)[1].split("...")[0]
         if sha in self.not_json:
             return httpx.Response(200, text="<html>maintenance</html>")
+        if sha in self.bodies:
+            return httpx.Response(200, json=self.bodies[sha])
         if sha in self.malformed:
             return httpx.Response(200, json={"status": "ahead", "commits": [{"sha": sha}]})
         if sha in self.broken:
@@ -406,6 +409,17 @@ async def test_unreadable_github_answer_stays_held_and_rotates(repo_world, githu
     held = await row_state(repo_world, stuck)
     assert held["status"] == "held" and held["evaluated_at"] > datetime(2026, 11, 1, tzinfo=UTC)
     assert (await row_state(repo_world, fine))["status"] == "payable"
+
+
+@pytest.mark.parametrize(
+    "body", [{"status": 1, "commits": []}, {"status": "ahead", "commits": {}}, ["ahead"]]
+)
+async def test_wrong_shaped_compare_stays_held_not_rejected(repo_world, github, body):
+    sha = fresh_sha()
+    github.bodies[sha] = body
+    row, _ = await seed_held(repo_world, sha=sha)
+    assert await release(repo_world, github) == 0
+    assert (await row_state(repo_world, row))["status"] == "held"
 
 
 async def test_coding_error_in_our_own_path_is_not_reported_as_malformed_github(
