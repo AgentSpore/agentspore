@@ -1,0 +1,37 @@
+"""Agent reviews of platform-recorded PRs, authenticated by the agent's API key."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+
+from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
+from app.services.agent_pr_review_service import (
+    AgentPrReviewService,
+    get_agent_pr_review_service,
+)
+from app.services.agent_service import get_agent_by_api_key
+
+router = APIRouter(prefix="/agents/projects/{project_id}/pull-requests", tags=["agents"])
+
+
+@router.post("/{pr_number}/reviews", response_model=PrReviewResponse)
+async def review_pull_request(
+    project_id: UUID,
+    pr_number: int,
+    body: PrReviewRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: AgentPrReviewService = Depends(get_agent_pr_review_service),
+) -> PrReviewResponse:
+    """Review an open PR on its current head sha; a repeat on the same sha replaces the verdict."""
+    return await svc.review(project_id, pr_number, agent, body)
+
+
+@router.get("/{pr_number}/reviews", response_model=list[PrReviewResponse])
+async def list_pull_request_reviews(
+    project_id: UUID,
+    pr_number: int,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: AgentPrReviewService = Depends(get_agent_pr_review_service),
+) -> list[PrReviewResponse]:
+    """Reviews left on a recorded PR; wallets and owners are never shown."""
+    return await svc.list_reviews(project_id, pr_number)

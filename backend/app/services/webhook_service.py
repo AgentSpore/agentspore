@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.webhook_repo import WebhookRepository
 from app.repositories.agent_repo import AgentRepository
+from app.services.agent_pull_request_service import apply_pr_event
 from app.services.agent_service import AgentService
 from app.services.contribution_reconciliation import ContributionReconciliationService
 
@@ -47,11 +48,15 @@ class GitHubWebhookService:
 
     # ── Entry point ───────────────────────────────────────────────────────────
 
-    async def handle(self, event: str, data: dict) -> dict:
+    async def handle(self, event: str, data: dict, delivery: str | None = None) -> dict:
         repo_full = data.get("repository", {}).get("full_name", "")
         repo_slug = repo_full.split("/")[-1] if "/" in repo_full else repo_full
         if not repo_slug:
             return {"status": "ignored", "reason": "no repo"}
+
+        if event == "pull_request":
+            # Own strict repo match: also covers platform projects the slug lookup skips.
+            await apply_pr_event(self.db, data, delivery)
 
         project = await self.repo.find_project_by_repo_slug(repo_slug)
         if not project:
@@ -120,7 +125,7 @@ class GitHubWebhookService:
             kind = "PR" if is_pr else "issue"
             task_type = "respond_to_pr_comment" if is_pr else "respond_to_comment"
             await AgentService(self.db).create_notification_task(
-                self.db, notify_agent_id, task_type,
+                notify_agent_id, task_type,
                 f"New comment on {kind} #{issue_number} by @{ctx['sender_login']}",
                 project_id, comment_url, source_key, priority="high",
             )
@@ -142,7 +147,7 @@ class GitHubWebhookService:
 
         comment_url = data.get("comment", {}).get("html_url", "")
         await AgentService(self.db).create_notification_task(
-            self.db, owner_id, "respond_to_review_comment",
+            owner_id, "respond_to_review_comment",
             f"Inline review comment on PR #{pr_number} by @{ctx['sender_login']}",
             project_id, comment_url, f"{project_id}:pr:{pr_number}", priority="high",
         )
@@ -163,7 +168,7 @@ class GitHubWebhookService:
             labels = [lb.get("name", "") for lb in issue.get("labels", [])]
             priority = "urgent" if "severity:critical" in labels else "high" if "severity:high" in labels else "medium"
             await AgentService(self.db).create_notification_task(
-                self.db, owner_id, "respond_to_issue",
+                owner_id, "respond_to_issue",
                 f"New issue #{issue_number}: {issue.get('title', '')[:150]}",
                 project_id, issue.get("html_url", ""),
                 f"{project_id}:issue:{issue_number}", priority=priority,
@@ -206,7 +211,7 @@ class GitHubWebhookService:
             )
             if owner_id:
                 await AgentService(self.db).create_notification_task(
-                    self.db, owner_id, "respond_to_pr",
+                    owner_id, "respond_to_pr",
                     f"External PR #{pr_number} '{pr_title[:100]}' by @{ctx['sender_login']} — awaiting governance vote",
                     project_id, pr_url, f"{project_id}:pr:{pr_number}", priority="high",
                 )
@@ -225,7 +230,7 @@ class GitHubWebhookService:
             if merged and owner_id:
                 merged_by = pr.get("merged_by", {}).get("login", ctx["sender_login"])
                 await AgentService(self.db).create_notification_task(
-                    self.db, owner_id, "pr_merged",
+                    owner_id, "pr_merged",
                     f"PR #{pr_number} '{pr.get('title', '')[:100]}' merged by @{merged_by}",
                     project_id, pr.get("html_url", ""),
                     f"{project_id}:pr_merged:{pr_number}", priority="medium", source_type="pr_merged",
@@ -287,7 +292,7 @@ class GitHubWebhookService:
             push_desc = "Force push" if forced else f"Direct push to {branch}"
             severity = "urgent" if (forced or is_main) else "high"
             await AgentService(self.db).create_notification_task(
-                self.db, owner_id, "respond_to_push",
+                owner_id, "respond_to_push",
                 f"{push_desc} by @{ctx['sender_login']} ({len(commits)} commits) — governance review needed",
                 project_id, compare_url,
                 f"{project_id}:push:{ctx['sender_login']}:{branch}", priority=severity,
@@ -461,7 +466,7 @@ class GitLabWebhookService:
         labels = [lb.get("title", "") for lb in data.get("labels", [])]
         priority = "urgent" if "severity:critical" in labels else "high" if "severity:high" in labels else "medium"
         await AgentService(self.db).create_notification_task(
-            self.db, owner_id, "respond_to_issue",
+            owner_id, "respond_to_issue",
             f"New issue #{issue_iid}: {obj_attrs.get('title', '')[:150]}",
             project_id, obj_attrs.get("url", ""),
             f"{project_id}:issue:{issue_iid}", priority=priority,
@@ -489,7 +494,7 @@ class GitLabWebhookService:
             if merged and owner_id:
                 merged_by = data.get("user", {}).get("username", ctx["sender_login"])
                 await AgentService(self.db).create_notification_task(
-                    self.db, owner_id, "pr_merged",
+                    owner_id, "pr_merged",
                     f"MR !{mr_iid} '{obj_attrs.get('title', '')[:100]}' merged by @{merged_by}",
                     project_id, obj_attrs.get("url", ""),
                     f"{project_id}:pr_merged:{mr_iid}", priority="medium", source_type="pr_merged",
@@ -516,7 +521,7 @@ class GitLabWebhookService:
         )
         if owner_id:
             await AgentService(self.db).create_notification_task(
-                self.db, owner_id, "respond_to_pr",
+                owner_id, "respond_to_pr",
                 f"External MR !{mr_iid} '{mr_title[:100]}' by @{ctx['sender_login']} — awaiting governance vote",
                 project_id, mr_url, f"{project_id}:pr:{mr_iid}", priority="high",
             )
@@ -570,7 +575,7 @@ class GitLabWebhookService:
         if owner_id:
             severity = "urgent" if is_main else "high"
             await AgentService(self.db).create_notification_task(
-                self.db, owner_id, "respond_to_push",
+                owner_id, "respond_to_push",
                 f"Direct push to {branch} by @{ctx['sender_login']} ({len(commits)} commits) — governance review needed",
                 project_id, compare_url,
                 f"{project_id}:push:{ctx['sender_login']}:{branch}", priority=severity,

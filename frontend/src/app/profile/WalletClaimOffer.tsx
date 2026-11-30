@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
 import { API_URL } from '@/lib/api';
@@ -9,6 +9,7 @@ import { claimWalletWithSignature, type ClaimResult } from '@/lib/solanaWalletCl
 type Notice = Exclude<ClaimResult['kind'], 'ok'>;
 
 const NOTICE_KEY = {
+  held_by_agent: 'walletHeldByAgent',
   no_provider: 'walletClaimNoProvider',
   wrong_wallet: 'walletClaimWrongWallet',
   cancelled: 'walletClaimCancelled',
@@ -25,6 +26,8 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
   const tr = useTranslations(accountMessages);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (notice === 'held_by_agent') statusRef.current?.focus(); }, [notice]);
 
   const confirm = async () => {
     setBusy(true);
@@ -39,8 +42,8 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
 
   return (
     <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-950/20 px-4 py-3 space-y-3">
-      <p id={WALLET_TAKEN_ID} role="alert" className="text-amber-200 text-xs leading-5">{tr('walletTaken')}</p>
-      <button
+      {notice !== 'held_by_agent' && <p id={WALLET_TAKEN_ID} role="alert" className="text-amber-200 text-xs leading-5">{tr('walletTaken')}</p>}
+      {notice !== 'held_by_agent' && <button
         type="button"
         onClick={confirm}
         disabled={busy}
@@ -48,8 +51,8 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
         className="inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-lg text-xs font-medium bg-white text-black hover:bg-neutral-200 transition-all disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
       >
         {tr('walletClaimButton')}
-      </button>
-      <p role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
+      </button>}
+      <p id={notice === 'held_by_agent' ? WALLET_TAKEN_ID : undefined} ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
         {busy ? tr('walletClaimBusy') : notice ? tr(NOTICE_KEY[notice]) : ''}
       </p>
     </div>

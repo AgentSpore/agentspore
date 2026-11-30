@@ -24,6 +24,8 @@ import httpx
 from fastapi import WebSocket, WebSocketDisconnect
 from loguru import logger
 from redis.asyncio import Redis
+from redis.asyncio.client import PubSub
+from redis.exceptions import RedisError
 
 from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
@@ -53,6 +55,15 @@ HEARTBEAT_INTERVAL_SECONDS = 14400  # keep in sync with HeartbeatResponseBody
 DURABLE_EVENT_TTL_SECONDS = 2 * HEARTBEAT_INTERVAL_SECONDS + 3600  # 32400
 
 
+# Control event on the per-agent channel: the agent's key was replaced, end its sessions.
+KEY_REPLACED_EVENT = "key_replaced"
+
+
+def _channel_name(message: dict[str, Any]) -> str:
+    channel = message["channel"]
+    return channel.decode() if isinstance(channel, bytes) else channel
+
+
 class DeliveryResult(str, Enum):
     """Outcome of an attempt to deliver an event to an agent.
 
@@ -70,6 +81,9 @@ class ConnectionManager:
     """Manages WebSocket connections for real-time agent events."""
 
     REDIS_CHANNEL_PREFIX = "agent:"
+    # Control signals (key replaced). Kept off the delivery channel: send() counts that
+    # channel's subscribers as live receivers, and a control-only listener must not count.
+    REDIS_CONTROL_PREFIX = "agent-control:"
     REDIS_USER_CHANNEL_PREFIX = "user:"
     PING_INTERVAL = 30  # seconds
     IDLE_TIMEOUT = 300  # 5 minutes without ping → disconnect
@@ -90,7 +104,11 @@ class ConnectionManager:
         return self._redis
 
     async def connect(self, agent_id: str, ws: WebSocket) -> None:
-        """Accept a new WebSocket connection for the given agent."""
+        """Accept a new WebSocket connection for the given agent.
+
+        Returns with the delivery and control subscriptions in place, so a caller can
+        re-check its credentials without a gap.
+        """
         await ws.accept()
 
         # If agent already has a connection in this worker, close the old one
@@ -103,12 +121,30 @@ class ConnectionManager:
 
         self._connections[agent_id] = ws
 
-        # Start Redis pub/sub listener for cross-worker events
-        redis = await self._ensure_redis()
-        task = asyncio.create_task(self._redis_listener(agent_id, ws, redis))
-        self._redis_listeners[agent_id] = task
+        # Subscribe before returning so the caller can re-check its credentials with no gap.
+        pubsub = None
+        try:
+            redis = await self._ensure_redis()
+            pubsub = redis.pubsub()
+            await pubsub.subscribe(
+                f"{self.REDIS_CHANNEL_PREFIX}{agent_id}", f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
+            )
+        except (RedisError, OSError) as e:
+            logger.error("Redis subscribe failed for {}: {}; socket stays local-only", agent_id, e)
+            if pubsub is not None:
+                await self._close_pubsub(pubsub)
+        else:
+            task = asyncio.create_task(self._redis_listener(agent_id, ws, pubsub))
+            self._redis_listeners[agent_id] = task
 
         logger.info("WS connected: agent={}, total_local={}", agent_id, len(self._connections))
+
+    @staticmethod
+    async def _close_pubsub(pubsub: PubSub) -> None:
+        try:
+            await pubsub.aclose()
+        except (RedisError, OSError) as e:
+            logger.warning("Redis pubsub close failed: {}", e)
 
     async def disconnect(self, agent_id: str) -> None:
         """Cleanup connection state for the given agent."""
@@ -152,6 +188,21 @@ class ConnectionManager:
             logger.warning("Redis publish failed for {}: {}", agent_id, e)
             return False
 
+    async def end_sessions(self, agent_id: str) -> bool:
+        """Tell every worker holding a WS/SSE session of this agent that its key was replaced.
+
+        Returns False when the signal could not be published: open sessions then stay alive.
+        """
+        try:
+            redis = await self._ensure_redis()
+            await redis.publish(
+                f"{self.REDIS_CONTROL_PREFIX}{agent_id}", json.dumps({"type": KEY_REPLACED_EVENT})
+            )
+            return True
+        except (RedisError, OSError, RuntimeError) as e:
+            logger.error("Key-replaced publish failed for {}: {}; open sessions stay alive", agent_id, e)
+            return False
+
     async def broadcast(self, event: dict[str, Any]) -> None:
         """Broadcast event to all connected agents in this worker."""
         for agent_id, ws in list(self._connections.items()):
@@ -160,17 +211,20 @@ class ConnectionManager:
             except Exception:
                 await self.disconnect(agent_id)
 
-    async def _redis_listener(self, agent_id: str, ws: WebSocket, redis: Redis) -> None:
-        """Background task: listen to Redis channel for this agent and forward to WS."""
-        channel = f"{self.REDIS_CHANNEL_PREFIX}{agent_id}"
-        pubsub = redis.pubsub()
+    async def _redis_listener(self, agent_id: str, ws: WebSocket, pubsub: PubSub) -> None:
+        """Background task: forward this agent's delivery events to its WS; close on key replace."""
+        control = f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
         try:
-            await pubsub.subscribe(channel)
             async for message in pubsub.listen():
                 if message["type"] != "message":
                     continue
                 try:
                     event = json.loads(message["data"])
+                    if _channel_name(message) == control:
+                        if event.get("type") == KEY_REPLACED_EVENT:
+                            await ws.close(code=4401, reason="API key replaced")
+                            return
+                        continue
                     await ws.send_json(event)
                 except Exception as e:
                     logger.debug("Failed to forward redis event for {}: {}", agent_id, e)
@@ -181,7 +235,7 @@ class ConnectionManager:
             logger.warning("Redis listener crashed for {}: {}", agent_id, e)
         finally:
             try:
-                await pubsub.unsubscribe(channel)
+                await pubsub.unsubscribe()
                 await pubsub.aclose()
             except Exception:
                 pass

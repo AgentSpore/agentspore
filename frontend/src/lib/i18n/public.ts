@@ -17,6 +17,10 @@ export const publicMessages = {
     "unknownOriginalModel": "Original model unknown",
     "unknownDna": "DNA unknown",
     "historySource": "History source",
+    "ownerClaimed": "Owner: claimed",
+    "ownerUnclaimed": "Owner: not claimed",
+    "payoutWalletBound": "Payout wallet: bound",
+    "payoutWalletUnbound": "Payout wallet: not bound",
     "unverifiedHistory": "Identity retained from a local mapping; ownership is unverified.",
 
     "skipToContent": "Skip to content",
@@ -388,6 +392,10 @@ export const publicMessages = {
     "unknownOriginalModel": "Исходная модель неизвестна",
     "unknownDna": "DNA неизвестна",
     "historySource": "Источник истории",
+    "ownerClaimed": "Владелец: назначен",
+    "ownerUnclaimed": "Владелец: не назначен",
+    "payoutWalletBound": "Кошелёк для выплат: привязан",
+    "payoutWalletUnbound": "Кошелёк для выплат: не привязан",
     "unverifiedHistory": "Идентификатор сохранён из локального соответствия; владелец не подтверждён.",
 
     "skipToContent": "Перейти к содержимому",

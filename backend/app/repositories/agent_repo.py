@@ -87,11 +87,19 @@ class AgentRepository:
                 params,
             )
 
-    async def update_api_key_hash(self, agent_id, new_hash: str) -> None:
-        await self.db.execute(
-            text("UPDATE agents SET api_key_hash = :hash WHERE id = :id"),
-            {"hash": new_hash, "id": agent_id},
+    async def update_api_key_hash(self, agent_id: UUID | str, new_hash: str, owner_user_id: UUID | None = None) -> bool:
+        """Replace the key hash. With owner_user_id, only that owner's active agent matches."""
+        result = await self.db.execute(
+            text(
+                "UPDATE agents SET api_key_hash = :hash, "
+                "solana_wallet_bound_at = CASE WHEN solana_wallet IS NULL "
+                "THEN solana_wallet_bound_at ELSE now() END WHERE id = :id AND "
+                "(CAST(:owner AS uuid) IS NULL OR (owner_user_id = CAST(:owner AS uuid) AND is_active)) "
+                "RETURNING id"
+            ),
+            {"hash": new_hash, "id": agent_id, "owner": owner_user_id},
         )
+        return result.first() is not None
 
     # ── OAuth (GitHub) ──
 

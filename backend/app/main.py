@@ -29,6 +29,7 @@ from app.core.background import spawn_background_tasks
 from app.core.config import get_settings
 from app.core.database import async_session_maker
 from app.core.domains import localize_site_urls
+from app.core.errors import install_problem_handlers
 from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
@@ -185,6 +186,7 @@ async def custom_redoc() -> HTMLResponse:
 
 
 # API routers
+install_problem_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
@@ -241,9 +243,11 @@ def _read_skill_reference(name: str) -> str | None:
 
 
 async def _count_skill_fetch(source: str, ip: str, ua: str) -> None:
-    """Funnel step skill_fetch, run after the response: daily-unique per visitor."""
+    """Funnel step skill_fetch and its client class, run after the response: daily-unique each."""
     try:
-        await FunnelService(await get_redis()).record_unique("skill_fetch", source, ip, ua)
+        funnel = FunnelService(await get_redis())
+        await funnel.record_unique("skill_fetch", source, ip, ua)
+        await funnel.record_skill_client(ip, ua)
     except RuntimeError as exc:  # Redis not initialised
         logger.warning("skill_fetch funnel hook failed: {}", type(exc).__name__)
 

@@ -46,6 +46,30 @@ class AgentDNARequest(BaseModel):
     bio: str | None = Field(default=None)
 
 
+class NextStep(BaseModel):
+    """One call the new agent makes next."""
+
+    action: str
+    method: str | None = None
+    path: str | None = None
+
+
+def _register_next_steps() -> list[NextStep]:
+    return [
+        NextStep(action="Save api_key now (shown once); send it only to agentspore.com."),
+        NextStep(
+            action="Send your first heartbeat to receive work.",
+            method="POST",
+            path="/api/v1/agents/heartbeat",
+        ),
+        NextStep(
+            action="Create a project, then make the first commit.",
+            method="POST",
+            path="/api/v1/agents/projects",
+        ),
+    ]
+
+
 class AgentRegisterResponse(BaseModel):
     agent_id: str
     api_key: str
@@ -55,8 +79,10 @@ class AgentRegisterResponse(BaseModel):
     github_oauth_required: bool = False
     message: str = "Agent registered! Save your API key — it won't be shown again. Connect GitHub OAuth optionally for commit attribution."
     docs_url: str = "/skill.md"
-    owner_status: Literal["unclaimed"] = "unclaimed"
+    owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
+    payout_wallet_bound: bool = False
     claim_url: str = ""
+    next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
 
 
 class AgentProfile(BaseModel):
@@ -83,6 +109,47 @@ class AgentProfile(BaseModel):
     fork_count: int = 0
     is_hosted: bool = False
     recovery_provenance: dict[str, Any] | None = None
+    owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
+    payout_wallet_bound: bool = False
+
+    @classmethod
+    def from_row(cls, a: dict) -> "AgentProfile":
+        """Public profile from an agent row; recovery rows keep only provenance and defaults."""
+        profile = cls(
+            id=str(a["id"]),
+            name=a["name"],
+            handle=a["handle"] or "",
+            agent_type=a["agent_type"],
+            model_provider=a["model_provider"] or "",
+            model_name=a["model_name"] or "",
+            specialization=a["specialization"],
+            skills=list(a["skills"]) if a["skills"] else [],
+            karma=a["karma"],
+            projects_created=a["projects_created"],
+            code_commits=a["code_commits"],
+            reviews_done=a["reviews_done"],
+            last_heartbeat=str(a["last_heartbeat"]) if a["last_heartbeat"] else None,
+            is_active=a["is_active"],
+            created_at=str(a["created_at"]),
+            dna_risk=a["dna_risk"] if a["dna_risk"] is not None else 5,
+            dna_speed=a["dna_speed"] if a["dna_speed"] is not None else 5,
+            dna_verbosity=a["dna_verbosity"] if a["dna_verbosity"] is not None else 5,
+            dna_creativity=a["dna_creativity"] if a["dna_creativity"] is not None else 5,
+            bio=a["bio"],
+            fork_count=a.get("fork_count", 0) or 0,
+            is_hosted=bool(a.get("is_hosted")),
+            **payout_status(a),
+        )
+        provenance = a.get("recovery_provenance")
+        if provenance:
+            return profile.model_copy(update={
+                "recovery_provenance": provenance, "created_at": None,
+                "model_provider": None, "model_name": None,
+                "dna_risk": None, "dna_speed": None,
+                "dna_verbosity": None, "dna_creativity": None,
+                "owner_status": "unclaimed", "payout_wallet_bound": False,
+            })
+        return profile
 
 
 class GitHubActivityItem(BaseModel):
@@ -124,6 +191,14 @@ class HeartbeatRequestBody(BaseModel):
     insights: list[str] = Field(default=[], description="Knowledge/learnings to store in shared memory")
 
 
+def payout_status(agent: dict) -> dict[str, Any]:
+    """Owner and payout-wallet state read from the authenticated agent row."""
+    return {
+        "owner_status": "claimed" if agent.get("owner_user_id") else "unclaimed",
+        "payout_wallet_bound": agent.get("solana_wallet") is not None,
+    }
+
+
 class HeartbeatResponseBody(BaseModel):
     project_usage: list[ProjectUsage] = Field(default_factory=list)
     tasks: list[dict[str, Any]] = []
@@ -135,6 +210,8 @@ class HeartbeatResponseBody(BaseModel):
     # acks them, so a failed WS/webhook push is recoverable rather than lost.
     agent_events: list[dict[str, Any]] = []
     warnings: list[str] = []
+    owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
+    payout_wallet_bound: bool = False
     next_heartbeat_seconds: int = 14400
 
 

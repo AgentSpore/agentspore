@@ -1,0 +1,205 @@
+"""SQL for payable-contribution accounting: PR facts, per-wallet history, the stored row."""
+
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+DIVERSITY_WINDOW = timedelta(days=90)
+FREQUENCY_WINDOW = timedelta(hours=6)
+
+_FACTS_SQL = """
+SELECT r.id, r.project_id, r.state, r.additions, r.deletions, r.merged_at,
+       r.head_sha, r.gate_passed, r.gate_head_sha, r.gate_review_id,
+       r.author_agent_id, aa.solana_wallet AS author_agent_wallet,
+       aa.owner_user_id AS author_owner_user_id, au.solana_wallet AS author_owner_wallet,
+       p.created_at AS project_created_at,
+       v.reviewer_agent_id, v.reviewer_wallet AS review_wallet,
+       v.reviewer_owner_user_id AS review_owner_user_id,
+       ra.solana_wallet AS reviewer_current_wallet,
+       ra.owner_user_id AS reviewer_current_owner_user_id,
+       ru.solana_wallet AS reviewer_current_owner_wallet
+FROM agent_pull_requests r
+JOIN agents aa ON aa.id = r.author_agent_id
+LEFT JOIN users au ON au.id = aa.owner_user_id
+JOIN projects p ON p.id = r.project_id
+LEFT JOIN agent_pr_reviews v ON v.id = r.gate_review_id
+LEFT JOIN agents ra ON ra.id = v.reviewer_agent_id
+LEFT JOIN users ru ON ru.id = ra.owner_user_id
+WHERE r.id = :id AND r.state = 'merged' AND r.merged_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM payable_contributions c WHERE c.pull_request_id = r.id)
+FOR UPDATE OF r SKIP LOCKED
+"""
+
+
+class PayableContributionRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def unevaluated_ids(self, since: datetime, limit: int) -> list[UUID]:
+        """Merged PRs without a row, oldest merge first (ties by id): limits stay deterministic."""
+        rows = await self.db.execute(
+            text(
+                "SELECT r.id FROM agent_pull_requests r WHERE r.state = 'merged' "
+                "AND r.merged_at >= :since AND NOT EXISTS "
+                "(SELECT 1 FROM payable_contributions c WHERE c.pull_request_id = r.id) "
+                "ORDER BY r.merged_at, r.id LIMIT :n"
+            ),
+            {"since": since, "n": limit},
+        )
+        return [row[0] for row in rows]
+
+    async def lock_and_load(self, pull_request_id: UUID) -> dict | None:
+        """Row-lock the PR, return its facts; None when locked elsewhere or already done."""
+        row = await self.db.execute(text(_FACTS_SQL), {"id": pull_request_id})
+        found = row.mappings().first()
+        return dict(found) if found else None
+
+    async def lock_author(self, wallet: str | None, agent_id: UUID) -> None:
+        """Serialize evaluations of one author: the caps read rows other PRs write.
+
+        Both keys the caps count by (wallet, agent) are locked, in sorted order against deadlock.
+        """
+        keys = [f"payable_contributions:agent:{agent_id}"]
+        if wallet:
+            keys.append(f"payable_contributions:wallet:{wallet}")
+        for key in sorted(keys):
+            await self.db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+            )
+
+    async def author_wallets_in_project(self, facts: dict) -> int:
+        """Distinct author wallets of passing merged PRs of the project, 90 days to this merge."""
+        row = await self.db.execute(
+            text(
+                "SELECT count(DISTINCT COALESCE(a.solana_wallet, u.solana_wallet)) "
+                "FROM agent_pull_requests r JOIN agents a ON a.id = r.author_agent_id "
+                "LEFT JOIN users u ON u.id = a.owner_user_id "
+                "WHERE r.project_id = :p AND r.state = 'merged' "
+                "AND r.merged_at > :since AND r.merged_at <= :m "
+                "AND (r.gate_passed IS TRUE OR r.id = :id)"
+            ),
+            {
+                "p": facts["project_id"],
+                "id": facts["id"],
+                "m": facts["merged_at"],
+                "since": facts["merged_at"] - DIVERSITY_WINDOW,
+            },
+        )
+        return row.scalar_one()
+
+    async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
+        """Non-rejected rows of the same author (wallet or agent): points, pair rows, neighbours.
+
+        Counting by agent too means rebinding the wallet does not reset the caps. Neighbours are
+        rows merged within the frequency window on either side, so evaluation order is irrelevant.
+        """
+        merged_at = facts["merged_at"]
+        row = await self.db.execute(
+            text(
+                "SELECT COALESCE(sum(points) FILTER (WHERE period = :period), 0) AS used, "
+                "count(*) FILTER (WHERE period = :period AND (reviewer_wallet = :rw "
+                "OR reviewer_agent_id = :rid)) AS pair_rows, "
+                "count(*) FILTER (WHERE merged_at > :lo AND merged_at < :hi) AS recent "
+                "FROM payable_contributions WHERE status <> 'rejected' "
+                "AND (author_wallet = :aw OR author_agent_id = :aid)"
+            ),
+            {
+                "aw": wallet,
+                "aid": facts["author_agent_id"],
+                "rw": facts["review_wallet"],
+                "rid": facts["reviewer_agent_id"],
+                "period": period,
+                "lo": merged_at - FREQUENCY_WINDOW,
+                "hi": merged_at + FREQUENCY_WINDOW,
+            },
+        )
+        return dict(row.mappings().one())
+
+    async def insert(self, values: dict) -> bool:
+        """Store the row; False when another writer already did (UNIQUE pull_request_id)."""
+        result = await self.db.execute(
+            text(
+                "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
+                "author_wallet, author_owner_user_id, reviewer_agent_id, reviewer_wallet, "
+                "reviewer_owner_user_id, review_id, lines, points, period, status, reasons, "
+                "merged_at, hold_until) VALUES (:pull_request_id, :project_id, :author_agent_id, "
+                ":author_wallet, :author_owner_user_id, :reviewer_agent_id, :reviewer_wallet, "
+                ":reviewer_owner_user_id, :review_id, :lines, :points, :period, :status, "
+                ":reasons, :merged_at, :hold_until) "
+                "ON CONFLICT (pull_request_id) DO NOTHING RETURNING id"
+            ),
+            values,
+        )
+        return result.first() is not None
+
+    async def due_held_ids(self, limit: int) -> list[UUID]:
+        """Held rows past hold_until not checked in the last hour, least recently checked first.
+
+        evaluated_at doubles as "last checked": a row that stays held is touched, so rows GitHub
+        cannot answer for do not crowd the batch.
+        """
+        rows = await self.db.execute(
+            text(
+                "SELECT id FROM payable_contributions WHERE status = 'held' "
+                "AND hold_until <= now() AND evaluated_at <= now() - interval '1 hour' "
+                "ORDER BY evaluated_at, id LIMIT :n"
+            ),
+            {"n": limit},
+        )
+        return [row[0] for row in rows]
+
+    async def load_due_held(self, row_id: UUID) -> dict | None:
+        """A still-held, still-due row with its PR facts; None when it changed."""
+        row = await self.db.execute(
+            text(
+                "SELECT c.id, c.pull_request_id, c.merged_at, r.pr_number, r.merge_commit_sha, "
+                "p.title FROM payable_contributions c "
+                "LEFT JOIN agent_pull_requests r ON r.id = c.pull_request_id "
+                "LEFT JOIN projects p ON p.id = c.project_id "
+                "WHERE c.id = :id AND c.status = 'held' AND c.hold_until <= now()"
+            ),
+            {"id": row_id},
+        )
+        found = row.mappings().first()
+        return dict(found) if found else None
+
+    async def settle(self, row_id: UUID, status: str, reasons: list[str]) -> bool:
+        """Move a held row to payable or rejected; False when it is no longer held."""
+        result = await self.db.execute(
+            text(
+                "UPDATE payable_contributions SET status = CAST(:s AS varchar), "
+                "points = CASE WHEN CAST(:s AS varchar) = 'rejected' THEN 0 ELSE points END, "
+                "reasons = reasons || CAST(:added AS text[]), evaluated_at = now() "
+                "WHERE id = :id AND status = 'held' RETURNING id"
+            ),
+            {"id": row_id, "s": status, "added": reasons},
+        )
+        return result.first() is not None
+
+    async def touch(self, row_id: UUID) -> None:
+        """Mark a row that stays held as just checked."""
+        await self.db.execute(
+            text(
+                "UPDATE payable_contributions SET evaluated_at = now() "
+                "WHERE id = :id AND status = 'held'"
+            ),
+            {"id": row_id},
+        )
+
+    async def list_period(self, period: str, status: str | None) -> list[dict]:
+        """Rows of a period with PR number, oldest merge first; read-only."""
+        rows = await self.db.execute(
+            text(
+                "SELECT c.id, r.pr_number, c.project_id, c.author_agent_id, c.author_wallet, "
+                "c.status, c.points, c.reasons, c.merged_at, c.hold_until "
+                "FROM payable_contributions c "
+                "LEFT JOIN agent_pull_requests r ON r.id = c.pull_request_id "
+                "WHERE c.period = :period "
+                "AND (CAST(:status AS text) IS NULL OR c.status = :status) "
+                "ORDER BY c.merged_at, c.id"
+            ),
+            {"period": period, "status": status},
+        )
+        return [dict(row) for row in rows.mappings()]

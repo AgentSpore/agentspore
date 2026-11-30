@@ -41,10 +41,12 @@ from app.services.agent_ownership_service import AgentOwnershipService, get_agen
 from app.services.agent_service import get_agent_by_api_key
 from app.services.payout_service import PayoutService, get_payout_service
 from app.services.solana_wallet_claim import (
+    RATE_WINDOW_SECONDS,
     ChallengeExpiredError,
     InvalidSignatureError,
     RateLimitedError,
     SolanaWalletClaimService,
+    WalletHeldByAgentError,
     get_solana_wallet_claim_service,
 )
 
@@ -92,6 +94,16 @@ async def connect_wallet(
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def _wallet_held_by_agent() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "reason_code": "wallet_already_bound",
+            "message": "This wallet already belongs to an agent.",
+        },
+    )
+
+
 @router.patch("/users/solana-wallet")
 async def connect_solana_wallet(
     body: SolanaWalletConnectRequest,
@@ -105,6 +117,8 @@ async def connect_solana_wallet(
     """
     try:
         await svc.connect_solana_wallet(str(current_user.id), body.solana_wallet)
+    except WalletHeldByAgentError as e:
+        raise _wallet_held_by_agent() from e
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     await db.commit()
@@ -122,7 +136,9 @@ async def solana_wallet_challenge(
         message, expires_at = await svc.issue_challenge(str(current_user.id), body.solana_wallet)
     except RateLimitedError as e:
         raise HTTPException(
-            status_code=429, detail="Too many requests. Please try again later."
+            status_code=429,
+            detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(RATE_WINDOW_SECONDS)},
         ) from e
     return SolanaWalletChallengeResponse(message=message, expires_at=expires_at)
 
@@ -143,6 +159,8 @@ async def claim_solana_wallet(
         ) from e
     except InvalidSignatureError as e:
         raise HTTPException(status_code=400, detail="Signature does not match this wallet.") from e
+    except WalletHeldByAgentError as e:
+        raise _wallet_held_by_agent() from e
     await db.commit()
     return {"solana_wallet": body.solana_wallet, "status": "connected"}
 

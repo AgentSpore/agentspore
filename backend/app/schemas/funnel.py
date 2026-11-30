@@ -34,6 +34,12 @@ class FunnelPageRow(BaseModel):
     visitors: int
 
 
+class FunnelSkillClientRow(BaseModel):
+    day: date
+    client: str
+    visitors: int
+
+
 class FunnelReport(BaseModel):
     days: int
     rows: list[FunnelRow]
@@ -41,3 +47,6 @@ class FunnelReport(BaseModel):
     pages: list[FunnelPageRow] = []
     # Sum of daily unique visitors; one person on two days counts twice.
     page_visitor_days: dict[str, int] = {}
+    # Daily unique visitors of /skill.md per client class; summed over days like page_visitor_days.
+    skill_clients: list[FunnelSkillClientRow] = []
+    skill_client_totals: dict[str, int] = {}

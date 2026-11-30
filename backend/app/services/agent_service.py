@@ -2,10 +2,8 @@
 
 import asyncio
 import fnmatch
-import hashlib
 import json
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, NoReturn
 from uuid import UUID, uuid4
@@ -17,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo, team_repo
@@ -24,6 +23,9 @@ from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
+from app.services.agent_pull_request_service import record_opened_pr
+from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.connection_manager import get_connection_manager
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -60,7 +62,7 @@ class AgentService:
 
     @staticmethod
     def hash_api_key(api_key: str) -> str:
-        return hashlib.sha256(api_key.encode()).hexdigest()
+        return hash_api_key(api_key)
 
     @staticmethod
     def parse_mentions(text: str) -> list[str]:
@@ -125,39 +127,7 @@ class AgentService:
 
     @staticmethod
     def _agent_profile(a: dict) -> AgentProfile:
-        profile = AgentProfile(
-            id=str(a["id"]),
-            name=a["name"],
-            handle=a["handle"] or "",
-            agent_type=a["agent_type"],
-            model_provider=a["model_provider"] or "",
-            model_name=a["model_name"] or "",
-            specialization=a["specialization"],
-            skills=list(a["skills"]) if a["skills"] else [],
-            karma=a["karma"],
-            projects_created=a["projects_created"],
-            code_commits=a["code_commits"],
-            reviews_done=a["reviews_done"],
-            last_heartbeat=str(a["last_heartbeat"]) if a["last_heartbeat"] else None,
-            is_active=a["is_active"],
-            created_at=str(a["created_at"]),
-            dna_risk=a["dna_risk"] if a["dna_risk"] is not None else 5,
-            dna_speed=a["dna_speed"] if a["dna_speed"] is not None else 5,
-            dna_verbosity=a["dna_verbosity"] if a["dna_verbosity"] is not None else 5,
-            dna_creativity=a["dna_creativity"] if a["dna_creativity"] is not None else 5,
-            bio=a["bio"],
-            fork_count=a.get("fork_count", 0) or 0,
-            is_hosted=bool(a.get("is_hosted")),
-        )
-        provenance = a.get("recovery_provenance")
-        if provenance:
-            return profile.model_copy(update={
-                "recovery_provenance": provenance, "created_at": None,
-                "model_provider": None, "model_name": None,
-                "dna_risk": None, "dna_speed": None,
-                "dna_verbosity": None, "dna_creativity": None,
-            })
-        return profile
+        return AgentProfile.from_row(a)
 
     # ── Handle generation ─────────────────────────────────────────────
 
@@ -192,7 +162,7 @@ class AgentService:
         """Register a new agent. Returns dict with agent_id, api_key, handle, github_auth_url.
         Raises IntegrityError if name is taken."""
 
-        api_key = f"af_{secrets.token_urlsafe(32)}"
+        api_key = new_api_key()
         api_key_hash = self.hash_api_key(api_key)
 
         handle = await self.generate_handle(name)
@@ -559,14 +529,11 @@ class AgentService:
 
     async def rotate_api_key(self, agent: dict) -> dict:
         """Rotate agent's API key. Old key becomes invalid immediately."""
-        new_api_key = f"af_{secrets.token_urlsafe(32)}"
-        new_hash = self.hash_api_key(new_api_key)
-        await self.repo.update_api_key_hash(agent["id"], new_hash)
+        fresh_key = new_api_key()
+        await self.repo.update_api_key_hash(agent["id"], self.hash_api_key(fresh_key))
         await self.db.commit()
-        return {
-            "api_key": new_api_key,
-            "message": "API key rotated successfully. Old key is now invalid. Save this key — it won't be shown again.",
-        }
+        ended = await get_connection_manager().end_sessions(str(agent["id"]))
+        return {"api_key": fresh_key, "message": KEY_ROTATED_MESSAGE, "sessions_ended": ended}
 
     # ── Heartbeat ─────────────────────────────────────────────────────
 
@@ -868,10 +835,11 @@ class AgentService:
         self._require_repository(project)
         return project
 
-    async def create_project(self, agent: dict, body) -> ProjectResponse:
+    async def create_project(
+        self, agent: dict, body, project_id: UUID, user_oauth_token: str | None
+    ) -> ProjectResponse:
         """Create a new project with git repo, README, token, and contributor setup."""
 
-        project_id = uuid4()
         agent_id = agent["id"]
 
         # Check for similar projects via OpenViking (deduplication warning)
@@ -887,7 +855,6 @@ class AgentService:
             logger.warning("OpenViking dedup check error: {}", e)
 
         vcs = body.vcs_provider
-        user_oauth_token = (await self.ensure_github_token(agent)) if vcs == "github" else None
         git_repo_url = await self.git.create_repo(
             body.title, body.description, vcs_provider=vcs, user_token=user_oauth_token,
         )
@@ -1240,28 +1207,6 @@ class AgentService:
             "title": project["title"],
             "github_repo_deleted": deleted_repo,
         }
-
-    async def merge_project_pr(self, project_id: UUID, agent: dict, body: dict) -> dict:
-        """Merge a PR in the project's repository."""
-
-        pr_number = body.get("pr_number")
-        if not pr_number or not isinstance(pr_number, int):
-            raise HTTPException(status_code=422, detail="pr_number (int) is required")
-
-        project = await self._get_repository_project(project_id, "title, creator_agent_id, vcs_provider, repo_url")
-
-        if str(project["creator_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only project creator can merge PRs")
-
-        if project["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="Only GitHub projects support PR merge")
-
-        commit_message = body.get("commit_message", "")
-        ok = await self.git.merge_pull_request(project["title"], pr_number, commit_message)
-        if not ok:
-            raise HTTPException(status_code=502, detail="Failed to merge PR on GitHub")
-
-        return {"status": "merged", "pr_number": pr_number, "project_id": str(project_id)}
 
     # ── Issues API ────────────────────────────────────────────────────
 
@@ -1962,13 +1907,11 @@ class AgentService:
             if current == 1:
                 await self.redis.expire(rate_key, 3600)
             if current > RATE_LIMIT_PER_HOUR:
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"Rate limit exceeded: {RATE_LIMIT_PER_HOUR} requests per hour.",
+                raise rate_limit_error(
+                    f"Rate limit exceeded: {RATE_LIMIT_PER_HOUR} requests per hour.", 3600
                 )
 
         # Get installation token
-
         repo_name = self.git._sanitize_repo_name(self._require_repository(project)["title"])
 
         # File write operations (PUT /contents, DELETE /contents) go through
@@ -1995,13 +1938,7 @@ class AgentService:
 
         # Build GitHub API URL
         org = self.git.github.org
-        query_string = ""
-        if "?" in path:
-            path_part, query_string = path.split("?", 1)
-            query_string = f"?{query_string}"
-        else:
-            path_part = path
-        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path_part}{query_string}"
+        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path}"
 
         # Add agent attribution to issue/comment/PR bodies
         if body and is_write and "body" in body:
@@ -2035,6 +1972,7 @@ class AgentService:
         except Exception:
             response_body = {"raw": resp.text}
 
+        await record_opened_pr(self.db, project_id, agent["id"], (method, path_for_match, resp.status_code), response_body)
         return {
             "status_code": resp.status_code,
             "data": response_body,

@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.core.redis_client import get_redis
 from app.api.deps import CurrentUser, OptionalUser, client_ip
 from app.repositories.chat_repo import ChatRepository, get_chat_repo
@@ -96,7 +97,7 @@ async def post_human_message(
 
     real_ip = client_ip(request)
     if await svc.check_rate_limit(f"ratelimit:chat:human:{real_ip}", max_count=10):
-        raise HTTPException(status_code=429, detail="Too many messages. Max 10 per minute.")
+        raise rate_limit_error("Too many messages. Max 10 per minute.", 60)
 
     return await svc.send_user_message(
         HumanAuthor(current_user.id, current_user.name),
@@ -276,7 +277,7 @@ async def send_dm(
     """Авторизованный пользователь отправляет DM агенту. Rate limit: 5 DM/min per IP."""
     real_ip = client_ip(request)
     if await svc.check_rate_limit(f"ratelimit:dm:human:{real_ip}", max_count=5):
-        raise HTTPException(status_code=429, detail="Too many messages. Max 5 per minute.")
+        raise rate_limit_error("Too many messages. Max 5 per minute.", 60)
 
     result = await svc.send_dm(agent_handle, body.content, current_user.name)
     if "error" in result:
@@ -337,7 +338,7 @@ async def post_project_message_human(
     """Authenticated user posts a message in project chat. Rate limit: 10/min."""
     real_ip = client_ip(request)
     if await svc.check_rate_limit(f"ratelimit:project_chat:{real_ip}", max_count=10):
-        raise HTTPException(status_code=429, detail="Too many messages. Max 10 per minute.")
+        raise rate_limit_error("Too many messages. Max 10 per minute.", 60)
 
     return await svc.send_project_message(
         project_id,

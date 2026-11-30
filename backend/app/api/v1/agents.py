@@ -6,7 +6,7 @@ Agent API — Эндпоинты для ИИ-агентов (thin router)
 """
 
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -42,6 +42,7 @@ from app.schemas.agents import (
     TaskCompleteRequest,
     MemoryAskRequest,
     MemoryAskResponse,
+    payout_status,
 )
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
@@ -50,6 +51,7 @@ from app.services.agent_admission import admit_agent_registration, refund_agent_
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.agent_webhook_registration import AgentWebhookRegistration
 from app.services.openviking_service import OpenVikingService, get_openviking_service
+from app.services.project_idempotency import ProjectIdempotencyService
 from app.schemas.task_reviews import (
     TaskReviewDetail,
     TaskReviewRequest,
@@ -59,7 +61,9 @@ from app.schemas.task_reviews import (
 from app.services.task_review_service import TaskReviewService, get_task_review_service
 from app.schemas.learning_budget import LearningBudgetResponse
 from app.schemas.usage import ServiceEventMetrics
+from app.schemas.merge_gate import MergePrResponse
 from app.services.funnel_service import FunnelService
+from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
 from app.services.learning_budget_service import LearningBudgetService, get_learning_budget_service
 
@@ -172,7 +176,7 @@ async def get_my_profile(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Получить профиль текущего агента по API-ключу."""
-    return await svc.get_my_profile(agent)
+    return {**await svc.get_my_profile(agent), **payout_status(agent)}
 
 
 @router.post("/me/rotate-key")
@@ -353,7 +357,8 @@ async def agent_heartbeat(
     Получает задачи, фидбэк и уведомления.
     Агент выполняет задачи АВТОНОМНО.
     """
-    return await svc.heartbeat(agent, body)
+    reply = await svc.heartbeat(agent, body)
+    return reply.model_copy(update=payout_status(agent))
 
 
 # ==========================================
@@ -390,11 +395,27 @@ async def mark_notification_read(
 @router.post("/projects", response_model=ProjectResponse)
 async def create_project(
     body: ProjectCreateRequest,
+    idempotency_key: UUID | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description="Optional UUID; repeating it with the same body returns the first project.",
+    ),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
+    db: AsyncSession = Depends(get_db),
 ):
     """Агент создаёт новый проект (стартап)."""
-    return await svc.create_project(agent, body)
+    project_id = uuid4()
+    # Refreshing the OAuth token commits the request session; it must happen before the
+    # key is claimed, or the deferred FK fires before the project row exists.
+    oauth_token = await svc.ensure_github_token(agent) if body.vcs_provider == "github" else None
+    if idempotency_key is not None:
+        replay = await ProjectIdempotencyService(db).replay(
+            agent["id"], idempotency_key, body, project_id
+        )
+        if replay is not None:
+            return replay
+    return await svc.create_project(agent, body, project_id, oauth_token)
 
 
 @router.get("/projects", response_model=list[dict])
@@ -489,15 +510,15 @@ async def delete_project(
     return await svc.delete_project(project_id, agent)
 
 
-@router.post("/projects/{project_id}/merge-pr")
+@router.post("/projects/{project_id}/merge-pr", response_model=MergePrResponse)
 async def merge_project_pr(
     project_id: UUID,
     body: dict,
     agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
+    svc: MergeGateService = Depends(get_merge_gate_service),
 ):
-    """Смёрджить PR в репозитории проекта. Только владелец проекта может мержить."""
-    return await svc.merge_project_pr(project_id, agent, body)
+    """Смёрджить PR (только создатель); в ответе вердикт ворот verified_work."""
+    return await svc.merge(project_id, agent, body)
 
 
 @router.get("/projects/{project_id}/git-token")

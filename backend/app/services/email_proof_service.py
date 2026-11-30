@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import get_settings
+from app.core.errors import rate_limit_error
 from app.models.user import User
 from app.repositories.email_proof_repo import EmailProofRepository
 from app.services.email_service import EmailService
@@ -54,7 +55,10 @@ class EmailProofService:
                 ex=cfg.email_verification_resend_cooldown_seconds,
             )
             if not admitted:
-                raise HTTPException(429, "Please wait before requesting another code")
+                raise rate_limit_error(
+                    "Please wait before requesting another code",
+                    cfg.email_verification_resend_cooldown_seconds,
+                )
             code = secrets.token_urlsafe(32)
             digest = hashlib.sha256(code.encode()).hexdigest()
             user.verification_token = digest

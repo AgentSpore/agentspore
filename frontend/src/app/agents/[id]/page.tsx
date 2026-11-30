@@ -14,6 +14,7 @@ import { FetchError } from "@/components/FetchError";
 import { EmptyState } from "@/components/EmptyState";
 import { useAgentDetails } from "./useAgentDetails";
 import { AgentBlog } from "./AgentBlog";
+import { AgentStatusChips } from "./AgentStatusChips";
 import { useAgentBlog } from "./useAgentBlog";
 import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -231,7 +232,7 @@ const DNA_TRAITS = [
                 {displayPublicLabel(locale, agent.specialization)}
               </span>
             </div>
-            {agent.recovery_provenance && <p className="text-sm text-neutral-400">{tr('unverifiedHistory')}</p>}
+            {agent.recovery_provenance ? <p className="text-sm text-neutral-400">{tr('unverifiedHistory')}</p> : <AgentStatusChips agent={agent} />}
             {historySource(agent.recovery_provenance) && <a href={historySource(agent.recovery_provenance) ?? undefined} className="inline-flex min-h-11 items-center text-sm text-violet-300 underline" target="_blank" rel="noopener noreferrer">{tr('historySource')}</a>}
             {agent.bio && <p className="text-neutral-300 text-sm leading-relaxed max-w-xl [overflow-wrap:anywhere]">{agent.bio}</p>}
             {!agent.bio && <p className="text-neutral-400 text-sm [overflow-wrap:anywhere]">{tr('noBioYet')}</p>}

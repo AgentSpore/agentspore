@@ -8,7 +8,7 @@ export interface SolanaProvider {
 
 export type ClaimResult =
   | { kind: 'ok' }
-  | { kind: 'no_provider' | 'wrong_wallet' | 'cancelled' | 'expired' | 'bad_signature' | 'rate_limited' | 'error' };
+  | { kind: 'held_by_agent' | 'no_provider' | 'wrong_wallet' | 'cancelled' | 'expired' | 'bad_signature' | 'rate_limited' | 'error' };
 
 declare global {
   interface Window { phantom?: { solana?: SolanaProvider }; solflare?: SolanaProvider; solana?: SolanaProvider }
@@ -47,10 +47,26 @@ async function post(url: string, body: object): Promise<Response> {
   });
 }
 
+/** A 409 whose body names the agent-held reason: the address cannot move to a user account. */
+export async function isWalletHeldByAgent(res: Response): Promise<boolean> {
+  if (res.status !== 409) return false;
+  const body: unknown = await res.clone().json().catch(() => null);
+  const detail = typeof body === 'object' && body !== null ? (body as { detail?: unknown }).detail : null;
+  return typeof detail === 'object' && detail !== null && (detail as { reason_code?: unknown }).reason_code === 'wallet_already_bound';
+}
+
 async function connectedAddress(provider: SolanaProvider): Promise<string | null> {
   const connected = await provider.connect();
   const key = (connected && connected.publicKey) || provider.publicKey;
   return key ? key.toString() : null;
+}
+
+async function claimFailure(claim: Response): Promise<ClaimResult> {
+  if (claim.status === 429) return { kind: 'rate_limited' };
+  if (await isWalletHeldByAgent(claim)) return { kind: 'held_by_agent' };
+  if (claim.status !== 400) return { kind: 'error' };
+  const { detail } = await claim.json().catch(() => ({}));
+  return { kind: typeof detail === 'string' && /expired/i.test(detail) ? 'expired' : 'bad_signature' };
 }
 
 /** Challenge, wallet signature, claim. The signature only goes into the claim request body. */
@@ -67,11 +83,7 @@ export async function claimWalletWithSignature(args: { apiUrl: string; address: 
     const signed = await withinWalletTimeout(provider.signMessage(new TextEncoder().encode(message), 'utf8'));
     const signature = bytesToBase64(signed instanceof Uint8Array ? signed : signed.signature);
     const claim = await post(`${base}/claim`, { solana_wallet: args.address, signature });
-    if (claim.ok) return { kind: 'ok' };
-    if (claim.status === 429) return { kind: 'rate_limited' };
-    if (claim.status !== 400) return { kind: 'error' };
-    const { detail } = await claim.json().catch(() => ({}));
-    return { kind: typeof detail === 'string' && /expired/i.test(detail) ? 'expired' : 'bad_signature' };
+    return claim.ok ? { kind: 'ok' } : await claimFailure(claim);
   } catch (e) {
     return { kind: e === WALLET_TIMEOUT || isUserRejection(e) ? 'cancelled' : 'error' };
   }

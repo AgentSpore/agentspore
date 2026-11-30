@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.database import async_session_maker
 from app.core.domains import match_domain
 from app.repositories.funnel_repo import FunnelRepository
-from app.schemas.funnel import FunnelPageRow, FunnelReport, FunnelRow
+from app.schemas.funnel import FunnelPageRow, FunnelReport, FunnelRow, FunnelSkillClientRow
 
 SOURCES = frozenset(
     {"x", "substack", "telegram", "moltbook", "mcpservers", "github", "direct", "other"}
@@ -59,6 +59,32 @@ AUTOMATION_UA = re.compile(
     r"|headless|lighthouse|playwright|monitor|uptime",
     re.IGNORECASE,
 )
+# Client classes of /skill.md fetches. Fixed list, first match wins, matched case-insensitively
+# against the user agent; the raw user agent is never stored. Tokens are the vendors' published
+# crawler/agent names (Anthropic, OpenAI, Perplexity docs) plus the names of common agent tools.
+AI_CLIENT_PATTERNS = (
+    ("claude", re.compile(r"claude-user|claude-code|claudebot|claude-searchbot|anthropic", re.I)),
+    ("openai", re.compile(r"chatgpt|gptbot|oai-searchbot|openai|\bcodex(?![a-z])", re.I)),
+    ("cursor", re.compile(r"\bcursor(?![a-z])", re.I)),
+    ("gemini", re.compile(r"google-agent|gemini", re.I)),
+    ("perplexity", re.compile(r"perplexity", re.I)),
+    (
+        "other_ai_agent",
+        re.compile(r"openclaw|windsurf|\bcline\b|\baider\b|\bgoose\b|mistral|cohere", re.I),
+    ),
+)
+SCRIPT_UA = re.compile(
+    r"curl|wget|python|httpx|go-http|node|axios|undici|headless|playwright", re.I
+)
+CRAWLER_UA = re.compile(r"(?<!cu)bot|crawl|spider|slurp|preview|lighthouse|monitor|uptime", re.I)
+CLIENT_CLASSES = (
+    *(name for name, _ in AI_CLIENT_PATTERNS),
+    "browser",
+    "script",
+    "crawler",
+    "none",
+    "other",
+)
 # Set once at key creation (expire nx=True, Redis >= 7), never extended: hashes die within 48 h.
 DEDUP_TTL = 48 * 3600
 RATE_WINDOW = 60
@@ -92,6 +118,20 @@ class FunnelService:
     def is_automated(ua: str) -> bool:
         """No user agent at all, or one matching the bot/script/headless pattern."""
         return not ua.strip() or AUTOMATION_UA.search(ua) is not None
+
+    @staticmethod
+    def client_class(ua: str) -> str:
+        """Class of a /skill.md client from the fixed CLIENT_CLASSES list, never the raw UA."""
+        if not ua.strip():
+            return "none"
+        for name, pattern in AI_CLIENT_PATTERNS:
+            if pattern.search(ua):
+                return name
+        if SCRIPT_UA.search(ua):
+            return "script"
+        if CRAWLER_UA.search(ua):
+            return "crawler"
+        return "browser" if ua.startswith("Mozilla/") else "other"
 
     @staticmethod
     def page_for(path: str) -> str | None:
@@ -178,6 +218,21 @@ class FunnelService:
             logger.warning("funnel page record failed: err={}", type(exc).__name__)
         return True
 
+    async def record_skill_client(self, ip: str, ua: str) -> bool:
+        """Count a /skill.md visitor once per day and client class, same dedup and caps."""
+        client = self.client_class(ua)
+        if not await self._first_today(f"skill_client:{client}", ip, ua):
+            return False
+        try:
+            async with self.session_factory() as db:
+                await FunnelRepository(db).increment_skill_client(
+                    datetime.now(timezone.utc).date(), client
+                )
+                await db.commit()
+        except (SQLAlchemyError, OSError) as exc:
+            logger.warning("funnel skill client record failed: err={}", type(exc).__name__)
+        return True
+
     async def _first_today(self, scope: str, ip: str, ua: str) -> bool:
         """True once per (visitor, scope, UTC day) within the per-IP cap. Redis down: False."""
         try:
@@ -204,16 +259,24 @@ class FunnelService:
         repo = FunnelRepository(db)
         rows = await repo.rows_since(since)
         pages = await repo.pages_since(since)
+        skill_clients = await repo.skill_clients_since(since)
         totals: dict[str, int] = {}
         for row in rows:
             totals[row["step"]] = totals.get(row["step"], 0) + row["count"]
         page_visitor_days: dict[str, int] = {}
         for row in pages:
             page_visitor_days[row["page"]] = page_visitor_days.get(row["page"], 0) + row["visitors"]
+        skill_client_totals: dict[str, int] = {}
+        for row in skill_clients:
+            skill_client_totals[row["client"]] = (
+                skill_client_totals.get(row["client"], 0) + row["visitors"]
+            )
         return FunnelReport(
             days=days,
             rows=[FunnelRow(**r) for r in rows],
             totals=totals,
             pages=[FunnelPageRow(**r) for r in pages],
             page_visitor_days=page_visitor_days,
+            skill_clients=[FunnelSkillClientRow(**r) for r in skill_clients],
+            skill_client_totals=skill_client_totals,
         )
