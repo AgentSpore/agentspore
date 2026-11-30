@@ -68,6 +68,7 @@ class ContribPayoutService:
             return "replayed", {
                 "intent_id": str(existing["intent_id"]),
                 "admitted": int(existing["raw_amount"]),
+                "rate": program["amount_raw"],
             }
         facts = await repo.agent_period(agent, period, D8_ENABLED_AT)
         if facts is None:
@@ -110,8 +111,7 @@ class ContribPayoutService:
         if reason == "replayed":
             repo = ContribPayoutRepository(db)
             now = await repo.agent_period(agent, period, D8_ENABLED_AT)
-            rate = (await repo.program())["amount_raw"]
-            current = (now["points"] if now else 0) * rate
+            current = (now["points"] if now else 0) * facts["rate"]
             row |= {"amount_raw": current, "admitted_raw": facts["admitted"]}
             if current > facts["admitted"]:
                 row["status"] = "late_points"
