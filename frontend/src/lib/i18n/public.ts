@@ -392,7 +392,7 @@ export const publicMessages = {
     "unknownOriginalModel": "Исходная модель неизвестна",
     "unknownDna": "DNA неизвестна",
     "historySource": "Источник истории",
-    "ownerClaimed": "Владелец: подтверждён",
+    "ownerClaimed": "Владелец: назначен",
     "ownerUnclaimed": "Владелец: не назначен",
     "payoutWalletBound": "Кошелёк для выплат: привязан",
     "payoutWalletUnbound": "Кошелёк для выплат: не привязан",

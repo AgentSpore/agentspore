@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
 import { API_URL } from '@/lib/api';
@@ -26,6 +26,8 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
   const tr = useTranslations(accountMessages);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (notice === 'held_by_agent') statusRef.current?.focus(); }, [notice]);
 
   const confirm = async () => {
     setBusy(true);
@@ -40,7 +42,7 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
 
   return (
     <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-950/20 px-4 py-3 space-y-3">
-      <p id={WALLET_TAKEN_ID} role="alert" className="text-amber-200 text-xs leading-5">{tr('walletTaken')}</p>
+      {notice !== 'held_by_agent' && <p id={WALLET_TAKEN_ID} role="alert" className="text-amber-200 text-xs leading-5">{tr('walletTaken')}</p>}
       {notice !== 'held_by_agent' && <button
         type="button"
         onClick={confirm}
@@ -50,7 +52,7 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
       >
         {tr('walletClaimButton')}
       </button>}
-      <p role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
+      <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
         {busy ? tr('walletClaimBusy') : notice ? tr(NOTICE_KEY[notice]) : ''}
       </p>
     </div>

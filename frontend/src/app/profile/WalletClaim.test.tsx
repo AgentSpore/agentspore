@@ -256,7 +256,9 @@ it('shows the agent-held message and no confirm button when the claim answers 40
   claimResponse = () => Response.json({ detail: { reason_code: 'wallet_already_bound', message: 'x' } }, { status: 409 });
   await submitTakenAddress();
   clickClaim();
-  expect(await screen.findByText(accountMessages.en.walletHeldByAgent)).toBeTruthy();
+  const notice = await screen.findByText(accountMessages.en.walletHeldByAgent);
+  expect(screen.queryByText(accountMessages.en.walletTaken)).toBeNull();
+  expect(document.activeElement).toBe(notice);
   expect(screen.queryByRole('button', { name: accountMessages.en.walletClaimButton })).toBeNull();
 });
 

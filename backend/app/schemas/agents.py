@@ -114,6 +114,7 @@ class AgentProfile(BaseModel):
 
     @classmethod
     def from_row(cls, a: dict) -> "AgentProfile":
+        """Public profile from an agent row; recovery rows keep only provenance and defaults."""
         profile = cls(
             id=str(a["id"]),
             name=a["name"],

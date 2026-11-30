@@ -288,7 +288,7 @@ class AgentDetailStateTests(BrowserFixture, unittest.TestCase):
     def test_owner_and_payout_wallet_chips_without_overflow(self):
         chips = {
             "en": ("Owner: claimed", "Payout wallet: not bound"),
-            "ru": ("Владелец: подтверждён", "Кошелёк для выплат: не привязан"),
+            "ru": ("Владелец: назначен", "Кошелёк для выплат: не привязан"),
         }
         profile = dict(AGENT, owner_status="claimed", payout_wallet_bound=False)
         with mock.patch.dict(PAYLOADS, {"profile": profile}):
