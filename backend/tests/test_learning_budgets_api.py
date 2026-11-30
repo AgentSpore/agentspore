@@ -490,7 +490,7 @@ async def test_paid_project_deletion_returns_conflict(marketplace_api, funded_ta
     async with maker.begin() as db:
         await db.execute(
             text(
-                "ALTER TABLE projects ADD COLUMN repo_url TEXT, "
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS repo_url TEXT, "
                 "ADD COLUMN vcs_provider TEXT DEFAULT 'github'"
             )
         )

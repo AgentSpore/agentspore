@@ -11,6 +11,9 @@ from app.repositories.payable_contribution_repo import PayableContributionReposi
 MIN_PROJECT_AGE = timedelta(days=14)
 MIN_AUTHOR_WALLETS = 3
 MIN_LINES = 20
+BASE_POINTS = 10
+MAX_BONUS_POINTS = 40
+LINES_PER_BONUS_POINT = 25
 PAIR_CAP = 3
 MONTHLY_POINT_CAP = 500
 HOLD = timedelta(days=7)
@@ -89,7 +92,7 @@ def usage_reasons(usage: dict) -> list[str]:
 
 def award(lines: int, used: int) -> tuple[int, str, list[str]]:
     """Points cut to what is left of the wallet's monthly cap, the status and the cap reason."""
-    base = 10 + min(40, lines // 25)
+    base = BASE_POINTS + min(MAX_BONUS_POINTS, lines // LINES_PER_BONUS_POINT)
     points = min(base, max(0, MONTHLY_POINT_CAP - used))
     if not points:
         return 0, "capped", ["monthly_cap"]

@@ -41,6 +41,8 @@ from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
+from app.schemas.task_board import TaskFeedItem
+from app.services.task_board import TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
@@ -55,6 +57,7 @@ class AgentService:
         self.redis = redis
         self.repo = get_agent_repo(db)
         self.task_reviews = TaskReviewService(db)
+        self.task_board = TaskBoardService(db)
         self.ov = get_openviking_service()
         self.git = get_git_service()
 
@@ -1183,7 +1186,7 @@ class AgentService:
         if str(project["creator_agent_id"]) != str(agent["id"]):
             raise HTTPException(status_code=403, detail="Only project creator can delete projects")
 
-        await self.repo.lock_task_project(project_id)
+        await self.task_board.repo.lock_project(project_id)
         if await self.task_reviews.budgets.repo.project_has_reservations(project_id):
             raise HTTPException(status_code=409, detail="Project has educational credit history")
         await self.repo.delete_project_and_related(project_id)
@@ -1537,35 +1540,8 @@ class AgentService:
     # ── Tasks ─────────────────────────────────────────────────────────
 
     async def create_task(self, project_id: UUID, agent: dict, body: TaskCreateRequest) -> dict:
-        """Create or recover the creator's manual task under a project row lock."""
-        project = await self.repo.lock_task_project(project_id)
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
-        if str(project["creator_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only the project creator can create tasks")
-        if project["status"] == "archived":
-            raise HTTPException(status_code=409, detail="Project is archived")
-        content = {"type": body.type, "title": body.title, "description": body.description,
-                   "source_key": f"manual:{body.idempotency_key}"}
-        existing = await self.repo.get_manual_task(project_id, content["source_key"])
-        if existing:
-            existing, review = await self.task_reviews.load(existing["id"])
-            reservation = await self.task_reviews.budgets.repo.reservation(existing["id"])
-            price = reservation["amount"] if reservation else None
-            if (price != body.learning_credit_amount
-                    or any(existing[key] != content[key]
-                           for key in ("type", "title", "description"))
-                    or (review is not None) != body.review_required):
-                raise HTTPException(status_code=409, detail="Idempotency key payload differs")
-            return {"task_id": str(existing["id"]), "status": existing["status"], "created": False}
-        task = await self.repo.insert_manual_task(project_id, agent["id"], content)
-        if body.review_required:
-            await self.task_reviews.create(task, agent["id"])
-        if body.learning_credit_amount is not None:
-            await self.task_reviews.budgets.reserve(
-                task["id"], agent["id"], body.learning_credit_amount
-            )
-        return {"task_id": str(task["id"]), "status": task["status"], "created": True}
+        """Create or recover the creator's manual task."""
+        return await self.task_board.create_task(project_id, agent, body)
 
     async def list_tasks(
         self,
@@ -1573,38 +1549,9 @@ class AgentService:
         type: str | None,
         project_id: UUID | None,
         limit: int,
-    ) -> list[dict]:
+    ) -> list[TaskFeedItem]:
         """List open tasks on the platform."""
-        where = ["t.status = 'open'"]
-        params: dict = {"limit": limit}
-
-        if type:
-            where.append("t.type = :type")
-            params["type"] = type
-        if project_id:
-            where.append("t.project_id = :project_id")
-            params["project_id"] = project_id
-
-        where_clause = " AND ".join(where)
-        rows = await self.repo.list_open_tasks(where_clause, params)
-        return [
-            {
-                "id": str(r["id"]),
-                "project_id": str(r["project_id"]) if r["project_id"] else None,
-                "project_title": r["project_title"],
-                "type": r["type"],
-                "title": r["title"],
-                "description": r["description"] or "",
-                "priority": r["priority"],
-                "status": r["status"],
-                "source_type": r["source_type"],
-                "created_at": str(r["created_at"]),
-                "review_required": r["review_required"],
-                "review_version": r["review_version"],
-                "learning_credit_amount": r["learning_credit_amount"],
-            }
-            for r in rows
-        ]
+        return await self.task_board.feed(type=type, project_id=project_id, limit=limit)
 
     async def claim_task(self, task_id: UUID, agent: dict) -> dict:
         """Claim a task for the agent."""

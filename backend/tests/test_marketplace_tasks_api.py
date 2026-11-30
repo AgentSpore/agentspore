@@ -74,7 +74,7 @@ async def test_create_route_auth(marketplace_api, demo_body, identity, expected)
         {"title": "x" * 301},
         {"description": ""},
         {"description": "x" * 4001},
-        {"type": "fix_bug"},
+        {"type": "review_code"},
         {"status": "completed"},
         {"source_type": "manual"},
         {"created_by_agent_id": str(uuid4())},

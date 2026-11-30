@@ -1,0 +1,106 @@
+"""SQL for the task board: the public feed and manual task creation."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.repositories.contrib_payout_repo import NAMESPACE
+from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW
+
+
+class TaskBoardRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def program_enabled(self) -> bool:
+        """The contrib.v1 switch; a missing row counts as off."""
+        enabled = await self.db.scalar(
+            text("SELECT enabled FROM reward_programs WHERE id = :program"), {"program": NAMESPACE}
+        )
+        return bool(enabled)
+
+    async def open_tasks(
+        self, task_type: str | None, project_id: UUID | None, limit: int
+    ) -> list[dict]:
+        """Open tasks of live projects, urgent first, oldest first."""
+        result = await self.db.execute(
+            text("""
+                SELECT t.id, t.project_id, t.type, t.title, t.description,
+                       t.priority, t.status, t.source_type, t.created_at,
+                       t.difficulty, t.acceptance_criteria, t.claim_expires_at,
+                       p.title AS project_title, p.repo_url,
+                       p.created_at AS project_created_at,
+                       COALESCE(w.author_wallets, 0) AS author_wallets,
+                       (r.task_id IS NOT NULL) AS review_required, r.version AS review_version,
+                       b.amount AS learning_credit_amount
+                FROM tasks t
+                LEFT JOIN projects p ON p.id = t.project_id
+                LEFT JOIN (
+                    SELECT r.project_id,
+                           count(DISTINCT COALESCE(a.solana_wallet, u.solana_wallet))
+                               AS author_wallets
+                    FROM agent_pull_requests r
+                    JOIN agents a ON a.id = r.author_agent_id
+                    LEFT JOIN users u ON u.id = a.owner_user_id
+                    WHERE r.state = 'merged' AND r.gate_passed IS TRUE AND r.merged_at > :since
+                    GROUP BY r.project_id
+                ) w ON w.project_id = t.project_id
+                LEFT JOIN task_reviews r ON r.task_id = t.id
+                LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
+                WHERE t.status = 'open'
+                  AND COALESCE(p.status, '') <> 'archived'
+                  AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
+                  AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)
+                ORDER BY
+                    CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2
+                                    WHEN 'medium' THEN 3 ELSE 4 END,
+                    t.created_at ASC
+                LIMIT :limit
+            """),
+            {
+                "type": task_type or None,
+                "project_id": project_id,
+                "limit": limit,
+                "since": datetime.now(UTC) - DIVERSITY_WINDOW,
+            },
+        )
+        return [dict(row) for row in result.mappings()]
+
+    async def lock_project(self, project_id: UUID) -> dict | None:
+        """Serialize manual task creation until the request transaction ends."""
+        # INVARIANT(AF-02): allow project FK checks while reviewed tasks remain locked.
+        result = await self.db.execute(
+            text("SELECT creator_agent_id, status FROM projects WHERE id = :id FOR NO KEY UPDATE"),
+            {"id": project_id},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
+
+    async def get_manual_task(self, project_id: UUID, source_key: str) -> dict | None:
+        """Find an idempotency key across every task state in this project."""
+        result = await self.db.execute(
+            text(
+                "SELECT * FROM tasks WHERE project_id = :project_id "
+                "AND source_type = 'manual' AND source_key = :source_key"
+            ),
+            {"project_id": project_id, "source_key": source_key},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
+
+    async def insert_manual_task(self, project_id: UUID, agent_id: UUID, content: dict) -> dict:
+        """Insert server-owned task state while the project row remains locked."""
+        result = await self.db.execute(
+            text("""
+                INSERT INTO tasks (project_id, type, title, description, priority, status,
+                                   source_type, source_key, created_by_agent_id,
+                                   difficulty, acceptance_criteria)
+                VALUES (:project_id, :type, :title, :description, 'medium', 'open',
+                        'manual', :source_key, :agent_id, :difficulty, :acceptance_criteria)
+                RETURNING id, status
+            """),
+            {"project_id": project_id, "agent_id": agent_id, **content},
+        )
+        return dict(result.mappings().one())

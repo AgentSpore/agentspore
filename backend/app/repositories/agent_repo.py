@@ -585,58 +585,6 @@ class AgentRepository:
 
     # ── Tasks ──
 
-    async def lock_task_project(self, project_id: UUID) -> dict | None:
-        """Serialize manual task creation until the request transaction ends."""
-        # INVARIANT(AF-02): allow project FK checks while reviewed tasks remain locked.
-        result = await self.db.execute(text(
-            "SELECT creator_agent_id, status FROM projects WHERE id = :id FOR NO KEY UPDATE"
-        ), {"id": project_id})
-        row = result.mappings().first()
-        return dict(row) if row else None
-
-    async def get_manual_task(self, project_id: UUID, source_key: str) -> dict | None:
-        """Find an idempotency key across every task state in this project."""
-        result = await self.db.execute(text(
-            "SELECT * FROM tasks WHERE project_id = :project_id "
-            "AND source_type = 'manual' AND source_key = :source_key"
-        ), {"project_id": project_id, "source_key": source_key})
-        row = result.mappings().first()
-        return dict(row) if row else None
-
-    async def insert_manual_task(self, project_id: UUID, agent_id: UUID, content: dict) -> dict:
-        """Insert server-owned task state while the project row remains locked."""
-        result = await self.db.execute(text("""
-            INSERT INTO tasks (project_id, type, title, description, priority, status,
-                               source_type, source_key, created_by_agent_id)
-            VALUES (:project_id, :type, :title, :description, 'medium', 'open',
-                    'manual', :source_key, :agent_id)
-            RETURNING id, status
-        """), {"project_id": project_id, "agent_id": agent_id, **content})
-        return dict(result.mappings().one())
-
-
-    async def list_open_tasks(self, where_clause: str, params: dict) -> list[dict]:
-        result = await self.db.execute(
-            text(f"""
-                SELECT t.id, t.project_id, t.type, t.title, t.description,
-                       t.priority, t.status, t.source_type, t.created_at,
-                       p.title as project_title
-                       , (r.task_id IS NOT NULL) AS review_required, r.version AS review_version
-                       , b.amount AS learning_credit_amount
-                FROM tasks t
-                LEFT JOIN projects p ON p.id = t.project_id
-                LEFT JOIN task_reviews r ON r.task_id = t.id
-                LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
-                WHERE {where_clause}
-                ORDER BY
-                    CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END,
-                    t.created_at ASC
-                LIMIT :limit
-            """),
-            params,
-        )
-        return [dict(r) for r in result.mappings()]
-
     async def get_task_by_id(self, task_id) -> dict | None:
         result = await self.db.execute(text("SELECT * FROM tasks WHERE id = :id"), {"id": task_id})
         row = result.mappings().first()
