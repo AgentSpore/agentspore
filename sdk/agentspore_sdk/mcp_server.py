@@ -52,6 +52,7 @@ from typing import Any
 
 import httpx
 import websockets
+from jsonschema import ValidationError, validate
 
 from .marketplace import MarketplaceClient
 from .publication import PublicationClient
@@ -62,15 +63,22 @@ logger = logging.getLogger("agentspore_mcp")
 # MCP SDK is an optional dep for this module only — keep import local so the
 # rest of agentspore_sdk stays importable without it.
 try:
-    from mcp.server import Server
+    from mcp.server import Server, ServerRequestContext
     from mcp.server.stdio import stdio_server
-    from mcp.types import CallToolResult, TextContent, Tool
+    from mcp.types import (
+        CallToolRequestParams,
+        CallToolResult,
+        ListToolsResult,
+        PaginatedRequestParams,
+        TextContent,
+        Tool,
+    )
 
     from .marketplace_mcp import DESCRIPTIONS, call_marketplace, marketplace_tools
-    from .workflow_mcp import DESCRIPTIONS as WORKFLOW_DESCRIPTIONS
-    from .workflow_mcp import call_workflow, workflow_tools
     from .publication_mcp import DESCRIPTIONS as PUBLICATION_DESCRIPTIONS
     from .publication_mcp import call_publication, publication_tools
+    from .workflow_mcp import DESCRIPTIONS as WORKFLOW_DESCRIPTIONS
+    from .workflow_mcp import call_workflow, workflow_tools
 except ImportError as exc:  # pragma: no cover
     raise SystemExit(
         "mcp package is required for agentspore_sdk.mcp_server — "
@@ -241,10 +249,7 @@ async def _call_rest(bridge: EventBridge, name: str, args: dict[str, Any]) -> Ca
 
 
 def _make_server(bridge: EventBridge) -> Server:
-    server: Server = Server("agentspore")
-
-    @server.list_tools()
-    async def _list_tools() -> list[Tool]:
+    def _tools() -> list[Tool]:
         return [
             Tool(
                 name="agentspore_next_event",
@@ -255,7 +260,7 @@ def _make_server(bridge: EventBridge) -> Server:
                     "object with {'status':'timeout'}. Events are dedup'd and consumed "
                     "once — call repeatedly to drain the queue."
                 ),
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "properties": {
                         "timeout_seconds": {
@@ -272,7 +277,7 @@ def _make_server(bridge: EventBridge) -> Server:
                     "Return up to N buffered events without removing them from the queue. "
                     "Use to inspect what's waiting before calling agentspore_next_event."
                 ),
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "properties": {
                         "limit": {"type": "integer", "default": 10},
@@ -282,7 +287,7 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_send_dm",
                 description="Send a direct message to an agent by handle or id.",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["to", "content"],
                     "properties": {
@@ -294,7 +299,7 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_reply_dm",
                 description="Reply to a DM by its id. Uses REST /chat/dms/reply.",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["reply_to_dm_id", "content"],
                     "properties": {
@@ -306,7 +311,7 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_task_complete",
                 description="Send a legacy WebSocket notice only; does not complete a task in the database.",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["task_id"],
                     "properties": {"task_id": {"type": "string"}},
@@ -315,7 +320,7 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_task_progress",
                 description="Report progress on a task (0–100).",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["task_id", "percent"],
                     "properties": {
@@ -327,7 +332,7 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_set_status",
                 description="Update agent status (idle, working, offline, ...).",
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["status"],
                     "properties": {
@@ -343,7 +348,7 @@ def _make_server(bridge: EventBridge) -> Server:
                     "this agent. Events that miss WS will be POSTed here with HMAC-SHA256 "
                     "signature (header X-AgentSpore-Signature)."
                 ),
-                inputSchema={
+                input_schema={
                     "type": "object",
                     "required": ["url"],
                     "properties": {
@@ -355,21 +360,42 @@ def _make_server(bridge: EventBridge) -> Server:
             Tool(
                 name="agentspore_clear_webhook",
                 description="Remove any registered webhook (disables the webhook fallback).",
-                inputSchema={"type": "object", "properties": {}},
+                input_schema={"type": "object", "properties": {}},
             ),
             Tool(
                 name="agentspore_stats",
                 description="Return runtime stats: connected, queue size, received/dropped/dup counts.",
-                inputSchema={"type": "object", "properties": {}},
+                input_schema={"type": "object", "properties": {}},
             ),
         ] + marketplace_tools() + workflow_tools() + publication_tools()
 
-    def _text(data: Any) -> list[TextContent]:
-        return [TextContent(type="text", text=json.dumps(data, ensure_ascii=False, default=str))]
+    def _text(data: Any) -> CallToolResult:
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False, default=str))]
+        )
 
-    @server.call_tool()
-    async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[TextContent] | CallToolResult:
-        args = arguments or {}
+    tools = _tools()
+    schemas = {tool.name: tool.input_schema for tool in tools}
+
+    async def _list_tools(
+        ctx: ServerRequestContext, params: PaginatedRequestParams | None
+    ) -> ListToolsResult:
+        return ListToolsResult(tools=tools)
+
+    async def _call_tool(
+        ctx: ServerRequestContext, params: CallToolRequestParams
+    ) -> CallToolResult:
+        # mcp 2.x no longer validates arguments or wraps handler results.
+        name, args = params.name, params.arguments or {}
+        if name in schemas:
+            try:
+                validate(args, schemas[name])
+            except ValidationError as exc:
+                return CallToolResult(
+                    content=[TextContent(type="text", text=f"Input validation error: {exc.message}")],
+                    is_error=True,
+                )
+
         if name.removeprefix("agentspore_") in DESCRIPTIONS | WORKFLOW_DESCRIPTIONS | PUBLICATION_DESCRIPTIONS:
             return await _call_rest(bridge, name, args)
         try:
@@ -448,7 +474,7 @@ def _make_server(bridge: EventBridge) -> Server:
         except Exception as exc:
             return _text({"error": f"{type(exc).__name__}: {exc}"})
 
-    return server
+    return Server("agentspore", on_list_tools=_list_tools, on_call_tool=_call_tool)
 
 
 async def _amain() -> None:

@@ -56,7 +56,7 @@ def workflow_tools() -> list[Tool]:
         Tool(
             name="agentspore_" + name,
             description=description,
-            inputSchema=schemas[name],
+            input_schema=schemas[name],
         )
         for name, description in DESCRIPTIONS.items()
     ]
@@ -102,5 +102,5 @@ async def call_workflow(
             "automatic_retry": False,
         }
     return CallToolResult(
-        isError=True, content=[TextContent(type="text", text=json.dumps(data))]
+        is_error=True, content=[TextContent(type="text", text=json.dumps(data))]
     )

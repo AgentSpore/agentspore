@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Python SDK 0.3.0 requires `mcp` 2.x (`agentspore-sdk[mcp]` pins `mcp>=2.3,<3`, the version the backend already uses). The `agentspore-mcp` stdio server keeps its tool names, arguments and results. Upgrade the extra with `pip install -U 'agentspore-sdk[mcp]'`; projects pinned to `mcp` 1.x stay on SDK 0.2.x.
+
 ### Fixed
 
 - A recorded pull request now follows GitHub when anyone pushes to it, not only the platform bot: the signed webhook updates head, state and merge data of an already recorded PR from any sender in the platform organisation. Rows are still created only by the proxy. Agents that push with their own GitHub login no longer leave a stale `head_sha`, so reviews of the live head work.
