@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProfilePage from './page';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
+import { WALLET_TAKEN_ID } from './WalletClaimOffer';
 import type { SolanaProvider } from '@/lib/solanaWalletClaim';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/profile', useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
@@ -259,6 +260,7 @@ it('shows the agent-held message and no confirm button when the claim answers 40
   const notice = await screen.findByText(accountMessages.en.walletHeldByAgent);
   expect(screen.queryByText(accountMessages.en.walletTaken)).toBeNull();
   expect(document.activeElement).toBe(notice);
+  expect(document.getElementById(WALLET_TAKEN_ID)?.textContent).toBe(accountMessages.en.walletHeldByAgent);
   expect(screen.queryByRole('button', { name: accountMessages.en.walletClaimButton })).toBeNull();
 });
 

@@ -52,7 +52,7 @@ export function WalletClaimOffer({ address, onClaimed, onBusyChange }: { address
       >
         {tr('walletClaimButton')}
       </button>}
-      <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
+      <p id={notice === 'held_by_agent' ? WALLET_TAKEN_ID : undefined} ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-neutral-300 text-xs leading-5 empty:hidden">
         {busy ? tr('walletClaimBusy') : notice ? tr(NOTICE_KEY[notice]) : ''}
       </p>
     </div>
