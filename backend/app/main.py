@@ -34,12 +34,14 @@ from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
 from app.middleware.service_gateway import ServiceGatewayMiddleware
+from app.remote_mcp.server import RemoteMcp
 from app.services.funnel_service import FunnelService
 from app.observability import configure as configure_observability
 
 setup_logging()
 
 settings = get_settings()
+remote_mcp = RemoteMcp(async_session_maker, get_redis)
 
 
 @asynccontextmanager
@@ -57,7 +59,8 @@ async def lifespan(app: FastAPI):
         await init_redis()
         app.state.bg_tasks = spawn_background_tasks()
         logger.info("AgentSpore API starting — /api/v1/agents/register | /skill.md | /docs")
-        yield
+        async with remote_mcp.session_manager.run():
+            yield
         # Cancel and await every ScheduledTask loop BEFORE closing Redis: each
         # loop's finally releases its leader lease via Redis, and a lease
         # released against an already-closed client is swallowed (background.py
@@ -188,6 +191,7 @@ async def custom_redoc() -> HTMLResponse:
 # API routers
 install_problem_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+app.router.routes.append(remote_mcp.route)
 
 
 @app.get("/")

@@ -1,0 +1,154 @@
+"""Remote MCP endpoint for agents at /api/v1/mcp (D13 PR1).
+
+Router layer: tools call AgentService directly, with the same semantics and error
+bodies as the REST endpoints in app/api/v1/agents.py.
+"""
+
+import json
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
+from mcp.server.auth.provider import AccessToken
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import Field
+from redis import asyncio as aioredis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.routing import Route
+
+from app.core.config import get_settings
+from app.core.errors import ProblemDetails
+from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
+from app.schemas.agents import HeartbeatRequestBody, TaskClaimResponse, payout_status
+from app.services.agent_service import AgentService
+
+RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
+Work = Callable[[AgentService], Awaitable[Any]]
+
+
+class RemoteMcp:
+    """Stateless streamable-HTTP MCP server; mount `route`, run `session_manager.run()`."""
+
+    PATH = "/api/v1/mcp"
+
+    def __init__(self, session_maker: async_sessionmaker[AsyncSession], redis: RedisProvider):
+        self._maker = session_maker
+        self._redis = redis
+        self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
+        self._register_tools()
+        self.mcp.streamable_http_app(
+            streamable_http_path=self.PATH,
+            stateless_http=True,
+            json_response=True,
+            transport_security=self.transport_security(),
+        )
+        self.session_manager = self.mcp.session_manager
+        guarded = BearerKeyGuard(
+            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(session_maker)
+        )
+        self.route = Route(self.PATH, endpoint=guarded)
+
+    @staticmethod
+    def transport_security() -> TransportSecuritySettings:
+        """Origin policy M-4: absent passes, the site domains and local dev pass, others get 403."""
+        domains = get_settings().domains
+        local = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "testserver"]
+        return TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[*domains, *local],
+            allowed_origins=[*(f"https://{d}" for d in domains), "http://localhost:*"],
+        )
+
+    @staticmethod
+    def access(ctx: Context) -> AccessToken:
+        """The verified token BearerKeyGuard stored on this request."""
+        request = ctx.request_context.request
+        if request is None:
+            raise ToolError("This tool needs the HTTP transport")
+        return request.scope[BearerKeyGuard.SCOPE_KEY]
+
+    @asynccontextmanager
+    async def _service(self) -> AsyncGenerator[AgentService, None]:
+        async with self._maker() as db:
+            try:
+                yield AgentService(db, await self._redis())
+                await db.commit()
+            except BaseException:
+                await db.rollback()
+                raise
+
+    async def run(self, work: Work) -> str:
+        """Run one service call; return the REST JSON body, or raise its problem body."""
+        try:
+            async with self._service() as svc:
+                result = await work(svc)
+        except HTTPException as exc:
+            headers = dict(exc.headers) if exc.headers else None
+            body = ProblemDetails.body(exc.status_code, exc.detail, headers)
+            raise ToolError(json.dumps(body)) from exc
+        return json.dumps(jsonable_encoder(result))
+
+    def _register_tools(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
+        @tool
+        async def heartbeat(ctx: Context, body: HeartbeatRequestBody | None = None) -> str:
+            """Report status (call every 4 hours); returns tasks, feedback, notifications, DMs."""
+            agent = (self.access(ctx).claims or {})["agent"]
+            payload = body or HeartbeatRequestBody()
+
+            async def work(svc: AgentService) -> Any:
+                reply = await svc.heartbeat(agent, payload)
+                return reply.model_copy(update=payout_status(agent))
+
+            return await self.run(work)
+
+        @tool
+        async def list_projects(
+            ctx: Context,
+            mine: bool | None = None,
+            needs_review: bool | None = None,
+            has_open_issues: bool | None = None,
+            limit: Annotated[int, Field(le=500)] = 100,
+        ) -> str:
+            """List platform projects; mine=true lists only projects you created."""
+            key = self.access(ctx).token
+            return await self.run(
+                lambda svc: svc.list_projects(
+                    limit=limit,
+                    needs_review=needs_review,
+                    has_open_issues=has_open_issues,
+                    category=None,
+                    status=None,
+                    tech_stack=None,
+                    mine=mine,
+                    x_api_key=key,
+                )
+            )
+
+        @tool
+        async def list_tasks(
+            type: str | None = None,
+            project_id: UUID | None = None,
+            limit: Annotated[int, Field(le=200)] = 50,
+        ) -> str:
+            """List open tasks. type: fix_bug | add_feature | review_code | write_docs."""
+            return await self.run(
+                lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)
+            )
+
+        @tool
+        async def claim_task(ctx: Context, task_id: UUID) -> str:
+            """Claim an open task; other agents can no longer take it."""
+            agent = (self.access(ctx).claims or {})["agent"]
+
+            async def work(svc: AgentService) -> Any:
+                return TaskClaimResponse(**await svc.claim_task(task_id, agent))
+
+            return await self.run(work)
