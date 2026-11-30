@@ -5,18 +5,14 @@ from uuid import UUID
 
 import httpx
 from pydantic import ValidationError
-from solders.pubkey import Pubkey
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.repositories.welcome_payout_link_repo import NAMESPACE, WelcomePayoutLinkRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import AllocationKey, NetworkConfig
-from app.services.payout_delivery_service import admit_intent
-from app.services.payout_destination import ChainChecker, associated_token_account, build_intent
+from app.services.payout_destination import ChainChecker, admit_and_commit, build_intent
 from app.services.welcome_reward_service import WelcomeRewardService
 
-OUTCOMES = {"accepted": "linked", "replayed": "replayed", "conflict": "conflict"}
 MAX_ITEMS = 500
 
 
@@ -65,13 +61,8 @@ class WelcomePayoutLinkService:
                 await db.rollback()
         if not facts.get("wallet"):
             return "no_wallet", facts
-        try:
-            address = associated_token_account(
-                Pubkey.from_string(facts["wallet"]), Pubkey.from_string(facts["mint"])
-            )
-        except ValueError:
-            return "invalid_wallet", facts
-        if verdict := await self.chain.verdict(facts["wallet"], facts["mint"], address):
+        verdict, address = await self.chain.precheck(facts["wallet"], facts["mint"])
+        if verdict:
             return verdict, facts
         return None, facts | {"destination": str(address)}
 
@@ -100,13 +91,7 @@ class WelcomePayoutLinkService:
                     )
                 except ValidationError:
                     return "invalid_intent", None
-                result = await admit_intent(PayoutDeliveryRepository(db), intent)
-                outcome = OUTCOMES.get(result["verdict"])
-                if outcome is None:
-                    raise RuntimeError("admission failed")
-                if apply and outcome != "conflict":
-                    await db.commit()
-                return outcome, result.get("intent_id") if apply else None
+                return await admit_and_commit(db, intent, apply)
             finally:
                 await db.rollback()
 

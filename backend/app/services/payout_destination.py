@@ -4,17 +4,20 @@ import asyncio
 
 import httpx
 from solders.pubkey import Pubkey
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.schemas.payout_delivery import (
     SYSTEM_PROGRAM,
     AllocationIntent,
     AllocationKey,
     NetworkConfig,
 )
-from app.services.payout_delivery_service import NetworkMismatchError, rpc_call
+from app.services.payout_delivery_service import NetworkMismatchError, admit_intent, rpc_call
 
 TOKEN_2022 = Pubkey.from_string("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
 ASSOCIATED_TOKEN_PROGRAM = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+OUTCOMES = {"accepted": "linked", "replayed": "replayed", "conflict": "conflict"}
 RPC_FAILURES = (httpx.HTTPError, ValueError, KeyError, TypeError)
 
 
@@ -117,6 +120,15 @@ class ChainChecker:
             raise ValueError
         return values
 
+    async def precheck(self, wallet: str, mint: str) -> tuple[str | None, Pubkey | None]:
+        """(refusal, address): derive the recipient's token account and ask the chain about it."""
+        try:
+            address = associated_token_account(Pubkey.from_string(wallet), Pubkey.from_string(mint))
+        except ValueError:
+            return "invalid_wallet", None
+        refusal = await self.verdict(wallet, mint, address)
+        return (refusal, None) if refusal else (None, address)
+
     async def verdict(self, wallet: str, mint: str, address: Pubkey) -> str | None:
         """Ask the chain; None means the destination is usable."""
         try:
@@ -149,3 +161,16 @@ def build_intent(
         decimals=token["decimals"],
         raw_amount=raw_amount,
     )
+
+
+async def admit_and_commit(
+    db: AsyncSession, intent: AllocationIntent, apply: bool
+) -> tuple[str, str | None]:
+    """Admit the intent; commit only when `apply` and it is not a conflict."""
+    result = await admit_intent(PayoutDeliveryRepository(db), intent)
+    outcome = OUTCOMES.get(result["verdict"])
+    if outcome is None:
+        raise RuntimeError("admission failed")
+    if apply and outcome != "conflict":
+        await db.commit()
+    return outcome, result.get("intent_id") if apply else None
