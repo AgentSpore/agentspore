@@ -2,16 +2,25 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TaskPayout(BaseModel):
-    """Forecast of the contribution reward for a task. Not a promise."""
+    """Forecast of the contribution reward for a task. Not a promise.
+
+    Made for an author whose wallet is new to the project: the diversity window ends now,
+    the real one ends at merge.
+    """
 
     program: str
     points_min: int
     points_max: int
-    project_eligible: bool
+    project_eligible: bool = Field(
+        description=(
+            "Forecast for an author new to the project; "
+            "window ends now, the real one ends at merge"
+        )
+    )
     reasons: list[str]
 
 

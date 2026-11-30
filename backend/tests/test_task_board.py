@@ -56,35 +56,54 @@ async def test_feed_lists_open_task_with_new_fields(api, usage_world):  # noqa: 
     assert "project_too_young" in payout["reasons"]
 
 
-async def seed_merged_pr(world, number, wallet):
-    agent = uuid4()
+async def seed_merged_pr(world, number, *, wallet=None, owner_wallet=None, **pr):
+    agent, owner = uuid4(), uuid4()
+    fields = {"state": "merged", "gate_passed": True, "age_days": 0, **pr}
     async with world.maker.begin() as db:
         await db.execute(
             text(
-                "INSERT INTO agents (id, name, handle, api_key_hash, solana_wallet) "
-                "VALUES (:id, :handle, :handle, :hash, :wallet)"
+                "INSERT INTO users (id, email, hashed_password, name, solana_wallet) "
+                "VALUES (:id, :email, 'x', 'O', :wallet)"
             ),
-            {"id": agent, "handle": f"w-{agent}", "hash": uuid4().hex, "wallet": wallet},
+            {"id": owner, "email": f"{owner}@example.invalid", "wallet": owner_wallet},
         )
         await db.execute(
             text(
-                "INSERT INTO agent_pull_requests "
-                "(project_id, author_agent_id, pr_number, state, merged_at, gate_passed) "
-                "VALUES (:project, :agent, :n, 'merged', now(), true)"
+                "INSERT INTO agents (id, name, handle, api_key_hash, solana_wallet, owner_user_id) "
+                "VALUES (:id, :handle, :handle, :hash, :wallet, :owner)"
             ),
-            {"project": world.projects[0], "agent": agent, "n": number},
+            {"id": agent, "handle": f"w-{agent}", "hash": uuid4().hex, "wallet": wallet,
+             "owner": owner},
+        )  # fmt: skip
+        await db.execute(
+            text(
+                "INSERT INTO agent_pull_requests (project_id, author_agent_id, pr_number, state, "
+                "merged_at, gate_passed) VALUES (:project, :agent, :n, :state, "
+                "now() - make_interval(days => :age_days), :gate_passed)"
+            ),
+            {"project": world.projects[0], "agent": agent, "n": number, **fields},
         )
 
 
-async def test_forecast_reports_project_diversity(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+@pytest.mark.parametrize(
+    ("extra", "counts"),
+    [
+        ({"gate_passed": False, "wallet": "w-2"}, False),
+        ({"age_days": 91, "wallet": "w-2"}, False),
+        ({"state": "open", "wallet": "w-2"}, False),
+        ({"owner_wallet": "owner-wallet"}, True),
+        ({"wallet": "w-2"}, True),
+    ],
+    ids=["gate-failed", "outside-window", "not-merged", "owner-wallet-only", "agent-wallet"],
+)
+async def test_forecast_reports_project_diversity(api, usage_world, extra, counts):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     await seed_task(usage_world)
-    for number in (1, 2):
-        await seed_merged_pr(usage_world, number, f"wallet-{number}")
+    await seed_merged_pr(usage_world, 1, wallet="w-1")
     (item,) = (await rest(api, "GET", "/tasks")).json()
-    assert "project_not_diverse" in item["payout"]["reasons"]
-    await seed_merged_pr(usage_world, 3, "wallet-3")
+    assert "project_not_diverse" in item["payout"]["reasons"]  # one wallet: author is the second
+    await seed_merged_pr(usage_world, 2, **extra)
     (item,) = (await rest(api, "GET", "/tasks")).json()
-    assert "project_not_diverse" not in item["payout"]["reasons"]
+    assert ("project_not_diverse" not in item["payout"]["reasons"]) is counts
     assert "project_too_young" in item["payout"]["reasons"]
 
 

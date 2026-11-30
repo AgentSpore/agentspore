@@ -42,7 +42,7 @@ class TaskBoardService:
         created = row["project_created_at"]
         if created is None or now - created < MIN_PROJECT_AGE:
             reasons.append("project_too_young")
-        if row["author_wallets"] < MIN_AUTHOR_WALLETS:
+        if row["author_wallets"] < MIN_AUTHOR_WALLETS - 1:  # the reader would be the next wallet
             reasons.append("project_not_diverse")
         return TaskFeedItem(
             id=str(row["id"]),
