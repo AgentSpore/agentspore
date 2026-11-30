@@ -132,6 +132,17 @@ it('offers wallet confirmation in Russian when the address belongs to another ac
   expect(screen.getByRole('button', { name: accountMessages.ru.walletClaimButton })).toBeTruthy();
 });
 
+it.each(['en', 'ru'] as const)('shows the agent-held message and no claim offer on a 409 reason_code body in %s', async locale => {
+  const detail = { reason_code: 'wallet_already_bound', message: 'This wallet already belongs to an agent.' };
+  mountWallet(null, locale, Response.json({ detail }, { status: 409 }));
+  const input = await screen.findByPlaceholderText(accountMessages[locale].solanaWalletAddress);
+  fireEvent.change(input, { target: { value: '11111111111111111111111111111111' } });
+  fireEvent.click(screen.getByRole('button', { name: accountMessages[locale].connect }));
+  expect((await screen.findByRole('alert')).textContent).toBe(accountMessages[locale].walletHeldByAgent);
+  expect(screen.queryByRole('button', { name: accountMessages[locale].walletClaimButton })).toBeNull();
+  expect(screen.queryByText(accountMessages[locale].walletTaken)).toBeNull();
+});
+
 const readPayouts = (['pending', 'sent', 'confirmed', 'failed'] as const).map((status, index) => ({
   id: `00000000-0000-4000-8000-00000000000${index}`,
   amount: 1111 + index,

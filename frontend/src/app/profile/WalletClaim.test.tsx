@@ -250,3 +250,21 @@ it('treats a wallet whose connect never answers as cancelled and frees the butto
   expect(await screen.findByText(accountMessages.en.walletClaimCancelled)).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Confirm with wallet' }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it('shows the agent-held message and no confirm button when the claim answers 409 reason_code', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: { reason_code: 'wallet_already_bound', message: 'x' } }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  expect(await screen.findByText(accountMessages.en.walletHeldByAgent)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: accountMessages.en.walletClaimButton })).toBeNull();
+});
+
+it('keeps the generic error for a 409 claim without the agent-held reason', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: 'Solana wallet already connected to another account' }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  expect(await screen.findByText(accountMessages.en.walletClaimError)).toBeTruthy();
+  expect(screen.queryByText(accountMessages.en.walletHeldByAgent)).toBeNull();
+});

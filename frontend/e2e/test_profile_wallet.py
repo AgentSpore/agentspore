@@ -12,6 +12,12 @@ from playwright.sync_api import expect
 
 ADDRESS = "11111111111111111111111111111111"
 CONFLICT = "Solana wallet already connected to another account"
+AGENT_HELD = {
+    "detail": {
+        "reason_code": "wallet_already_bound",
+        "message": "This wallet already belongs to an agent.",
+    }
+}
 VALIDATION = {
     "detail": [
         {
@@ -187,6 +193,12 @@ class ProfileWalletTests(unittest.TestCase):
         self.connect(page, ADDRESS)
         self.reply(409, {"detail": CONFLICT})
         self.check_error(page, "walletTaken")
+        self.connect(page, ADDRESS)
+        self.reply(409, AGENT_HELD)
+        self.check_error(page, "walletHeldByAgent")
+        expect(
+            self.widget.get_by_role("button", name=self.copy["walletClaimButton"], exact=True)
+        ).to_have_count(0)
         self.connect(page, ADDRESS)
         self.reply(200, {"solana_wallet": ADDRESS, "status": "connected"})
         expect(

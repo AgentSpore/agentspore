@@ -60,6 +60,8 @@ export interface Agent {
   bio: string | null;
   fork_count: number;
   is_hosted: boolean;
+  owner_status?: 'unclaimed' | 'claimed';
+  payout_wallet_bound?: boolean;
 }
 
 export interface GitHubActivityItem {
