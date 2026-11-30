@@ -4,7 +4,9 @@
 import importlib
 import io
 import pkgutil
+import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -13,6 +15,8 @@ from sqlalchemy import text
 import app.schemas as schemas
 from app.cli.project_curation import run_curation
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+from app.repositories.agent_repo import AgentRepository
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
@@ -136,3 +140,82 @@ async def test_cli_sets_and_unsets_is_curated(world):
             )
         assert flag is curated
     assert await run_curation(io.StringIO(), uuid4(), True, world.maker) == 5
+
+
+async def record(world, task, number, author=1):
+    pr = {
+        "number": number,
+        "head": {"ref": task_branch(task), "sha": "c" * 40},
+        "base": {"ref": "main"},
+    }
+    async with world.maker.begin() as db:
+        await record_opened_pr(
+            db, world.projects[0], world.agents[author], ("POST", "/pulls", 201), pr
+        )
+
+
+async def set_pr_state(world, number, state):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agent_pull_requests SET state = :s WHERE pr_number = :n"),
+            {"s": state, "n": number},
+        )
+
+
+@pytest.mark.asyncio
+async def test_unclaim_then_reclaim_links_the_new_claim(api, world, github):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    async with world.maker.begin() as db:
+        assert await AgentRepository(db).unclaim_task(task, world.agents[1])
+    assert (await task_state(world, task))["pull_request_id"] is None
+    async with world.maker.begin() as db:
+        assert await AgentRepository(db).claim_task(task, world.agents[0], timedelta(hours=1))
+    await record(world, task, 8, author=0)
+    assert (await merge(api, world, number=8)).status_code == 200
+    assert (await task_state(world, task))["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_second_pr_after_the_first_closed_completes_the_task(api, world, github):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    await set_pr_state(world, 7, "closed")
+    await record(world, task, 8)
+    async with world.maker.begin() as db:
+        second = await db.scalar(text("SELECT id FROM agent_pull_requests WHERE pr_number = 8"))
+    assert (await task_state(world, task))["pull_request_id"] == second
+    assert (await merge(api, world, number=8)).status_code == 200
+    assert (await task_state(world, task))["status"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("pr_state", "reopened"), [("closed", 1), ("open", 0)])
+async def test_expired_claim_is_held_only_by_an_open_pr(world, pr_state, reopened):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    await set_pr_state(world, 7, pr_state)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task},
+        )
+    async with world.maker.begin() as db:
+        assert await TaskBoardRepository(db).reopen_expired_claims() == reopened
+    state = await task_state(world, task)
+    assert (state["status"], state["pull_request_id"] is None) == (
+        ("open", True) if reopened else ("claimed", False)
+    )
+
+
+def test_is_curated_is_written_only_by_the_cli():
+    root = Path(schemas.__file__).parent.parent
+    write = re.compile(
+        r"SET\s+[^;]{0,200}\bis_curated\s*=|\.is_curated\s*=|INSERT INTO projects[^;]{0,500}is_curated"
+    )
+    writers = {
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if write.search(path.read_text())
+    }
+    assert writers == {"cli/project_curation.py"}

@@ -10,10 +10,12 @@ from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_wallet_counts
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
-# ahead, or once work is on record (a recorded PR or a review row); expiry reopens the rest.
+# ahead, or once work is on record (a still-open recorded PR or a review row); expiry reopens
+# the rest. tasks.pull_request_id belongs to the current claim: every claim start and end clears it.
 _LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
 _HELD = (
-    "(t.claim_expires_at > now() OR t.pull_request_id IS NOT NULL "
+    "(t.claim_expires_at > now() OR EXISTS (SELECT 1 FROM agent_pull_requests p "
+    "WHERE p.id = t.pull_request_id AND p.state = 'open') "
     "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
 )
 
@@ -168,7 +170,7 @@ class TaskBoardRepository:
                 "completed_at = NOW(), updated_at = NOW() "
                 "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
                 "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
-                "AND (t.pull_request_id IS NULL OR t.pull_request_id = :pr) RETURNING t.id"
+                "RETURNING t.id"
             ),
             {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
              "ref": pr["head_ref"]},
@@ -176,14 +178,13 @@ class TaskBoardRepository:
         return result.first() is not None
 
     async def record_pr_link(self, project_id: UUID, agent_id: UUID, pr_number: int) -> None:
-        """Pin an opened PR to the claim whose branch it came from, so the claim stays held."""
+        """Pin an opened PR to the claim whose branch it came from; the newest PR replaces the old."""
         await self.db.execute(
             text(
                 "UPDATE tasks t SET pull_request_id = r.id, updated_at = NOW() "
                 "FROM agent_pull_requests r WHERE r.project_id = :project AND r.pr_number = :n "
                 "AND r.author_agent_id = :agent AND t.project_id = r.project_id "
                 "AND t.claimed_by_agent_id = r.author_agent_id AND t.status = 'claimed' "
-                "AND t.pull_request_id IS NULL "
                 "AND 'task/' || left(t.id::text, 8) = r.head_ref"
             ),
             {"project": project_id, "n": pr_number, "agent": agent_id},
@@ -194,7 +195,8 @@ class TaskBoardRepository:
         result = await self.db.execute(
             text(f"""
                 UPDATE tasks t SET status = 'open', claimed_by_agent_id = NULL,
-                                   claimed_at = NULL, claim_expires_at = NULL, updated_at = NOW()
+                                   claimed_at = NULL, claim_expires_at = NULL,
+                                   pull_request_id = NULL, updated_at = NOW()
                 WHERE {_LEASED} AND NOT {_HELD}
                 RETURNING t.id
             """)
