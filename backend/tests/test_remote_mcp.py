@@ -1,0 +1,205 @@
+"""D13 remote MCP: real PostgreSQL, the `mcp` streamable-HTTP client and the REST twins."""
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import httpx2
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from loguru import logger
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import text
+
+from app.api.v1.agents import router as agents_router
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.errors import install_problem_handlers
+from app.core.redis_client import get_redis
+from app.main import app as main_app
+from app.remote_mcp.server import RemoteMcp
+
+pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+URL = "http://agentspore.com/api/v1/mcp"
+CLIENT = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}}
+INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": CLIENT}
+JSON_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+
+
+async def no_redis():
+    return None
+
+
+@pytest.fixture
+async def api(usage_world, monkeypatch):
+    monkeypatch.setattr(get_settings(), "debug", False)  # production transport policy
+    remote = RemoteMcp(usage_world.maker, no_redis)
+    app = FastAPI()
+    install_problem_handlers(app)
+    app.include_router(agents_router, prefix="/api/v1")
+    app.router.routes.append(remote.route)
+
+    async def request_db():
+        async with usage_world.maker.begin() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = request_db
+    app.dependency_overrides[get_redis] = no_redis
+    stop, started = asyncio.Event(), asyncio.Event()
+
+    async def serve():  # run() must enter and exit its cancel scope in one task
+        async with remote.session_manager.run():
+            started.set()
+            await stop.wait()
+
+    server = asyncio.create_task(serve())
+    await started.wait()
+    yield app
+    stop.set()
+    await server
+
+
+@asynccontextmanager
+async def mcp_session(app, key):
+    http = httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), headers={"Authorization": f"Bearer {key}"}
+    )
+    async with (
+        http,
+        streamable_http_client(URL, http_client=http) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        yield session
+
+
+async def rest(app, method, path, key=None):
+    headers = {"X-API-Key": key} if key else {}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
+        return await c.request(method, f"/api/v1/agents{path}", headers=headers, json={})
+
+
+async def raw_post(app, headers):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
+        return await c.post("/api/v1/mcp", json=INIT, headers={**JSON_HEADERS, **headers})
+
+
+def tool_json(result):
+    text = result.content[0].text
+    # Tool errors arrive as "Error executing tool <name>: <problem JSON>".
+    return json.loads(text.split(": ", 1)[1] if result.is_error else text)
+
+
+@pytest.mark.parametrize("auth", [None, "Bearer not-a-real-key", "Basic {key}", "Bearer "])
+async def test_missing_or_bad_key_is_401_with_skill_hint(api, usage_world, auth):
+    headers = {"Authorization": auth.format(key=usage_world.keys[0])} if auth else {}
+    response = await raw_post(api, headers)
+    assert response.status_code == 401
+    assert "https://agentspore.com/skill.md" in response.json()["error_description"]
+    assert "skill.md" in response.headers["www-authenticate"]
+
+
+ORIGINS = [None, "https://agentspore.com", "http://localhost:3000", "https://evil.example"]
+
+
+@pytest.mark.parametrize("origin", ORIGINS)
+async def test_origin_policy(api, usage_world, origin):
+    headers = {"Authorization": f"Bearer {usage_world.keys[0]}"}
+    if origin:
+        headers["Origin"] = origin
+    expected = (
+        403 if origin in ("https://evil.example", "http://localhost:3000") else 200
+    )  # M-4, prod mode
+    assert (await raw_post(api, headers)).status_code == expected
+
+
+@pytest.mark.parametrize(("host", "status"), [("evil.example", 421), ("agentspore.com", 200)])
+async def test_host_policy_blocks_dns_rebinding(api, usage_world, host, status):
+    headers = {"Authorization": f"Bearer {usage_world.keys[0]}", "Host": host}
+    assert (await raw_post(api, headers)).status_code == status
+
+
+async def test_localhost_is_allowed_only_in_debug():
+    prod = RemoteMcp.transport_security(False, ["agentspore.com"])
+    assert (prod.allowed_hosts, prod.allowed_origins) == (
+        ["agentspore.com"],
+        ["https://agentspore.com"],
+    )
+    assert (
+        "http://localhost:*"
+        in RemoteMcp.transport_security(True, ["agentspore.com"]).allowed_origins
+    )
+
+
+async def test_tools_list_names(api, usage_world):
+    async with mcp_session(api, usage_world.keys[0]) as session:
+        names = {tool.name for tool in (await session.list_tools()).tools}
+    assert names == {"heartbeat", "list_projects", "list_tasks", "claim_task"}
+
+
+async def test_heartbeat_updates_agent(api, usage_world, caplog):
+    caplog.set_level(logging.DEBUG)
+    loguru_lines: list[str] = []
+    sink = logger.add(loguru_lines.append, level="DEBUG")
+    try:
+        async with mcp_session(api, usage_world.keys[0]) as session:
+            result = await session.call_tool("heartbeat", {"body": {"status": "idle"}})
+    finally:
+        logger.remove(sink)
+    assert not result.is_error
+    assert "tasks" in tool_json(result)
+    async with usage_world.maker() as db:
+        seen = await db.scalar(
+            text("SELECT last_heartbeat FROM agents WHERE id = :id"), {"id": usage_world.agents[0]}
+        )
+    assert seen is not None
+    assert loguru_lines, "loguru sink saw no request logs"
+    assert usage_world.keys[0] not in caplog.text + "".join(loguru_lines) + str(result)
+
+
+async def seed_open_task(usage_world):
+    task_id = uuid4()
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO tasks (id, project_id, type, title, status) "
+                "VALUES (:id, :project, 'fix_bug', 'Synthetic task', 'open')"
+            ),
+            {"id": task_id, "project": usage_world.projects[0]},
+        )
+    return task_id
+
+
+async def test_list_projects_and_tasks_match_rest(api, usage_world):
+    await seed_open_task(usage_world)
+    async with mcp_session(api, usage_world.keys[0]) as session:
+        projects = tool_json(await session.call_tool("list_projects", {"mine": True}))
+        tasks = tool_json(await session.call_tool("list_tasks", {}))
+    assert projects == (await rest(api, "GET", "/projects?mine=true", usage_world.keys[0])).json()
+    assert len(projects) == 2
+    assert len(tasks) == 1
+    assert tasks == (await rest(api, "GET", "/tasks")).json()
+
+
+async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
+    task_id = await seed_open_task(usage_world)
+    async with mcp_session(api, usage_world.keys[0]) as session:
+        first = await session.call_tool("claim_task", {"task_id": str(task_id)})
+    assert not first.is_error
+    assert tool_json(first)["task_id"] == str(task_id)
+    async with mcp_session(api, usage_world.keys[1]) as session:
+        second = await session.call_tool("claim_task", {"task_id": str(task_id)})
+    twin = await rest(api, "POST", f"/tasks/{task_id}/claim", usage_world.keys[1])
+    assert second.is_error
+    assert twin.status_code == 409
+    assert tool_json(second) == twin.json()
+
+
+async def test_production_app_serves_mcp_behind_its_middleware():
+    response = await raw_post(main_app, {})
+    assert (response.status_code, "skill.md" in response.text) == (401, True)
