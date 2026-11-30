@@ -71,6 +71,23 @@ class WelcomePayoutLinkService:
             return verdict, facts
         return None, facts | {"destination": str(address)}
 
+    async def _locked_refusal(
+        self, db: AsyncSession, owner: UUID, checked: dict
+    ) -> tuple[str | None, dict]:
+        """Re-read under the lock and refuse a row whose checked facts moved since the precheck."""
+        if not await self._available(db, owner):
+            return "not_available", {}
+        facts = await WelcomePayoutLinkRepository(db).payout_facts(owner)
+        if not facts or facts["wallet"] != checked["wallet"]:
+            return "wallet_changed", {}
+        if facts["mint"] != checked["mint"]:
+            return "mint_changed", {}
+        if await WelcomeRewardRepository(db).welcome_intent_wallets(
+            [facts["wallet"]], facts["grant_id"]
+        ):
+            return "wallet_already_rewarded", {}
+        return None, facts
+
     async def link_one(self, owner: UUID, apply: bool) -> tuple[str, str | None]:
         """Return (outcome, intent_id); one transaction covers advance and admission."""
         reason, checked = await self._precheck(owner)
@@ -78,17 +95,9 @@ class WelcomePayoutLinkService:
             return reason, None
         async with self.session_factory() as db:
             try:
-                if not await self._available(db, owner):
-                    return "not_available", None
-                facts = await WelcomePayoutLinkRepository(db).payout_facts(owner)
-                if not facts or facts["wallet"] != checked["wallet"]:
-                    return "wallet_changed", None
-                if facts["mint"] != checked["mint"]:
-                    return "mint_changed", None
-                if await WelcomeRewardRepository(db).welcome_intent_wallets(
-                    [facts["wallet"]], facts["grant_id"]
-                ):
-                    return "wallet_already_rewarded", None
+                reason, facts = await self._locked_refusal(db, owner, checked)
+                if reason:
+                    return reason, None
                 key = AllocationKey(
                     producer_namespace=NAMESPACE, allocation_id=str(facts["grant_id"])
                 )
