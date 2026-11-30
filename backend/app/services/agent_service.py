@@ -1815,7 +1815,9 @@ class AgentService:
                     break
 
         if is_write and not is_open_write:
-            if not await self.write_access.allowed(project_id, project, agent):
+            is_file_path = method in ("PUT", "DELETE") and path_for_match.startswith("/contents")
+            branch = (body or {}).get("branch", "main") if is_file_path else None
+            if not await self.write_access.allowed(project_id, project, agent, branch=branch):
                 raise HTTPException(
                     status_code=403,
                     detail="Only the project creator, team member, or admin agent can perform write operations. "

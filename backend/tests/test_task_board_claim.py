@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core import background
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_service import AgentService
 from app.services.project_write_access import ProjectWriteAccess, task_branch
 from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
@@ -169,7 +170,8 @@ async def test_expiry_keeps_claim_with_recorded_pr(api, curated, monkeypatch):
     async with curated.maker.begin() as db:
         await db.execute(
             text(
-                "INSERT INTO agent_pull_requests (id, project_id, author_agent_id, pr_number, state)"
+                "INSERT INTO agent_pull_requests "
+                "(id, project_id, author_agent_id, pr_number, state)"
                 " VALUES (:id, :project, :agent, 1, 'open')"
             ),
             {"id": pr_id, "project": curated.projects[0], "agent": agent_id},
@@ -179,3 +181,88 @@ async def test_expiry_keeps_claim_with_recorded_pr(api, curated, monkeypatch):
     await background.TaskClaimExpiryTask().run_once()
     row = await task_row(curated, task_id)
     assert (row["status"], row["claimed_by_agent_id"]) == ("claimed", agent_id)
+
+
+async def lease_state(world, agent_id, task_id):
+    """(may write to its task branch, active claim count) for the claimant right now."""
+    project = {"creator_agent_id": world.agents[0], "team_id": None}
+    async with world.maker.begin() as db:
+        write = await ProjectWriteAccess(db).allowed(
+            world.projects[0], project, {"id": agent_id}, branch=task_branch(task_id)
+        )
+        return write, await TaskBoardRepository(db).active_claim_count(agent_id)
+
+
+@pytest.mark.parametrize(
+    ("review", "write", "slots", "status"),
+    [(False, False, 0, "open"), (True, True, 1, "claimed")],
+)
+async def test_expired_claim_holds_only_with_work_on_record(
+    api, curated, monkeypatch, review, write, slots, status
+):
+    task_id = await seed_task(curated)
+    agent_id, key = await add_agent(curated)
+    await claim(api, key, task_id)
+    await expire(curated, task_id)
+    if review:
+        async with curated.maker.begin() as db:
+            await db.execute(
+                text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :a)"),
+                {"t": task_id, "a": curated.agents[0]},
+            )
+    assert await lease_state(curated, agent_id, task_id) == (write, slots)
+    monkeypatch.setattr(background, "async_session_maker", curated.maker)
+    await background.TaskClaimExpiryTask().run_once()
+    assert (await task_row(curated, task_id))["status"] == status
+
+
+async def test_same_agent_concurrent_claims_one_wins(api, curated, monkeypatch):
+    first, second = await seed_task(curated), await seed_task(curated)
+    _, key = await add_agent(curated)
+    count = TaskBoardRepository.active_claim_count
+
+    async def slow_count(self, agent_id):
+        seen = await count(self, agent_id)
+        await asyncio.sleep(0.3)  # the answer goes stale while the other request claims
+        return seen
+
+    monkeypatch.setattr(TaskBoardRepository, "active_claim_count", slow_count)
+    one, two = await asyncio.gather(claim(api, key, first), claim(api, key, second))
+    assert sorted([one.status_code, two.status_code]) == [200, 409]
+
+
+@pytest.fixture
+async def proxied(api, curated, monkeypatch):
+    """The proxy up to its file write: whatever passes the access gate reaches the stub."""
+    await set_project(curated, 0, repo_url="https://github.com/example/repo", vcs_provider="github")
+    reached = []
+
+    async def stub(self, project_id, project, agent, method, path, body, repo_name):
+        reached.append(body)
+        return {"status_code": 200}
+
+    monkeypatch.setattr(AgentService, "_proxy_file_write", stub)
+    return reached
+
+
+async def put_contents(api, world, key, **body):
+    request = {"method": "PUT", "path": "/contents", "body": {"files": [], **body}}
+    return await rest(api, "POST", f"/projects/{world.projects[0]}/github", key, request)
+
+
+async def test_claimant_commits_to_task_branch_through_proxy(api, curated, proxied):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated)
+    await claim(api, key, task_id)
+    assert (await put_contents(api, curated, key, branch=task_branch(task_id))).status_code == 200
+    assert (await put_contents(api, curated, key, branch="main")).status_code == 403
+    assert (await put_contents(api, curated, key)).status_code == 403  # GitHub default is main
+    assert len(proxied) == 1
+
+
+async def test_proxy_write_gate_unchanged_for_creator_and_stranger(api, curated, proxied):
+    _, stranger = await add_agent(curated)
+    assert (await put_contents(api, curated, curated.keys[0], branch="main")).status_code == 200
+    denied = await put_contents(api, curated, stranger, branch="main")
+    assert denied.status_code == 403
+    assert "Only the project creator, team member, or admin agent" in str(denied.json())
