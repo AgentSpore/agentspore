@@ -80,9 +80,11 @@ from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
 from app.repositories.webhook_repo import WebhookRepository
 from app.services.deployment.worker import DeploymentWorker
+from app.services.github_merge_checks import GitHubMergeChecks
 from app.services.github_service import get_github_service
 from app.services.openviking_service import get_openviking_service
 from app.services.payable_contributions import evaluate_new_prs
+from app.services.payable_release import release_held
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
 from app.services.usage_service import UsageService
 
@@ -656,7 +658,15 @@ class PayableContributionTask(ScheduledTask):
     fail_closed = True  # decides what gets paid: no Redis, no run
 
     async def run_once(self) -> None:
-        await evaluate_new_prs(async_session_maker)
+        cancelled = False
+        try:
+            await evaluate_new_prs(async_session_maker)
+        except asyncio.CancelledError:
+            cancelled = True  # shutdown: no GitHub calls past the grace period
+            raise
+        finally:
+            if not cancelled:
+                await release_held(async_session_maker, GitHubMergeChecks(get_github_service()))
 
 
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (

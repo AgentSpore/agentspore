@@ -3,11 +3,19 @@
 A failed read raises `GitHubUnavailableError`: the gate reports "not verified", it never guesses.
 """
 
+import re
+
 import httpx
 from loguru import logger
 
 from app.services.github_service import GitHubService
 from app.services.repo_ci_template import WORKFLOW_PATH
+
+REVERT_PAGES = 5
+REVERT_PAGE_SIZE = 100
+MERGE_OK = "ok"
+REVERTED = "reverted"
+OFF_DEFAULT = "merge_not_on_default"
 
 
 class GitHubUnavailableError(Exception):
@@ -40,7 +48,10 @@ class GitHubMergeChecks:
             return None
         if resp.status_code != 200:
             raise GitHubUnavailableError(f"HTTP {resp.status_code}")
-        return resp.json()
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise GitHubUnavailableError("response is not JSON") from exc
 
     async def _pull(self, repo_name: str, pr_number: int) -> dict:
         pull = await self._get(repo_name, f"/pulls/{pr_number}")
@@ -92,6 +103,64 @@ class GitHubMergeChecks:
         """Blob sha of the platform workflow file at the ref; None when the file is absent."""
         data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
         return data["sha"] if data else None
+
+    @staticmethod
+    def _reverts(message: str, merge_sha: str, slug: str, pr_number: int) -> bool:
+        """Git's "This reverts commit <sha>", or the revert button's "Reverts <org>/<repo>#<n>"."""
+        for found in re.findall(r"This reverts commit ([0-9a-f]{7,40})", message, re.IGNORECASE):
+            if merge_sha.lower().startswith(found.lower()):
+                return True
+        button = rf"\bReverts\s+{re.escape(slug)}#{pr_number}(?!\d)"
+        return re.search(button, message, re.IGNORECASE) is not None
+
+    async def verify_merge(self, repo_name: str, merge_sha: str, pr_number: int) -> str | None:
+        """MERGE_OK, REVERTED or OFF_DEFAULT for a merge commit; None when the page cap hit.
+
+        The merge must be an ancestor of the default branch (compare says identical or ahead);
+        the commits after it are scanned for a revert. A repository GitHub does not know is
+        "unavailable"; a commit it does not know is off the default branch.
+        """
+        slug = f"{self.github.org}/{self.github._sanitize_repo_name(repo_name)}"
+        repo = await self._get(repo_name, "")
+        if repo is None:
+            raise GitHubUnavailableError("repository is missing")
+        self._expect(isinstance(repo, dict), "repository is not an object")
+        default = repo.get("default_branch")
+        self._expect(isinstance(default, str) and bool(default), "repository has no default branch")
+        for page in range(1, REVERT_PAGES + 1):
+            cmp = await self._get(
+                repo_name,
+                f"/compare/{merge_sha}...{default}",
+                {"per_page": REVERT_PAGE_SIZE, "page": page},
+            )
+            if cmp is None:
+                return OFF_DEFAULT
+            self._expect(isinstance(cmp, dict), "compare is not an object")
+            status = cmp.get("status")
+            self._expect(isinstance(status, str), "compare status is not a string")
+            if status not in ("identical", "ahead"):
+                return OFF_DEFAULT
+            commits = cmp.get("commits")
+            if not isinstance(commits, list):
+                raise GitHubUnavailableError("malformed payload: compare commits is not a list")
+            if any(self._reverts(self._message(c), merge_sha, slug, pr_number) for c in commits):
+                return REVERTED
+            if len(commits) < REVERT_PAGE_SIZE:
+                return MERGE_OK
+        return None
+
+    @staticmethod
+    def _expect(shape_ok: bool, what: str) -> None:
+        if not shape_ok:
+            raise GitHubUnavailableError(f"malformed payload: {what}")
+
+    @staticmethod
+    def _message(commit: object) -> str:
+        inner = commit.get("commit") if isinstance(commit, dict) else None
+        message = inner.get("message") if isinstance(inner, dict) else None
+        if not isinstance(message, str):
+            raise GitHubUnavailableError("malformed payload: commit without a message")
+        return message
 
     async def merge(
         self, repo_name: str, pr_number: int, message: str, head_sha: str | None
