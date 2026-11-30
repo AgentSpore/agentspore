@@ -24,11 +24,8 @@ from test_welcome_rewards import ledger as _ledger
 from app.cli import welcome_payouts as cli
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import SYSTEM_PROGRAM, NetworkConfig
-from app.services.welcome_payout_link_service import (
-    TOKEN_2022,
-    WelcomePayoutLinkService,
-    associated_token_account,
-)
+from app.services.payout_destination import TOKEN_2022, associated_token_account
+from app.services.welcome_payout_link_service import WelcomePayoutLinkService
 from app.services.welcome_reward_decision_service import WelcomeRewardDecisionService
 from app.services.welcome_reward_service import WelcomeRewardService
 

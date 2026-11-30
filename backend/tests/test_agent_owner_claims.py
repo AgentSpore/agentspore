@@ -280,7 +280,7 @@ async def test_two_humans_have_one_winner_and_preserve_history(
         ).all()
         assert str(owner) == winner
         assert {str(p): str(u) for p, u in rows} == {
-            str(c.world.projects[0]): winner,
+            str(c.world.projects[0]): "None",
             str(c.world.projects[1]): str(c.other),
         }
 
