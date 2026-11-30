@@ -408,6 +408,21 @@ async def test_unreadable_github_answer_stays_held_and_rotates(repo_world, githu
     assert (await row_state(repo_world, fine))["status"] == "payable"
 
 
+async def test_coding_error_in_our_own_path_is_not_reported_as_malformed_github(
+    repo_world, github, monkeypatch
+):
+    row, _ = await seed_held(repo_world)
+    github.pages = [["feat: something"]]
+
+    def broken(*args):
+        raise AttributeError("synthetic coding error")
+
+    monkeypatch.setattr(GitHubMergeChecks, "_reverts", broken)
+    with pytest.raises(AttributeError, match="synthetic coding error"):
+        await release(repo_world, github)
+    assert (await row_state(repo_world, row))["status"] == "held"
+
+
 @pytest.mark.parametrize("outcome", ["verdict", "unavailable"])
 async def test_row_settled_elsewhere_during_the_check_is_not_overwritten(
     repo_world, github, monkeypatch, outcome

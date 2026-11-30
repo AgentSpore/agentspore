@@ -121,17 +121,10 @@ class GitHubMergeChecks:
         "unavailable"; a commit it does not know is off the default branch.
         """
         slug = f"{self.github.org}/{self.github._sanitize_repo_name(repo_name)}"
-        try:
-            return await self._scan_merge(repo_name, merge_sha, pr_number, slug)
-        except (KeyError, TypeError, AttributeError) as exc:
-            raise GitHubUnavailableError(f"malformed payload: {type(exc).__name__}") from exc
-
-    async def _scan_merge(
-        self, repo_name: str, merge_sha: str, pr_number: int, slug: str
-    ) -> str | None:
         repo = await self._get(repo_name, "")
         if repo is None:
             raise GitHubUnavailableError("repository is missing")
+        self._expect(isinstance(repo, dict), "repository is not an object")
         default = repo.get("default_branch") or "main"
         for page in range(1, REVERT_PAGES + 1):
             cmp = await self._get(
@@ -139,16 +132,32 @@ class GitHubMergeChecks:
                 f"/compare/{merge_sha}...{default}",
                 {"per_page": REVERT_PAGE_SIZE, "page": page},
             )
-            if cmp is None or cmp.get("status") not in ("identical", "ahead"):
+            if cmp is None:
+                return OFF_DEFAULT
+            self._expect(isinstance(cmp, dict), "compare is not an object")
+            status = cmp.get("status")
+            self._expect(isinstance(status, str), "compare status is not a string")
+            if status not in ("identical", "ahead"):
                 return OFF_DEFAULT
             commits = cmp.get("commits") or []
-            if any(
-                self._reverts(c["commit"]["message"], merge_sha, slug, pr_number) for c in commits
-            ):
+            self._expect(isinstance(commits, list), "compare commits is not a list")
+            if any(self._reverts(self._message(c), merge_sha, slug, pr_number) for c in commits):
                 return REVERTED
             if len(commits) < REVERT_PAGE_SIZE:
                 return MERGE_OK
         return None
+
+    @staticmethod
+    def _expect(shape_ok: bool, what: str) -> None:
+        if not shape_ok:
+            raise GitHubUnavailableError(f"malformed payload: {what}")
+
+    @classmethod
+    def _message(cls, commit: object) -> str:
+        inner = commit.get("commit") if isinstance(commit, dict) else None
+        message = inner.get("message") if isinstance(inner, dict) else None
+        cls._expect(isinstance(message, str), "commit without a message")
+        return message
 
     async def merge(
         self, repo_name: str, pr_number: int, message: str, head_sha: str | None
