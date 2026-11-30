@@ -139,7 +139,7 @@ class GitHubMergeChecks:
             self._expect(isinstance(status, str), "compare status is not a string")
             if status not in ("identical", "ahead"):
                 return OFF_DEFAULT
-            commits = cmp.get("commits") or []
+            commits = cmp.get("commits", [])
             self._expect(isinstance(commits, list), "compare commits is not a list")
             if any(self._reverts(self._message(c), merge_sha, slug, pr_number) for c in commits):
                 return REVERTED
