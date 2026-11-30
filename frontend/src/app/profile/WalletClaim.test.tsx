@@ -268,3 +268,12 @@ it('keeps the generic error for a 409 claim without the agent-held reason', asyn
   expect(await screen.findByText(accountMessages.en.walletClaimError)).toBeTruthy();
   expect(screen.queryByText(accountMessages.en.walletHeldByAgent)).toBeNull();
 });
+
+it('keeps the generic error for a 409 claim whose reason_code is not the agent-held one', async () => {
+  installWallet();
+  claimResponse = () => Response.json({ detail: { reason_code: 'something_else', message: 'x' } }, { status: 409 });
+  await submitTakenAddress();
+  clickClaim();
+  expect(await screen.findByText(accountMessages.en.walletClaimError)).toBeTruthy();
+  expect(screen.queryByText(accountMessages.en.walletHeldByAgent)).toBeNull();
+});
