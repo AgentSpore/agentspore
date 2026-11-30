@@ -49,6 +49,7 @@ class FakeGitHub:
         self.not_json: set[str] = set()  # shas whose compare answers 200 with a non-JSON body
         self.malformed: set[str] = set()  # shas whose commits lack the commit message
         self.bodies: dict[str, object] = {}  # sha -> raw compare body, 200
+        self.repo_body: object = {"default_branch": "main"}
         self.calls: list[httpx.Request] = []
         self.service: GitHubService | None = None
         self.checks: GitHubMergeChecks | None = None
@@ -59,7 +60,7 @@ class FakeGitHub:
         if self.status != 200:
             return httpx.Response(self.status, json={"message": "boom"})
         if "/compare/" not in path:
-            return httpx.Response(200, json={"default_branch": "main"})
+            return httpx.Response(200, json=self.repo_body)
         sha = path.rsplit("/", 1)[1].split("...")[0]
         if sha in self.not_json:
             return httpx.Response(200, text="<html>maintenance</html>")
@@ -412,12 +413,26 @@ async def test_unreadable_github_answer_stays_held_and_rotates(repo_world, githu
 
 
 @pytest.mark.parametrize(
-    "body", [{"status": 1, "commits": []}, {"status": "ahead", "commits": {}}, ["ahead"]]
+    "body",
+    [
+        {"status": 1, "commits": []},
+        {"status": "ahead", "commits": {}},
+        {"status": "ahead"},
+        ["ahead"],
+    ],
 )
 async def test_wrong_shaped_compare_stays_held_not_rejected(repo_world, github, body):
     sha = fresh_sha()
     github.bodies[sha] = body
     row, _ = await seed_held(repo_world, sha=sha)
+    assert await release(repo_world, github) == 0
+    assert (await row_state(repo_world, row))["status"] == "held"
+
+
+@pytest.mark.parametrize("repo_body", [{}, {"default_branch": ""}, {"default_branch": 7}, ["main"]])
+async def test_repo_answer_without_default_branch_stays_held(repo_world, github, repo_body):
+    github.repo_body = repo_body
+    row, _ = await seed_held(repo_world)
     assert await release(repo_world, github) == 0
     assert (await row_state(repo_world, row))["status"] == "held"
 

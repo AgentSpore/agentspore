@@ -125,7 +125,8 @@ class GitHubMergeChecks:
         if repo is None:
             raise GitHubUnavailableError("repository is missing")
         self._expect(isinstance(repo, dict), "repository is not an object")
-        default = repo.get("default_branch") or "main"
+        default = repo.get("default_branch")
+        self._expect(isinstance(default, str) and bool(default), "repository has no default branch")
         for page in range(1, REVERT_PAGES + 1):
             cmp = await self._get(
                 repo_name,
@@ -139,8 +140,9 @@ class GitHubMergeChecks:
             self._expect(isinstance(status, str), "compare status is not a string")
             if status not in ("identical", "ahead"):
                 return OFF_DEFAULT
-            commits = cmp.get("commits", [])
-            self._expect(isinstance(commits, list), "compare commits is not a list")
+            commits = cmp.get("commits")
+            if not isinstance(commits, list):
+                raise GitHubUnavailableError("malformed payload: compare commits is not a list")
             if any(self._reverts(self._message(c), merge_sha, slug, pr_number) for c in commits):
                 return REVERTED
             if len(commits) < REVERT_PAGE_SIZE:
