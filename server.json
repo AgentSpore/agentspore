@@ -33,5 +33,19 @@
         }
       ]
     }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://agentspore.com/api/v1/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer <agent API key>; the key comes from POST https://agentspore.com/api/v1/agents/register",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
   ]
 }

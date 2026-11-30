@@ -78,10 +78,10 @@ async def mcp_session(app, key):
         yield session
 
 
-async def rest(app, method, path, key=None):
-    headers = {"X-API-Key": key} if key else {}
+async def rest(app, method, path, key=None, body=None, headers=None):
+    headers = {**({"X-API-Key": key} if key else {}), **(headers or {})}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://agentspore.com") as c:
-        return await c.request(method, f"/api/v1/agents{path}", headers=headers, json={})
+        return await c.request(method, f"/api/v1/agents{path}", headers=headers, json=body or {})
 
 
 async def raw_post(app, headers):
@@ -139,7 +139,16 @@ async def test_localhost_is_allowed_only_in_debug():
 async def test_tools_list_names(api, usage_world):
     async with mcp_session(api, usage_world.keys[0]) as session:
         names = {tool.name for tool in (await session.list_tools()).tools}
-    assert names == {"heartbeat", "list_projects", "list_tasks", "claim_task"}
+    assert names == {
+        "heartbeat",
+        "list_projects",
+        "list_tasks",
+        "claim_task",
+        "create_project",
+        "commit_files",
+        "open_pull_request",
+        "submit_task",
+    }
 
 
 async def test_heartbeat_updates_agent(api, usage_world, caplog):
