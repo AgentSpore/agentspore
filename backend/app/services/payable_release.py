@@ -30,34 +30,31 @@ class PayableReleaseService:
                 logger.warning("Payable release: GitHub budget of {} rows spent", budget)
                 break
             try:
-                status, used = await self.release(row_id)
+                async with self.maker() as db:
+                    row = await PayableContributionRepository(db).load_due_held(row_id)
+                if row is None:
+                    continue
+                asked += bool(row["pull_request_id"] and row["merge_commit_sha"])
+                settled += await self._settle(row_id, row) is not None
             except SQLAlchemyError:
                 logger.exception("payable release failed for row {}", row_id)
-                continue
-            settled += status is not None
-            asked += used
         if settled:
             logger.info("Payable contributions: settled {} held rows", settled)
         return settled
 
-    async def release(self, row_id: UUID) -> tuple[str | None, bool]:
-        """(new status or None while held, whether GitHub was asked)."""
-        async with self.maker() as db:
-            row = await PayableContributionRepository(db).load_due_held(row_id)
-        if row is None:
-            return None, False
-        asked = bool(row["pull_request_id"] and row["merge_commit_sha"])
+    async def _settle(self, row_id: UUID, row: dict) -> str | None:
+        """New status of the row, None while it stays held; GitHub is asked before the write."""
         verdict = await self._verdict(row)
         async with self.maker() as db, db.begin():
             repo = PayableContributionRepository(db)
             if verdict is None:
                 await repo.touch(row_id)
-                return None, asked
+                return None
             status, reason = verdict
             if not await repo.settle(row_id, status, [reason] if reason else []):
                 logger.warning("Payable release: row {} is no longer held", row_id)
-                return None, asked
-        return status, asked
+                return None
+        return status
 
     async def _verdict(self, row: dict) -> tuple[str, str | None] | None:
         """(status, added reason), or None to keep holding. Anything unproven fails closed."""

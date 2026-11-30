@@ -1,5 +1,6 @@
 """D8-4b: held rows turn payable after hold_until unless undone; read-only CLI over a period."""
 
+import asyncio
 import io
 from datetime import UTC, datetime, timedelta
 from itertools import count
@@ -10,7 +11,7 @@ from loguru import logger
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from test_payable_contributions import add_agent, add_pr, new_wallet
-from test_payable_contributions import world as world  # noqa: F401 - fixture
+from test_payable_contributions import world as world
 from test_service_usage import usage_pg as usage_pg  # fixture, imported
 from test_service_usage import usage_world as usage_world  # fixture, imported
 
@@ -18,7 +19,7 @@ from app.cli import payable_contributions as cli
 from app.core import background as task_module
 from app.core.background import PayableContributionTask
 from app.repositories.payable_contribution_repo import PayableContributionRepository
-from app.services.github_merge_checks import GitHubMergeChecks
+from app.services.github_merge_checks import MERGE_OK, GitHubMergeChecks, GitHubUnavailableError
 from app.services.github_service import GitHubService
 from app.services.payable_release import release_held
 
@@ -45,6 +46,8 @@ class FakeGitHub:
         self.status = 200  # answer for every request when not 200
         self.missing: set[str] = set()  # shas GitHub does not know (404)
         self.broken: set[str] = set()  # shas whose compare answers 500
+        self.not_json: set[str] = set()  # shas whose compare answers 200 with a non-JSON body
+        self.malformed: set[str] = set()  # shas whose commits lack the commit message
         self.calls: list[httpx.Request] = []
         self.service: GitHubService | None = None
         self.checks: GitHubMergeChecks | None = None
@@ -57,6 +60,10 @@ class FakeGitHub:
         if "/compare/" not in path:
             return httpx.Response(200, json={"default_branch": "main"})
         sha = path.rsplit("/", 1)[1].split("...")[0]
+        if sha in self.not_json:
+            return httpx.Response(200, text="<html>maintenance</html>")
+        if sha in self.malformed:
+            return httpx.Response(200, json={"status": "ahead", "commits": [{"sha": sha}]})
         if sha in self.broken:
             return httpx.Response(500, json={})
         if sha in self.missing:
@@ -350,7 +357,9 @@ async def test_recently_checked_row_is_skipped(repo_world, github):
 
 async def test_github_budget_stops_the_batch(repo_world, github):
     rows = [(await seed_held(repo_world, sha=fresh_sha()))[0] for _ in range(3)]
-    gone, _ = await seed_held(repo_world, sha=fresh_sha(), merged_at=MERGED + timedelta(days=1))
+    gone, _ = await seed_held(
+        repo_world, sha=fresh_sha(), evaluated_at=datetime(2026, 1, 3, tzinfo=UTC)
+    )
     async with repo_world.maker.begin() as db:
         await db.execute(
             text("UPDATE payable_contributions SET pull_request_id = NULL WHERE id = :i"),
@@ -385,6 +394,81 @@ async def test_database_error_on_one_row_skips_only_that_row(repo_world, github,
     assert (await row_state(repo_world, first))["status"] == "held"
     assert (await row_state(repo_world, second))["status"] == "payable"
     assert any(str(first) in e for e in errors)
+
+
+@pytest.mark.parametrize("kind", ["not_json", "malformed"])
+async def test_unreadable_github_answer_stays_held_and_rotates(repo_world, github, kind):
+    bad, good = fresh_sha(), fresh_sha()
+    getattr(github, kind).add(bad)
+    stuck, _ = await seed_held(repo_world, sha=bad)
+    fine, _ = await seed_held(repo_world, sha=good, evaluated_at=datetime(2026, 1, 2, tzinfo=UTC))
+    assert await release(repo_world, github) == 1
+    held = await row_state(repo_world, stuck)
+    assert held["status"] == "held" and held["evaluated_at"] > datetime(2026, 11, 1, tzinfo=UTC)
+    assert (await row_state(repo_world, fine))["status"] == "payable"
+
+
+@pytest.mark.parametrize("outcome", ["verdict", "unavailable"])
+async def test_row_settled_elsewhere_during_the_check_is_not_overwritten(
+    repo_world, github, monkeypatch, outcome
+):
+    row, _ = await seed_held(repo_world)
+
+    async def racing(self, *args):
+        async with repo_world.maker.begin() as db:
+            await db.execute(
+                text(
+                    "UPDATE payable_contributions SET status = 'rejected', points = 0 WHERE id = :i"
+                ),
+                {"i": row},
+            )
+        if outcome == "unavailable":
+            raise GitHubUnavailableError("synthetic")
+        return MERGE_OK
+
+    monkeypatch.setattr(GitHubMergeChecks, "verify_merge", racing)
+    warnings: list[str] = []
+    sink = logger.add(lambda m: warnings.append(str(m)), level="WARNING")
+    try:
+        assert await release(repo_world, github) == 0
+    finally:
+        logger.remove(sink)
+    state = await row_state(repo_world, row)
+    assert (state["status"], state["points"], state["reasons"]) == ("rejected", 0, [])
+    assert state["evaluated_at"] == datetime(2026, 1, 1, tzinfo=UTC)
+    assert any("no longer held" in w for w in warnings) == (outcome == "verdict")
+
+
+async def test_row_that_failed_on_write_still_counts_against_the_budget(
+    repo_world, github, monkeypatch
+):
+    first, _ = await seed_held(repo_world, sha=fresh_sha())
+    second, _ = await seed_held(
+        repo_world, sha=fresh_sha(), evaluated_at=datetime(2026, 1, 2, tzinfo=UTC)
+    )
+
+    async def failing(self, row_id, status, reasons):
+        raise DBAPIError("UPDATE", {}, Exception("synthetic failure"))
+
+    monkeypatch.setattr(PayableContributionRepository, "settle", failing)
+    assert await release(repo_world, github, budget=1) == 0
+    assert len(github.compares()) == 1
+    assert {(await row_state(repo_world, r))["status"] for r in (first, second)} == {"held"}
+
+
+async def test_cancel_during_evaluation_skips_the_release(repo_world, github, monkeypatch):
+    monkeypatch.setattr(task_module, "async_session_maker", repo_world.maker)
+    monkeypatch.setattr(task_module, "get_github_service", lambda: github.service)
+
+    async def cancelled(_maker):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(task_module, "evaluate_new_prs", cancelled)
+    row, _ = await seed_held(repo_world)
+    with pytest.raises(asyncio.CancelledError):
+        await PayableContributionTask().run_once()
+    assert (await row_state(repo_world, row))["status"] == "held"
+    assert github.calls == []
 
 
 async def test_task_run_once_releases_due_rows(repo_world, github, monkeypatch):

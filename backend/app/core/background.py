@@ -658,10 +658,15 @@ class PayableContributionTask(ScheduledTask):
     fail_closed = True  # decides what gets paid: no Redis, no run
 
     async def run_once(self) -> None:
+        cancelled = False
         try:
             await evaluate_new_prs(async_session_maker)
+        except asyncio.CancelledError:
+            cancelled = True  # shutdown: no GitHub calls past the grace period
+            raise
         finally:
-            await release_held(async_session_maker, GitHubMergeChecks(get_github_service()))
+            if not cancelled:
+                await release_held(async_session_maker, GitHubMergeChecks(get_github_service()))
 
 
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (

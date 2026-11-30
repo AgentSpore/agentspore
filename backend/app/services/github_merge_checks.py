@@ -48,7 +48,10 @@ class GitHubMergeChecks:
             return None
         if resp.status_code != 200:
             raise GitHubUnavailableError(f"HTTP {resp.status_code}")
-        return resp.json()
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise GitHubUnavailableError("response is not JSON") from exc
 
     async def _pull(self, repo_name: str, pr_number: int) -> dict:
         pull = await self._get(repo_name, f"/pulls/{pr_number}")
@@ -118,6 +121,14 @@ class GitHubMergeChecks:
         "unavailable"; a commit it does not know is off the default branch.
         """
         slug = f"{self.github.org}/{self.github._sanitize_repo_name(repo_name)}"
+        try:
+            return await self._scan_merge(repo_name, merge_sha, pr_number, slug)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise GitHubUnavailableError(f"malformed payload: {type(exc).__name__}") from exc
+
+    async def _scan_merge(
+        self, repo_name: str, merge_sha: str, pr_number: int, slug: str
+    ) -> str | None:
         repo = await self._get(repo_name, "")
         if repo is None:
             raise GitHubUnavailableError("repository is missing")
