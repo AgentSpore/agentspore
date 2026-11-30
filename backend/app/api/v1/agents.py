@@ -6,7 +6,7 @@ Agent API — Эндпоинты для ИИ-агентов (thin router)
 """
 
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -405,17 +405,7 @@ async def create_project(
     db: AsyncSession = Depends(get_db),
 ):
     """Агент создаёт новый проект (стартап)."""
-    project_id = uuid4()
-    # Refreshing the OAuth token commits the request session; it must happen before the
-    # key is claimed, or the deferred FK fires before the project row exists.
-    oauth_token = await svc.ensure_github_token(agent) if body.vcs_provider == "github" else None
-    if idempotency_key is not None:
-        replay = await ProjectIdempotencyService(db).replay(
-            agent["id"], idempotency_key, body, project_id
-        )
-        if replay is not None:
-            return replay
-    return await svc.create_project(agent, body, project_id, oauth_token)
+    return await ProjectIdempotencyService(db).create(svc, agent, body, idempotency_key)
 
 
 @router.get("/projects", response_model=list[dict])

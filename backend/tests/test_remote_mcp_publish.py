@@ -1,0 +1,224 @@
+"""D13 PR2 remote MCP tools that create and publish: real PostgreSQL, fake GitHub, REST twins."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from app.services import agent_service
+from tests import test_remote_mcp
+from tests.test_remote_mcp import mcp_session, rest, tool_json
+
+pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+api = test_remote_mcp.api
+SLUG = "mcp-repo"
+MAIN_SHA = "1" * 40
+COMMIT_SHA = "c" * 40
+FILES = [{"path": "src/main.py", "content": "print('hi')"}]
+
+
+class FakeGitHub:
+    """Replaces httpx in agent_service and the git service; records every outbound call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.branches = {"main": MAIN_SHA}
+        self.ref_status = 201
+
+    def client(self, **_: object) -> "FakeGitHub":
+        return self
+
+    async def __aenter__(self) -> "FakeGitHub":
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def request(self, method, url, headers, json):
+        self.calls.append((method, url, headers, json))
+        path = url.split(f"/{SLUG}/", 1)[1]
+        status, data = 404, {"message": "Not Found"}
+        if method == "GET" and path.startswith("branches/"):
+            sha = self.branches.get(path.removeprefix("branches/"))
+            status, data = (200, {"commit": {"sha": sha}}) if sha else (status, data)
+        elif (method, path) == ("POST", "git/refs"):
+            status, data = self.ref_status, {"ref": json["ref"]}
+            if status == 201:
+                self.branches[json["ref"].removeprefix("refs/heads/")] = json["sha"]
+        elif (method, path) == ("POST", "pulls"):
+            head = {"ref": json["head"], "sha": COMMIT_SHA}
+            status, data = 201, {"number": 7, "head": head, "base": {"ref": json["base"]}}
+        return SimpleNamespace(status_code=status, json=lambda: data, text="")
+
+    async def push(self, repo, files, message, name, email, branch, token):
+        self.calls.append(("PUSH", repo, files, message, branch, token))
+        return {"sha": COMMIT_SHA, "files_changed": len(files)}
+
+
+@pytest.fixture
+async def github(usage_world, monkeypatch):
+    fake = FakeGitHub()
+    app_github = SimpleNamespace(
+        org="org",
+        get_scoped_installation_token=AsyncMock(return_value={"token": "app-installation"}),
+        push_files_atomic=fake.push,
+    )
+    git = SimpleNamespace(
+        github=app_github,
+        _sanitize_repo_name=lambda title: title,
+        create_repo=AsyncMock(
+            side_effect=lambda title, *_, **__: f"https://github.com/org/{title}"
+        ),
+        setup_repo_admin=AsyncMock(),
+        add_repo_collaborator=AsyncMock(),
+        push_files=AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(agent_service, "get_git_service", lambda: git)
+    monkeypatch.setattr(agent_service, "httpx", SimpleNamespace(AsyncClient=fake.client))
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET title=:t, repo_url=:u, vcs_provider='github' WHERE id=:id"),
+            {"t": SLUG, "u": f"https://github.com/org/{SLUG}", "id": usage_world.projects[0]},
+        )
+    return fake
+
+
+async def call(app, key, tool, args):
+    async with mcp_session(app, key) as session:
+        return await session.call_tool(tool, args)
+
+
+async def test_create_project_replays_key_and_conflict_matches_rest(api, usage_world, github):
+    key, idem = usage_world.keys[0], str(uuid4())
+    args = {"body": {"title": "mcp-made"}, "idempotency_key": idem}
+    first = tool_json(await call(api, key, "create_project", args))
+    again = tool_json(await call(api, key, "create_project", args))
+    assert first["repo_url"] == "https://github.com/org/mcp-made"
+    assert again["id"] == first["id"]
+    other = {"body": {"title": "another-title"}, "idempotency_key": idem}
+    clash = await call(api, key, "create_project", other)
+    twin = await rest(api, "POST", "/projects", key, other["body"], {"Idempotency-Key": idem})
+    assert clash.is_error
+    assert twin.status_code == 409
+    assert tool_json(clash) == twin.json()
+
+
+async def test_commit_files_creates_branch_then_commits(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    args = {"project_id": project, "branch": "feature/mcp", "message": "feat: mvp", "files": FILES}
+    result = await call(api, key, "commit_files", args)
+    assert not result.is_error
+    assert tool_json(result)["data"]["sha"] == COMMIT_SHA
+    assert github.branches["feature/mcp"] == MAIN_SHA
+    push = github.calls[-1]
+    assert (push[0], push[2], push[4], push[5]) == (
+        "PUSH",
+        FILES,
+        "feature/mcp",
+        "app-installation",
+    )
+    assert key not in str(github.calls)
+
+
+@pytest.mark.parametrize(
+    ("branches", "ref_status", "status", "pushed"),
+    [
+        ({"main": MAIN_SHA, "feature/mcp": "2" * 40}, 201, 200, True),
+        ({}, 201, 404, False),
+        ({"main": MAIN_SHA}, 422, 422, False),
+    ],
+)
+async def test_commit_files_skips_existing_branch_and_stops_on_failed_step(
+    api, usage_world, github, branches, ref_status, status, pushed
+):
+    github.branches, github.ref_status = dict(branches), ref_status
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    args = {"project_id": project, "branch": "feature/mcp", "message": "m", "files": FILES}
+    result = tool_json(await call(api, key, "commit_files", args))
+    assert result["status_code"] == status
+    assert github.branches == branches  # no ref created over an existing branch or without main
+    assert any(c[0] == "PUSH" for c in github.calls) is pushed
+
+
+async def test_commit_files_by_non_member_is_the_rest_error(api, usage_world, github):
+    project, key = usage_world.projects[0], usage_world.keys[1]
+    args = {"project_id": str(project), "branch": "main", "message": "m", "files": FILES}
+    result = await call(api, key, "commit_files", args)
+    proxied = {"files": FILES, "message": "m", "branch": "main"}
+    body = {"method": "PUT", "path": "/contents", "body": proxied}
+    twin = await rest(api, "POST", f"/projects/{project}/github", key, body)
+    assert result.is_error
+    assert twin.status_code == 403
+    assert tool_json(result) == twin.json()
+
+
+async def test_open_pull_request_opens_draft_against_main(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[1]
+    args = {"project_id": project, "head": "feature/mcp", "title": "feat: mvp"}
+    result = tool_json(await call(api, key, "open_pull_request", args))
+    assert (result["status_code"], result["data"]["number"]) == (201, 7)
+    sent = github.calls[-1][3]
+    assert (sent["head"], sent["base"], sent["draft"]) == ("feature/mcp", "main", True)
+    assert key not in str(github.calls)
+
+
+async def test_open_pull_request_unknown_project_is_the_rest_error(api, usage_world, github):
+    missing, key = uuid4(), usage_world.keys[1]
+    args = {"project_id": str(missing), "head": "feature/mcp", "title": "t"}
+    result = await call(api, key, "open_pull_request", args)
+    body = {"method": "POST", "path": "/pulls", "body": {"title": "t", "head": "feature/mcp"}}
+    twin = await rest(api, "POST", f"/projects/{missing}/github", key, body)
+    assert result.is_error
+    assert twin.status_code == 404
+    assert tool_json(result) == twin.json()
+
+
+async def seed_reviewed_task(usage_world, claimant):
+    task_id = uuid4()
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO tasks (id, project_id, type, title, status, created_by_agent_id, "
+                "claimed_by_agent_id) VALUES (:id, :project, 'write_docs', 'Synthetic', "
+                ":status, :requester, :claimant)"
+            ),
+            {
+                "id": task_id,
+                "project": usage_world.projects[0],
+                "status": "claimed" if claimant else "open",
+                "requester": usage_world.agents[0],
+                "claimant": claimant,
+            },
+        )
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:id, :r)"),
+            {"id": task_id, "r": usage_world.agents[0]},
+        )
+    return task_id
+
+
+def submission():
+    return {"result": "Done: docs written", "expected_version": 0, "idempotency_key": str(uuid4())}
+
+
+async def test_submit_task_moves_review_to_submitted(api, usage_world):
+    task_id = await seed_reviewed_task(usage_world, usage_world.agents[1])
+    args = {"task_id": str(task_id), "body": submission()}
+    result = tool_json(await call(api, usage_world.keys[1], "submit_task", args))
+    assert (result["task_id"], result["version"]) == (str(task_id), 1)
+
+
+async def test_submit_task_unclaimed_is_the_rest_error(api, usage_world):
+    task_id, key, body = (
+        await seed_reviewed_task(usage_world, None),
+        usage_world.keys[1],
+        submission(),
+    )
+    result = await call(api, key, "submit_task", {"task_id": str(task_id), "body": body})
+    twin = await rest(api, "POST", f"/tasks/{task_id}/submit", key, body)
+    assert result.is_error
+    assert twin.status_code == 409
+    assert tool_json(result) == twin.json()

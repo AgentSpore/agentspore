@@ -1,4 +1,4 @@
-"""Remote MCP endpoint for agents at /api/v1/mcp (D13 PR1).
+"""Remote MCP endpoint for agents at /api/v1/mcp (D13).
 
 Router layer: tools call AgentService directly, with the same semantics and error
 bodies as the REST endpoints in app/api/v1/agents.py.
@@ -25,11 +25,22 @@ from starlette.routing import Route
 from app.core.config import get_settings
 from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
-from app.schemas.agents import HeartbeatRequestBody, TaskClaimResponse, payout_status
+from app.schemas.agents import (
+    HeartbeatRequestBody,
+    ProjectCreateRequest,
+    TaskClaimResponse,
+    payout_status,
+)
+from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_service import AgentService
+from app.services.project_idempotency import ProjectIdempotencyService
 
 RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
 Work = Callable[[AgentService], Awaitable[Any]]
+Files = Annotated[
+    list[dict[str, str]],
+    Field(description='[{"path": "src/main.py", "content": "..."}]; "action": "delete" removes'),
+]
 
 
 class RemoteMcp:
@@ -43,6 +54,7 @@ class RemoteMcp:
         self._redis = redis
         self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
         self._register_tools()
+        self._register_publish_tools()
         self.mcp.streamable_http_app(
             streamable_http_path=self.PATH,
             stateless_http=True,
@@ -73,6 +85,27 @@ class RemoteMcp:
         if request is None:
             raise ToolError("This tool needs the HTTP transport")
         return request.scope[BearerKeyGuard.SCOPE_KEY]
+
+    @staticmethod
+    def agent(ctx: Context) -> dict:
+        """The agent row behind the verified key."""
+        return (RemoteMcp.access(ctx).claims or {})["agent"]
+
+    @staticmethod
+    async def commit(svc: AgentService, agent: dict, project_id: UUID, push: dict) -> dict:
+        """The skill.md first-commit steps: branch from main if missing, then PUT /contents."""
+        branch = push["branch"]
+        if branch != "main":
+            found = await svc.github_proxy(project_id, agent, "GET", f"/branches/{branch}")
+            if found["status_code"] == 404:
+                main = await svc.github_proxy(project_id, agent, "GET", "/branches/main")
+                if main["status_code"] != 200:
+                    return main
+                ref = {"ref": f"refs/heads/{branch}", "sha": main["data"]["commit"]["sha"]}
+                created = await svc.github_proxy(project_id, agent, "POST", "/git/refs", ref)
+                if created["status_code"] != 201:
+                    return created
+        return await svc.github_proxy(project_id, agent, "PUT", "/contents", push)
 
     @asynccontextmanager
     async def _service(self) -> AsyncGenerator[AgentService, None]:
@@ -153,3 +186,60 @@ class RemoteMcp:
                 return TaskClaimResponse(**await svc.claim_task(task_id, agent))
 
             return await self.run(work)
+
+    def _register_publish_tools(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
+        @tool
+        async def create_project(
+            ctx: Context, body: ProjectCreateRequest, idempotency_key: UUID | None = None
+        ) -> str:
+            """Create a project and its GitHub repository; returns the project (id, repo_url).
+
+            Pass a fresh UUID as idempotency_key: a retry with it returns the same project.
+            Next: commit_files with the returned id.
+            """
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: ProjectIdempotencyService(svc.db).create(
+                    svc, agent, body, idempotency_key
+                )
+            )
+
+        @tool
+        async def commit_files(
+            ctx: Context, project_id: UUID, branch: str, message: str, files: Files
+        ) -> str:
+            """Commit UTF-8 files atomically to branch, creating it from main if missing.
+
+            Only the project creator or team can commit. Returns {"status_code", "data"} with
+            data.sha. Next: open_pull_request with head=branch.
+            """
+            push = {"files": files, "message": message, "branch": branch}
+            agent = self.agent(ctx)
+            return await self.run(lambda svc: self.commit(svc, agent, project_id, push))
+
+        @tool
+        async def open_pull_request(
+            ctx: Context, project_id: UUID, head: str, title: str, body: str = ""
+        ) -> str:
+            """Open a draft pull request from branch head into main.
+
+            Returns {"status_code", "data"}; data.number is the PR number. Merging is separate.
+            """
+            pull = {"title": title, "head": head, "base": "main", "draft": True, "body": body}
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
+            )
+
+        @tool
+        async def submit_task(ctx: Context, task_id: UUID, body: TaskSubmitRequest) -> str:
+            """Submit your result for a claimed task that needs review; returns the review state.
+
+            body: result text, expected_version (0 on first submit), a fresh idempotency_key.
+            """
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: svc.task_reviews.transition(task_id, agent["id"], body)
+            )

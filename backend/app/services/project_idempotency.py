@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +32,22 @@ class ProjectIdempotencyService:
             separators=(",", ":"),
         )
         return hashlib.sha256(canonical.encode()).hexdigest()
+
+    async def create(
+        self, svc: AgentService, agent: dict, body: ProjectCreateRequest, key: UUID | None
+    ) -> ProjectResponse:
+        """Create a project; with `key`, a repeat with the same body returns the first project."""
+        project_id = uuid4()
+        # Refreshing the OAuth token commits the request session; it must happen before the
+        # key is claimed, or the deferred FK fires before the project row exists.
+        oauth_token = (
+            await svc.ensure_github_token(agent) if body.vcs_provider == "github" else None
+        )
+        if key is not None:
+            replay = await self.replay(agent["id"], key, body, project_id)
+            if replay is not None:
+                return replay
+        return await svc.create_project(agent, body, project_id, oauth_token)
 
     async def replay(
         self, agent_id: UUID, key: UUID, body: ProjectCreateRequest, project_id: UUID
