@@ -1,6 +1,6 @@
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { glueMono } from './taskText';
+import { HEAD, TAIL, edgeRun, glueMono } from './taskText';
 
 /** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
 const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none whitespace-normal';
@@ -33,14 +33,15 @@ function InlineCode({ children }: { children?: ReactNode }) {
 /** Backtick code takes the non-space run of the text on each side, as auto-detected code does. */
 function withMono(children: ReactNode) {
   const items = Children.toArray(children);
+  const take = (at: number, edge: RegExp) => {
+    const item = items[at];
+    if (typeof item !== 'string') return '';
+    items[at] = item.replace(edge, '');
+    return edgeRun(item, edge);
+  };
   items.forEach((child, index) => {
     if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== InlineCode) return;
-    const prev = items[index - 1];
-    const next = items[index + 1];
-    const before = typeof prev === 'string' ? /\S*$/.exec(prev)?.[0] ?? '' : '';
-    const after = typeof next === 'string' ? /^\S*/.exec(next)?.[0] ?? '' : '';
-    if (typeof prev === 'string') items[index - 1] = prev.slice(0, prev.length - before.length);
-    if (typeof next === 'string') items[index + 1] = next.slice(after.length);
+    const before = take(index - 1, TAIL), after = take(index + 1, HEAD);
     const code = typeof child.props.children === 'string' ? child.props.children : '';
     items[index] = <Glue key={child.key} before={before} after={after} code={code}>{child}</Glue>;
   });

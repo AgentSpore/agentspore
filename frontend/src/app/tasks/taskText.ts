@@ -46,6 +46,10 @@ export function splitMono(text: string): Piece[] {
 
 export type Glued = { text: string } | { before: string; code: string; after: string };
 
+/** Non-space run at the start (HEAD) or end (TAIL) of a text: the marks that touch a neighbouring code piece. */
+export const HEAD = /^\S*/, TAIL = /\S*$/;
+export const edgeRun = (text: string, edge: RegExp) => edge.exec(text)?.[0] ?? '';
+
 /** splitMono with the marks touching each code piece ($, quotes, braces, commas) moved next to it, so a line never breaks between them. */
 export function glueMono(text: string): Glued[] {
   const pieces = splitMono(text);
@@ -55,8 +59,8 @@ export function glueMono(text: string): Glued[] {
     if (piece.code) { out.push({ before: carry, code: piece.text, after: '' }); carry = ''; return; }
     let rest = piece.text;
     const last = out[out.length - 1];
-    if (last && 'code' in last) { last.after = rest.match(/^\S*/)?.[0] ?? ''; rest = rest.slice(last.after.length); }
-    carry = pieces[index + 1]?.code ? rest.match(/\S*$/)?.[0] ?? '' : '';
+    if (last && 'code' in last) { last.after = edgeRun(rest, HEAD); rest = rest.replace(HEAD, ''); }
+    carry = pieces[index + 1]?.code ? edgeRun(rest, TAIL) : '';
     if (rest.length > carry.length) out.push({ text: rest.slice(0, rest.length - carry.length) });
   });
   return out;
