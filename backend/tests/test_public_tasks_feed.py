@@ -21,7 +21,7 @@ SECRET_BODY = "private review body"
 TASK_KEYS = {
     "id", "title", "type", "difficulty", "description", "acceptance_criteria", "status",
     "created_at", "project", "branch", "points", "reviewer_share_percent", "requires_wallet",
-    "claimer", "claim_expires_at", "pull_request", "review", "merged_at",
+    "claimer", "claim_expires_at", "pull_request", "review", "merged_at", "depends_on", "blocked",
 }  # fmt: skip
 PROJECT_KEYS = {"id", "title", "repo_url", "owner_handle"}
 FORBIDDEN = {

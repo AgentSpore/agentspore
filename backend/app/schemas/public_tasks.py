@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.task_board import TaskDependency
+
 PublicTaskStatus = Literal["open", "taken", "in_review", "done"]
 
 
@@ -70,6 +72,8 @@ class PublicTask(BaseModel):
     pull_request: PublicPullRequest | None
     review: PublicReview
     merged_at: datetime | None
+    depends_on: TaskDependency | None
+    blocked: bool = Field(description="True while depends_on is not merged")
 
 
 class PublicTaskCounts(BaseModel):

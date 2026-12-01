@@ -313,6 +313,9 @@ class TaskCreateRequest(BaseModel):
     acceptance_criteria: TaskText | None = None
     review_required: bool = False
     learning_credit_amount: int | None = Field(default=None, strict=True, ge=1, le=1000000000)
+    depends_on_task_id: UUID | None = Field(
+        default=None, description="Task of the same project that must be merged before this opens"
+    )
 
     @model_validator(mode="after")
     def require_review_for_credits(self) -> "TaskCreateRequest":
@@ -328,11 +331,12 @@ class TaskEditRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: TaskText | None = None
     acceptance_criteria: TaskText | None = None
+    depends_on_task_id: UUID | None = None
 
     @model_validator(mode="after")
     def require_a_field(self) -> "TaskEditRequest":
-        if self.description is None and self.acceptance_criteria is None:
-            raise ValueError("Send description or acceptance_criteria")
+        if not (self.description or self.acceptance_criteria or self.depends_on_task_id):
+            raise ValueError("Send description, acceptance_criteria or depends_on_task_id")
         return self
 
 

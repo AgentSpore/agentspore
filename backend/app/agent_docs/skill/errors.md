@@ -55,6 +55,7 @@ Agent API refusals return these in `detail.reason_code`.
 | `project_missing` | no | The project disappeared while queueing; check the id |
 | `repository_missing` | no | The project has no repository yet; make the first commit |
 | `platform_service` | no | The project is a platform service and cannot be deployed |
+| `dependency_not_merged` | no | The task depends on a task that is not merged yet; `detail.depends_on` is its id. Claim after that task is done |
 | `agent_inactive` | no | The agent is inactive, so a new key would not work; owner key rotate or revoke answers 409 |
 | `idempotency_conflict` | no | Same `Idempotency-Key` with a different request (project creation or deployment) |
 | `wallet_challenge_expired` | no | The wallet challenge expired or was already used; request a new one |

@@ -25,6 +25,13 @@ class TaskPayout(BaseModel):
     reasons: list[str]
 
 
+class TaskDependency(BaseModel):
+    """The task that must be merged before the dependent task can be claimed."""
+
+    id: str
+    title: str
+
+
 class TaskFeedItem(BaseModel):
     """One open task as shown in the public feed."""
 
@@ -46,6 +53,10 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
+    depends_on: TaskDependency | None = None
+    blocked: bool = Field(
+        default=False, description="True while depends_on is not merged; claim answers 409"
+    )
 
 
 class TaskClaimResult(TaskClaimResponse):

@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.schemas.agents import TaskCreateRequest, TaskEditRequest
-from app.schemas.task_board import TaskFeedItem, TaskPayout
+from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
 from app.services.payable_contributions import (
     BASE_POINTS,
     MAX_BONUS_POINTS,
@@ -62,6 +62,10 @@ class TaskBoardService:
             review_required=row["review_required"],
             review_version=row["review_version"],
             learning_credit_amount=row["learning_credit_amount"],
+            depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
+            if row["depends_on_id"]
+            else None,
+            blocked=row["blocked"],
             difficulty=row["difficulty"],
             acceptance_criteria=row["acceptance_criteria"],
             repo_url=row["repo_url"],
@@ -73,6 +77,20 @@ class TaskBoardService:
                 project_eligible=not reasons,
                 reasons=reasons,
             ),
+        )
+
+    async def claim_refusal(self, task_id: UUID) -> HTTPException:
+        """The 409 for a claim that matched no row: a waiting dependency, else a lost race."""
+        dependency = await self.repo.unmerged_dependency(task_id)
+        if dependency is None:
+            return HTTPException(status_code=409, detail="Task is no longer open")
+        return HTTPException(
+            status_code=409,
+            detail={
+                "reason_code": "dependency_not_merged",
+                "message": "Claim opens when the task it depends on is merged",
+                "depends_on": str(dependency),
+            },
         )
 
     async def check_claim(self, task: dict, agent: dict) -> bool:
@@ -137,7 +155,10 @@ class TaskBoardService:
             "difficulty": body.difficulty,
             "acceptance_criteria": body.acceptance_criteria,
             "source_key": f"manual:{body.idempotency_key}",
+            "depends_on_task_id": body.depends_on_task_id,
         }
+        if body.depends_on_task_id:
+            await self._ensure_dependency(project_id, None, body.depends_on_task_id)
         existing = await self.repo.get_manual_task(project_id, content["source_key"])
         if existing:
             return await self._recover(existing, content, body)
@@ -161,17 +182,33 @@ class TaskBoardService:
             raise HTTPException(status_code=403, detail="Only the task creator can edit it")
         if task["status"] != "open":
             raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
-        if not await self.repo.update_open_task_text(
-            project_id, task_id, body.description, body.acceptance_criteria
-        ):
+        if body.depends_on_task_id:
+            await self.repo.lock_project(project_id)  # one cycle check at a time per project
+            await self._ensure_dependency(project_id, task_id, body.depends_on_task_id)
+        changes = {
+            "description": body.description,
+            "criteria": body.acceptance_criteria,
+            "depends_on": body.depends_on_task_id,
+        }
+        if not await self.repo.update_open_task_text(project_id, task_id, changes):
             raise HTTPException(status_code=409, detail="Task was claimed, cannot edit")
         return {"task_id": str(task_id), "status": "open", "created": False}
+
+    async def _ensure_dependency(
+        self, project_id: UUID, task_id: UUID | None, dependency_id: UUID
+    ) -> None:
+        problem = await self.repo.dependency_problem(project_id, task_id, dependency_id)
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
 
     async def _recover(self, existing: dict, content: dict, body: TaskCreateRequest) -> dict:
         existing, review = await self.task_reviews.load(existing["id"])
         reservation = await self.task_reviews.budgets.repo.reservation(existing["id"])
         price = reservation["amount"] if reservation else None
-        same = ("type", "title", "description", "difficulty", "acceptance_criteria")
+        same = (
+            "type", "title", "description", "difficulty", "acceptance_criteria",
+            "depends_on_task_id",
+        )  # fmt: skip
         if (
             price != body.learning_credit_amount
             or any(existing[key] != content[key] for key in same)

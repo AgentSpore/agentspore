@@ -15,7 +15,8 @@ _STATUS = f"""CASE
     ELSE 'open' END"""
 _BASE = """FROM tasks t
     JOIN projects p ON p.id = t.project_id
-    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id"""
+    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id
+    LEFT JOIN tasks d ON d.id = t.depends_on_task_id"""
 _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
     LEFT JOIN LATERAL (
@@ -34,7 +35,8 @@ _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acce
     oa.handle AS owner_handle, ca.handle AS claimer_handle, pr.pr_number, pr.state AS pr_state,
     pr.merged_at, CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,
-    {_STATUS} AS public_status"""
+    d.id AS depends_on_id, d.title AS depends_on_title,
+    COALESCE(d.status <> 'completed', false) AS blocked, {_STATUS} AS public_status"""
 _RANK = (
     "CASE public_status WHEN 'open' THEN 1 WHEN 'taken' THEN 2 WHEN 'in_review' THEN 3 ELSE 4 END"
 )
