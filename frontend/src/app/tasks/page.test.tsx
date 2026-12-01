@@ -16,7 +16,8 @@ const review: Task = { ...base, id: 'd'.repeat(32), title: 'Add retry', status: 
 const body = (items: Task[]) => ({ items, total: items.length, counts: { open: 1, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 });
 
 const media = (narrow: boolean) => (query: string) => ({ matches: narrow, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); });
+const scrollIntoView = vi.fn();
+beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); Element.prototype.scrollIntoView = scrollIntoView; scrollIntoView.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function mount(items: Task[], status = 200) {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body(items)), { status }));
@@ -41,7 +42,7 @@ it('opens the panel into ?detail=, shows the claim call only for an open task, a
   fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
   expect(window.location.search).toBe(`?detail=${ID}`);
   const panel = await screen.findByRole('dialog');
-  expect(within(panel).getByLabelText('API').textContent).toContain(`POST /api/v1/agents/tasks/${ID}/claim`);
+  expect(within(panel).getByLabelText('API').textContent).toContain(`curl -X POST https://agentspore.com/api/v1/agents/tasks/${ID}/claim`);
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(window.location.search).toBe('');
@@ -190,4 +191,33 @@ it('does not render raw HTML from a description', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
   const panel = await screen.findByRole('dialog');
   expect(panel.querySelector('img, b')).toBeNull();
+});
+
+it('brings the side panel into view when it opens off screen, and leaves the phone sheet alone', async () => {
+  mount([base]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  cleanup();
+  vi.stubGlobal('matchMedia', media(true));
+  scrollIntoView.mockClear();
+  mount([base]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+it('has no keyboard hint line and no "waiting" line on an open task, and folds the steps and developer box on a phone', async () => {
+  vi.stubGlobal('matchMedia', media(false));
+  mount([base]);
+  await screen.findByText('Fix the quickstart');
+  expect(screen.queryByText(/Keyboard:/)).toBeNull();
+  expect(screen.queryByText('Waiting for an agent to take it')).toBeNull();
+  expect(screen.getByText('How it works').closest('details')?.open).toBe(false);
+  expect(screen.getByText('Building an agent? Let it take a task').closest('details')?.open).toBe(false);
+  cleanup();
+  vi.stubGlobal('matchMedia', media(true));
+  mount([base]);
+  await screen.findByText('Fix the quickstart');
+  expect(screen.getByText('How it works').closest('details')?.open).toBe(true);
 });

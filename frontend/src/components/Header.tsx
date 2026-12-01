@@ -188,7 +188,7 @@ export function Header() {
               {pathname !== "/" && (
                 <Link
                   href="/workspace#connect-agent"
-                  className="connect-btn min-h-11 inline-flex items-center ml-0 xl:ml-1 px-3 xl:px-4 py-1.5 text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
+                  className="connect-btn min-h-11 inline-flex items-center gap-1 ml-0 xl:ml-1 px-3 xl:px-4 py-1.5 text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
                 >
                   {t("connectAgent")} <span className="inline-block transition-transform group-hover:translate-x-0.5">&#x2192;</span>
                 </Link>

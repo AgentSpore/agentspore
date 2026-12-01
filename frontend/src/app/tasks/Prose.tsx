@@ -2,7 +2,7 @@ import { Children, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { splitMono } from './taskText';
 
-const CODE = 'break-all rounded bg-neutral-800/70 px-1 font-mono text-[0.85em] text-violet-200 hyphens-none';
+const CODE = '[overflow-wrap:anywhere] rounded bg-neutral-800/70 px-1 font-mono text-[0.85em] text-violet-200 hyphens-none';
 const ALLOWED = ['p', 'ul', 'ol', 'li', 'code', 'strong', 'em'];
 
 /** Text with paths, URLs, flags and identifiers set in monospace. */

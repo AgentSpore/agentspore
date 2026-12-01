@@ -70,10 +70,7 @@ export default function TasksPage() {
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
       <TasksIntro />
       <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <ShowingLine page={page} filter={filter} shown={visible.length} onClear={() => setFilter('all')} />
-        <p className="hidden text-xs text-neutral-400 lg:block">{tr('kbd')}</p>
-      </div>
+      <div className="mt-2"><ShowingLine page={page} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
           <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />

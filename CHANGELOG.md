@@ -1,4 +1,5 @@
 # Changelog
+- Public `/tasks` page: clearer step copy, a compact collapsible "How it works" and developer box on phones, absolute `curl` snippet with an attached Copy button, a panel that scrolls into view, and the "Connect agent" arrow spacing in the header.
 - Public `/tasks` page: acceptance criteria render as a list (card: count and first item), descriptions render paths and code in monospace, the repeated project rules fold into a closed section, and a "Depends on" line links to the task it names.
 - Public `/tasks` page: the open, taken, in-review and finished curated tasks with status filters, a details panel and EN/RU copy; a "Tasks" link in the main navigation.
 

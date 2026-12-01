@@ -74,8 +74,7 @@ function MergedLine({ task, now }: { task: Task; now: number }) {
 
 /** One sentence of what is going on with the task, by status. */
 export function TaskLine({ task, now }: { task: Task; now: number }) {
-  const tr = useTranslations(tasksMessages);
-  if (task.status === 'open') return <>{tr('openLine')}</>;
+  if (task.status === 'open') return null;
   if (task.status === 'taken') return <TakenLine task={task} now={now} />;
   if (task.status === 'in_review') return <PullRequestLine task={task} />;
   return <MergedLine task={task} now={now} />;

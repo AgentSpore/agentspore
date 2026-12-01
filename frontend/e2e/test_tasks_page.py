@@ -92,9 +92,10 @@ class TasksPageTests(unittest.TestCase):
         page.screenshot(path=str(self.options.screenshots / f"{name}-{locale}-{size[0]}.png"), timeout=30000)
 
     def assert_axe_clean(self, page):
+        page.evaluate("window.scrollTo(0, 0)")  # sticky bars covering scrolled content would trip target-size
         page.add_script_tag(path=str(AXE))
         violations = page.evaluate(
-            "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length))"
+            "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length + ' ' + v.nodes.map(n => n.target.join(' ')).join(' | ')))"
         )
         self.assertEqual(violations, [])
         surprises = [r for r in self.http.unexpected if r["url"].split("?")[0] != "/api/v1/funnel/visit"]
@@ -200,6 +201,21 @@ class TasksPageTests(unittest.TestCase):
                 expect(page.get_by_role("dialog").get_by_role("heading", name="Add a Python example that lists open tasks")).to_be_visible()
                 self.shot(page, "text", locale, VIEWPORTS["desktop"])
                 self.assert_axe_clean(page)
+
+    def test_first_screen_shows_tasks_on_phone_and_panel_is_in_view_on_desktop(self):
+        phone = self.open("/tasks", "en", VIEWPORTS["mobile"], "first")
+        top = phone.locator("ul[aria-label] > li").first.bounding_box()["y"]
+        self.assertLess(top, VIEWPORTS["mobile"][1] - 120)
+        self.assertFalse(phone.locator("details", has_text="How it works").evaluate("el => el.open"))
+        desk = self.open("/tasks", "en", VIEWPORTS["desktop"], "first")
+        self.assertTrue(desk.locator("details", has_text="How it works").evaluate("el => el.open"))
+        bar = desk.get_by_role("button", name=COPY["en"]["chip"]).locator("xpath=../..").bounding_box()
+        self.assertEqual(round(bar["x"]), round(desk.locator("#main-content h1").bounding_box()["x"]))
+        desk.locator("[data-open]").nth(3).click()
+        box = desk.get_by_role("dialog").bounding_box()
+        self.assertTrue(0 <= box["y"] < VIEWPORTS["desktop"][1] - 200, box)
+        self.shot(desk, "panel-in-view", "en", VIEWPORTS["desktop"])
+        self.assert_axe_clean(desk)
 
     def test_empty_and_error_states(self):
         for locale in COPY:

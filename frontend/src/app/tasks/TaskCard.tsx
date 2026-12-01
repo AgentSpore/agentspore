@@ -29,7 +29,7 @@ export function TaskCard({ task, selected, now, onOpen, idByTitle }: { task: Tas
           <button type="button" data-open={task.id} aria-expanded={selected} onClick={() => onOpen(task.id)}
             className="text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-violet-300">{task.title}</button>
         </h3>
-        <p className="mt-2 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>
+        {task.status !== 'open' && <p className="mt-2 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>}
         {lease !== null && <div aria-hidden="true" className="mt-3 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-neutral-800"><div className="h-full rounded-full bg-amber-400" style={{ width: `${lease}%` }} /></div>}
         {depends && <div className="mt-2"><DependsOn depends={depends} targetId={idByTitle.get(depends.title)} onOpen={onOpen} /></div>}
         {criteria[0] && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-neutral-400"><span className="text-neutral-300">{tr('doneWhen')}: {checks(criteria.length)}.</span> <Mono text={criteria[0]} /></p>}
