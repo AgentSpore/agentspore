@@ -22,8 +22,7 @@ HOLD = timedelta(days=7)
 D8_ENABLED_AT = datetime(2026, 12, 1, tzinfo=UTC)
 BATCH = 200
 REVIEW_SHARE_PERCENT = 20
-# Reviewer share applies only to merges after this moment, never retroactively (placeholder:
-# set to the deploy date of the accrual release).
+# Reviewer share applies only to merges at or after this moment (G-13); set to the deploy instant.
 REVIEW_SHARE_ENABLED_AT = datetime(2026, 12, 3, tzinfo=UTC)
 
 
@@ -112,9 +111,14 @@ def award(lines: int, used: int) -> tuple[int, str, list[str]]:
     return points, "held", ["monthly_cap_partial"] if points < base else []
 
 
-def share_award(author_points: int, used: int) -> tuple[int, str, list[str]]:
-    """Reviewer share on top of the author's points, cut to what is left of the monthly cap."""
+def share_award(author_points: int, used: int) -> tuple[int, str, list[str]] | None:
+    """Reviewer share on top of the author's points, cut to what is left of the monthly cap.
+
+    None when the share rounds to zero: nothing to hold, and no cap reason applies.
+    """
     share = author_points * REVIEW_SHARE_PERCENT // 100
+    if not share:
+        return None
     points = min(share, max(0, MONTHLY_POINT_CAP - used))
     if not points:
         return 0, "capped", ["monthly_cap"]
@@ -192,8 +196,11 @@ class PayableContributionService:
         period = merged_at.astimezone(UTC).strftime("%Y-%m")
         agent_id = facts["reviewer_agent_id"]
         used = await self.shares.points_used(facts["review_wallet"], agent_id, period)
-        points, status, reasons = share_award(author_points, used)
-        await self.shares.insert(
+        awarded = share_award(author_points, used)
+        if awarded is None:
+            return
+        points, status, reasons = awarded
+        stored = await self.shares.insert(
             {
                 "contribution_id": contribution_id,
                 "reviewer_agent_id": agent_id,
@@ -208,6 +215,8 @@ class PayableContributionService:
                 "hold_until": merged_at + HOLD,
             }
         )
+        if not stored:
+            logger.warning("review share already exists for contribution_id={}", contribution_id)
 
 
 async def evaluate_new_prs(maker: async_sessionmaker[AsyncSession]) -> int:

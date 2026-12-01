@@ -1,11 +1,13 @@
 """Staked review PR2: the reviewer share is written with the author's row, under the same caps."""
 
 import asyncio
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 
+from app.repositories.review_share_repo import ReviewShareRepository
 from app.services import payable_contributions as service_module
 from tests.test_payable_contributions import (
     MERGED,
@@ -24,6 +26,14 @@ from tests.test_payable_contributions import usage_world as usage_world
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 __all__ = ["scene", "usage_pg", "usage_world", "world"]
 EARLIER = datetime(2026, 12, 5, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def share_enabled(monkeypatch):
+    """Tests do not depend on the deploy instant of the real REVIEW_SHARE_ENABLED_AT."""
+    monkeypatch.setattr(
+        service_module, "REVIEW_SHARE_ENABLED_AT", datetime(2026, 12, 1, tzinfo=UTC)
+    )
 
 
 async def share_of(world, pr):
@@ -159,12 +169,70 @@ async def test_evaluate_twice_single_share(scene):
     assert await count_shares(w) == 1
 
 
-async def test_parallel_evaluate_author_reviewer_no_deadlock(scene):
+async def waiting_locks(world):
+    async with world.maker() as db:
+        found = await db.execute(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        )
+        return found.scalar_one()
+
+
+async def test_crossed_author_reviewer_evaluations_do_not_deadlock(scene):
+    """A->B and B->A with real overlap: a blocker holds A's wallet lock while both queue up."""
     w = scene["world"]
     a_to_b = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
     b_to_a = await add_pr(w, scene["reviewer"], MERGED + timedelta(hours=8), scene["author"])
-    await asyncio.wait_for(asyncio.gather(evaluate(w, a_to_b), evaluate(w, b_to_a)), timeout=20)
+    key = f"payable_contributions:wallet:{await author_wallet(w, scene['author'])}"
+    async with w.maker() as blocker, blocker.begin():
+        await blocker.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+        )
+        runs = asyncio.gather(evaluate(w, a_to_b), evaluate(w, b_to_a))
+        for _ in range(100):
+            if await waiting_locks(w) >= 2:
+                break
+            await asyncio.sleep(0.05)
+        assert await waiting_locks(w) >= 2, "evaluations did not queue behind the blocker"
+    await asyncio.wait_for(runs, timeout=20)
     assert await count_shares(w) == 2
+
+
+async def test_two_authors_one_reviewer_share_cap_is_serialized(scene, monkeypatch):
+    """Both evaluations read the reviewer's used points before either writes: only the reviewer lock
+    can stop 490 + 10 + 10."""
+    w = scene["world"]
+    reviewer_wallet = await author_wallet(w, scene["reviewer"])
+    await add_row(w, reviewer_wallet, 490, EARLIER, agent=scene["reviewer"])
+    other, _ = await add_agent(w, wallet=new_wallet())
+    first = await add_pr(w, scene["author"], reviewer=scene["reviewer"], lines=1000)
+    second = await add_pr(w, other, MERGED + timedelta(hours=1), scene["reviewer"], lines=1000)
+    original = ReviewShareRepository.points_used
+    both_read = asyncio.Event()
+    reads = []
+
+    async def read_then_wait(self, wallet, agent_id, period):
+        used = await original(self, wallet, agent_id, period)
+        if wallet == reviewer_wallet:
+            reads.append(used)
+            if len(reads) == 2:
+                both_read.set()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(both_read.wait(), 1.5)
+        return used
+
+    monkeypatch.setattr(ReviewShareRepository, "points_used", read_then_wait)
+    await asyncio.gather(evaluate(w, first), evaluate(w, second))
+    async with w.maker() as db:
+        total = (await db.execute(text("SELECT sum(points) FROM review_shares"))).scalar_one()
+    assert total <= 10
+
+
+async def test_no_share_row_when_the_share_rounds_to_zero(scene):
+    w = scene["world"]
+    await add_row(w, await author_wallet(w, scene["author"]), 496, EARLIER)
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"], lines=1000)
+    assert (await evaluate(w, pr))["points"] == 4
+    assert await share_of(w, pr) is None
 
 
 async def test_no_share_before_enabled_at(scene, monkeypatch):
