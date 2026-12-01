@@ -208,6 +208,29 @@ async def test_expired_claim_is_held_only_by_an_open_pr(world, pr_state, reopene
     )
 
 
+@pytest.mark.asyncio
+async def test_merged_pr_past_deadline_still_completes_the_task(world):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    await set_pr_state(world, 7, "merged")
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task},
+        )
+    async with world.maker.begin() as db:
+        assert await TaskBoardRepository(db).reopen_expired_claims() == 0
+    held = await task_state(world, task)
+    assert held["status"] == "claimed" and held["pull_request_id"] is not None
+    async with world.maker.begin() as db:
+        completed = await TaskBoardService(db).link_merged_pr(
+            world.projects[0], {"id": held["pull_request_id"], "author_agent_id": world.agents[1],
+                                "head_ref": task_branch(task)}
+        )  # fmt: skip
+    assert completed is True
+    assert (await task_state(world, task))["status"] == "completed"
+
+
 def test_is_curated_is_written_only_by_the_cli():
     root = Path(schemas.__file__).parent.parent
     write = re.compile(

@@ -10,12 +10,13 @@ from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_wallet_counts
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
-# ahead, or once work is on record (a still-open recorded PR or a review row); expiry reopens
-# the rest. tasks.pull_request_id belongs to the current claim: every claim start and end clears it.
+# ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
+# completion, or a review row); expiry reopens the rest. tasks.pull_request_id belongs to
+# the current claim: every claim start and end clears it.
 _LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
 _HELD = (
     "(t.claim_expires_at > now() OR EXISTS (SELECT 1 FROM agent_pull_requests p "
-    "WHERE p.id = t.pull_request_id AND p.state = 'open') "
+    "WHERE p.id = t.pull_request_id AND p.state IN ('open', 'merged')) "
     "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
 )
 
