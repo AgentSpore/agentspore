@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Header } from '@/components/Header';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
@@ -48,12 +48,21 @@ function useAddressView() {
   return { view, change };
 }
 
-/** Open/Waiting split for the chips: from the shown page when it holds every open task, else one read of the open feed; none when no single page can hold them all. */
+const SPLIT_RETRY_MS = 1000;
+
+/** Open/Waiting split for the chips: from the shown page when it holds every open task, else one read of the open feed (retried once after a failure); none when no single page can hold them all. */
 function useOpenSplit(page: TaskPage | null, filter: StatusFilter) {
   const own = page ? splitOpen(page) : null;
   const needed = page !== null && own === null && tasksPath(filter) !== tasksPath('open') && page.counts.open <= PAGE_LIMIT;
   const open = useTasks(needed ? 'open' : null);
-  return { split: own ?? (needed && open.status === 'ready' ? splitOpen(open.data) : null), reload: open.reload };
+  const [retried, setRetried] = useState(false);
+  const { status, reload } = open;
+  useEffect(() => {
+    if (status !== 'failed' || retried) return;
+    const timer = setTimeout(() => { setRetried(true); reload(); }, SPLIT_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [status, retried, reload]);
+  return needed && open.status === 'ready' ? splitOpen(open.data) : own;
 }
 
 export default function TasksPage() {
@@ -73,8 +82,7 @@ export default function TasksPage() {
   const { projects, types } = useFilterOptions(items, project, type, tr);
   const idByTitle = useMemo(() => new Map((items ?? []).map(item => [item.title, item.id])), [items]);
   const page = read.status === 'ready' ? read.data : null;
-  const { split, reload: reloadSplit } = useOpenSplit(page, filter);
-  const feed = { ...read, reload: () => { read.reload(); reloadSplit(); } };
+  const split = useOpenSplit(page, filter);
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header />
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
@@ -83,7 +91,7 @@ export default function TasksPage() {
       <div className="mt-2"><ShowingLine page={page} split={split} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
-          <TasksFeed read={feed} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
+          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
         </div>
         {detail && <TaskPanel read={task} now={now} onClose={close} onOpen={open} idByTitle={idByTitle} panelRef={panelRef} modal={narrow} />}
       </div>

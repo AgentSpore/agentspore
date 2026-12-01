@@ -254,9 +254,12 @@ class TasksPageTests(unittest.TestCase):
 
     def assert_bar_opaque_on_top(self, page, bar):
         color = bar.evaluate("el => getComputedStyle(el).backgroundColor")
-        self.assertNotRegex(color, r"transparent|rgba\(.*,\s*0?\.\d+\)|/\s*0?\.\d", color)
+        alpha = bar.evaluate("el => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(el).backgroundColor; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data[3]; }")
+        self.assertEqual(alpha, 255, color)  # painted alpha, so rgba(0, 0, 0, 0) and oklch(... / 0.9) both fail
         hits = bar.evaluate("el => { const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].flatMap(x => [0.2, 0.8].map(y => el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))); }")
         self.assertTrue(all(hits), hits)
+        border = bar.evaluate("el => parseFloat(getComputedStyle(el).borderBottomWidth)")
+        self.assertGreaterEqual(border, 1, "half-cut lines of scrolled content peek out under a bar without an edge")
 
     def test_panel_top_bar_is_opaque_and_clear_of_the_filter_bar(self):
         group = {"en": "Filter by status", "ru": "Фильтр по статусу"}
@@ -274,7 +277,7 @@ class TasksPageTests(unittest.TestCase):
                     if label == "desktop":
                         filters = page.get_by_role("group", name=group[locale]).locator("xpath=..").bounding_box()
                         self.assertGreaterEqual(bar.bounding_box()["y"], filters["y"] + filters["height"] - 0.5)
-                    self.shot(page, "r7b-panel-top" if label == "desktop" else "r7b-back-bar", locale, size)
+                    self.shot(page, "r7c-panel-top" if label == "desktop" else "r7c-back-bar", locale, size)
                     panel.get_by_text(COPY[locale]["timeline"], exact=True).scroll_into_view_if_needed()
                     self.shot(page, "r7b-timeline", locale, size)
 
@@ -286,7 +289,9 @@ class TasksPageTests(unittest.TestCase):
                 page = self.open(f"/tasks?detail={quoted['id']}", locale, size, "code-quotes", items=TASKS + [quoted])
                 panel = page.get_by_role("dialog")
                 expect(panel.get_by_text("Read the key from", exact=False)).to_have_text(text)
-                self.shot(page, "r7b-code-quotes", locale, size)
+                lines = panel.evaluate("el => [...el.querySelectorAll('code')].filter(c => /^[$\"]/.test(c.parentElement.textContent)).map(c => c.parentElement.getClientRects().length)")
+                self.assertTrue(lines and all(n == 1 for n in lines), lines)  # $ and quotes never end a line apart from their code
+                self.shot(page, "r7c-code-quotes", locale, size)
 
     def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
         waits = {"en": "Waits for", "ru": "Ждёт задач"}

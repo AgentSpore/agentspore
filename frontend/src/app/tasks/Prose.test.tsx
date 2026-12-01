@@ -13,3 +13,9 @@ it('sets code flush against quotes and $ with no outer margin, and keeps every r
   codes.forEach(code => expect(code.className).not.toMatch(/(^|\s)-?m[xlr]?-/));
   expect(container.textContent).toBe(text.replace(/`/g, ''));
 });
+
+it('never breaks a mark from the code it touches: $, quotes and braces wrap together with the code', () => {
+  const { container } = render(<Prose text={'Export it as $AGENTSPORE_API_KEY or "${AGENTSPORE_API_KEY}", then go.'} />);
+  const glued = [...container.querySelectorAll('code')].map(code => code.closest('.whitespace-nowrap')?.textContent);
+  expect(glued).toEqual(['$AGENTSPORE_API_KEY', '"${AGENTSPORE_API_KEY}",']);
+});

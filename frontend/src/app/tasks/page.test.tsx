@@ -341,17 +341,40 @@ it('counts Open without the waiting tasks, adds a Waiting chip right after it, a
   expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
 });
 
-it('leaves Open and Waiting without a number when the open feed read fails, and keeps the other counts', async () => {
+it('leaves Open and Waiting without a number when the open feed read fails twice (one retry), and keeps the other counts', async () => {
   window.history.replaceState(null, '', '/tasks?status=in_review');
   const feed = { items: [review], total: 1, counts: { open: 2, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 };
   const fetchMock = vi.fn<typeof fetch>(async input => String(input).includes('status=open') ? new Response('', { status: 503 }) : new Response(JSON.stringify(feed)));
   vi.stubGlobal('fetch', fetchMock);
   render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
   await screen.findByText('Add retry');
-  await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('status=open'))).toBe(true));
+  const openReads = () => fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open')).length;
+  await waitFor(() => expect(openReads()).toBe(2), { timeout: 3000 });
   await new Promise(resolve => setTimeout(resolve, 50));
+  expect(openReads()).toBe(2);
   const chips = within(screen.getByRole('group', { name: tasksMessages.en.filterLabel })).getAllByRole('button').map(chip => chip.textContent?.replace(/\s+/g, ' ').trim());
   expect(chips).toEqual(['All 3', 'Open', 'Waiting', 'Taken 0', 'In review 1', 'Done 0']);
+});
+
+it('retries a failed open feed read once and then shows the Open and Waiting numbers', async () => {
+  window.history.replaceState(null, '', '/tasks?status=in_review');
+  const feed = { items: [review, base], total: 2, counts: { open: 1, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 };
+  let failures = 1;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => String(input).includes('status=open') && failures-- > 0 ? new Response('', { status: 503 }) : new Response(JSON.stringify(feed))));
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Open\s*1$/ })).toBeTruthy(), { timeout: 3000 });
+  expect(screen.getByRole('button', { name: /^Waiting\s*0$/ })).toBeTruthy();
+});
+
+it('does not read the open feed twice on the Open filter when its items and count disagree', async () => {
+  const raced = { items: [base], total: 1, counts: { open: 2, taken: 0, in_review: 0, done: 0 }, limit: 100, offset: 0 };
+  window.history.replaceState(null, '', '/tasks?status=open');
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(raced)));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Fix the quickstart');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
 });
 
 it('does not read the open feed again when the shown page is that feed or when open tasks exceed one page', async () => {

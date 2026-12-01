@@ -44,6 +44,24 @@ export function splitMono(text: string): Piece[] {
   return text.split(CODE_LIKE).map((part, index) => ({ text: part, code: index % 2 === 1 })).filter(piece => piece.text !== '');
 }
 
+export type Glued = { text: string } | { before: string; code: string; after: string };
+
+/** splitMono with the marks touching each code piece ($, quotes, braces, commas) moved next to it, so a line never breaks between them. */
+export function glueMono(text: string): Glued[] {
+  const pieces = splitMono(text);
+  const out: Glued[] = [];
+  let carry = '';
+  pieces.forEach((piece, index) => {
+    if (piece.code) { out.push({ before: carry, code: piece.text, after: '' }); carry = ''; return; }
+    let rest = piece.text;
+    const last = out[out.length - 1];
+    if (last && 'code' in last) { last.after = rest.match(/^\S*/)?.[0] ?? ''; rest = rest.slice(last.after.length); }
+    carry = pieces[index + 1]?.code ? rest.match(/\S*$/)?.[0] ?? '' : '';
+    if (rest.length > carry.length) out.push({ text: rest.slice(0, rest.length - carry.length) });
+  });
+  return out;
+}
+
 /** What a waiting task awaits, from the API fields (merged dependencies dropped); the text of the description only when the fields are absent (older backend). Null unless the task is waiting. */
 export function dependsOf(task: Task, textDepends: Depends | null): Depends | null {
   if (task.blocked === undefined) return textDepends;

@@ -1,6 +1,6 @@
 import { Children, Fragment, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { splitMono } from './taskText';
+import { glueMono } from './taskText';
 
 /** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
 const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none';
@@ -13,7 +13,9 @@ function CodeText({ text }: { text: string }) {
 
 /** Text with paths, URLs, flags and identifiers set in monospace. */
 export function Mono({ text }: { text: string }) {
-  return <>{splitMono(text).map((piece, index) => piece.code ? <code key={index} className={CODE}><CodeText text={piece.text} /></code> : piece.text)}</>;
+  return <>{glueMono(text).map((piece, index) => 'code' in piece
+    ? <span key={index} className="whitespace-nowrap">{piece.before}<code className={`${CODE} whitespace-normal`}><CodeText text={piece.code} /></code>{piece.after}</span>
+    : piece.text)}</>;
 }
 
 const withMono = (children: ReactNode) => Children.map(children, child => typeof child === 'string' ? <Mono text={child} /> : child);
