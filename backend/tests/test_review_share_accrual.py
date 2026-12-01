@@ -183,17 +183,18 @@ async def test_crossed_author_reviewer_evaluations_do_not_deadlock(scene):
     a_to_b = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
     b_to_a = await add_pr(w, scene["reviewer"], MERGED + timedelta(hours=8), scene["author"])
     key = f"payable_contributions:wallet:{await author_wallet(w, scene['author'])}"
-    async with w.maker() as blocker, blocker.begin():
-        await blocker.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
-        )
-        runs = asyncio.gather(evaluate(w, a_to_b), evaluate(w, b_to_a))
-        for _ in range(100):
-            if await waiting_locks(w) >= 2:
-                break
-            await asyncio.sleep(0.05)
-        assert await waiting_locks(w) >= 2, "evaluations did not queue behind the blocker"
-    await asyncio.wait_for(runs, timeout=20)
+    async with asyncio.timeout(20), asyncio.TaskGroup() as group:
+        async with w.maker() as blocker, blocker.begin():
+            await blocker.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+            )
+            group.create_task(evaluate(w, a_to_b))
+            group.create_task(evaluate(w, b_to_a))
+            for _ in range(100):
+                if await waiting_locks(w) >= 2:
+                    break
+                await asyncio.sleep(0.05)
+            assert await waiting_locks(w) >= 2, "evaluations did not queue behind the blocker"
     assert await count_shares(w) == 2
 
 
@@ -221,7 +222,9 @@ async def test_two_authors_one_reviewer_share_cap_is_serialized(scene, monkeypat
         return used
 
     monkeypatch.setattr(ReviewShareRepository, "points_used", read_then_wait)
-    await asyncio.gather(evaluate(w, first), evaluate(w, second))
+    async with asyncio.TaskGroup() as group:
+        group.create_task(evaluate(w, first))
+        group.create_task(evaluate(w, second))
     async with w.maker() as db:
         total = (await db.execute(text("SELECT sum(points) FROM review_shares"))).scalar_one()
     assert total <= 10
@@ -233,6 +236,14 @@ async def test_no_share_row_when_the_share_rounds_to_zero(scene):
     pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"], lines=1000)
     assert (await evaluate(w, pr))["points"] == 4
     assert await share_of(w, pr) is None
+
+
+async def test_merge_at_exactly_the_enabled_instant_earns_a_share(scene, monkeypatch):
+    w = scene["world"]
+    monkeypatch.setattr(service_module, "REVIEW_SHARE_ENABLED_AT", MERGED)
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    await evaluate(w, pr)
+    assert (await share_of(w, pr))["status"] == "held"
 
 
 async def test_no_share_before_enabled_at(scene, monkeypatch):

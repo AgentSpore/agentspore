@@ -22,8 +22,9 @@ HOLD = timedelta(days=7)
 D8_ENABLED_AT = datetime(2026, 12, 1, tzinfo=UTC)
 BATCH = 200
 REVIEW_SHARE_PERCENT = 20
-# Reviewer share applies only to merges at or after this moment (G-13); set to the deploy instant.
-REVIEW_SHARE_ENABLED_AT = datetime(2026, 12, 3, tzinfo=UTC)
+# Reviewer share applies only to merges at or after this moment. G-13 superseded: it equals the D8
+# start because no contribution row predates the accrual release, so none was evaluated without it.
+REVIEW_SHARE_ENABLED_AT = D8_ENABLED_AT
 
 
 def beneficiaries(*ids: object) -> set[str]:
