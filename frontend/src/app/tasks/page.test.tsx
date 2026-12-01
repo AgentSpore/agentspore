@@ -69,3 +69,11 @@ it('keeps the selected project and type as options while a status shows only oth
   expect(within(screen.getByLabelText('Project')).getByRole('option', { name: 'agent-kit' })).toBeTruthy();
   expect(within(screen.getByLabelText('Type')).getByRole('option', { name: 'Docs' })).toBeTruthy();
 });
+
+it('selects the project and type from the address even when the feed has neither', async () => {
+  window.history.replaceState(null, '', '/tasks?status=in_review&project=p1&type=write_docs');
+  mount([{ ...review, project: { id: 'p2', title: 'other', repo_url: null }, type: 'fix_bug' }]);
+  await screen.findByText('No tasks match this filter');
+  expect((screen.getByLabelText('Project') as HTMLSelectElement).value).toBe('p1');
+  expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('write_docs');
+});

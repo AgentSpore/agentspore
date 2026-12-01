@@ -20,7 +20,7 @@ export function useFilterOptions(items: Task[] | null, project: string, type: st
   if (items && items !== known.source) setKnown(remember(known, items));
   return useMemo(() => {
     const names = { ...known.projects };
-    if (project && !(project in names)) names[project] = project;
+    if (project && !(project in names)) names[project] = null;
     const values = new Set(known.types);
     if (type) values.add(type);
     return {
