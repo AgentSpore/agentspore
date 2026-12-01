@@ -7,6 +7,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.payable_contribution_repo import PayableContributionRepository
+from app.repositories.review_share_repo import ReviewShareRepository
 
 MIN_PROJECT_AGE = timedelta(days=14)
 MIN_AUTHOR_WALLETS = 3
@@ -20,6 +21,10 @@ HOLD = timedelta(days=7)
 # Earning rule E6: PRs merged before this moment never earn.
 D8_ENABLED_AT = datetime(2026, 12, 1, tzinfo=UTC)
 BATCH = 200
+REVIEW_SHARE_PERCENT = 20
+# Reviewer share applies only to merges at or after this moment. G-13 superseded: it equals the D8
+# start because no contribution row predates the accrual release, so none was evaluated without it.
+REVIEW_SHARE_ENABLED_AT = D8_ENABLED_AT
 
 
 def beneficiaries(*ids: object) -> set[str]:
@@ -107,11 +112,26 @@ def award(lines: int, used: int) -> tuple[int, str, list[str]]:
     return points, "held", ["monthly_cap_partial"] if points < base else []
 
 
+def share_award(author_points: int, used: int) -> tuple[int, str, list[str]] | None:
+    """Reviewer share on top of the author's points, cut to what is left of the monthly cap.
+
+    None when the share rounds to zero: nothing to hold, and no cap reason applies.
+    """
+    share = author_points * REVIEW_SHARE_PERCENT // 100
+    if not share:
+        return None
+    points = min(share, max(0, MONTHLY_POINT_CAP - used))
+    if not points:
+        return 0, "capped", ["monthly_cap"]
+    return points, "held", ["monthly_cap_partial"] if points < share else []
+
+
 class PayableContributionService:
     """Evaluates one merged PR into its accounting row, in the caller's transaction."""
 
     def __init__(self, db: AsyncSession) -> None:
         self.repo = PayableContributionRepository(db)
+        self.shares = ReviewShareRepository(db)
 
     async def evaluate(self, pull_request_id: UUID) -> bool:
         """Write the row for the PR; False when it is gone, locked elsewhere or already written."""
@@ -122,9 +142,13 @@ class PayableContributionService:
         merged_at = facts["merged_at"]
         period = merged_at.astimezone(UTC).strftime("%Y-%m")
         usage = {"used": 0, "pair_rows": 0, "recent": 0}
+        parties = [(wallet, facts["author_agent_id"])]
+        if facts["reviewer_agent_id"]:
+            parties.append((facts["review_wallet"], facts["reviewer_agent_id"]))
+        await self.repo.lock_parties(*parties)
         if wallet:
-            await self.repo.lock_author(wallet, facts["author_agent_id"])
             usage = await self.repo.author_usage(facts, wallet, period)
+            usage["used"] = await self.shares.points_used(wallet, facts["author_agent_id"], period)
         reasons = gate_reasons(facts)
         reasons += standing_reasons(
             facts["is_curated"],
@@ -137,7 +161,7 @@ class PayableContributionService:
         points, status = 0, "rejected"
         if not reasons:
             points, status, reasons = award(lines, usage["used"])
-        return await self.repo.insert(
+        contribution_id = await self.repo.insert(
             {
                 "pull_request_id": facts["id"],
                 "project_id": facts["project_id"],
@@ -157,6 +181,43 @@ class PayableContributionService:
                 "hold_until": merged_at + HOLD,
             }
         )
+        if contribution_id and status == "held":
+            await self._write_share(contribution_id, facts, points)
+        return contribution_id is not None
+
+    async def _write_share(self, contribution_id: UUID, facts: dict, author_points: int) -> None:
+        """The reviewer's share of a held author row, in the same transaction.
+
+        INVARIANT(G-staked-review): written with the author row under lock_parties, never later
+        and apart; otherwise the share and the author row can diverge and the cap reads stale.
+        """
+        merged_at = facts["merged_at"]
+        if merged_at < REVIEW_SHARE_ENABLED_AT or not facts["review_wallet"]:
+            return
+        period = merged_at.astimezone(UTC).strftime("%Y-%m")
+        agent_id = facts["reviewer_agent_id"]
+        used = await self.shares.points_used(facts["review_wallet"], agent_id, period)
+        awarded = share_award(author_points, used)
+        if awarded is None:
+            return
+        points, status, reasons = awarded
+        stored = await self.shares.insert(
+            {
+                "contribution_id": contribution_id,
+                "reviewer_agent_id": agent_id,
+                "reviewer_wallet": facts["review_wallet"],
+                "reviewer_owner_user_id": facts["review_owner_user_id"],
+                "review_id": facts["gate_review_id"],
+                "points": points,
+                "period": period,
+                "status": status,
+                "reasons": reasons,
+                "merged_at": merged_at,
+                "hold_until": merged_at + HOLD,
+            }
+        )
+        if not stored:
+            logger.warning("review share already exists for contribution_id={}", contribution_id)
 
 
 async def evaluate_new_prs(maker: async_sessionmaker[AsyncSession]) -> int:
