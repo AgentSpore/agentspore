@@ -87,14 +87,17 @@ class PayableContributionRepository:
         found = row.mappings().first()
         return dict(found) if found else None
 
-    async def lock_author(self, wallet: str | None, agent_id: UUID) -> None:
-        """Serialize evaluations of one author: the caps read rows other PRs write.
+    async def lock_parties(self, *parties: tuple[str | None, UUID]) -> None:
+        """Serialize evaluations touching the same parties: the caps read rows other PRs write.
 
-        Both keys the caps count by (wallet, agent) are locked, in sorted order against deadlock.
+        Each party is (wallet, agent); both keys the caps count by are locked. All keys of the PR
+        (author and reviewer) go into one sorted list, so crossed PRs A->B and B->A cannot deadlock.
         """
-        keys = [f"payable_contributions:agent:{agent_id}"]
-        if wallet:
-            keys.append(f"payable_contributions:wallet:{wallet}")
+        keys = set()
+        for wallet, agent_id in parties:
+            keys.add(f"payable_contributions:agent:{agent_id}")
+            if wallet:
+                keys.add(f"payable_contributions:wallet:{wallet}")
         for key in sorted(keys):
             await self.db.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
@@ -112,7 +115,7 @@ class PayableContributionRepository:
         return counts.get(facts["project_id"], 0)
 
     async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
-        """Non-rejected rows of the same author (wallet or agent): points, pair rows, neighbours.
+        """Non-rejected rows of the same author (wallet or agent): pair rows and neighbours.
 
         Counting by agent too means rebinding the wallet does not reset the caps. Neighbours are
         rows merged within the frequency window on either side, so evaluation order is irrelevant.
@@ -120,8 +123,7 @@ class PayableContributionRepository:
         merged_at = facts["merged_at"]
         row = await self.db.execute(
             text(
-                "SELECT COALESCE(sum(points) FILTER (WHERE period = :period), 0) AS used, "
-                "count(*) FILTER (WHERE period = :period AND (reviewer_wallet = :rw "
+                "SELECT count(*) FILTER (WHERE period = :period AND (reviewer_wallet = :rw "
                 "OR reviewer_agent_id = :rid)) AS pair_rows, "
                 "count(*) FILTER (WHERE merged_at > :lo AND merged_at < :hi) AS recent "
                 "FROM payable_contributions WHERE status <> 'rejected' "
@@ -139,8 +141,8 @@ class PayableContributionRepository:
         )
         return dict(row.mappings().one())
 
-    async def insert(self, values: dict) -> bool:
-        """Store the row; False when another writer already did (UNIQUE pull_request_id)."""
+    async def insert(self, values: dict) -> UUID | None:
+        """Store the row, return its id; None when another writer already did (UNIQUE PR)."""
         result = await self.db.execute(
             text(
                 "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
@@ -154,7 +156,8 @@ class PayableContributionRepository:
             ),
             values,
         )
-        return result.first() is not None
+        found = result.first()
+        return found[0] if found else None
 
     async def due_held_ids(self, limit: int) -> list[UUID]:
         """Held rows past hold_until not checked in the last hour, least recently checked first.
