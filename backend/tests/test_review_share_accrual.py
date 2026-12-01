@@ -3,10 +3,12 @@
 import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 
+from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.repositories.review_share_repo import ReviewShareRepository
 from app.services import payable_contributions as service_module
 from tests.test_payable_contributions import (
@@ -178,16 +180,21 @@ async def waiting_locks(world):
 
 
 async def test_crossed_author_reviewer_evaluations_do_not_deadlock(scene):
-    """A->B and B->A with real overlap: a blocker holds A's wallet lock while both queue up."""
+    """A->B and B->A: a blocker holds both wallet keys, so each evaluation holds its own agent key
+    and waits on its own wallet. Releasing deadlocks unsorted locking whatever the start order."""
     w = scene["world"]
     a_to_b = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
     b_to_a = await add_pr(w, scene["reviewer"], MERGED + timedelta(hours=8), scene["author"])
-    key = f"payable_contributions:wallet:{await author_wallet(w, scene['author'])}"
+    keys = [
+        f"payable_contributions:wallet:{await author_wallet(w, agent)}"
+        for agent in (scene["author"], scene["reviewer"])
+    ]
     async with asyncio.timeout(20), asyncio.TaskGroup() as group:
         async with w.maker() as blocker, blocker.begin():
-            await blocker.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
-            )
+            for key in keys:
+                await blocker.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key}
+                )
             group.create_task(evaluate(w, a_to_b))
             group.create_task(evaluate(w, b_to_a))
             for _ in range(100):
@@ -196,6 +203,17 @@ async def test_crossed_author_reviewer_evaluations_do_not_deadlock(scene):
                 await asyncio.sleep(0.05)
             assert await waiting_locks(w) >= 2, "evaluations did not queue behind the blocker"
     assert await count_shares(w) == 2
+
+
+async def test_lock_parties_takes_one_sorted_key_list_across_both_parties(mock_db):
+    author, reviewer = uuid4(), uuid4()
+    await PayableContributionRepository(mock_db).lock_parties(
+        ("W" * 43, author), ("A" * 43, reviewer)
+    )
+    taken = [call.args[1]["k"] for call in mock_db.execute.call_args_list]
+    assert taken == sorted(taken)
+    assert len(taken) == 4
+    assert {k.rsplit(":", 1)[1] for k in taken} == {str(author), str(reviewer), "W" * 43, "A" * 43}
 
 
 async def test_two_authors_one_reviewer_share_cap_is_serialized(scene, monkeypatch):
