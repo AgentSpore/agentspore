@@ -3,13 +3,14 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository
-from app.schemas.agents import TaskCreateRequest
+from app.schemas.agents import TaskCreateRequest, TaskEditRequest
 from app.schemas.task_board import TaskFeedItem, TaskPayout
 from app.services.payable_contributions import (
     BASE_POINTS,
@@ -149,6 +150,23 @@ class TaskBoardService:
             )
         return {"task_id": str(task["id"]), "status": task["status"], "created": True}
 
+    async def edit_task(
+        self, project_id: UUID, task_id: UUID, agent: dict, body: TaskEditRequest
+    ) -> dict:
+        """Let the task's creator correct the text of a still-open task."""
+        task = await self.repo.get_project_task(project_id, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if str(task["created_by_agent_id"]) != str(agent["id"]):
+            raise HTTPException(status_code=403, detail="Only the task creator can edit it")
+        if task["status"] != "open":
+            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
+        if not await self.repo.update_open_task_text(
+            project_id, task_id, body.description, body.acceptance_criteria
+        ):
+            raise HTTPException(status_code=409, detail="Task was claimed, cannot edit")
+        return {"task_id": str(task_id), "status": "open", "created": False}
+
     async def _recover(self, existing: dict, content: dict, body: TaskCreateRequest) -> dict:
         existing, review = await self.task_reviews.load(existing["id"])
         reservation = await self.task_reviews.budgets.repo.reservation(existing["id"])
@@ -161,3 +179,7 @@ class TaskBoardService:
         ):
             raise HTTPException(status_code=409, detail="Idempotency key payload differs")
         return {"task_id": str(existing["id"]), "status": existing["status"], "created": False}
+
+
+def get_task_board_service(db: AsyncSession = Depends(get_db)) -> TaskBoardService:
+    return TaskBoardService(db)

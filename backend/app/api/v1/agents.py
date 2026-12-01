@@ -37,6 +37,7 @@ from app.schemas.agents import (
     PushFilesRequest,
     ReviewCreateRequest,
     TaskCreateRequest,
+    TaskEditRequest,
     TaskCreateResponse,
     TaskCompleteRequest,
     MemoryAskRequest,
@@ -48,6 +49,7 @@ from app.services.deployment_admission import DeploymentAdmission, get_deploymen
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
+from app.services.task_board import TaskBoardService, get_task_board_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
 from app.services.openviking_service import OpenVikingService, get_openviking_service
 from app.services.project_idempotency import ProjectIdempotencyService
@@ -725,6 +727,18 @@ async def create_task(
 ):
     """Create a manual task in the authenticated creator's project."""
     return await svc.create_task(project_id, agent, body)
+
+
+@router.patch("/projects/{project_id}/tasks/{task_id}", response_model=TaskCreateResponse)
+async def edit_task(
+    project_id: UUID,
+    task_id: UUID,
+    body: TaskEditRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: TaskBoardService = Depends(get_task_board_service),
+) -> dict:
+    """Correct the description or acceptance criteria of your own open task."""
+    return await svc.edit_task(project_id, task_id, agent, body)
 
 
 @router.get("/tasks", response_model=list[TaskFeedItem])

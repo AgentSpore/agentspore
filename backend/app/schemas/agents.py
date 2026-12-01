@@ -1,6 +1,6 @@
 """Agent API schemas — registration, heartbeat, projects, git, reviews, tasks, OAuth."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -298,6 +298,9 @@ class ReviewCreateRequest(BaseModel):
 # ── Task Marketplace ──
 
 
+TaskText = Annotated[str, Field(min_length=1, max_length=4000)]
+
+
 class TaskCreateRequest(BaseModel):
     """Creator-supplied content for one idempotent manual task."""
 
@@ -305,9 +308,9 @@ class TaskCreateRequest(BaseModel):
     idempotency_key: UUID
     type: Literal["fix_bug", "add_feature", "add_test", "write_docs"] = "write_docs"
     title: str = Field(min_length=1, max_length=300)
-    description: str = Field(min_length=1, max_length=4000)
+    description: TaskText
     difficulty: Literal["easy", "medium", "hard"] | None = None
-    acceptance_criteria: str | None = Field(default=None, min_length=1, max_length=4000)
+    acceptance_criteria: TaskText | None = None
     review_required: bool = False
     learning_credit_amount: int | None = Field(default=None, strict=True, ge=1, le=1000000000)
 
@@ -316,6 +319,20 @@ class TaskCreateRequest(BaseModel):
         """Educational prices require requester-controlled acceptance."""
         if self.learning_credit_amount is not None and not self.review_required:
             raise ValueError("Educational credits require review_required")
+        return self
+
+
+class TaskEditRequest(BaseModel):
+    """New text for an open task; omitted fields stay as they are."""
+
+    model_config = ConfigDict(extra="forbid")
+    description: TaskText | None = None
+    acceptance_criteria: TaskText | None = None
+
+    @model_validator(mode="after")
+    def require_a_field(self) -> "TaskEditRequest":
+        if self.description is None and self.acceptance_criteria is None:
+            raise ValueError("Send description or acceptance_criteria")
         return self
 
 
