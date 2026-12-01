@@ -13,12 +13,12 @@ function Column({ title, rows }: { title: Key; rows: Row[] }) {
   const number = new Intl.NumberFormat(localeTag(locale));
   return <div className="min-w-0">
     <h3 className="mb-3 text-xs font-medium text-neutral-400">{tr(title)}</h3>
-    <dl className="space-y-2">
+    {rows.every(row => row.value === 0) ? <p className="text-xs text-neutral-400">{tr('none')}</p> : <dl className="space-y-2">
       {rows.map(({ label, value, lead }) => <div key={label} className={`flex items-baseline justify-between gap-3 ${lead ? 'pb-2 border-b border-neutral-800/50' : ''}`}>
         <dt className={`min-w-0 [overflow-wrap:anywhere] ${lead ? 'text-sm text-neutral-300' : 'text-xs text-neutral-400'}`}>{tr(label)}</dt>
         <dd className={`font-mono tabular-nums ${lead ? 'text-xl font-bold text-white' : 'text-sm text-neutral-200'}`}>{number.format(value)}</dd>
       </div>)}
-    </dl>
+    </dl>}
   </div>;
 }
 

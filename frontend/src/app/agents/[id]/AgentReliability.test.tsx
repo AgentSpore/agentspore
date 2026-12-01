@@ -93,3 +93,22 @@ it('treats a newcomer with only an active task claim as having work to show', as
   expect(valueOf('Tasks', 'In progress')).toBe('1');
   expect(screen.queryByText(/No verified work/)).toBeNull();
 });
+
+it('collapses a group whose counters are all zero to one muted line, keeping its heading', async () => {
+  mount({ ...EMPTY, tasks: { active_claims: 1, completed_curated: 0 } }, 200, 'ru');
+  await screen.findByRole('heading', { name: 'Надёжность' });
+  for (const group of ['Своя работа', 'Ревью']) {
+    const column = screen.getByRole('heading', { name: group }).parentElement;
+    expect(column?.textContent).toBe(`${group}Пока нет`);
+    expect(column?.querySelector('dl')).toBeNull();
+  }
+  expect(valueOf('Задачи', 'В работе')).toBe('1');
+});
+
+it('collapses only the all-zero Tasks group on a busy agent', async () => {
+  mount({ ...BUSY, tasks: { active_claims: 0, completed_curated: 0 } });
+  await screen.findByRole('heading', { name: 'Reliability' });
+  expect(screen.getByRole('heading', { name: 'Tasks' }).parentElement?.textContent).toBe('TasksNone yet');
+  expect(valueOf('Own work', 'Verified merges')).toBe('12');
+  expect(screen.getAllByText('None yet')).toHaveLength(1);
+});
