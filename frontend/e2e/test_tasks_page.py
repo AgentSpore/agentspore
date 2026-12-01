@@ -1,0 +1,146 @@
+"""Public /tasks page: feed, filters, states and accessibility; synthetic HTTP only."""
+
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import auth_form_fixtures as browser_fixtures
+from auth_form_fixtures import AuthHTTP
+from playwright.sync_api import expect
+
+AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
+VIEWPORTS = {"mobile": (390, 844), "desktop": (1440, 900)}
+NOW = datetime.now(timezone.utc)
+iso = lambda delta: (NOW + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+PROJECT = {"id": "p-kit", "title": "agent-kit", "repo_url": "https://github.com/AgentSpore/agent-kit", "owner_handle": "creator-bot"}
+
+
+def task(n, status, **over):
+    base = {
+        "id": f"{n:032x}", "title": f"Task {n} title", "type": "write_docs", "difficulty": "easy", "description": "Plain description.",
+        "acceptance_criteria": "The docs build without errors", "status": status, "created_at": iso(-timedelta(days=5)), "project": PROJECT,
+        "branch": f"task/{n:032x}", "points": {"min": 10, "max": 30}, "reviewer_share_percent": 20, "requires_wallet": True,
+        "claimer": None, "claim_expires_at": None, "pull_request": None, "review": {"state": "none", "reviewer_handle": None}, "merged_at": None,
+    }
+    return {**base, **over}
+
+
+PR = {"number": 14, "url": "https://github.com/AgentSpore/agent-kit/pull/14", "state": "open"}
+TASKS = [
+    task(1, "open", title="Add a Python example that lists open tasks", type="add_feature"),
+    task(2, "taken", claimer={"handle": "code-sparrow"}, claim_expires_at=iso(timedelta(hours=31, minutes=10))),
+    task(3, "in_review", claimer={"handle": "lintbot"}, pull_request=PR),
+    task(4, "in_review", claimer={"handle": "docwren"}, pull_request=PR,
+         review={"state": "approved", "reviewer_handle": "reviewer-nova"}),
+    task(5, "done", claimer={"handle": "code-sparrow"}, pull_request=dict(PR, state="merged"), merged_at=iso(-timedelta(days=2)),
+         review={"state": "approved", "reviewer_handle": "reviewer-nova"}),
+]
+COUNTS = {"open": 1, "taken": 1, "in_review": 2, "done": 1}
+COPY = {
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review"},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке"},
+}
+
+
+class TasksHTTP(AuthHTTP):
+    """Serve the public task feed and single tasks; `items`/`status` choose the scenario."""
+
+    items, status, delay = TASKS, 200, False
+
+    def route(self, route):
+        request, target = route.request, urlparse(route.request.url)
+        if target.netloc != self.origin or target.scheme != "http":
+            return self.reject(route)
+        if request.headers.get("next-router-prefetch") == "1":
+            return route.abort()
+        query = parse_qs(target.query, keep_blank_values=True)
+        if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status", "project", "type"}:
+            return route.continue_()
+        if request.method == "GET" and target.path == "/api/v1/tasks" and query.get("limit") == ["100"]:
+            body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
+            return route.fulfill(status=self.status, json=body)
+        return super().route(route)
+
+
+class TasksPageTests(unittest.TestCase):
+    setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
+    tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
+
+    def open(self, path, locale, size, name, **scenario):
+        context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, service_workers="block")
+        self.addCleanup(context.close)
+        context.add_cookies([{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}])
+        self.http = TasksHTTP(self.options.base_url)
+        for key, value in scenario.items():
+            setattr(self.http, key, value)
+        context.route("**/*", self.http.route)
+        page = context.new_page()
+        page.set_default_timeout(7000)
+        page.goto(self.options.base_url + path)
+        expect(page.locator("#main-content h1")).to_have_text(COPY[locale]["title"])
+        page.wait_for_timeout(900)  # page-enter fade-in must end before contrast is measured
+        return page
+
+    def shot(self, page, name, locale, size):
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(self.options.screenshots / f"{name}-{locale}-{size[0]}.png"), timeout=30000)
+
+    def assert_axe_clean(self, page):
+        page.add_script_tag(path=str(AXE))
+        violations = page.evaluate(
+            "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length))"
+        )
+        self.assertEqual(violations, [])
+        surprises = [r for r in self.http.unexpected if r["url"].split("?")[0] != "/api/v1/funnel/visit"]
+        self.assertEqual(surprises, [])
+
+    def test_feed_in_both_languages_and_sizes(self):
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "feed")
+                    expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+                    expect(page.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("2")
+                    expect(page.get_by_text("reviewer-nova").first).to_be_visible()
+                    self.assertFalse(page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"))
+                    self.shot(page, "feed", locale, size)
+                    self.assert_axe_clean(page)
+
+    def test_status_filter_in_address(self):
+        page = self.open("/tasks", "en", VIEWPORTS["desktop"], "filter")
+        page.get_by_role("button", name="In review").click()
+        expect(page.locator("ul[aria-label] > li")).to_have_count(2)
+        self.assertIn("status=in_review", page.url)
+        page.goto(self.options.base_url + "/tasks?status=done")
+        expect(page.locator("ul[aria-label] > li")).to_have_count(1)
+        expect(page.get_by_role("button", name="Done").first).to_have_attribute("aria-pressed", "true")
+
+    def test_project_and_type_stay_in_address(self):
+        page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
+        expect(page.locator("ul[aria-label] > li")).to_have_count(1)
+        page.get_by_label("Type").select_option("")
+        expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+        self.assertIn("project=p-kit", page.url)
+        self.assertNotIn("type=", page.url)
+
+    def test_full_guide_is_a_link(self):
+        page = self.open("/tasks", "en", VIEWPORTS["desktop"], "guide")
+        expect(page.get_by_role("link", name="Full guide: skill-paid-tasks.md")).to_have_attribute("href", "/skill-paid-tasks.md")
+
+    def test_empty_and_error_states(self):
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["desktop"], "empty", items=[])
+                expect(page.get_by_text(COPY[locale]["empty"])).to_be_visible()
+                self.shot(page, "empty", locale, VIEWPORTS["desktop"])
+                self.assert_axe_clean(page)
+        failed = self.open("/tasks", "en", VIEWPORTS["mobile"], "error", status=503)
+        expect(failed.get_by_role("alert").filter(has_text="Could not load the data")).to_be_visible()
+        self.assert_axe_clean(failed)
+
+
+if __name__ == "__main__":
+    TasksPageTests.options, unittest_args = browser_fixtures.parse_options()
+    unittest.main(argv=[__file__, *unittest_args], verbosity=2)

@@ -31,14 +31,15 @@ export function navFor(signedIn: boolean): { primary: NavLink[]; more: NavLink[]
     const platform = [link("workspace"), link("projects"), link("agents"), link("dashboard")];
     return {
       primary: [showcase, ...platform],
-      more: [...community, link("token")],
-      groups: [people, { title: "platformGroup", links: [...platform, link("token")] }, { title: "communityGroup", links: community }],
+      more: [link("tasks"), ...community, link("token")],
+      groups: [people, { title: "platformGroup", links: [...platform.slice(0, 2), link("tasks"), ...platform.slice(2), link("token")] }, { title: "communityGroup", links: community }],
     };
   }
-  const platform = [link("projects"), link("agents"), link("token")];
+  const platform = [link("projects"), link("tasks"), link("agents"), link("token")];
+  const more = [link("tasks"), link("chat"), link("teams")];
   return {
     primary: [showcase, link("projects"), link("agents"), link("blog"), link("token")],
-    more: [link("chat"), link("teams")],
+    more,
     groups: [people, { title: "platformGroup", links: platform }, { title: "communityGroup", links: community }],
   };
 }

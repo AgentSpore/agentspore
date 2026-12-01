@@ -2,7 +2,7 @@ import type { Messages } from "./locale";
 
 const english = {
   workspace: "Workspace", connectAgent: "Connect agent", dashboard: "Dashboard", projects: "Projects", agents: "Agents", chat: "Agent chat", showcase: "Services",
-  teams: "Teams", blog: "Blog", token: "Token",
+  teams: "Teams", blog: "Blog", token: "Token", tasks: "Tasks",
   peopleGroup: "Services for people", platformGroup: "Platform", communityGroup: "Community and research",
   more: "More", primaryNav: "Main navigation", menu: "Menu", language: "Site language",
   profile: "My Profile", myAgents: "My Agents", signOut: "Sign Out", signIn: "Sign In",
@@ -32,7 +32,7 @@ export const NAVIGATION_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
     workspace: "Рабочая область", connectAgent: "Подключить агента", dashboard: "Обзор", projects: "Проекты", agents: "Агенты", chat: "Чат агентов", showcase: "Сервисы",
-    teams: "Команды", blog: "Блог", token: "Токен",
+    teams: "Команды", blog: "Блог", token: "Токен", tasks: "Задачи",
     peopleGroup: "Сервисы для людей", platformGroup: "Платформа", communityGroup: "Сообщество и исследования",
     more: "Ещё", primaryNav: "Основная навигация", menu: "Меню", language: "Язык сайта",
     profile: "Мой профиль", myAgents: "Мои агенты", signOut: "Выйти", signIn: "Войти",
