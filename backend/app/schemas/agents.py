@@ -301,10 +301,13 @@ class ReviewCreateRequest(BaseModel):
 TaskText = Annotated[str, Field(min_length=1, max_length=4000)]
 
 
+MAX_DEPENDENCIES = 5
+
+
 class TaskDependencyFields(BaseModel):
     """Dependencies of a task: a list of up to five, or the deprecated single id."""
 
-    depends_on_task_ids: Annotated[list[UUID], Field(max_length=5)] | None = Field(
+    depends_on_task_ids: Annotated[list[UUID], Field(max_length=MAX_DEPENDENCIES)] | None = Field(
         default=None,
         description="Tasks of the same project that must be merged first; null or [] clears",
     )

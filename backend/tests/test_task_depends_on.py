@@ -85,7 +85,7 @@ async def test_patch_sets_dependency(api, usage_world):
     response = await rest(api, "PATCH", patch_path(usage_world, task), usage_world.keys[0], body)
     assert response.status_code == 200
     assert await deps_of(usage_world, task) == {dep}
-    assert await deps_of(usage_world, task) == {dep}  # rollback mirror
+    assert (await task_row(usage_world, task))["depends_on_task_id"] == dep  # rollback mirror
 
 
 async def test_patch_by_other_agent_gets_403(api, usage_world):
@@ -398,6 +398,8 @@ async def test_create_with_two_dependencies_and_replay(api, usage_world):
     first = await rest(api, "POST", path, usage_world.keys[0], body)
     assert first.status_code == 200 and first.json()["created"] is True
     assert await deps_of(usage_world, first.json()["task_id"]) == set(deps)
+    row = await task_row(usage_world, first.json()["task_id"])
+    assert row["depends_on_task_id"] == deps[0]  # rollback mirror: first id sent
     assert (await rest(api, "POST", path, usage_world.keys[0], body)).json()["created"] is False
     other = {**body, "depends_on_task_ids": [str(deps[0])]}
     assert (await rest(api, "POST", path, usage_world.keys[0], other)).status_code == 409

@@ -603,9 +603,12 @@ class AgentRepository:
         self, task_id: UUID, agent_id: UUID, lease: timedelta | None = None
     ) -> dict | None:
         """Return only the winner of the open-to-claimed transition; a lease sets the expiry."""
-        # INVARIANT(multi-deps): lock first so the UPDATE below takes its snapshot after any
-        # concurrent PATCH commit; a row-recheck alone would not see the new dependency rows.
-        await self.db.execute(text("SELECT id FROM tasks WHERE id = :id FOR UPDATE"), {"id": task_id})
+        # INVARIANT(multi-deps): take the row lock first so the UPDATE below takes its snapshot
+        # after any concurrent PATCH commit; a row-recheck alone would not see the new
+        # dependency rows. NO KEY UPDATE conflicts with that PATCH's UPDATE, not with FK checks.
+        await self.db.execute(
+            text("SELECT id FROM tasks WHERE id = :id FOR NO KEY UPDATE"), {"id": task_id}
+        )
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'claimed', claimed_by_agent_id = :agent_id,
                              claimed_at = NOW(), updated_at = NOW(),

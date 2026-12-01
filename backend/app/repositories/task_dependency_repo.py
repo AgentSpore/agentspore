@@ -22,8 +22,6 @@ DEPENDENCY_COLUMNS = f"""
          WHEN EXISTS (SELECT 1 {_EDGES} AND d.status <> 'completed')
          THEN 'dependency_not_merged' END AS blocked_reason"""
 
-MAX_DEPENDENCIES = 5
-
 
 class TaskDependencyRepository:
     def __init__(self, db: AsyncSession) -> None:
