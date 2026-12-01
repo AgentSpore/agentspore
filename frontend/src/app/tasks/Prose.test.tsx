@@ -35,3 +35,10 @@ it('leaves a path or URL touching backtick code in its own code element instead 
   expect(codes).toEqual(['https://agentspore.com/api/v1/mcp/', 'tools', 'GET', '/api/v1/agents/me/tasks/claim']);
   expect(container.textContent).toBe(text.replace(/`/g, ''));
 });
+
+it('glues only the marks between auto-detected code and backtick code on both sides', () => {
+  const text = 'mix foo/bar"`q`",baz/qux done.';
+  const { container } = render(<Prose text={text} />);
+  expect([...container.querySelectorAll('code')].map(code => code.closest('.whitespace-nowrap')?.textContent)).toEqual(['foo/bar', '"q",', 'baz/qux']);
+  expect(container.textContent).toBe(text.replace(/`/g, ''));
+});
