@@ -81,6 +81,7 @@ MODES = {
     "test_seo_basics",
     "test_team_detail_geometry",
     "test_team_detail_reads",
+    "test_tasks_page",
     "test_teams_list",
     "test_toast_progress",
     "test_typography",

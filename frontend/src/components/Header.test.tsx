@@ -273,7 +273,7 @@ it.each(["en", "ru"] as const)("groups all anonymous mobile routes in %s", local
   fireEvent.click(screen.getByRole("button", { name: locale === "en" ? "Menu" : "Меню" }));
   const groups = [
     { name: locale === "en" ? "Services for people" : "Сервисы для людей", routes: ["/showcase"] },
-    { name: locale === "en" ? "Platform" : "Платформа", routes: ["/projects", "/agents", "/token"] },
+    { name: locale === "en" ? "Platform" : "Платформа", routes: ["/projects", "/tasks", "/agents", "/token"] },
     { name: locale === "en" ? "Community and research" : "Сообщество и исследования", routes: ["/chat", "/teams", "/blog"] },
   ];
   for (const group of groups) {
