@@ -254,8 +254,8 @@ class TasksPageTests(unittest.TestCase):
 
     def assert_bar_opaque_on_top(self, page, bar):
         color = bar.evaluate("el => getComputedStyle(el).backgroundColor")
-        alpha = bar.evaluate("el => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(el).backgroundColor; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data[3]; }")
-        self.assertEqual(alpha, 255, color)  # painted alpha, so rgba(0, 0, 0, 0) and oklch(... / 0.9) both fail
+        alpha = bar.evaluate("el => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = 'rgba(1, 2, 3, 0)'; const sentinel = c.fillStyle; c.fillStyle = getComputedStyle(el).backgroundColor; if (c.fillStyle === sentinel) return null; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data[3]; }")
+        self.assertEqual(alpha, 255, color)  # painted alpha, so rgba(0, 0, 0, 0) and oklch(... / 0.9) both fail; None = canvas could not parse the color
         hits = bar.evaluate("el => { const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].flatMap(x => [0.2, 0.8].map(y => el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))); }")
         self.assertTrue(all(hits), hits)
         border = bar.evaluate("el => parseFloat(getComputedStyle(el).borderBottomWidth)")
@@ -282,16 +282,18 @@ class TasksPageTests(unittest.TestCase):
                     self.shot(page, "r7c-timeline", locale, size)
 
     def test_code_sits_flush_against_quotes_and_dollar(self):
-        text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client.'
+        text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client, run "`make test`" with $`HOME` set, and quote "`AVERY_LONG_IDENTIFIER_WIDER_THAN_THE_MOBILE_LINE_ITSELF_X`" whole.'
         quoted = task(12, "open", title="Task that reads the key from env", description=text)
         for locale, size in (("en", VIEWPORTS["desktop"]), ("ru", VIEWPORTS["mobile"])):
             with self.subTest(locale=locale):
                 page = self.open(f"/tasks?detail={quoted['id']}", locale, size, "code-quotes", items=TASKS + [quoted])
                 panel = page.get_by_role("dialog")
-                expect(panel.get_by_text("Read the key from", exact=False)).to_have_text(text)
-                lines = panel.evaluate("el => [...el.querySelectorAll('code')].filter(c => /^[$\"]/.test(c.parentElement.textContent)).map(c => c.parentElement.getClientRects().length)")
-                self.assertTrue(lines and all(n == 1 for n in lines), lines)  # $ and quotes never end a line apart from their code
-                self.shot(page, "r7c-code-quotes", locale, size)
+                expect(panel.get_by_text("Read the key from", exact=False)).to_have_text(text.replace("`", ""))
+                lines = panel.evaluate("el => [...el.querySelectorAll('code')].map(c => c.closest('.whitespace-nowrap')).filter(Boolean).map(g => [g.textContent, g.getClientRects().length])")
+                self.assertGreaterEqual(len(lines), 5, lines)  # auto-detected and backtick code alike
+                self.assertTrue(all(n == 1 for _, n in lines), lines)  # $ and quotes never end a line apart from their code
+                self.assertTrue(panel.evaluate("el => el.scrollWidth <= el.clientWidth"), "a line-wide code part with its quote glued on overflows the panel")
+                self.shot(page, "r7d-code-quotes", locale, size)
 
     def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
         waits = {"en": "Waits for", "ru": "Ждёт задач"}

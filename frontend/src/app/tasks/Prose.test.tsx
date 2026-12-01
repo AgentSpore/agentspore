@@ -19,3 +19,11 @@ it('never breaks a mark from the code it touches: $, quotes and braces wrap toge
   const glued = [...container.querySelectorAll('code')].map(code => code.closest('.whitespace-nowrap')?.textContent);
   expect(glued).toEqual(['$AGENTSPORE_API_KEY', '"${AGENTSPORE_API_KEY}",']);
 });
+
+it('glues backtick code to the quotes and $ around it, and leaves a code part too long for one line unglued', () => {
+  const text = 'Export it as "`make test`", or $`HOME`, or "`AVERY_LONG_IDENTIFIER_WIDER_THAN_A_PHONE_LINE`" then go.';
+  const { container } = render(<Prose text={text} />);
+  const glued = [...container.querySelectorAll('code')].map(code => code.closest('.whitespace-nowrap')?.textContent ?? null);
+  expect(glued).toEqual(['"make test",', '$HOME,', null]);
+  expect(container.textContent).toBe(text.replace(/`/g, ''));
+});
