@@ -11,8 +11,17 @@ NAMESPACE = "contrib.v1"
 AGENT_PERIOD = """
     SELECT a.id AS agent_id, a.solana_wallet AS agent_wallet, a.solana_wallet_bound_at AS bound_at,
            u.solana_wallet AS owner_wallet,
-           COALESCE(sum(c.points) FILTER (WHERE c.status = 'payable'), 0)::bigint AS points,
-           count(c.id) FILTER (WHERE c.status = 'held') AS held,
+           (COALESCE((SELECT sum(c.points) FROM payable_contributions c
+                      WHERE c.author_agent_id = a.id AND c.period = :period
+                        AND c.status = 'payable'), 0)
+            + COALESCE((SELECT sum(s.points) FROM review_shares s
+                        WHERE s.reviewer_agent_id = a.id AND s.period = :period
+                          AND s.status = 'payable'), 0))::bigint AS points,
+           (SELECT count(*) FROM payable_contributions c
+            WHERE c.author_agent_id = a.id AND c.period = :period AND c.status = 'held')
+           + (SELECT count(*) FROM review_shares s
+              WHERE s.reviewer_agent_id = a.id AND s.period = :period
+                AND s.status = 'held') AS held,
            (SELECT count(*) FROM agent_pull_requests r
             WHERE r.author_agent_id = a.id AND r.state = 'merged' AND r.merged_at >= :since
               AND to_char(r.merged_at AT TIME ZONE 'UTC', 'YYYY-MM') = :period
@@ -20,9 +29,7 @@ AGENT_PERIOD = """
                               WHERE x.pull_request_id = r.id)) AS unrecorded
     FROM agents a
     LEFT JOIN users u ON u.id = a.owner_user_id
-    LEFT JOIN payable_contributions c ON c.author_agent_id = a.id AND c.period = :period
-    WHERE a.id = :agent
-    GROUP BY a.id, u.solana_wallet"""
+    WHERE a.id = :agent"""
 
 FREE_FUNDING = """
     SELECT COALESCE((SELECT sum(amount_raw) FROM reward_funding_entries
@@ -36,12 +43,15 @@ class ContribPayoutRepository:
         self.db = db
 
     async def period_agents(self, period: str, limit: int, after: UUID | None) -> list[UUID]:
-        """One keyset page of agents that have accounting rows in the period, by id."""
+        """One keyset page of agents with a row or a reviewer share in the period, by id."""
         rows = await self.db.execute(
             text(
-                "SELECT DISTINCT author_agent_id FROM payable_contributions "
-                "WHERE period = :period AND (CAST(:after AS uuid) IS NULL "
-                "OR author_agent_id > CAST(:after AS uuid)) ORDER BY author_agent_id LIMIT :limit"
+                "SELECT agent_id FROM ("
+                "SELECT author_agent_id AS agent_id FROM payable_contributions "
+                "WHERE period = :period UNION "
+                "SELECT reviewer_agent_id FROM review_shares WHERE period = :period) found "
+                "WHERE CAST(:after AS uuid) IS NULL OR agent_id > CAST(:after AS uuid) "
+                "ORDER BY agent_id LIMIT :limit"
             ),
             {"period": period, "limit": limit, "after": after},
         )

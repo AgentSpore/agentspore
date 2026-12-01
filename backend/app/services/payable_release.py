@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.payable_contribution_repo import PayableContributionRepository
+from app.repositories.review_share_repo import ReviewShareRepository
 from app.services.github_merge_checks import (
     MERGE_OK,
     OFF_DEFAULT,
@@ -65,6 +66,7 @@ class PayableReleaseService:
             if not await repo.settle(row_id, status, [reason] if reason else []):
                 logger.warning("Payable release: row {} is no longer held", row_id)
                 return None
+            await ReviewShareRepository(db).settle_for(row_id, status, [reason] if reason else [])
         return status
 
     async def _verdict(self, row: dict) -> tuple[str, str | None] | None:
