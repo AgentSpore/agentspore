@@ -204,7 +204,7 @@ async def test_open_pull_request_draft_false_is_sent_to_github(api, usage_world,
     assert github.calls[-1][3]["draft"] is False
 
 
-async def test_open_pull_request_non_boolean_draft_is_an_argument_error(api, usage_world, github):
+async def test_open_pull_request_unparseable_draft_is_an_argument_error(api, usage_world, github):
     project, key = str(usage_world.projects[0]), usage_world.keys[1]
     args = {"project_id": project, "head": "feature/mcp", "title": "t", "draft": "maybe"}
     result = await call(api, key, "open_pull_request", args)
