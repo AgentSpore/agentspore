@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.github_service import GITHUB_ORG
+from app.services.task_board import TaskBoardService
 
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}
 
@@ -89,9 +90,13 @@ async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> 
     if fields is None or not number:
         return False
     repo_url = f"https://github.com/{full_name}".lower()
-    updated = await AgentPullRequestRepository(db).apply_event(
+    row = await AgentPullRequestRepository(db).apply_event(
         repo_url, number, fields, delivery and delivery[:64]
     )
-    if not updated:
+    if not row:
         logger.info("PR event without a recorded PR: {} #{} {}", full_name, number, action)
-    return updated
+        return False
+    if fields["state"] == "merged":
+        # Same completion as the platform merge; a payout still needs the verified-work gate.
+        await TaskBoardService(db).link_merged_pr(row["project_id"], row)
+    return True

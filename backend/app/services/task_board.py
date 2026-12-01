@@ -93,7 +93,7 @@ class TaskBoardService:
         return True
 
     async def link_merged_pr(self, project_id: UUID, pr: dict) -> bool:
-        """Complete the task a platform-merged PR came from; True only for the first merge."""
+        """Complete the task a merged PR came from (platform merge or webhook); True only once."""
         if not (pr["head_ref"] or "").startswith("task/"):
             return False
         done = await self.repo.complete_by_branch(project_id, pr)
@@ -104,10 +104,13 @@ class TaskBoardService:
     async def ensure_completable(self, task: dict) -> None:
         """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""
         if task["status"] != "claimed":
-            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', cannot complete")
+            raise HTTPException(
+                status_code=409, detail=f"Task is '{task['status']}', cannot complete"
+            )
         project = await self.repo.claim_project(task["project_id"]) if task["project_id"] else None
         if project and project["is_curated"]:
-            # INVARIANT(G3): curated tasks complete only through the platform merge of their PR.
+            # INVARIANT(G3): curated tasks complete only through a merge of their PR
+            # (platform merge-pr or the signed GitHub merged webhook).
             raise HTTPException(
                 status_code=409,
                 detail="Curated tasks complete when their PR is merged: open a PR from the task "
