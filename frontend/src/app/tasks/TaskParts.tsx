@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
+import { localeTag } from '@/lib/i18n/locale';
 import { tasksMessages } from '@/lib/i18n/tasks';
-import { formatAgo, formatUtc, hoursLeft, type Task, type TaskStatus } from './tasks';
+import { formatAgo, formatUtc, hoursLeft, isWaiting, type Task, type TaskStatus } from './tasks';
 
 export type Key = keyof typeof tasksMessages.en;
 const STATUS_LABEL: Record<TaskStatus, Key> = { open: 'sOpen', taken: 'sTaken', in_review: 'sReview', done: 'sDone' };
@@ -18,11 +19,14 @@ const ICON: Record<TaskStatus, ReactNode> = {
   done: <><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M5.5 8.2l1.8 1.8 3.2-3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></>,
 };
 
+const WAITING_STYLE = 'border-neutral-600/60 bg-neutral-800/60 text-neutral-300';
+const WAITING_ICON = <><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M6.5 5.5v5M9.5 5.5v5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></>;
+
 /** Status as icon, word and color, so it reads without color. */
-export function StatusBadge({ status }: { status: TaskStatus }) {
-  const tr = useTranslations(tasksMessages);
-  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${STATUS_STYLE[status]}`}>
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16">{ICON[status]}</svg>{tr(STATUS_LABEL[status])}
+export function StatusBadge({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages), waiting = isWaiting(task);
+  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${waiting ? WAITING_STYLE : STATUS_STYLE[task.status]}`}>
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16">{waiting ? WAITING_ICON : ICON[task.status]}</svg>{tr(waiting ? 'sWaiting' : STATUS_LABEL[task.status])}
   </span>;
 }
 
@@ -40,12 +44,17 @@ export function Utc({ iso }: { iso: string }) {
   return <time dateTime={iso}>{formatUtc(iso, locale)}</time>;
 }
 
-/** Project title, type and difficulty on one line; unknown values show as the API sent them. */
+/** Project title, type and difficulty; unknown values show as the API sent them. */
 export function useMeta() {
   const tr = useTranslations(tasksMessages);
   const label = (table: Record<string, Key>, value: string) => { const key = table[value]; return key ? tr(key) : value; };
-  return (task: Task) => [task.project.title ?? tr('untitled'), label(TYPE_LABEL, task.type), task.difficulty && label(DIFFICULTY_LABEL, task.difficulty)]
-    .filter(Boolean).join(' · ');
+  return (task: Task) => [task.project.title ?? tr('untitled'), label(TYPE_LABEL, task.type), task.difficulty && label(DIFFICULTY_LABEL, task.difficulty)].filter(Boolean);
+}
+
+/** The meta items on one line; a line break falls between items, never inside one. */
+export function MetaLine({ task, className }: { task: Task; className: string }) {
+  const items = useMeta()(task);
+  return <span className={className}>{items.map((item, index) => <Fragment key={index}><span className="whitespace-nowrap">{item}{index < items.length - 1 && ' ·'}</span>{index < items.length - 1 && ' '}</Fragment>)}</span>;
 }
 
 function PullRequestLine({ task }: { task: Task }) {
@@ -73,9 +82,23 @@ function MergedLine({ task, now }: { task: Task; now: number }) {
 
 /** One sentence of what is going on with the task, by status. */
 export function TaskLine({ task, now }: { task: Task; now: number }) {
-  const tr = useTranslations(tasksMessages);
-  if (task.status === 'open') return <>{tr('openLine')}</>;
+  if (task.status === 'open') return null;
   if (task.status === 'taken') return <TakenLine task={task} now={now} />;
   if (task.status === 'in_review') return <PullRequestLine task={task} />;
   return <MergedLine task={task} now={now} />;
+}
+
+const CHECKS: Record<string, Key> = { one: 'checksOne', few: 'checksFew' };
+
+/** "6 checks" in the plural form of the locale. */
+export function useChecksLabel() {
+  const tr = useTranslations(tasksMessages), { locale } = useLocale();
+  const rules = new Intl.PluralRules(localeTag(locale));
+  return (count: number) => tr(CHECKS[rules.select(count)] ?? 'checksMany', { n: count });
+}
+
+/** Reward range and unit, one look for the card and the panel; the dash is a real en dash and the unit sits close. */
+export function RewardValue({ task, className }: { task: Task; className: string }) {
+  const tr = useTranslations(tasksMessages), { min, max } = task.points;
+  return <p className={`font-mono font-bold tabular-nums text-white ${className}`}>{tr('rewardRange', { min, max })}<span className="font-sans text-sm font-normal text-neutral-300">{' '}{tr('rewardUnit')}</span></p>;
 }

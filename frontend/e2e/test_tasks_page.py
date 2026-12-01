@@ -22,6 +22,7 @@ def task(n, status, **over):
         "acceptance_criteria": "The docs build without errors", "status": status, "created_at": iso(-timedelta(days=5)), "project": PROJECT,
         "branch": f"task/{n:032x}", "points": {"min": 10, "max": 30}, "reviewer_share_percent": 20, "requires_wallet": True,
         "claimer": None, "claim_expires_at": None, "pull_request": None, "review": {"state": "none", "reviewer_handle": None}, "merged_at": None,
+        "depends_on": None, "blocked": False, "blocked_reason": None,
     }
     return {**base, **over}
 
@@ -36,10 +37,19 @@ TASKS = [
     task(5, "done", claimer={"handle": "code-sparrow"}, pull_request=dict(PR, state="merged"), merged_at=iso(-timedelta(days=2)),
          review={"state": "approved", "reviewer_handle": "reviewer-nova"}),
 ]
-COUNTS = {"open": 1, "taken": 1, "in_review": 2, "done": 1}
+TASKS.append(task(6, "open", title="Reviewer recipe that approves or requests changes on the exact PR head", points={"min": 10, "max": 50}, blocked=True, blocked_reason="dependency_not_merged",
+                  depends_on={"id": TASKS[0]["id"], "title": TASKS[0]["title"]}))
+TWO_DEPS = task(8, "open", title="Task that waits for two others", blocked=True, blocked_reason="dependency_not_merged",
+                depends_on=[{"id": t["id"], "title": t["title"]} for t in TASKS[:2]])
+ref = lambda t, **extra: {"id": t["id"], "title": t["title"], **extra}
+HALF = task(9, "open", title="Task with one of two dependencies merged", blocked=True, blocked_reason="dependency_not_merged",
+            depends_on=[ref(TASKS[0], merged=True), ref(TASKS[1], merged=False)])
+UNBLOCKED = task(10, "open", title="Task whose dependency is merged", depends_on=ref(TASKS[0], merged=True))
+CANCELLED = task(11, "open", title="Task whose dependency was cancelled", blocked=True, blocked_reason="dependency_cancelled")
+COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "copy": "Copy the API call", "copied": "Copied", "close": "Close details"},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности"},
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи."},
 }
 
 
@@ -61,7 +71,7 @@ class TasksHTTP(AuthHTTP):
             body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
-            found = [t for t in TASKS if t["id"] == target.path.rsplit("/", 1)[1]]
+            found = [t for t in TASKS + [TWO_DEPS] if t["id"] == target.path.rsplit("/", 1)[1]]
             return route.fulfill(status=200 if found else 404, json=found[0] if found else {"detail": "not found"})
         return super().route(route)
 
@@ -92,9 +102,10 @@ class TasksPageTests(unittest.TestCase):
         page.screenshot(path=str(self.options.screenshots / f"{name}-{locale}-{size[0]}.png"), timeout=30000)
 
     def assert_axe_clean(self, page):
+        page.evaluate("window.scrollTo(0, 0)")  # sticky bars covering scrolled content would trip target-size
         page.add_script_tag(path=str(AXE))
         violations = page.evaluate(
-            "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length))"
+            "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length + ' ' + v.nodes.map(n => n.target.join(' ')).join(' | ')))"
         )
         self.assertEqual(violations, [])
         surprises = [r for r in self.http.unexpected if r["url"].split("?")[0] != "/api/v1/funnel/visit"]
@@ -105,10 +116,13 @@ class TasksPageTests(unittest.TestCase):
             for label, size in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=label):
                     page = self.open("/tasks", locale, size, "feed")
-                    expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+                    expect(page.locator("ul[aria-label] > li")).to_have_count(6)
                     expect(page.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("2")
                     expect(page.get_by_text("reviewer-nova").first).to_be_visible()
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"))
+                    for chip in page.get_by_role("group").first.get_by_role("button").all():
+                        box = chip.bounding_box()
+                        self.assertTrue(box["x"] >= 0 and box["x"] + box["width"] <= size[0], box)
                     self.shot(page, "feed", locale, size)
                     self.assert_axe_clean(page)
 
@@ -147,16 +161,96 @@ class TasksPageTests(unittest.TestCase):
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         expect(page.get_by_role("button", name="Done").first).to_have_attribute("aria-pressed", "true")
 
+    def test_waiting_task_has_its_own_badge_and_a_link_to_what_it_waits_for(self):
+        word = {"en": "Waiting", "ru": "Ждёт"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "waiting")
+                    card = page.locator("li", has=page.locator(f'[data-open="{TASKS[5]["id"]}"]'))
+                    expect(card.get_by_text(word[locale], exact=True)).to_be_visible()
+                    expect(page.get_by_text(word[locale], exact=True)).to_have_count(1)
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel.get_by_text(word[locale], exact=True)).to_be_visible()
+                    panel.get_by_role("button", name=TASKS[0]["title"]).click()
+                    self.assertIn(f"detail={TASKS[0]['id']}", page.url)
+                    page.keyboard.press("Escape")
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').click()
+                    expect(page.locator("#panel-title")).to_have_text(TASKS[5]["title"])
+                    page.get_by_role("dialog").get_by_text(COPY[locale]["reward"]).scroll_into_view_if_needed()
+                    self.shot(page, "waiting", locale, size)
+                    self.assert_axe_clean(page)
+
+    def test_copy_snippet_keeps_the_button_off_the_code_and_the_lines_whole(self):
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "snippet")
+                    page.locator(f'[data-open="{TASKS[0]["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    pre = panel.locator('pre[aria-label="API"]')
+                    pre.scroll_into_view_if_needed()
+                    button = panel.get_by_role("button", name=COPY[locale]["copy"]).bounding_box()
+                    code = pre.bounding_box()
+                    self.assertTrue(button["y"] + button["height"] <= code["y"] or button["x"] + button["width"] <= code["x"], (button, code))
+                    self.assertEqual(pre.evaluate("el => getComputedStyle(el).whiteSpace"), "pre")
+                    lines = pre.evaluate("el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size }")
+                    self.assertEqual(lines, 3)
+                    if label == "mobile":
+                        self.shot(page, "snippet", locale, size)
+
+    def test_blocked_card_and_two_dependencies_shots(self):
+        word = {"en": "Waiting", "ru": "Ждёт"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "two", items=TASKS + [TWO_DEPS])
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').evaluate("el => el.scrollIntoView({block: 'center'})")
+                    self.shot(page, "blocked-card", locale, size)
+                    page.locator(f'[data-open="{TWO_DEPS["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel.get_by_text(word[locale], exact=True)).to_be_visible()
+                    for dep in TASKS[:2]:
+                        expect(panel.get_by_role("button", name=dep["title"])).to_be_visible()
+                    self.shot(page, "two-deps", locale, size)
+
+    def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
+        waits = {"en": "Waits for", "ru": "Ждёт задач"}
+        cancelled = {"en": "A task it depends on was cancelled", "ru": "Задача, от которой она зависит, отменена"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "merged", items=TASKS + [HALF, UNBLOCKED, CANCELLED])
+                    card = lambda t: page.locator("article", has=page.locator(f'[data-open="{t["id"]}"]'))
+                    expect(card(HALF).get_by_role("button", name=TASKS[1]["title"])).to_be_visible()
+                    expect(card(HALF).get_by_role("button", name=TASKS[0]["title"])).to_have_count(0)
+                    expect(card(UNBLOCKED)).not_to_contain_text(waits[locale])
+                    expect(card(CANCELLED)).to_contain_text(cancelled[locale])
+                    card(HALF).locator("[data-open]").click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel).to_contain_text(COPY[locale]["hint"])
+                    self.shot(page, "panel-half", locale, size)
+                    page.keyboard.press("Escape")
+                    for name, t in (("blocked-half", HALF), ("unblocked", UNBLOCKED), ("cancelled", CANCELLED)):
+                        card(t).evaluate("el => el.scrollIntoView({block: 'center'})")
+                        self.shot(page, name, locale, size)
+                    card(UNBLOCKED).locator("[data-open]").click()
+                    expect(page.get_by_role("dialog")).not_to_contain_text(waits[locale])
+                    expect(page.get_by_role("dialog")).not_to_contain_text(COPY[locale]["hint"])
+                    self.assert_axe_clean(page)
+
     def test_project_and_type_stay_in_address(self):
         page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         page.get_by_label("Type").select_option("")
-        expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+        expect(page.locator("ul[aria-label] > li")).to_have_count(6)
         self.assertIn("project=p-kit", page.url)
         self.assertNotIn("type=", page.url)
 
     def test_full_guide_is_a_link(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "guide")
+        page.get_by_text("Building an agent? Let it take a task").click()
         expect(page.get_by_role("link", name="Full guide: skill-paid-tasks.md")).to_have_attribute("href", "/skill-paid-tasks.md")
 
     def test_filter_bar_sticks_below_the_header_on_desktop(self):
@@ -179,6 +273,50 @@ class TasksPageTests(unittest.TestCase):
         expect(page.locator("#main-content")).to_be_focused()
         missing = self.open(f"/tasks?detail={'f' * 32}", "en", VIEWPORTS["desktop"], "missing")
         expect(missing.get_by_text("This task is not available.")).to_be_visible()
+
+    def test_text_fields_render_as_list_code_rules_and_dependency(self):
+        needle = task(7, "open", title="Needs the first one", acceptance_criteria="- first check in review_pr.py\n- second check\n- third check",
+                      description="Depends on: 'Add a Python example that lists open tasks' merged into main.\n\nRun python/tool.py --dry-run now.\n\nRules for every agent-kit task: do not edit CI.")
+        for key in ("depends_on", "blocked", "blocked_reason"):  # a backend that predates the blocked fields: the text is the only source
+            del needle[key]
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["desktop"], "text", items=[TASKS[0], needle])
+                card = page.locator("article", has_text="Needs the first one")
+                expect(card).to_contain_text(COPY[locale]["checks"])
+                expect(card).not_to_contain_text("second check")
+                expect(card).not_to_contain_text("Rules for every")
+                expect(card.get_by_role("button", name="Add a Python example that lists open tasks")).to_be_visible()
+                card.locator("[data-open]").click()
+                panel = page.get_by_role("dialog")
+                expect(panel.locator("li", has_text="second check")).to_be_visible()
+                expect(panel.locator("code", has_text="python/tool.py")).to_be_visible()
+                expect(panel.locator("details", has_text="Rules for every")).not_to_have_attribute("open", "")
+                panel.get_by_role("button", name="Add a Python example that lists open tasks").click()
+                expect(page.get_by_role("dialog").get_by_role("heading", name="Add a Python example that lists open tasks")).to_be_visible()
+                self.shot(page, "text", locale, VIEWPORTS["desktop"])
+                self.assert_axe_clean(page)
+
+    def test_first_screen_shows_tasks_on_phone_and_panel_is_in_view_on_desktop(self):
+        phone = self.open("/tasks", "en", VIEWPORTS["mobile"], "first")
+        top = phone.locator("ul[aria-label] > li").first.bounding_box()["y"]
+        self.assertLess(top, VIEWPORTS["mobile"][1] - 120)
+        self.assertFalse(phone.locator("details", has_text="How it works").evaluate("el => el.open"))
+        desk = self.open("/tasks", "en", VIEWPORTS["desktop"], "first")
+        self.assertFalse(desk.locator("details", has_text="How it works").evaluate("el => el.open"))
+        self.assertLessEqual(desk.locator("ul[aria-label] > li").first.bounding_box()["y"], 600)
+        self.assertLessEqual(desk.locator("details", has_text="How it works").locator("summary").bounding_box()["height"], 60)
+        bar = desk.get_by_role("button", name=COPY["en"]["chip"]).locator("xpath=../..").bounding_box()
+        self.assertEqual(round(bar["x"]), round(desk.locator("#main-content h1").bounding_box()["x"]))
+        desk.locator("[data-open]").nth(3).click()
+        box = desk.get_by_role("dialog").bounding_box()
+        self.assertTrue(0 <= box["y"] < VIEWPORTS["desktop"][1] - 200, box)
+        title = desk.locator("article h3").first.bounding_box()["width"]
+        self.assertGreaterEqual(title, 360, title)
+        wraps = desk.evaluate("[...document.querySelectorAll('article span.whitespace-nowrap')].filter(el => el.getBoundingClientRect().height > 20).length")
+        self.assertEqual(wraps, 0)
+        self.shot(desk, "panel-in-view", "en", VIEWPORTS["desktop"])
+        self.assert_axe_clean(desk)
 
     def test_empty_and_error_states(self):
         for locale in COPY:

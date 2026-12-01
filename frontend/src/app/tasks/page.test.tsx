@@ -16,12 +16,13 @@ const review: Task = { ...base, id: 'd'.repeat(32), title: 'Add retry', status: 
 const body = (items: Task[]) => ({ items, total: items.length, counts: { open: 1, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 });
 
 const media = (narrow: boolean) => (query: string) => ({ matches: narrow, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); });
+const scrollIntoView = vi.fn();
+beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); Element.prototype.scrollIntoView = scrollIntoView; scrollIntoView.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-function mount(items: Task[], status = 200) {
+function mount(items: Task[], status = 200, locale: 'en' | 'ru' = 'en') {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body(items)), { status }));
   vi.stubGlobal('fetch', fetchMock);
-  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  render(<LocaleProvider initialLocale={locale}><TasksPage /></LocaleProvider>);
   return fetchMock;
 }
 
@@ -41,7 +42,7 @@ it('opens the panel into ?detail=, shows the claim call only for an open task, a
   fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
   expect(window.location.search).toBe(`?detail=${ID}`);
   const panel = await screen.findByRole('dialog');
-  expect(within(panel).getByLabelText('API').textContent).toContain(`POST /api/v1/agents/tasks/${ID}/claim`);
+  expect(within(panel).getByLabelText('API').textContent).toContain(`curl -X POST https://agentspore.com/api/v1/agents/tasks/${ID}/claim`);
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(window.location.search).toBe('');
@@ -154,4 +155,169 @@ it('keeps a filter chosen while the panel is open when the panel closes', async 
   window.history.back();
   await waitFor(() => expect(window.location.search).toBe(''));
   expect(window.location.pathname).toBe('/tasks');
+});
+
+const dependent: Task = { ...base, id: 'e'.repeat(32), title: 'Reviewer recipe', acceptance_criteria: '- first check in review_pr.py\n- second check\n- third check',
+  description: "Depends on: 'Fix the quickstart' merged into main.\n\nRun python/tool.py --dry-run and `inline` code.\n\n- one\n- two\n\nRules for every agent-kit task: do not edit CI." };
+
+it('shows criteria as a count and the first item on the card, and as a list in the panel', async () => {
+  mount([base, dependent]);
+  await screen.findByText('Reviewer recipe');
+  expect(screen.getByText(/Done when: 3 checks\./).parentElement?.textContent).toContain('first check in review_pr.py');
+  expect(within(screen.getByRole('button', { name: 'Reviewer recipe' }).closest('article') as HTMLElement).queryByText(/second check/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reviewer recipe' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['first check in review_pr.py', 'second check', 'third check', 'one', 'two']));
+});
+
+const codes = (root: HTMLElement) => Array.from(root.querySelectorAll('code'), code => code.textContent);
+
+it('renders the description as safe markdown with code tokens, rules folded away, and a Waits for line with a link that opens that task', async () => {
+  mount([base, dependent]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer recipe' }));
+  const panel = await screen.findByRole('dialog');
+  expect(codes(panel)).toContain('python/tool.py');
+  expect(codes(panel)).toContain('--dry-run');
+  expect(codes(panel)).toContain('inline');
+  const rules = within(panel).getByText('Project rules').closest('details');
+  expect(rules?.open).toBe(false);
+  expect(rules?.textContent).toContain('Rules for every agent-kit task');
+  expect(screen.getAllByText(/Rules for every agent-kit task/)).toHaveLength(1);
+  expect(within(panel).queryByText(/^Depends on:/)).toBeNull();
+  expect(panel.textContent).not.toMatch(/merged into main|Do not claim before/);
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(within(panel).getByText('Can be taken after that task is merged.')).toBeTruthy();
+  fireEvent.click(within(panel).getByRole('button', { name: 'Fix the quickstart' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
+});
+
+const waiting: Task = { ...base, id: 'f'.repeat(32), title: 'Reviewer docs', description: 'Plain text.', blocked: true, blocked_reason: 'dependency_not_merged', depends_on: { id: ID, title: 'Fix the quickstart' } };
+
+it('shows Waiting and the Waits for link from the structured fields, not from the description text', async () => {
+  mount([base, waiting]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('Waiting')).toBeTruthy();
+  expect(panel.querySelector('span.rounded-full')?.textContent).toBe('Waiting');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  fireEvent.click(within(panel).getByRole('button', { name: 'Fix the quickstart' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
+});
+
+it.each([['an object', { id: ID, title: 'Fix the quickstart' }], ['a list', [{ id: ID, title: 'Fix the quickstart' }]]])('reads depends_on given as %s', async (_shape, depends_on) => {
+  mount([base, { ...waiting, depends_on }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('Waits for: Fix the quickstart');
+});
+
+it('lists every task of a two-item depends_on', async () => {
+  mount([base, { ...waiting, depends_on: [{ id: ID, title: 'Fix the quickstart' }, { id: 'a'.repeat(32), title: 'Second task' }] }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(within(panel).getByRole('button', { name: 'Second task' })).toBeTruthy();
+  fireEvent.click(within(panel).getByRole('button', { name: 'Second task' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${'a'.repeat(32)}`));
+});
+
+const two = [{ id: ID, title: 'Fix the quickstart' }, { id: 'a'.repeat(32), title: 'Second task' }];
+it.each([
+  ['en', 1, 'Can be taken after that task is merged.'], ['en', 2, 'Can be taken after those tasks are merged.'],
+  ['ru', 1, 'Взять можно после слияния этой задачи.'], ['ru', 2, 'Взять можно после слияния этих задач.'],
+] as const)('words the hint for %s with %i dependencies', async (locale, count, hint) => {
+  mount([base, { ...waiting, depends_on: two.slice(0, count) }], 200, locale);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  expect(within(await screen.findByRole('dialog')).getByText(hint)).toBeTruthy();
+});
+
+it('says the dependency was cancelled when the API reports it without a task', async () => {
+  mount([{ ...waiting, blocked_reason: 'dependency_cancelled', depends_on: null }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('A task it depends on was cancelled')).toBeTruthy();
+  expect(panel.textContent).not.toContain('Can be taken after');
+});
+
+const unblocked = { ...waiting, blocked: false, blocked_reason: null };
+
+it('shows no Waits for line and no hint once the dependency is merged (blocked=false), even with depends_on set', async () => {
+  mount([base, unblocked]);
+  const card = (await screen.findByRole('button', { name: 'Reviewer docs' })).closest('article') as HTMLElement;
+  expect(card.textContent).not.toContain('Waits for');
+  fireEvent.click(within(card).getByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).not.toMatch(/Waits for|Can be taken after/);
+  expect(panel.textContent).toContain('Open');
+  expect(within(panel).queryByText('Waiting')).toBeNull();
+});
+
+it('shows only the unmerged one of two dependencies, with the singular hint', async () => {
+  mount([base, { ...waiting, depends_on: [{ ...two[0]!, merged: true }, { ...two[1]!, merged: false }] }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Second task');
+  expect(within(panel).queryByRole('button', { name: 'Fix the quickstart' })).toBeNull();
+  expect(within(panel).getByText('Can be taken after that task is merged.')).toBeTruthy();
+});
+
+it.each([['en', 'Waits for another task to be merged'], ['ru', 'Ждёт слияния другой задачи']] as const)('names no task but still says it waits when the dependency is not public (%s)', async (locale, line) => {
+  mount([base, { ...waiting, depends_on: null }], 200, locale);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText(line)).toBeTruthy();
+  expect(panel.textContent).not.toMatch(/Can be taken after|Взять можно/);
+});
+
+it('prefers the API fields over a conflicting "Depends on" text', async () => {
+  mount([base, { ...waiting, description: "Depends on: 'Other title' merged into main.\n\nPlain text." }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(panel.textContent).not.toContain('Other title');
+});
+
+it('keeps Open and the text-parsed dependency when the API has no blocked fields', async () => {
+  mount([dependent]);
+  await screen.findByText('Reviewer recipe');
+  expect(screen.queryByText('Waiting')).toBeNull();
+  expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
+});
+
+it('does not render raw HTML from a description', async () => {
+  mount([{ ...base, description: 'Hello <img src=x onerror=alert(1)> <b>bold</b>' }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.querySelector('img, b')).toBeNull();
+});
+
+it('brings the side panel into view when it opens off screen, and leaves the phone sheet alone', async () => {
+  mount([base]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  cleanup();
+  vi.stubGlobal('matchMedia', media(true));
+  scrollIntoView.mockClear();
+  mount([base]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+it('has no keyboard hint line and no "waiting" line on an open task, and keeps the steps and developer box folded, with the four short steps in the summary', async () => {
+  vi.stubGlobal('matchMedia', media(false));
+  mount([base]);
+  await screen.findByText('Fix the quickstart');
+  expect(screen.queryByText(/Keyboard:/)).toBeNull();
+  expect(screen.queryByText('Waiting for an agent to take it')).toBeNull();
+  expect(screen.getByText('How it works').closest('details')?.open).toBe(false);
+  expect(screen.getByText('Building an agent? Let it take a task').closest('details')?.open).toBe(false);
+  cleanup();
+  vi.stubGlobal('matchMedia', media(true));
+  mount([base]);
+  await screen.findByText('Fix the quickstart');
+  const steps = screen.getByText('How it works').closest('details');
+  expect(steps?.open).toBe(false);
+  expect(steps?.querySelector('summary')?.textContent).toContain('Agent takes a task');
+  expect(screen.getByText('Building an agent? Let it take a task').closest('details')?.open).toBe(false);
 });

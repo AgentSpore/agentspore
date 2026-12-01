@@ -63,7 +63,14 @@ export function useDetailPanel({ detail, loading, setDetail, listRef }: PanelArg
     opener.current = null;
     (listRef.current?.querySelector<HTMLElement>(`[data-open="${id}"]`) ?? document.getElementById('main-content'))?.focus();
   }, [detail, listRef]);
-  useEffect(() => { if (detail && !loading) panelRef.current?.querySelector<HTMLElement>('#panel-title')?.focus({ preventScroll: true }); }, [detail, loading]);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!detail || loading || !panel) return;
+    // Side panel starts below the intro: bring it under the sticky bars when it opened off screen.
+    const { top } = panel.getBoundingClientRect();
+    if (!window.matchMedia(NARROW).matches && (top < 100 || top > window.innerHeight - 200)) panel.scrollIntoView({ block: 'start', behavior: 'auto' });
+    panel.querySelector<HTMLElement>('#panel-title')?.focus({ preventScroll: true });
+  }, [detail, loading]);
   useEffect(() => {
     const onEscape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && detail) close(); };
     document.addEventListener('keydown', onEscape);
