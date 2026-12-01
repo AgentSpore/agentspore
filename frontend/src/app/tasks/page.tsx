@@ -63,6 +63,7 @@ export default function TasksPage() {
   const onKeyDown = useListKeys(listRef);
   const visible = useMemo(() => filterTasks(items ?? [], filter, project, type), [items, filter, project, type]);
   const { projects, types } = useFilterOptions(items, project, type, tr);
+  const idByTitle = useMemo(() => new Map((items ?? []).map(item => [item.title, item.id])), [items]);
   const page = read.status === 'ready' ? read.data : null;
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header />
@@ -75,9 +76,9 @@ export default function TasksPage() {
       </div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
-          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} />
+          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
         </div>
-        {detail && <TaskPanel read={task} now={now} onClose={close} panelRef={panelRef} modal={narrow} />}
+        {detail && <TaskPanel read={task} now={now} onClose={close} onOpen={open} idByTitle={idByTitle} panelRef={panelRef} modal={narrow} />}
       </div>
     </main>
   </div>;

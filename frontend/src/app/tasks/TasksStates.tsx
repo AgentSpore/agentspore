@@ -29,11 +29,11 @@ export function TasksEmpty() {
 }
 
 /** The list, or whichever state stands in for it: loading, error, nothing yet, nothing matching. */
-export function TasksFeed({ read, visible, now, selected, onOpen }: { read: Read<TaskPage> & { reload: () => void }; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
+export function TasksFeed({ read, visible, now, selected, onOpen, idByTitle }: { idByTitle: Map<string, string>; read: Read<TaskPage> & { reload: () => void }; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages);
   if (read.status === 'failed') return <FetchError onRetry={read.reload} />;
   if (read.status === 'loading') return <TasksSkeleton />;
   if (read.data.items.length === 0) return <TasksEmpty />;
   if (visible.length === 0) return <div className="rounded-xl border border-dashed border-neutral-700 p-8 text-center text-sm text-neutral-300">{tr('noMatch')}</div>;
-  return <ul aria-label={tr('taskList')} className="space-y-3">{visible.map(item => <TaskCard key={item.id} task={item} now={now} selected={item.id === selected} onOpen={onOpen} />)}</ul>;
+  return <ul aria-label={tr('taskList')} className="space-y-3">{visible.map(item => <TaskCard key={item.id} task={item} now={now} selected={item.id === selected} onOpen={onOpen} idByTitle={idByTitle} />)}</ul>;
 }
