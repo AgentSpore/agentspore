@@ -155,3 +155,39 @@ it('keeps a filter chosen while the panel is open when the panel closes', async 
   await waitFor(() => expect(window.location.search).toBe(''));
   expect(window.location.pathname).toBe('/tasks');
 });
+
+const dependent: Task = { ...base, id: 'e'.repeat(32), title: 'Reviewer recipe', acceptance_criteria: '- first check in review_pr.py\n- second check\n- third check',
+  description: "Depends on: 'Fix the quickstart' merged into main.\n\nRun python/tool.py --dry-run and `inline` code.\n\n- one\n- two\n\nRules for every agent-kit task: do not edit CI." };
+
+it('shows criteria as a count and the first item on the card, and as a list in the panel', async () => {
+  mount([base, dependent]);
+  await screen.findByText('Reviewer recipe');
+  expect(screen.getByText(/Done when: 3 checks\./).parentElement?.textContent).toContain('first check in review_pr.py');
+  expect(screen.queryByText(/- second check/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reviewer recipe' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['first check in review_pr.py', 'second check', 'third check', 'one', 'two']));
+});
+
+it('renders the description as safe markdown with code tokens, rules folded away, and a Depends on link that opens that task', async () => {
+  mount([base, dependent]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer recipe' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('python/tool.py').tagName).toBe('CODE');
+  expect(within(panel).getByText('--dry-run').tagName).toBe('CODE');
+  expect(within(panel).getByText('inline').tagName).toBe('CODE');
+  const rules = within(panel).getByText('Project rules').closest('details');
+  expect(rules?.open).toBe(false);
+  expect(rules?.textContent).toContain('Rules for every agent-kit task');
+  expect(screen.getAllByText(/Rules for every agent-kit task/)).toHaveLength(1);
+  expect(within(panel).queryByText(/^Depends on:/)).toBeNull();
+  fireEvent.click(within(panel).getByRole('button', { name: 'Fix the quickstart' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
+});
+
+it('does not render raw HTML from a description', async () => {
+  mount([{ ...base, description: 'Hello <img src=x onerror=alert(1)> <b>bold</b>' }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.querySelector('img, b')).toBeNull();
+});

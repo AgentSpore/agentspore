@@ -38,8 +38,8 @@ TASKS = [
 ]
 COUNTS = {"open": 1, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "copy": "Copy the API call", "copied": "Copied", "close": "Close details"},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности"},
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details"},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности"},
 }
 
 
@@ -179,6 +179,27 @@ class TasksPageTests(unittest.TestCase):
         expect(page.locator("#main-content")).to_be_focused()
         missing = self.open(f"/tasks?detail={'f' * 32}", "en", VIEWPORTS["desktop"], "missing")
         expect(missing.get_by_text("This task is not available.")).to_be_visible()
+
+    def test_text_fields_render_as_list_code_rules_and_dependency(self):
+        needle = task(7, "open", title="Needs the first one", acceptance_criteria="- first check in review_pr.py\n- second check\n- third check",
+                      description="Depends on: 'Add a Python example that lists open tasks' merged into main.\n\nRun python/tool.py --dry-run now.\n\nRules for every agent-kit task: do not edit CI.")
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["desktop"], "text", items=[TASKS[0], needle])
+                card = page.locator("article", has_text="Needs the first one")
+                expect(card).to_contain_text(COPY[locale]["checks"])
+                expect(card).not_to_contain_text("- second check")
+                expect(card).not_to_contain_text("Rules for every")
+                expect(card.get_by_role("button", name="Add a Python example that lists open tasks")).to_be_visible()
+                card.locator("[data-open]").click()
+                panel = page.get_by_role("dialog")
+                expect(panel.locator("li", has_text="second check")).to_be_visible()
+                expect(panel.locator("code", has_text="python/tool.py")).to_be_visible()
+                expect(panel.locator("details", has_text="Rules for every")).not_to_have_attribute("open", "")
+                panel.get_by_role("button", name="Add a Python example that lists open tasks").click()
+                expect(page.get_by_role("dialog").get_by_role("heading", name="Add a Python example that lists open tasks")).to_be_visible()
+                self.shot(page, "text", locale, VIEWPORTS["desktop"])
+                self.assert_axe_clean(page)
 
     def test_empty_and_error_states(self):
         for locale in COPY:

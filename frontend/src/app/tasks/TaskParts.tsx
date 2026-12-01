@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
+import { localeTag } from '@/lib/i18n/locale';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { formatAgo, formatUtc, hoursLeft, type Task, type TaskStatus } from './tasks';
 
@@ -78,4 +79,13 @@ export function TaskLine({ task, now }: { task: Task; now: number }) {
   if (task.status === 'taken') return <TakenLine task={task} now={now} />;
   if (task.status === 'in_review') return <PullRequestLine task={task} />;
   return <MergedLine task={task} now={now} />;
+}
+
+const CHECKS: Record<string, Key> = { one: 'checksOne', few: 'checksFew' };
+
+/** "6 checks" in the plural form of the locale. */
+export function useChecksLabel() {
+  const tr = useTranslations(tasksMessages), { locale } = useLocale();
+  const rules = new Intl.PluralRules(localeTag(locale));
+  return (count: number) => tr(CHECKS[rules.select(count)] ?? 'checksMany', { n: count });
 }

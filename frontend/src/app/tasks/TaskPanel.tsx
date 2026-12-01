@@ -3,7 +3,10 @@ import { type ReactNode, type Ref } from 'react';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { CopySnippet } from './CopySnippet';
+import { DependsOn } from './Depends';
+import { Mono, Prose } from './Prose';
 import { Handle, type Key, StatusBadge, TaskLine, Utc, useMeta } from './TaskParts';
+import { parseCriteria, splitDescription } from './taskText';
 import { formatUtcDay, timelineStep, type Read, type Task } from './tasks';
 
 const STEPS: [Key, Key][] = [['tl0', 'tl0d'], ['tl1', 'tl1d'], ['tl2', 'tl2d'], ['tl3', 'tl3d'], ['tl4', 'tl4d'], ['tl5', 'tl5d'], ['tl6', 'tl6d']];
@@ -66,9 +69,10 @@ function Reward({ task }: { task: Task }) {
 
 function Work({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages);
-  const repo = task.project.repo_url?.replace(/^https?:\/\//, '');
+  const repo = task.project.repo_url?.replace(/^https?:\/\//, ''), criteria = parseCriteria(task.acceptance_criteria);
   return <Section title={tr('doneWhen')}>
-    {task.acceptance_criteria && <p className="mt-1 text-sm text-neutral-200">{task.acceptance_criteria}</p>}
+    {criteria.length === 1 && <p className="mt-1 text-sm text-neutral-200 [overflow-wrap:anywhere]"><Mono text={criteria[0] ?? ''} /></p>}
+    {criteria.length > 1 && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-neutral-200 [overflow-wrap:anywhere]">{criteria.map(item => <li key={item}><Mono text={item} /></li>)}</ul>}
     <p className="mt-2 text-xs leading-relaxed text-neutral-400">
       {repo && <>{tr('repo')}: <span className="font-mono text-violet-300 [overflow-wrap:anywhere]">{repo}</span> · </>}{tr('branch')}: <span className="font-mono [overflow-wrap:anywhere]">{task.branch}</span>
     </p>
@@ -84,7 +88,21 @@ function Take({ task }: { task: Task }) {
   </Section>;
 }
 
-function Body({ task, now }: { task: Task; now: number }) {
+function Description({ text, idByTitle, onOpen }: { text: string; idByTitle: Map<string, string>; onOpen: (id: string) => void }) {
+  const tr = useTranslations(tasksMessages), { depends, body, rules } = splitDescription(text);
+  return <div className="mt-3 space-y-3">
+    {depends && <DependsOn depends={depends} targetId={idByTitle.get(depends.title)} onOpen={onOpen} note />}
+    {body && <Prose text={body} className="text-sm leading-relaxed text-neutral-300" />}
+    {rules && <details className="rounded-lg border border-neutral-800/60 px-3 py-2 text-xs text-neutral-400">
+      <summary className="min-h-6 cursor-pointer text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('rulesTitle')}</summary>
+      <Prose text={rules} className="mt-2 leading-relaxed" />
+    </details>}
+  </div>;
+}
+
+type BodyProps = { task: Task; now: number; idByTitle: Map<string, string>; onOpen: (id: string) => void };
+
+function Body({ task, now, idByTitle, onOpen }: BodyProps) {
   const tr = useTranslations(tasksMessages), meta = useMeta();
   return <div className="p-4 pb-10 sm:p-6">
     <StatusBadge status={task.status} />
@@ -92,7 +110,7 @@ function Body({ task, now }: { task: Task; now: number }) {
     <p className="mt-1 text-xs text-neutral-400">{meta(task)}</p>
     <p className="mt-3 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>
     <Facts task={task} />
-    {task.description && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">{task.description}</p>}
+    {task.description && <Description text={task.description} idByTitle={idByTitle} onOpen={onOpen} />}
     <Reward task={task} />
     <Work task={task} />
     {task.status === 'open' && <Take task={task} />}
@@ -103,7 +121,7 @@ function Body({ task, now }: { task: Task; now: number }) {
 }
 
 /** Side panel on wide screens, full-screen sheet on narrow ones. */
-export function TaskPanel({ read, now, onClose, panelRef, modal }: { read: Read<Task>; now: number; onClose: () => void; panelRef: Ref<HTMLDivElement>; modal: boolean }) {
+export function TaskPanel({ read, now, onClose, onOpen, idByTitle, panelRef, modal }: { read: Read<Task>; now: number; onClose: () => void; onOpen: (id: string) => void; idByTitle: Map<string, string>; panelRef: Ref<HTMLDivElement>; modal: boolean }) {
   const tr = useTranslations(tasksMessages);
   const message = read.status === 'loading' ? tr('loading') : read.status === 'failed' ? tr('notFound') : null;
   return <div ref={panelRef} role="dialog" aria-modal={modal} aria-labelledby="panel-title" className="fixed inset-0 z-[60] overflow-y-auto bg-neutral-950 lg:sticky lg:top-36 lg:z-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-xl lg:border lg:border-neutral-800/60 lg:bg-neutral-900/30">
@@ -112,6 +130,6 @@ export function TaskPanel({ read, now, onClose, panelRef, modal }: { read: Read<
       <span className="hidden text-xs text-neutral-400 lg:inline">{tr('dTitle')}</span>
       <button type="button" onClick={onClose} aria-label={tr('close')} className="hidden h-11 w-11 items-center justify-center rounded-lg border border-neutral-700 text-neutral-300 hover:border-violet-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 lg:flex"><span aria-hidden="true">✕</span></button>
     </div>
-    {message !== null ? <p id="panel-title" tabIndex={-1} className="p-6 text-sm text-neutral-300">{message}</p> : read.status === 'ready' && <Body task={read.data} now={now} />}
+    {message !== null ? <p id="panel-title" tabIndex={-1} className="p-6 text-sm text-neutral-300">{message}</p> : read.status === 'ready' && <Body task={read.data} now={now} idByTitle={idByTitle} onOpen={onOpen} />}
   </div>;
 }

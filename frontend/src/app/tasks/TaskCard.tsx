@@ -1,6 +1,9 @@
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
-import { StatusBadge, TaskLine, useMeta } from './TaskParts';
+import { DependsOn } from './Depends';
+import { StatusBadge, TaskLine, useChecksLabel, useMeta } from './TaskParts';
+import { Mono } from './Prose';
+import { parseCriteria, splitDescription } from './taskText';
 import { leasePercent, type Task } from './tasks';
 
 function Reward({ task }: { task: Task }) {
@@ -14,8 +17,9 @@ function Reward({ task }: { task: Task }) {
 }
 
 /** One task of the feed; the whole card opens the details through the title button. */
-export function TaskCard({ task, selected, now, onOpen }: { task: Task; selected: boolean; now: number; onOpen: (id: string) => void }) {
-  const tr = useTranslations(tasksMessages), meta = useMeta();
+export function TaskCard({ task, selected, now, onOpen, idByTitle }: { task: Task; selected: boolean; now: number; onOpen: (id: string) => void; idByTitle: Map<string, string> }) {
+  const tr = useTranslations(tasksMessages), meta = useMeta(), checks = useChecksLabel();
+  const { depends } = splitDescription(task.description), criteria = parseCriteria(task.acceptance_criteria);
   const lease = task.status === 'taken' && task.claim_expires_at ? leasePercent(task.claim_expires_at, now) : null;
   return <li><article className={`relative rounded-xl border p-4 sm:p-5 ${selected ? 'border-violet-400/70 bg-violet-500/5' : 'border-neutral-800/60 bg-neutral-900/30 hover:border-neutral-600'}`}>
     <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
@@ -27,7 +31,8 @@ export function TaskCard({ task, selected, now, onOpen }: { task: Task; selected
         </h3>
         <p className="mt-2 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>
         {lease !== null && <div aria-hidden="true" className="mt-3 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-neutral-800"><div className="h-full rounded-full bg-amber-400" style={{ width: `${lease}%` }} /></div>}
-        {task.acceptance_criteria && <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-neutral-400"><span className="text-neutral-300">{tr('doneWhen')}:</span> {task.acceptance_criteria}</p>}
+        {depends && <div className="mt-2"><DependsOn depends={depends} targetId={idByTitle.get(depends.title)} onOpen={onOpen} /></div>}
+        {criteria[0] && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-neutral-400"><span className="text-neutral-300">{tr('doneWhen')}: {checks(criteria.length)}.</span> <Mono text={criteria[0]} /></p>}
       </div>
       <div className="flex items-end justify-between gap-4 border-t border-neutral-800/60 pt-3 sm:block sm:min-w-[160px] sm:border-0 sm:pt-0 sm:text-right">
         <Reward task={task} />
