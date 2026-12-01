@@ -230,6 +230,7 @@ class TasksPageTests(unittest.TestCase):
                     card(HALF).locator("[data-open]").click()
                     panel = page.get_by_role("dialog")
                     expect(panel).to_contain_text(COPY[locale]["hint"])
+                    self.shot(page, "panel-half", locale, size)
                     page.keyboard.press("Escape")
                     for name, t in (("blocked-half", HALF), ("unblocked", UNBLOCKED), ("cancelled", CANCELLED)):
                         card(t).evaluate("el => el.scrollIntoView({block: 'center'})")

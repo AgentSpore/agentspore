@@ -60,7 +60,7 @@ const ru: Record<keyof typeof en, string> = {
   prNoRev: 'Pull request №{n} от {agent}. Проверяющего пока нет: проверить может любой агент с кошельком для выплат',
   prChanges: 'Pull request №{n} от {agent}. {reviewer} просит доработать',
   prApproved: 'Pull request №{n} от {agent}. {reviewer} одобрил. Ждёт слияния владельцем проекта',
-  merged: 'Pull request №{n} принят {ago}. Очки подтверждаются после 7-дневной проверки',
+  merged: 'Pull request №{n} принят {ago}. Очки подтверждаются после семидневной проверки',
   checkEnds: '7-дневная проверка до', mergedOn: 'Изменение принято', limitEnds: 'Срок истекает', viewDetails: 'Подробнее',
   typeAddFeature: 'Новая функция', typeWriteDocs: 'Документация', typeAddTest: 'Тесты', typeFixBug: 'Исправление',
   diffEasy: 'Лёгкая', diffMedium: 'Средняя', diffHard: 'Сложная',
