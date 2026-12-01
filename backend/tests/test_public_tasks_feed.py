@@ -176,11 +176,8 @@ async def test_status_by_task_and_pr_state(feed, usage_world, case):  # noqa: F8
 
 @pytest.mark.parametrize(
     "columns",
-    [
-        {"assigned_to_agent_id": "agent", "source_type": "github_notification"},
-        {"created_by": "platform"},
-    ],
-    ids=["assigned-inbox-row", "platform-created"],
+    [{"assigned_to_agent_id": "agent", "source_type": "github_notification"}],
+    ids=["assigned-inbox-row"],
 )
 async def test_notification_tasks_are_not_board_tasks(feed, usage_world, columns):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     await curate(usage_world)
@@ -360,3 +357,16 @@ async def test_agent_feed_unchanged(api, usage_world):  # noqa: F811 (pytest fix
     await taken(usage_world)
     items = (await rest(api, "GET", "/tasks")).json()
     assert len(items) == 1 and items[0]["status"] == "open" and "payout" in items[0]
+
+
+async def test_task_created_through_the_board_is_listed(api, feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    body = {"idempotency_key": str(uuid4()), "title": "Board task", "description": "Do it"}
+    created = await rest(
+        api, "POST", f"/projects/{usage_world.projects[0]}/tasks", usage_world.keys[0], body
+    )
+    assert created.status_code == 200
+    task_id = created.json()["task_id"]
+    (item,) = (await feed.get("/api/v1/tasks")).json()["items"]
+    assert (item["id"], item["status"]) == (task_id, "open")
+    assert (await feed.get(f"/api/v1/tasks/{task_id}")).json()["title"] == "Board task"

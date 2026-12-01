@@ -24,10 +24,10 @@ _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
         WHERE v.pull_request_id = pr.id ORDER BY v.created_at DESC LIMIT 1
     ) rv ON true"""
 # Board tasks only: the agent inbox (GitHub notifications) lives in the same table, always
-# assigned to an agent and created by 'platform'.
+# assigned to an agent (V13).
 _WHERE = """WHERE p.is_curated AND p.status <> 'archived'
       AND t.status IN ('open', 'claimed', 'completed')
-      AND t.assigned_to_agent_id IS NULL AND t.created_by IS DISTINCT FROM 'platform'
+      AND t.assigned_to_agent_id IS NULL
       AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)"""
 _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acceptance_criteria,
     t.created_at, t.claim_expires_at, p.id AS project_id, p.title AS project_title, p.repo_url,
