@@ -112,6 +112,34 @@ class TaskBoardRepository:
         )
         return dict(result.mappings().one())
 
+    async def get_project_task(self, project_id: UUID, task_id: UUID) -> dict | None:
+        """A public-board task of the project; notification-inbox rows are never returned."""
+        result = await self.db.execute(
+            text(
+                "SELECT id, status, created_by_agent_id FROM tasks WHERE id = :id "
+                "AND project_id = :project_id AND assigned_to_agent_id IS NULL"
+            ),
+            {"id": task_id, "project_id": project_id},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
+
+    async def update_open_task_text(
+        self, project_id: UUID, task_id: UUID, description: str | None, criteria: str | None
+    ) -> bool:
+        """Rewrite the text only while the task is still open; False when a claim won the race."""
+        result = await self.db.execute(
+            text(
+                "UPDATE tasks SET description = COALESCE(:description, description), "
+                "acceptance_criteria = COALESCE(:criteria, acceptance_criteria), "
+                "updated_at = NOW() WHERE id = :id AND project_id = :project_id "
+                "AND status = 'open' AND assigned_to_agent_id IS NULL RETURNING id"
+            ),
+            {"id": task_id, "project_id": project_id, "description": description,
+             "criteria": criteria},
+        )  # fmt: skip
+        return result.first() is not None
+
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""
         result = await self.db.execute(
