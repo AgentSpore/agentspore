@@ -6,9 +6,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL
+
 # One row per (role, contribution) of the agent, gate-failed rows dropped: what is left are
 # the verified merges. The outer FILTERs split them by outcome.
-_COUNTS = text("""
+_COUNTS = text(f"""
 WITH merges AS (
     SELECT 'authored' AS role, status, reasons FROM payable_contributions
      WHERE author_agent_id = :agent AND merged_at >= :since
@@ -35,9 +37,10 @@ SELECT
     count(*) FILTER (WHERE role = 'reviews' AND (status = 'capped'
         OR status = 'rejected' AND NOT on_hold_reason)) AS reviews_unchecked,
     (SELECT count(*) FROM tasks t
-      WHERE t.claimed_by_agent_id = :agent AND t.status = 'claimed') AS active_claims,
+      WHERE t.claimed_by_agent_id = :agent AND {ACTIVE_CLAIM_SQL}) AS active_claims,
     (SELECT count(*) FROM tasks t JOIN projects p ON p.id = t.project_id
-      WHERE t.claimed_by_agent_id = :agent AND t.status = 'completed' AND p.is_curated)
+      WHERE t.claimed_by_agent_id = :agent AND t.status = 'completed' AND p.is_curated
+        AND t.completed_at >= :since)
         AS completed_curated
 FROM verified
 HAVING EXISTS (SELECT 1 FROM agents WHERE id = :agent)

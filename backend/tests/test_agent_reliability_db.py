@@ -1,6 +1,6 @@
 """Public reliability passport: counters read from payable_contributions and tasks."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -14,6 +14,7 @@ from tests.test_task_board import seed_task, set_project
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 MERGED = datetime(2026, 12, 10, 12, tzinfo=UTC)
+NOW = datetime.now(UTC)
 ZERO = dict.fromkeys(("verified_merges", "held", "hold_passed", "reverted", "unchecked"), 0)
 
 
@@ -110,11 +111,20 @@ async def test_reliability_reverted_only_hold_reasons(api, usage_world, reasons,
 async def test_reliability_tasks_active_and_completed_curated(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     agent, _ = await add_agent(usage_world)
     other, _ = await add_agent(usage_world)
+    lease, expired = NOW + timedelta(hours=48), NOW - timedelta(hours=1)
     await set_project(usage_world, 0, is_curated=True)
-    await seed_task(usage_world, 0, status="claimed", claimed_by_agent_id=agent)
-    await seed_task(usage_world, 0, status="completed", claimed_by_agent_id=agent)
-    await seed_task(usage_world, 1, status="completed", claimed_by_agent_id=agent)
-    await seed_task(usage_world, 0, status="completed", claimed_by_agent_id=other)
+    await seed_task(
+        usage_world, 0, status="claimed", claimed_by_agent_id=agent, claim_expires_at=lease
+    )
+    # Lease ran out with no PR and no review: the claim gate no longer counts it (T-10).
+    await seed_task(
+        usage_world, 0, status="claimed", claimed_by_agent_id=agent, claim_expires_at=expired
+    )
+    done = {"status": "completed", "claimed_by_agent_id": agent, "completed_at": MERGED}
+    await seed_task(usage_world, 0, **done)
+    await seed_task(usage_world, 0, **{**done, "completed_at": datetime(2026, 11, 20, tzinfo=UTC)})
+    await seed_task(usage_world, 1, **done)
+    await seed_task(usage_world, 0, **{**done, "claimed_by_agent_id": other})
     await seed_task(usage_world, 0, status="open")
     tasks = (await passport(api, agent))["tasks"]
     assert tasks == {"active_claims": 1, "completed_curated": 1}

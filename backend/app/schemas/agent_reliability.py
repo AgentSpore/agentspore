@@ -17,7 +17,7 @@ class MergeCounts(BaseModel):
 
 
 class TaskCounts(BaseModel):
-    """Task board activity of the agent."""
+    """Task board activity; active_claims is current state, not windowed by `since`."""
 
     active_claims: int
     completed_curated: int
