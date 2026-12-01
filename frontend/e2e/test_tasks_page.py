@@ -68,7 +68,9 @@ class TasksHTTP(AuthHTTP):
         if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status", "project", "type", "detail"}:
             return route.continue_()
         if request.method == "GET" and target.path == "/api/v1/tasks" and query.get("limit") == ["100"]:
-            body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
+            counts = {status: sum(t["status"] == status for t in self.items) for status in COUNTS}
+            items = [t for t in self.items if query.get("status", [t["status"]])[0] == t["status"]]
+            body = {"items": items, "total": len(items), "counts": counts, "limit": 100, "offset": 0}
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
             found = [t for t in TASKS + [TWO_DEPS] if t["id"] == target.path.rsplit("/", 1)[1]]
@@ -214,6 +216,41 @@ class TasksPageTests(unittest.TestCase):
                     for dep in TASKS[:2]:
                         expect(panel.get_by_role("button", name=dep["title"])).to_be_visible()
                     self.shot(page, "two-deps", locale, size)
+
+    def test_open_chip_leaves_out_waiting_tasks_which_have_their_own_chip_and_come_last(self):
+        chips = {"en": ["All 7", "Open 1", "Waiting 2", "Taken 1", "In review 2", "Done 1"], "ru": ["Все 7", "Свободные 1", "Ждут 2", "Взятые 1", "На проверке 2", "Завершённые 1"]}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "waiting-chip", items=TASKS + [TWO_DEPS])
+                    group = page.get_by_role("group", name={"en": "Filter by status", "ru": "Фильтр по статусу"}[locale])
+                    expect(group.get_by_role("button")).to_have_text(chips[locale])
+                    order = page.locator("[data-open]").evaluate_all("els => els.map(el => el.dataset.open)")
+                    self.assertEqual(order[:3], [TASKS[0]["id"], TASKS[5]["id"], TWO_DEPS["id"]])
+                    self.shot(page, "r7-list", locale, size)
+                    group.get_by_role("button").nth(2).click()
+                    expect(page.locator("ul[aria-label] > li")).to_have_count(2)
+                    self.assertIn("status=waiting", page.url)
+                    self.shot(page, "r7-waiting", locale, size)
+                    page.goto(self.options.base_url + "/tasks?status=done")
+                    expect(group.get_by_role("button").nth(2)).to_have_text(chips[locale][2])
+                    page.wait_for_timeout(900)  # page-enter fade-in must end before contrast is measured
+                    self.assert_axe_clean(page)
+
+    def test_panel_shows_its_last_row_whole_when_scrolled_to_the_end(self):
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open(f"/tasks?detail={TWO_DEPS['id']}", locale, size, "panel-end", items=TASKS + [TWO_DEPS])
+                    panel = page.get_by_role("dialog")
+                    expect(panel.get_by_role("heading", level=2)).to_be_visible()
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    panel.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+                    page.wait_for_timeout(300)
+                    gap = panel.evaluate("el => { const end = [...el.querySelectorAll('li')].pop(); return el.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom; }")
+                    self.assertGreaterEqual(gap, 24, gap)
+                    self.assertLessEqual(panel.bounding_box()["y"] + panel.bounding_box()["height"], size[1] + 1)
+                    self.shot(page, "r7-panel-end", locale, size)
 
     def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
         waits = {"en": "Waits for", "ru": "Ждёт задач"}

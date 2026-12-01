@@ -2,7 +2,8 @@ import { Children, Fragment, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { splitMono } from './taskText';
 
-const CODE = 'mx-px rounded bg-neutral-800/70 px-1 font-mono text-[0.85em] text-violet-200 hyphens-none';
+/** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
+const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none';
 const ALLOWED = ['p', 'ul', 'ol', 'li', 'code', 'strong', 'em'];
 
 /** Code text that breaks only after a slash, so "/pull-requests" never splits at its hyphen. */

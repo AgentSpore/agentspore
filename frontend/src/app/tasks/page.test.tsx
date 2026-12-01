@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
+import { tasksMessages } from '@/lib/i18n/tasks';
 import TasksPage from './page';
 import type { Task } from './tasks';
 
@@ -279,7 +280,7 @@ it('prefers the API fields over a conflicting "Depends on" text', async () => {
 it('keeps Open and the text-parsed dependency when the API has no blocked fields', async () => {
   mount([dependent]);
   await screen.findByText('Reviewer recipe');
-  expect(screen.queryByText('Waiting')).toBeNull();
+  expect(screen.queryByText('Waiting', { ignore: 'button, script, style' })).toBeNull();
   expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
 });
 
@@ -320,4 +321,21 @@ it('has no keyboard hint line and no "waiting" line on an open task, and keeps t
   expect(steps?.open).toBe(false);
   expect(steps?.querySelector('summary')?.textContent).toContain('Agent takes a task');
   expect(screen.getByText('Building an agent? Let it take a task').closest('details')?.open).toBe(false);
+});
+
+it('counts Open without the waiting tasks, adds a Waiting chip right after it, and reads the open feed for those counts under another status', async () => {
+  const blocked: Task = { ...base, id: 'b'.repeat(32), title: 'Blocked one', blocked: true };
+  const feed = { items: [blocked, base, review], total: 3, counts: { open: 2, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 };
+  const fetchMock = vi.fn<typeof fetch>(async input => new Response(JSON.stringify(String(input).includes('status=in_review') ? { ...feed, items: [review], total: 1 } : feed)));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="ru"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Blocked one');
+  const chips = within(screen.getByRole('group', { name: tasksMessages.ru.filterLabel })).getAllByRole('button').map(chip => chip.textContent?.replace(/\s+/g, ' ').trim());
+  expect(chips).toEqual(['Все 3', 'Свободные 1', 'Ждут 1', 'Взятые 0', 'На проверке 1', 'Завершённые 0']);
+  expect(screen.getAllByRole('heading', { level: 3 }).map(item => item.textContent)).toEqual(['Fix the quickstart', 'Blocked one', 'Add retry']);
+  fireEvent.click(screen.getByRole('button', { name: /^Ждут/ }));
+  expect(window.location.search).toBe('?status=waiting');
+  fireEvent.click(screen.getByRole('button', { name: /^На проверке/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Ждут\s*1$/ })).toBeTruthy());
+  expect(fetchMock.mock.calls.map(call => String(call[0]))).toContainEqual(expect.stringContaining('limit=100&status=open'));
 });

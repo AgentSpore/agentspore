@@ -104,7 +104,7 @@ type BodyProps = { task: Task; now: number; idByTitle: Map<string, string>; onOp
 
 function Body({ task, now, idByTitle, onOpen }: BodyProps) {
   const tr = useTranslations(tasksMessages);
-  return <div className="p-4 pb-10 sm:p-6">
+  return <div className="p-4 pb-10 sm:px-6 sm:pt-6">
     <StatusBadge task={task} />
     <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-pretty text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
     <p className="mt-1"><MetaLine task={task} className="text-xs text-neutral-400" /></p>
