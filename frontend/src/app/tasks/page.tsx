@@ -7,10 +7,8 @@ import { tasksMessages } from '@/lib/i18n/tasks';
 import { ShowingLine, TaskFilters } from './TaskFilters';
 import { TasksIntro } from './TasksIntro';
 import { TasksFeed } from './TasksStates';
-import { type Task, filterTasks, parseStatus, useTasks, type StatusFilter } from './tasks';
-import { type Key } from './TaskParts';
-
-const TYPE_LABEL: Record<string, Key> = { add_feature: 'typeAddFeature', write_docs: 'typeWriteDocs', add_test: 'typeAddTest', fix_bug: 'typeFixBug' };
+import { filterTasks, parseStatus, useTasks, type StatusFilter } from './tasks';
+import { useFilterOptions } from './filterOptions';
 
 const ADDRESS_EVENT = 'tasks-address';
 const subscribe = (notify: () => void) => {
@@ -38,12 +36,6 @@ function useAddressView() {
   return { view, change };
 }
 
-function distinct<T>(items: Task[], pick: (task: Task) => T | null, label: (value: T) => string) {
-  const seen = new Map<string, string>();
-  items.forEach(task => { const value = pick(task); if (value !== null && !seen.has(String(value))) seen.set(String(value), label(value)); });
-  return [...seen].map(([value, name]) => ({ value, label: name })).sort((a, b) => a.label.localeCompare(b.label));
-}
-
 export default function TasksPage() {
   const tr = useTranslations(tasksMessages);
   const { view, change } = useAddressView();
@@ -53,8 +45,7 @@ export default function TasksPage() {
   const read = useTasks(filter);
   const items = read.status === 'ready' ? read.data.items : null;
   const visible = useMemo(() => filterTasks(items ?? [], filter, project, type), [items, filter, project, type]);
-  const projects = useMemo(() => distinct(items ?? [], t => t.project.id, id => items?.find(t => t.project.id === id)?.project.title ?? tr('untitled')), [items, tr]);
-  const types = useMemo(() => distinct(items ?? [], t => t.type, value => { const key = TYPE_LABEL[value]; return key ? tr(key) : value; }), [items, tr]);
+  const { projects, types } = useFilterOptions(items, project, type, tr);
   const page = read.status === 'ready' ? read.data : null;
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header />

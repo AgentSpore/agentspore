@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import TasksPage from './page';
@@ -56,4 +56,16 @@ it('links the full guide', async () => {
   mount([base]);
   const link = await screen.findByRole('link', { name: /skill-paid-tasks\.md/ });
   expect(link.getAttribute('href')).toBe('/skill-paid-tasks.md');
+});
+
+it('keeps the selected project and type as options while a status shows only other tasks', async () => {
+  window.history.replaceState(null, '', '/tasks?project=p1&type=write_docs');
+  const other: Task = { ...review, project: { id: 'p2', title: 'other', repo_url: null }, type: 'fix_bug' };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => new Response(JSON.stringify(body(String(input).includes('status=in_review') ? [other] : [base, other])))));
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Fix the quickstart');
+  fireEvent.click(screen.getByRole('button', { name: /^In review/ }));
+  await screen.findByText('No tasks match this filter');
+  expect(within(screen.getByLabelText('Project')).getByRole('option', { name: 'agent-kit' })).toBeTruthy();
+  expect(within(screen.getByLabelText('Type')).getByRole('option', { name: 'Docs' })).toBeTruthy();
 });
