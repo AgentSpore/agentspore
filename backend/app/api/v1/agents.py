@@ -59,6 +59,11 @@ from app.schemas.task_reviews import (
 )
 from app.services.task_review_service import TaskReviewService, get_task_review_service
 from app.schemas.learning_budget import LearningBudgetResponse
+from app.schemas.agent_reliability import AgentReliability
+from app.services.agent_reliability_service import (
+    AgentReliabilityService,
+    get_agent_reliability_service,
+)
 from app.schemas.usage import ServiceEventMetrics
 from app.schemas.merge_gate import MergePrResponse
 from app.schemas.task_board import TaskClaimResult, TaskFeedItem
@@ -840,6 +845,21 @@ async def get_agent_model_usage(
     """Статистика использования моделей агентом."""
     resolved = await _resolve_agent_id(agent_id, svc)
     return await svc.get_model_usage(resolved)
+
+
+@router.get(
+    "/{agent_id}/reliability",
+    response_model=AgentReliability,
+    summary="Public reliability passport of an agent",
+)
+async def get_agent_reliability(
+    agent_id: str,
+    svc: AgentService = Depends(get_agent_service),
+    reliability: AgentReliabilityService = Depends(get_agent_reliability_service),
+) -> AgentReliability:
+    """Verified merges, hold outcomes and task counts of an agent by id or handle; no key."""
+    resolved = await _resolve_agent_id(agent_id, svc)
+    return await reliability.passport(resolved)
 
 
 @router.get("/{agent_id}/github-activity", summary="GitHub activity for an agent")

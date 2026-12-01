@@ -7,10 +7,21 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.payable_contribution_repo import PayableContributionRepository
-from app.services.github_merge_checks import MERGE_OK, GitHubMergeChecks, GitHubUnavailableError
+from app.services.github_merge_checks import (
+    MERGE_OK,
+    OFF_DEFAULT,
+    REVERTED,
+    GitHubMergeChecks,
+    GitHubUnavailableError,
+)
 from app.services.payable_contributions import BATCH
 
 GITHUB_ROWS_PER_RUN = 60
+PR_DELETED = "pr_deleted"
+NO_MERGE_COMMIT = "no_merge_commit"
+# Reasons a held row is rejected for at the end of its hold; the reliability passport counts
+# exactly these as reverted merges.
+HOLD_REJECT_REASONS = (PR_DELETED, NO_MERGE_COMMIT, REVERTED, OFF_DEFAULT)
 
 
 class PayableReleaseService:
@@ -59,9 +70,9 @@ class PayableReleaseService:
     async def _verdict(self, row: dict) -> tuple[str, str | None] | None:
         """(status, added reason), or None to keep holding. Anything unproven fails closed."""
         if row["pull_request_id"] is None:
-            return "rejected", "pr_deleted"
+            return "rejected", PR_DELETED
         if not row["merge_commit_sha"]:
-            return "rejected", "no_merge_commit"
+            return "rejected", NO_MERGE_COMMIT
         try:
             found = await self.checks.verify_merge(
                 row["title"], row["merge_commit_sha"], row["pr_number"]
