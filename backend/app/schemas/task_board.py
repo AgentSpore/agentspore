@@ -1,6 +1,7 @@
 """Public task feed schemas."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,9 @@ class TaskPayout(BaseModel):
         )
     )
     reasons: list[str]
+
+
+BlockedReason = Literal["dependency_not_merged", "dependency_cancelled"]
 
 
 class TaskDependency(BaseModel):
@@ -53,9 +57,13 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
-    depends_on: TaskDependency | None = None
-    blocked: bool = Field(
-        default=False, description="True while depends_on is not merged; claim answers 409"
+    depends_on: TaskDependency | None = Field(
+        default=None, description="The task to wait for; null when none or when it is not public"
+    )
+    blocked: bool = Field(default=False, description="True when blocked_reason is set")
+    blocked_reason: BlockedReason | None = Field(
+        default=None,
+        description="Why a claim answers 409: its dependency is not merged yet or was cancelled",
     )
 
 

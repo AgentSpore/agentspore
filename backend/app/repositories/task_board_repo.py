@@ -24,6 +24,18 @@ _HELD = (
 ACTIVE_CLAIM_SQL = f"{_LEASED} AND {_HELD}"
 
 
+# Dependency columns of a feed row, joined as `d`: id and title only while the task is public
+# (a cancelled or inbox task stays hidden); blocked_reason follows the real status.
+DEPENDENCY_COLUMNS = """
+    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
+         THEN d.id END AS depends_on_id,
+    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
+         THEN d.title END AS depends_on_title,
+    CASE WHEN d.id IS NULL OR d.status = 'completed' THEN NULL
+         WHEN d.status = 'cancelled' THEN 'dependency_cancelled'
+         ELSE 'dependency_not_merged' END AS blocked_reason"""
+
+
 class TaskEdit(TypedDict):
     """What a creator edit changes; None text keeps the stored text."""
 
@@ -49,7 +61,7 @@ class TaskBoardRepository:
     ) -> list[dict]:
         """Open tasks of live projects, urgent first, oldest first."""
         result = await self.db.execute(
-            text("""
+            text(f"""
                 SELECT t.id, t.project_id, t.type, t.title, t.description,
                        t.priority, t.status, t.source_type, t.created_at,
                        t.difficulty, t.acceptance_criteria, t.claim_expires_at,
@@ -57,8 +69,7 @@ class TaskBoardRepository:
                        p.created_at AS project_created_at, p.is_curated,
                        (r.task_id IS NOT NULL) AS review_required, r.version AS review_version,
                        b.amount AS learning_credit_amount,
-                       d.id AS depends_on_id, d.title AS depends_on_title,
-                       COALESCE(d.status <> 'completed', false) AS blocked
+                       {DEPENDENCY_COLUMNS}
                 FROM tasks t
                 LEFT JOIN projects p ON p.id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id

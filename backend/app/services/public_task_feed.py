@@ -102,5 +102,6 @@ class PublicTaskFeedService:
             depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
             if row["depends_on_id"]
             else None,
-            blocked=row["blocked"],
+            blocked=row["blocked_reason"] is not None,
+            blocked_reason=row["blocked_reason"],
         )

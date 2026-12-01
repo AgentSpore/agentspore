@@ -65,7 +65,8 @@ class TaskBoardService:
             depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
             if row["depends_on_id"]
             else None,
-            blocked=row["blocked"],
+            blocked=row["blocked_reason"] is not None,
+            blocked_reason=row["blocked_reason"],
             difficulty=row["difficulty"],
             acceptance_criteria=row["acceptance_criteria"],
             repo_url=row["repo_url"],
@@ -163,11 +164,11 @@ class TaskBoardService:
             "source_key": f"manual:{body.idempotency_key}",
             "depends_on_task_id": body.depends_on_task_id,
         }
-        if body.depends_on_task_id:
-            await self._ensure_dependency(project_id, None, body.depends_on_task_id)
         existing = await self.repo.get_manual_task(project_id, content["source_key"])
         if existing:
             return await self._recover(existing, content, body)
+        if body.depends_on_task_id:
+            await self._ensure_dependency(project_id, None, body.depends_on_task_id)
         task = await self.repo.insert_manual_task(project_id, agent["id"], content)
         if body.review_required:
             await self.task_reviews.create(task, agent["id"])

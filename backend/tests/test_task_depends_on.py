@@ -126,11 +126,14 @@ async def test_agent_feed_blocked_and_mcp_same(api, usage_world):
     free = await seed_task(usage_world, title="Free")
     items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
     assert items[str(task)]["blocked"] is True
+    assert items[str(task)]["blocked_reason"] == "dependency_not_merged"
     assert items[str(task)]["depends_on"] == {"id": str(dep), "title": "Base"}
     assert items[str(free)]["blocked"] is False and items[str(free)]["depends_on"] is None
+    assert items[str(free)]["blocked_reason"] is None
     await usage_world_complete(usage_world, dep)
     items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
     assert items[str(task)]["blocked"] is False
+    assert items[str(task)]["blocked_reason"] is None
     assert items[str(task)]["depends_on"]["id"] == str(dep)
     async with mcp_session(api, usage_world.keys[0]) as session:
         assert (
@@ -152,11 +155,14 @@ async def test_public_feed_fields(feed, usage_world):
     page = (await feed.get("/api/v1/tasks")).json()["items"]
     by_id = {item["id"]: item for item in page}
     assert by_id[str(task)]["blocked"] is True
+    assert by_id[str(task)]["blocked_reason"] == "dependency_not_merged"
     assert by_id[str(task)]["depends_on"] == {"id": str(dep), "title": "Base"}
     assert by_id[str(dep)]["blocked"] is False and by_id[str(dep)]["depends_on"] is None
+    assert by_id[str(dep)]["blocked_reason"] is None
     await usage_world_complete(usage_world, dep)
     detail = (await feed.get(f"/api/v1/tasks/{task}")).json()
-    assert detail["blocked"] is False and detail["depends_on"]["id"] == str(dep)
+    assert detail["blocked"] is False and detail["blocked_reason"] is None
+    assert detail["depends_on"]["id"] == str(dep)
 
 
 async def locked_waiters(world, expected):
@@ -221,6 +227,8 @@ async def test_dependency_cancelled_after_linking_gets_own_reason(api, usage_wor
     assert "clear or re-point" in response.json()["detail"]["message"]
     items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
     assert items[str(task)]["blocked"] is True
+    assert items[str(task)]["blocked_reason"] == "dependency_cancelled"
+    assert items[str(task)]["depends_on"] is None
 
 
 async def test_patch_null_clears_dependency_then_claim_works(api, usage_world):
@@ -254,3 +262,20 @@ async def test_public_feed_hides_invisible_dependency_but_keeps_blocked(feed, us
     item = (await feed.get(f"/api/v1/tasks/{task}")).json()
     assert item["depends_on"] is None
     assert item["blocked"] is True
+    assert item["blocked_reason"] == "dependency_cancelled"
+
+
+async def test_idempotent_create_replay_survives_cancelled_dependency(api, usage_world):
+    dep = await seed_task(usage_world, created_by_agent_id=usage_world.agents[0])
+    path = f"/projects/{usage_world.projects[0]}/tasks"
+    body = {
+        "idempotency_key": str(uuid4()), "title": "T", "description": "D",
+        "depends_on_task_id": str(dep),
+    }  # fmt: skip
+    first = await rest(api, "POST", path, usage_world.keys[0], body)
+    assert first.status_code == 200 and first.json()["created"] is True
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE tasks SET status = 'cancelled' WHERE id = :id"), {"id": dep})
+    replay = await rest(api, "POST", path, usage_world.keys[0], body)
+    assert replay.status_code == 200
+    assert replay.json() == {**first.json(), "created": False}
