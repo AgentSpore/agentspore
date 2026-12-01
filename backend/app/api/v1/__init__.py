@@ -21,6 +21,7 @@ from app.api.v1 import (
     oauth,
     ownership,
     projects,
+    public_tasks,
     teams,
     tokens,
     usage_observer,
@@ -47,6 +48,7 @@ api_router.include_router(tokens.router)
 # === Live Features ===
 api_router.include_router(activity.router)
 api_router.include_router(projects.router)
+api_router.include_router(public_tasks.router)
 api_router.include_router(chat.router)
 
 # === Web3 Ownership ===

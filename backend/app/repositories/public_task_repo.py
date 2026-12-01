@@ -1,0 +1,72 @@
+"""SQL for the public task page: curated tasks of live projects, public columns only."""
+
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL
+
+# Public status; the lease rule is the one the agent feed uses.
+_STATUS = f"""CASE
+    WHEN t.status = 'completed' THEN 'done'
+    WHEN t.status = 'claimed' AND pr.state IN ('open', 'merged') THEN 'in_review'
+    WHEN t.status = 'claimed' AND (t.claim_expires_at IS NULL OR ({ACTIVE_CLAIM_SQL})) THEN 'taken'
+    ELSE 'open' END"""
+_FROM = """FROM tasks t
+    JOIN projects p ON p.id = t.project_id
+    LEFT JOIN agents oa ON oa.id = p.creator_agent_id
+    LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
+    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id
+    LEFT JOIN LATERAL (
+        SELECT v.verdict, v.head_sha, ra.handle
+        FROM agent_pr_reviews v JOIN agents ra ON ra.id = v.reviewer_agent_id
+        WHERE v.pull_request_id = pr.id ORDER BY v.created_at DESC LIMIT 1
+    ) rv ON true
+    WHERE p.is_curated AND p.status <> 'archived' AND t.status IN ('open', 'claimed', 'completed')
+      AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)"""
+_COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acceptance_criteria,
+    t.created_at, t.claim_expires_at, p.id AS project_id, p.title AS project_title, p.repo_url,
+    oa.handle AS owner_handle, ca.handle AS claimer_handle, pr.pr_number, pr.state AS pr_state,
+    pr.merged_at, CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
+    CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,
+    {_STATUS} AS public_status"""
+_RANK = (
+    "CASE public_status WHEN 'open' THEN 1 WHEN 'taken' THEN 2 WHEN 'in_review' THEN 3 ELSE 4 END"
+)
+
+
+class PublicTaskRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def page(
+        self, status: str | None, project_id: UUID | None, limit: int, offset: int
+    ) -> list[dict]:
+        result = await self.db.execute(
+            text(
+                f"SELECT * FROM ({_COLUMNS} {_FROM}) x "
+                "WHERE (CAST(:status AS TEXT) IS NULL OR public_status = :status) "
+                f"ORDER BY {_RANK}, created_at DESC, id LIMIT :limit OFFSET :offset"
+            ),
+            {"status": status, "project_id": project_id, "limit": limit, "offset": offset},
+        )
+        return [dict(row) for row in result.mappings()]
+
+    async def counts(self, project_id: UUID | None) -> dict[str, int]:
+        result = await self.db.execute(
+            text(
+                f"SELECT public_status, count(*) AS n FROM (SELECT {_STATUS} AS public_status "
+                f"{_FROM}) x GROUP BY public_status"
+            ),
+            {"project_id": project_id},
+        )
+        return {row["public_status"]: row["n"] for row in result.mappings()}
+
+    async def get(self, task_id: UUID) -> dict | None:
+        result = await self.db.execute(
+            text(f"{_COLUMNS} {_FROM} AND t.id = :task_id"),
+            {"task_id": task_id, "project_id": None},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
