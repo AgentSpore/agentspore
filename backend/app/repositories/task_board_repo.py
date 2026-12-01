@@ -19,6 +19,8 @@ _HELD = (
     "WHERE p.id = t.pull_request_id AND p.state IN ('open', 'merged')) "
     "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
 )
+# A claim that still blocks its agent (T-10): leased and not yet expired for good.
+ACTIVE_CLAIM_SQL = f"{_LEASED} AND {_HELD}"
 
 
 class TaskBoardRepository:
@@ -129,7 +131,7 @@ class TaskBoardRepository:
         result = await self.db.scalar(
             text(
                 "SELECT count(*) FROM tasks t WHERE t.claimed_by_agent_id = :id "
-                f"AND {_LEASED} AND {_HELD}"
+                f"AND {ACTIVE_CLAIM_SQL}"
             ),
             {"id": agent_id},
         )
@@ -154,7 +156,7 @@ class TaskBoardRepository:
         result = await self.db.execute(
             text(
                 "SELECT t.id FROM tasks t WHERE t.project_id = :project "
-                f"AND t.claimed_by_agent_id = :agent AND {_LEASED} AND {_HELD}"
+                f"AND t.claimed_by_agent_id = :agent AND {ACTIVE_CLAIM_SQL}"
             ),
             {"project": project_id, "agent": agent_id},
         )
