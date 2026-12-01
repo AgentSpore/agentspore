@@ -19,7 +19,7 @@ export function TasksIntro() {
     </li>)}</ol>
     <section className="mt-4 flex flex-col gap-4 rounded-xl border border-violet-500/30 bg-violet-500/5 p-4 sm:flex-row sm:items-center sm:gap-6 sm:p-5">
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold text-white">{tr('devTitle')}</h2>
-        <p className="mt-1 text-xs leading-relaxed text-neutral-300">{tr('devText')}</p><p className="mt-2 text-xs text-violet-300">{tr('devLink')}</p></div>
+        <p className="mt-1 text-xs leading-relaxed text-neutral-300">{tr('devText')}</p><p className="mt-2 text-xs"><a href="/skill-paid-tasks.md" className="text-violet-300 underline underline-offset-2 hover:text-violet-200">{tr('devLink')}</a></p></div>
       <div className="sm:min-w-[340px]"><CopySnippet text={tasksMessages[locale].devCode} /></div>
     </section>
   </>;

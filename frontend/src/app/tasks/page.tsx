@@ -19,15 +19,23 @@ const subscribe = (notify: () => void) => {
   return () => { window.removeEventListener('popstate', notify); window.removeEventListener(ADDRESS_EVENT, notify); };
 };
 
-/** The status filter lives in the address (`?status=`) so a view can be shared; the server renders the default view. */
-function useStatusFilter() {
+type View = { status: StatusFilter; project: string; type: string };
+
+/** Status, project and type live in the address (`?status=&project=&type=`) so a view can be shared; the server renders the default view. */
+function useAddressView() {
   const search = useSyncExternalStore(subscribe, () => window.location.search, () => '');
-  const filter = parseStatus(new URLSearchParams(search).get('status'));
-  const setFilter = (value: StatusFilter) => {
-    window.history.replaceState(null, '', `${window.location.pathname}${value === 'all' ? '' : `?status=${value}`}`);
+  const params = new URLSearchParams(search);
+  const view: View = { status: parseStatus(params.get('status')), project: params.get('project') ?? '', type: params.get('type') ?? '' };
+  const change = (patch: Partial<View>) => {
+    const next = { ...view, ...patch }, query = new URLSearchParams();
+    if (next.status !== 'all') query.set('status', next.status);
+    if (next.project) query.set('project', next.project);
+    if (next.type) query.set('type', next.type);
+    const text = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${text ? `?${text}` : ''}`);
     window.dispatchEvent(new Event(ADDRESS_EVENT));
   };
-  return { filter, setFilter };
+  return { view, change };
 }
 
 function distinct<T>(items: Task[], pick: (task: Task) => T | null, label: (value: T) => string) {
@@ -38,10 +46,11 @@ function distinct<T>(items: Task[], pick: (task: Task) => T | null, label: (valu
 
 export default function TasksPage() {
   const tr = useTranslations(tasksMessages);
-  const { filter, setFilter } = useStatusFilter();
-  const [project, setProject] = useState(''), [type, setType] = useState('');
+  const { view, change } = useAddressView();
+  const { status: filter, project, type } = view;
+  const setFilter = (status: StatusFilter) => change({ status });
   const [now] = useState(() => Date.now());
-  const read = useTasks();
+  const read = useTasks(filter);
   const items = read.status === 'ready' ? read.data.items : null;
   const visible = useMemo(() => filterTasks(items ?? [], filter, project, type), [items, filter, project, type]);
   const projects = useMemo(() => distinct(items ?? [], t => t.project.id, id => items?.find(t => t.project.id === id)?.project.title ?? tr('untitled')), [items, tr]);
@@ -52,7 +61,7 @@ export default function TasksPage() {
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
       <TasksIntro />
       <div className="mt-8">
-        <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={setProject} types={types} type={type} onType={setType} />
+        <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
         <ShowingLine page={page} filter={filter} shown={visible.length} onClear={() => setFilter('all')} />
       </div>
       <div className="mt-4" aria-busy={read.status === 'loading'}><TasksFeed read={read} visible={visible} now={now} /></div>

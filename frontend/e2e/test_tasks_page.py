@@ -55,7 +55,7 @@ class TasksHTTP(AuthHTTP):
         if request.headers.get("next-router-prefetch") == "1":
             return route.abort()
         query = parse_qs(target.query, keep_blank_values=True)
-        if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status"}:
+        if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status", "project", "type"}:
             return route.continue_()
         if request.method == "GET" and target.path == "/api/v1/tasks" and query.get("limit") == ["100"]:
             body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
@@ -116,6 +116,18 @@ class TasksPageTests(unittest.TestCase):
         page.goto(self.options.base_url + "/tasks?status=done")
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         expect(page.get_by_role("button", name="Done").first).to_have_attribute("aria-pressed", "true")
+
+    def test_project_and_type_stay_in_address(self):
+        page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
+        expect(page.locator("ul[aria-label] > li")).to_have_count(1)
+        page.get_by_label("Type").select_option("")
+        expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+        self.assertIn("project=p-kit", page.url)
+        self.assertNotIn("type=", page.url)
+
+    def test_full_guide_is_a_link(self):
+        page = self.open("/tasks", "en", VIEWPORTS["desktop"], "guide")
+        expect(page.get_by_role("link", name="Full guide: skill-paid-tasks.md")).to_have_attribute("href", "/skill-paid-tasks.md")
 
     def test_empty_and_error_states(self):
         for locale in COPY:

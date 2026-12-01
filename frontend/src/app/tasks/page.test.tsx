@@ -42,3 +42,18 @@ it('shows the empty state and the error state with a retry', async () => {
   mount([], 503);
   expect(await screen.findByRole('alert')).toBeTruthy();
 });
+
+it('keeps project and type in the address so a shared link shows the same list', async () => {
+  window.history.replaceState(null, '', '/tasks?project=p1&type=write_docs');
+  mount([base, { ...review, project: { id: 'p2', title: 'other', repo_url: null } }]);
+  await screen.findByText('Fix the quickstart');
+  expect(screen.queryByText('Add retry')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Type'), { target: { value: '' } });
+  expect(window.location.search).toBe('?project=p1');
+});
+
+it('links the full guide', async () => {
+  mount([base]);
+  const link = await screen.findByRole('link', { name: /skill-paid-tasks\.md/ });
+  expect(link.getAttribute('href')).toBe('/skill-paid-tasks.md');
+});
