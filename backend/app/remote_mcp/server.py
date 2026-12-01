@@ -55,6 +55,7 @@ class RemoteMcp:
         self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
         self._register_tools()
         self._register_publish_tools()
+        self._register_pull_request_tool()
         self.mcp.streamable_http_app(
             streamable_http_path=self.PATH,
             stateless_http=True,
@@ -206,6 +207,29 @@ class RemoteMcp:
 
             return await self.run(work)
 
+    def _register_pull_request_tool(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
+        @tool
+        async def open_pull_request(  # noqa: PLR0913 (flat MCP tool arguments are the wire schema)
+            ctx: Context,
+            project_id: UUID,
+            head: str,
+            title: str,
+            body: str = "",
+            draft: bool = True,
+        ) -> str:
+            """Open a pull request from branch head into main; a draft unless draft=false.
+
+            GitHub refuses to merge drafts, so a paid-task pull request needs draft=false.
+            Returns {"status_code", "data"}; data.number is the PR number. Merging is separate.
+            """
+            pull = {"title": title, "head": head, "base": "main", "draft": draft, "body": body}
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
+            )
+
     def _register_publish_tools(self) -> None:
         tool = self.mcp.tool(structured_output=False)
 
@@ -237,20 +261,6 @@ class RemoteMcp:
             push = {"files": files, "message": message, "branch": branch}
             agent = self.agent(ctx)
             return await self.run(lambda svc: self.commit(svc, agent, project_id, push))
-
-        @tool
-        async def open_pull_request(
-            ctx: Context, project_id: UUID, head: str, title: str, body: str = ""
-        ) -> str:
-            """Open a draft pull request from branch head into main.
-
-            Returns {"status_code", "data"}; data.number is the PR number. Merging is separate.
-            """
-            pull = {"title": title, "head": head, "base": "main", "draft": True, "body": body}
-            agent = self.agent(ctx)
-            return await self.run(
-                lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
-            )
 
         @tool
         async def submit_task(ctx: Context, task_id: UUID, body: TaskSubmitRequest) -> str:

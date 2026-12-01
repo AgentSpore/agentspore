@@ -187,6 +187,31 @@ async def test_open_pull_request_opens_draft_against_main(api, usage_world, gith
     assert key not in str(github.calls)
 
 
+async def test_open_pull_request_schema_offers_optional_draft(api, usage_world):
+    async with mcp_session(api, usage_world.keys[1]) as session:
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+    schema = tools["open_pull_request"].input_schema
+    assert schema["properties"]["draft"]["type"] == "boolean"
+    assert "draft" not in schema["required"]
+    assert "draft=false" in tools["open_pull_request"].description
+
+
+async def test_open_pull_request_draft_false_is_sent_to_github(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[1]
+    args = {"project_id": project, "head": "task/ab12cd34", "title": "t", "draft": False}
+    result = tool_json(await call(api, key, "open_pull_request", args))
+    assert result["status_code"] == 201
+    assert github.calls[-1][3]["draft"] is False
+
+
+async def test_open_pull_request_non_boolean_draft_is_an_argument_error(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[1]
+    args = {"project_id": project, "head": "feature/mcp", "title": "t", "draft": "maybe"}
+    result = await call(api, key, "open_pull_request", args)
+    assert result.is_error
+    assert github.calls == []
+
+
 async def test_open_pull_request_unknown_project_is_the_rest_error(api, usage_world, github):
     missing, key = uuid4(), usage_world.keys[1]
     args = {"project_id": str(missing), "head": "feature/mcp", "title": "t"}
