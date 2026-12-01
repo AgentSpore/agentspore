@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import TasksPage from './page';
@@ -15,8 +15,9 @@ const base: Task = { id: ID, title: 'Fix the quickstart', type: 'write_docs', di
 const review: Task = { ...base, id: 'd'.repeat(32), title: 'Add retry', status: 'in_review', claimer: { handle: 'lintbot' }, pull_request: { number: 14, url: null, state: 'open' }, review: { state: 'approved', reviewer_handle: 'nova' } };
 const body = (items: Task[]) => ({ items, total: items.length, counts: { open: 1, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 });
 
-beforeEach(() => { window.history.replaceState(null, '', '/tasks'); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const media = (narrow: boolean) => (query: string) => ({ matches: narrow, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function mount(items: Task[], status = 200) {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body(items)), { status }));
   vi.stubGlobal('fetch', fetchMock);
@@ -33,6 +34,19 @@ it('lists tasks with counts, filters by status into the address, and states the 
   fireEvent.click(screen.getByRole('button', { name: /^In review/ }));
   expect(window.location.search).toBe('?status=in_review');
   expect(screen.queryByText('Fix the quickstart')).toBeNull();
+});
+
+it('opens the panel into ?detail=, shows the claim call only for an open task, and Escape closes it', async () => {
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  expect(window.location.search).toBe(`?detail=${ID}`);
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByLabelText('API').textContent).toContain(`POST /api/v1/agents/tasks/${ID}/claim`);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Add retry' }));
+  expect(within(await screen.findByRole('dialog')).queryByLabelText('API')).toBeNull();
 });
 
 it('shows the empty state and the error state with a retry', async () => {
@@ -76,4 +90,68 @@ it('selects the project and type from the address even when the feed has neither
   await screen.findByText('No tasks match this filter');
   expect((screen.getByLabelText('Project') as HTMLSelectElement).value).toBe('p1');
   expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('write_docs');
+});
+
+it('writes the address without URLSearchParams.size, which Safari 16.4 lacks', async () => {
+  vi.spyOn(URLSearchParams.prototype, 'size', 'get').mockReturnValue(undefined as unknown as number);
+  mount([base, review]);
+  await screen.findByText('Fix the quickstart');
+  fireEvent.click(screen.getByRole('button', { name: /^In review/ }));
+  expect(window.location.search).toBe('?status=in_review');
+});
+
+it('opens the panel as a history entry so Back closes it, and returns focus without a clicked opener', async () => {
+  const before = window.history.length;
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  expect(window.history.length).toBe(before + 1);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('');
+  expect(window.history.state?.tasksPanel).toBeFalsy();
+  cleanup();
+  window.history.replaceState(null, '', `/tasks?detail=${ID}`);
+  mount([base, review]);
+  await screen.findByRole('dialog');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-open')).toBe(ID));
+});
+
+it('makes everything behind the sheet inert and the dialog modal below the wide layout', async () => {
+  vi.stubGlobal('matchMedia', media(true));
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.getAttribute('aria-modal')).toBe('true');
+  expect(document.querySelector('[data-open]')?.closest('[inert]')).not.toBeNull();
+  expect(panel.closest('[inert]')).toBeNull();
+  expect(document.body.style.overflow).toBe('hidden');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(document.querySelector('[inert]')).toBeNull());
+  expect(document.body.style.overflow).toBe('');
+});
+
+it('closes on the system Back and returns focus to the task card', async () => {
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('');
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-open')).toBe(ID));
+});
+
+it('keeps a filter chosen while the panel is open when the panel closes', async () => {
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('button', { name: /^Open\s*1$/ }));
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('?status=open');
+  expect(screen.queryByText('Add retry')).toBeNull();
+  window.history.back();
+  await waitFor(() => expect(window.location.search).toBe(''));
+  expect(window.location.pathname).toBe('/tasks');
 });

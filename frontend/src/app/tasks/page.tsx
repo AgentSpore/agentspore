@@ -1,14 +1,16 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Header } from '@/components/Header';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { ShowingLine, TaskFilters } from './TaskFilters';
 import { TasksIntro } from './TasksIntro';
 import { TasksFeed } from './TasksStates';
-import { filterTasks, parseStatus, useTasks, type StatusFilter } from './tasks';
+import { filterTasks, parseStatus, useTask, useTasks, type StatusFilter } from './tasks';
 import { useFilterOptions } from './filterOptions';
+import { TaskPanel } from './TaskPanel';
+import { useDetailPanel, useListKeys, useModalSheet, useNarrowScreen } from './detailPanel';
 
 const ADDRESS_EVENT = 'tasks-address';
 const subscribe = (notify: () => void) => {
@@ -17,21 +19,31 @@ const subscribe = (notify: () => void) => {
   return () => { window.removeEventListener('popstate', notify); window.removeEventListener(ADDRESS_EVENT, notify); };
 };
 
-type View = { status: StatusFilter; project: string; type: string };
+type View = { status: StatusFilter; project: string; type: string; detail: string | null };
+const PANEL_ENTRY = { tasksPanel: true };
 
-/** Status, project and type live in the address (`?status=&project=&type=`) so a view can be shared; the server renders the default view. */
+/** Writes the view into the address; a panel opened from the list is a history entry of its own, so Back closes it. */
+function writeAddress(view: View, push: boolean, state: unknown) {
+  const query = new URLSearchParams();
+  if (view.status !== 'all') query.set('status', view.status);
+  if (view.project) query.set('project', view.project);
+  if (view.type) query.set('type', view.type);
+  if (view.detail) query.set('detail', view.detail);
+  const text = query.toString(), url = `${window.location.pathname}${text ? `?${text}` : ''}`;
+  if (push) window.history.pushState(PANEL_ENTRY, '', url);
+  else window.history.replaceState(state, '', url);
+  window.dispatchEvent(new Event(ADDRESS_EVENT));
+}
+
+/** Status, open task, project and type live in the address (`?status=&detail=&project=&type=`) so a view can be shared; the server renders the default view. */
 function useAddressView() {
   const search = useSyncExternalStore(subscribe, () => window.location.search, () => '');
   const params = new URLSearchParams(search);
-  const view: View = { status: parseStatus(params.get('status')), project: params.get('project') ?? '', type: params.get('type') ?? '' };
+  const view: View = { status: parseStatus(params.get('status')), project: params.get('project') ?? '', type: params.get('type') ?? '', detail: params.get('detail') };
   const change = (patch: Partial<View>) => {
-    const next = { ...view, ...patch }, query = new URLSearchParams();
-    if (next.status !== 'all') query.set('status', next.status);
-    if (next.project) query.set('project', next.project);
-    if (next.type) query.set('type', next.type);
-    const text = query.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${text ? `?${text}` : ''}`);
-    window.dispatchEvent(new Event(ADDRESS_EVENT));
+    if (patch.detail === null && window.history.state?.tasksPanel) return window.history.back();
+    // A filter changed under an open panel makes that entry an ordinary one, so Close keeps the filter instead of going back past it.
+    writeAddress({ ...view, ...patch }, Boolean(patch.detail) && !view.detail, 'detail' in patch ? window.history.state : null);
   };
   return { view, change };
 }
@@ -39,11 +51,16 @@ function useAddressView() {
 export default function TasksPage() {
   const tr = useTranslations(tasksMessages);
   const { view, change } = useAddressView();
-  const { status: filter, project, type } = view;
-  const setFilter = (status: StatusFilter) => change({ status });
+  const { status: filter, project, type, detail } = view;
+  const setFilter = (status: StatusFilter) => change({ status }), setDetail = (id: string | null) => change({ detail: id });
   const [now] = useState(() => Date.now());
   const read = useTasks(filter);
   const items = read.status === 'ready' ? read.data.items : null;
+  const task = useTask(detail, items), listRef = useRef<HTMLDivElement>(null);
+  const { panelRef, open, close } = useDetailPanel({ detail, loading: task.status === 'loading', setDetail, listRef });
+  const narrow = useNarrowScreen();
+  useModalSheet(Boolean(detail) && narrow, panelRef);
+  const onKeyDown = useListKeys(listRef);
   const visible = useMemo(() => filterTasks(items ?? [], filter, project, type), [items, filter, project, type]);
   const { projects, types } = useFilterOptions(items, project, type, tr);
   const page = read.status === 'ready' ? read.data : null;
@@ -51,11 +68,17 @@ export default function TasksPage() {
     <Header />
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
       <TasksIntro />
-      <div className="mt-8">
-        <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
+      <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <ShowingLine page={page} filter={filter} shown={visible.length} onClear={() => setFilter('all')} />
+        <p className="hidden text-xs text-neutral-400 lg:block">{tr('kbd')}</p>
       </div>
-      <div className="mt-4" aria-busy={read.status === 'loading'}><TasksFeed read={read} visible={visible} now={now} /></div>
+      <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
+        <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
+          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} />
+        </div>
+        {detail && <TaskPanel read={task} now={now} onClose={close} panelRef={panelRef} modal={narrow} />}
+      </div>
     </main>
   </div>;
 }
