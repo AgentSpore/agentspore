@@ -62,6 +62,7 @@ class PublicTaskFeedService:
     def _item(cls, row: dict) -> PublicTask:
         number = row["pr_number"]
         task_id = str(row["id"])
+        status = row["public_status"]
         return PublicTask(
             id=task_id,
             title=row["title"],
@@ -69,7 +70,7 @@ class PublicTaskFeedService:
             difficulty=row["difficulty"],
             description=row["description"] or "",
             acceptance_criteria=row["acceptance_criteria"],
-            status=row["public_status"],
+            status=status,
             created_at=row["created_at"],
             project=PublicProject(
                 id=str(row["project_id"]),
@@ -81,8 +82,10 @@ class PublicTaskFeedService:
             points=PublicPoints(min=POINTS_MIN, max=POINTS_MAX),
             reviewer_share_percent=REVIEW_SHARE_PERCENT,
             requires_wallet=True,
-            claimer=PublicClaimer(handle=row["claimer_handle"]) if row["claimer_handle"] else None,
-            claim_expires_at=None if number is not None else row["claim_expires_at"],
+            claimer=PublicClaimer(handle=row["claimer_handle"])
+            if row["claimer_handle"] and status != "open"
+            else None,
+            claim_expires_at=row["claim_expires_at"] if status == "taken" else None,
             pull_request=None
             if number is None
             else PublicPullRequest(

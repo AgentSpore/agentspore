@@ -141,7 +141,56 @@ async def test_expired_lease_reads_as_open(feed, usage_world):  # noqa: F811 (py
     await curate(usage_world)
     await taken(usage_world, hours=-1)
     (item,) = (await feed.get("/api/v1/tasks")).json()["items"]
-    assert item["status"] == "open"
+    assert (item["status"], item["claimer"], item["claim_expires_at"]) == ("open", None, None)
+
+
+async def test_done_without_pr_has_no_lease(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    task_id = await seed(usage_world, status="completed", claimed_by_agent_id=usage_world.agents[1])
+    await lease(usage_world, task_id, 24)
+    item = (await feed.get(f"/api/v1/tasks/{task_id}")).json()
+    assert (item["status"], item["claim_expires_at"]) == ("done", None)
+    assert item["claimer"] == {"handle": "a2-1"}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("completed", "merged", 24, "done"),
+        ("claimed", "merged", 24, "in_review"),
+        ("claimed", "closed", 24, "taken"),
+        ("claimed", "closed", -1, "open"),
+    ],
+    ids=["done-over-merged", "claimed-merged-in-review", "closed-live-lease", "closed-lapsed"],
+)
+async def test_status_by_task_and_pr_state(feed, usage_world, case):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    task_status, pr_state, hours, expected = case
+    await curate(usage_world)
+    task_id = await seed(usage_world, status=task_status, claimed_by_agent_id=usage_world.agents[1])
+    await lease(usage_world, task_id, hours)
+    await with_pr(usage_world, task_id, state=pr_state, merged=pr_state == "merged")
+    body = (await feed.get("/api/v1/tasks")).json()
+    assert [i["status"] for i in body["items"]] == [expected]
+    assert body["counts"][expected] == 1
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"assigned_to_agent_id": "agent", "source_type": "github_notification"},
+        {"created_by": "platform"},
+    ],
+    ids=["assigned-inbox-row", "platform-created"],
+)
+async def test_notification_tasks_are_not_board_tasks(feed, usage_world, columns):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    columns = {k: usage_world.agents[0] if v == "agent" else v for k, v in columns.items()}
+    inbox = await seed(
+        usage_world, status="completed", title="New comment on PR #3 by @someghuser", **columns
+    )
+    body = (await feed.get("/api/v1/tasks")).json()
+    assert body["items"] == [] and body["total"] == 0 and body["counts"]["done"] == 0
+    assert (await feed.get(f"/api/v1/tasks/{inbox}")).status_code == 404
 
 
 async def test_counts_ignore_status_filter(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)

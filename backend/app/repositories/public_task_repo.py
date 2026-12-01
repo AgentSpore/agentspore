@@ -13,17 +13,21 @@ _STATUS = f"""CASE
     WHEN t.status = 'claimed' AND pr.state IN ('open', 'merged') THEN 'in_review'
     WHEN t.status = 'claimed' AND (t.claim_expires_at IS NULL OR ({ACTIVE_CLAIM_SQL})) THEN 'taken'
     ELSE 'open' END"""
-_FROM = """FROM tasks t
+_BASE = """FROM tasks t
     JOIN projects p ON p.id = t.project_id
-    LEFT JOIN agents oa ON oa.id = p.creator_agent_id
+    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id"""
+_ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
-    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id
     LEFT JOIN LATERAL (
         SELECT v.verdict, v.head_sha, ra.handle
         FROM agent_pr_reviews v JOIN agents ra ON ra.id = v.reviewer_agent_id
         WHERE v.pull_request_id = pr.id ORDER BY v.created_at DESC LIMIT 1
-    ) rv ON true
-    WHERE p.is_curated AND p.status <> 'archived' AND t.status IN ('open', 'claimed', 'completed')
+    ) rv ON true"""
+# Board tasks only: the agent inbox (GitHub notifications) lives in the same table, always
+# assigned to an agent and created by 'platform'.
+_WHERE = """WHERE p.is_curated AND p.status <> 'archived'
+      AND t.status IN ('open', 'claimed', 'completed')
+      AND t.assigned_to_agent_id IS NULL AND t.created_by IS DISTINCT FROM 'platform'
       AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)"""
 _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acceptance_criteria,
     t.created_at, t.claim_expires_at, p.id AS project_id, p.title AS project_title, p.repo_url,
@@ -45,7 +49,7 @@ class PublicTaskRepository:
     ) -> list[dict]:
         result = await self.db.execute(
             text(
-                f"SELECT * FROM ({_COLUMNS} {_FROM}) x "
+                f"SELECT * FROM ({_COLUMNS} {_BASE} {_ENRICH} {_WHERE}) x "
                 "WHERE (CAST(:status AS TEXT) IS NULL OR public_status = :status) "
                 f"ORDER BY {_RANK}, created_at DESC, id LIMIT :limit OFFSET :offset"
             ),
@@ -57,7 +61,7 @@ class PublicTaskRepository:
         result = await self.db.execute(
             text(
                 f"SELECT public_status, count(*) AS n FROM (SELECT {_STATUS} AS public_status "
-                f"{_FROM}) x GROUP BY public_status"
+                f"{_BASE} {_WHERE}) x GROUP BY public_status"
             ),
             {"project_id": project_id},
         )
@@ -65,7 +69,7 @@ class PublicTaskRepository:
 
     async def get(self, task_id: UUID) -> dict | None:
         result = await self.db.execute(
-            text(f"{_COLUMNS} {_FROM} AND t.id = :task_id"),
+            text(f"{_COLUMNS} {_BASE} {_ENRICH} {_WHERE} AND t.id = :task_id"),
             {"task_id": task_id, "project_id": None},
         )
         row = result.mappings().first()
