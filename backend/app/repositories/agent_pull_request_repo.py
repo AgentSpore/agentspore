@@ -41,8 +41,10 @@ class AgentPullRequestRepository:
         pr_number: int,
         fields: dict,
         delivery: str | None,
-    ) -> bool:
+    ) -> dict | None:
         """Update an existing row from a webhook; a merged row is final. Never inserts.
+
+        Returns the updated row (id, project_id, author_agent_id, head_ref) or None.
 
         The project is matched by exact repository URL (lower-case, no `.git`, no trailing
         slash), with no wildcard lookup. An event older than the stored GitHub updated_at is
@@ -73,8 +75,9 @@ class AgentPullRequestRepository:
                 "AND r.pr_number = :n AND r.state <> 'merged' "
                 "AND (r.gh_updated_at IS NULL OR CAST(:gh_updated_at AS timestamptz) IS NULL "
                 "OR CAST(:gh_updated_at AS timestamptz) >= r.gh_updated_at) "
-                "RETURNING r.id"
+                "RETURNING r.id, r.project_id, r.author_agent_id, r.head_ref"
             ),
             {"repo_url": repo_url, "n": pr_number, "delivery": delivery, **fields},
         )
-        return row.first() is not None
+        found = row.mappings().first()
+        return dict(found) if found else None
