@@ -91,7 +91,7 @@ function Take({ task }: { task: Task }) {
 function Description({ task, idByTitle, onOpen }: { task: Task; idByTitle: Map<string, string>; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages), { depends: written, body, rules } = splitDescription(task.description), depends = dependsOf(task, written);
   return <div className="mt-3 space-y-3">
-    {depends && <div><DependsOn depends={depends} idByTitle={idByTitle} onOpen={onOpen} />{!depends.cancelled && <p className="text-xs text-neutral-400">{tr('dependsNote')}</p>}</div>}
+    {depends && <div><DependsOn depends={depends} idByTitle={idByTitle} onOpen={onOpen} />{!depends.cancelled && <p className="text-xs text-neutral-400">{tr(depends.titles.length > 1 ? 'dependsNoteMany' : 'dependsNote')}</p>}</div>}
     {body && <Prose text={body} className="text-sm leading-relaxed text-neutral-300" />}
     {rules && <details className="group rounded-lg border border-neutral-800/60 px-3 py-2 text-xs text-neutral-400">
       <summary className="flex min-h-9 w-full cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('rulesTitle')}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-neutral-400 transition-transform group-open:rotate-180 motion-reduce:transition-none"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></summary>

@@ -19,10 +19,10 @@ const media = (narrow: boolean) => (query: string) => ({ matches: narrow, media:
 const scrollIntoView = vi.fn();
 beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); Element.prototype.scrollIntoView = scrollIntoView; scrollIntoView.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-function mount(items: Task[], status = 200) {
+function mount(items: Task[], status = 200, locale: 'en' | 'ru' = 'en') {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body(items)), { status }));
   vi.stubGlobal('fetch', fetchMock);
-  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  render(<LocaleProvider initialLocale={locale}><TasksPage /></LocaleProvider>);
   return fetchMock;
 }
 
@@ -218,6 +218,16 @@ it('lists every task of a two-item depends_on', async () => {
   expect(within(panel).getByRole('button', { name: 'Second task' })).toBeTruthy();
   fireEvent.click(within(panel).getByRole('button', { name: 'Second task' }));
   await waitFor(() => expect(window.location.search).toBe(`?detail=${'a'.repeat(32)}`));
+});
+
+const two = [{ id: ID, title: 'Fix the quickstart' }, { id: 'a'.repeat(32), title: 'Second task' }];
+it.each([
+  ['en', 1, 'Can be taken after that task is merged.'], ['en', 2, 'Can be taken after those tasks are merged.'],
+  ['ru', 1, 'Взять можно после слияния этой задачи.'], ['ru', 2, 'Взять можно после слияния этих задач.'],
+] as const)('words the hint for %s with %i dependencies', async (locale, count, hint) => {
+  mount([base, { ...waiting, depends_on: two.slice(0, count) }], 200, locale);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  expect(within(await screen.findByRole('dialog')).getByText(hint)).toBeTruthy();
 });
 
 it('says the dependency was cancelled when the API reports it without a task', async () => {
