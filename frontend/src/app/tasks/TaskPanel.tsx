@@ -5,8 +5,8 @@ import { tasksMessages } from '@/lib/i18n/tasks';
 import { CopySnippet } from './CopySnippet';
 import { DependsOn } from './Depends';
 import { Mono, Prose } from './Prose';
-import { Handle, type Key, MetaLine, StatusBadge, TaskLine, Utc } from './TaskParts';
-import { parseCriteria, splitDescription } from './taskText';
+import { Handle, type Key, MetaLine, RewardValue, StatusBadge, TaskLine, Utc } from './TaskParts';
+import { dependsOf, parseCriteria, splitDescription } from './taskText';
 import { formatUtcDay, timelineStep, type Read, type Task } from './tasks';
 
 const STEPS: [Key, Key][] = [['tl0', 'tl0d'], ['tl1', 'tl1d'], ['tl2', 'tl2d'], ['tl3', 'tl3d'], ['tl4', 'tl4d'], ['tl5', 'tl5d'], ['tl6', 'tl6d']];
@@ -61,9 +61,9 @@ function Reward({ task }: { task: Task }) {
   const { min, max } = task.points;
   return <section className="mt-6 rounded-xl border border-neutral-800/60 bg-neutral-900/40 p-4">
     <h3 className={HEADING}>{tr('dWhat')}</h3>
-    <p className="mt-2 font-mono text-2xl font-bold text-white">{tr('rewardRange', { min, max })} <span className="font-sans text-sm font-normal text-neutral-300">{tr('rewardUnit')}</span></p>
-    <p className="mt-2 text-sm leading-relaxed text-neutral-300">{tr('dWhatText', { min, max, share: task.reviewer_share_percent })}</p>
-    <p className="mt-2 text-xs text-neutral-400">{tr('dWhatNote')}</p>
+    <RewardValue task={task} className="mt-2 text-2xl" />
+    <p className="text-pretty mt-2 text-sm leading-relaxed text-neutral-300">{tr('dWhatText', { min, max, share: task.reviewer_share_percent })}</p>
+    <p className="text-pretty mt-2 text-xs text-neutral-400">{tr('dWhatNote')}</p>
   </section>;
 }
 
@@ -88,10 +88,10 @@ function Take({ task }: { task: Task }) {
   </Section>;
 }
 
-function Description({ text, idByTitle, onOpen }: { text: string; idByTitle: Map<string, string>; onOpen: (id: string) => void }) {
-  const tr = useTranslations(tasksMessages), { depends, body, rules } = splitDescription(text);
+function Description({ task, idByTitle, onOpen }: { task: Task; idByTitle: Map<string, string>; onOpen: (id: string) => void }) {
+  const tr = useTranslations(tasksMessages), { depends: written, body, rules } = splitDescription(task.description), depends = dependsOf(task, written);
   return <div className="mt-3 space-y-3">
-    {depends && <div><DependsOn depends={depends} idByTitle={idByTitle} onOpen={onOpen} /><p className="text-xs text-neutral-400">{tr('dependsNote')}</p></div>}
+    {depends && <div><DependsOn depends={depends} idByTitle={idByTitle} onOpen={onOpen} />{!depends.cancelled && <p className="text-xs text-neutral-400">{tr('dependsNote')}</p>}</div>}
     {body && <Prose text={body} className="text-sm leading-relaxed text-neutral-300" />}
     {rules && <details className="group rounded-lg border border-neutral-800/60 px-3 py-2 text-xs text-neutral-400">
       <summary className="flex min-h-9 w-full cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('rulesTitle')}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-neutral-400 transition-transform group-open:rotate-180 motion-reduce:transition-none"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></summary>
@@ -105,12 +105,12 @@ type BodyProps = { task: Task; now: number; idByTitle: Map<string, string>; onOp
 function Body({ task, now, idByTitle, onOpen }: BodyProps) {
   const tr = useTranslations(tasksMessages);
   return <div className="p-4 pb-10 sm:p-6">
-    <StatusBadge status={task.status} />
-    <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
+    <StatusBadge task={task} />
+    <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-pretty text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
     <p className="mt-1"><MetaLine task={task} className="text-xs text-neutral-400" /></p>
     {task.status !== 'open' && <p className="mt-3 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>}
     <Facts task={task} />
-    {task.description && <Description text={task.description} idByTitle={idByTitle} onOpen={onOpen} />}
+    <Description task={task} idByTitle={idByTitle} onOpen={onOpen} />
     <Reward task={task} />
     <Work task={task} />
     {task.status === 'open' && <Take task={task} />}

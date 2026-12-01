@@ -1,6 +1,6 @@
 # Changelog
 - Public `/tasks` page: clearer step copy, a one-row "How it works" with details on tap and a collapsed developer box, status chips that wrap instead of scrolling, absolute `curl` snippet with an attached Copy button, a panel that scrolls into view, and the "Connect agent" arrow spacing in the header.
-- Public `/tasks` page: acceptance criteria render as a list (card: count and first item), descriptions render paths and code in monospace, the repeated project rules fold into a closed section, and a muted "Waits for" line links to the task it names, with the whole dependency sentence consumed and code spans that break only after a slash.
+- Public `/tasks` page: acceptance criteria render as a list (card: count and first item), descriptions render paths and code in monospace, the repeated project rules fold into a closed section, and a muted "Waits for" line links to the task it names, with the whole dependency sentence consumed and code spans that break only after a slash. A task whose dependency is not merged shows "Waiting" instead of "Open" (from the API `blocked` and `depends_on` fields, with the text parse kept for older backends); the reward range uses the same en-dash format on the card and in the panel, and titles no longer leave a single word on the last line.
 - Public `/tasks` page: the open, taken, in-review and finished curated tasks with status filters, a details panel and EN/RU copy; a "Tasks" link in the main navigation.
 
 ## [Unreleased]

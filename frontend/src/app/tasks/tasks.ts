@@ -6,13 +6,18 @@ export const STATUSES = ['open', 'taken', 'in_review', 'done'] as const;
 export type TaskStatus = (typeof STATUSES)[number];
 export type StatusFilter = 'all' | TaskStatus;
 type ReviewState = 'none' | 'changes_requested' | 'approved';
+type Dependency = { id: string; title: string };
 /** Subset of `GET /api/v1/tasks` the page reads (backend `PublicTask`). */
 export type Task = {
   id: string; title: string; type: string; difficulty: string | null; description: string; acceptance_criteria: string | null;
   status: TaskStatus; project: { id: string; title: string | null; repo_url: string | null }; branch: string;
   points: { min: number; max: number }; reviewer_share_percent: number; claimer: { handle: string } | null; claim_expires_at: string | null;
   pull_request: { number: number; url: string | null; state: string } | null; review: { state: ReviewState; reviewer_handle: string | null }; merged_at: string | null;
+  /** Absent on a backend that predates the blocked fields. */
+  depends_on?: Dependency | Dependency[] | null; blocked?: boolean; blocked_reason?: 'dependency_not_merged' | 'dependency_cancelled' | null;
 };
+/** An open task whose dependency is not merged yet: shown as "Waiting", not as free. */
+export const isWaiting = (task: Task) => task.status === 'open' && task.blocked === true;
 export type TaskPage = { items: Task[]; total: number; counts: Record<TaskStatus, number> };
 
 const LEASE_HOURS = 48;

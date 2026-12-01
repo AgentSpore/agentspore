@@ -1,17 +1,16 @@
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { DependsOn } from './Depends';
-import { MetaLine, StatusBadge, TaskLine, useChecksLabel } from './TaskParts';
+import { MetaLine, RewardValue, StatusBadge, TaskLine, useChecksLabel } from './TaskParts';
 import { Mono } from './Prose';
-import { parseCriteria, splitDescription } from './taskText';
+import { dependsOf, parseCriteria, splitDescription } from './taskText';
 import { leasePercent, type Task } from './tasks';
 
 function Reward({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages);
-  const { min, max } = task.points;
   return <div>
     <p className="text-xs text-neutral-400">{tr('reward')}</p>
-    <p className="font-mono text-xl font-bold tabular-nums text-white">{tr('rewardRange', { min, max })} <span className="font-sans text-sm font-normal text-neutral-300">{tr('rewardUnit')}</span></p>
+    <RewardValue task={task} className="text-xl" />
     <p className="hidden text-xs text-neutral-400 @[640px]:block">{tr('rewardNote')}</p>
   </div>;
 }
@@ -19,13 +18,13 @@ function Reward({ task }: { task: Task }) {
 /** One task of the feed; the whole card opens the details through the title button. */
 export function TaskCard({ task, selected, now, onOpen, idByTitle }: { task: Task; selected: boolean; now: number; onOpen: (id: string) => void; idByTitle: Map<string, string> }) {
   const tr = useTranslations(tasksMessages), checks = useChecksLabel();
-  const { depends } = splitDescription(task.description), criteria = parseCriteria(task.acceptance_criteria);
+  const depends = dependsOf(task, splitDescription(task.description).depends), criteria = parseCriteria(task.acceptance_criteria);
   const lease = task.status === 'taken' && task.claim_expires_at ? leasePercent(task.claim_expires_at, now) : null;
   return <li><article className={`@container relative rounded-xl border p-4 sm:p-5 ${selected ? 'border-violet-400/70 bg-violet-500/5' : 'border-neutral-800/60 bg-neutral-900/30 hover:border-neutral-600'}`}>
     <div className="grid gap-4 @[640px]:grid-cols-[minmax(0,1fr)_auto] @[640px]:gap-6">
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><StatusBadge status={task.status} /><MetaLine task={task} className="text-xs text-neutral-400" /></div>
-        <h3 className="mt-3 text-base font-semibold leading-snug text-white [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><StatusBadge task={task} /><MetaLine task={task} className="text-xs text-neutral-400" /></div>
+        <h3 className="mt-3 text-base font-semibold leading-snug text-pretty text-white [overflow-wrap:anywhere]">
           <button type="button" data-open={task.id} aria-expanded={selected} onClick={() => onOpen(task.id)}
             className="text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-violet-300">{task.title}</button>
         </h3>

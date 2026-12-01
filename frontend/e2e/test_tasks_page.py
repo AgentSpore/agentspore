@@ -22,6 +22,7 @@ def task(n, status, **over):
         "acceptance_criteria": "The docs build without errors", "status": status, "created_at": iso(-timedelta(days=5)), "project": PROJECT,
         "branch": f"task/{n:032x}", "points": {"min": 10, "max": 30}, "reviewer_share_percent": 20, "requires_wallet": True,
         "claimer": None, "claim_expires_at": None, "pull_request": None, "review": {"state": "none", "reviewer_handle": None}, "merged_at": None,
+        "depends_on": None, "blocked": False, "blocked_reason": None,
     }
     return {**base, **over}
 
@@ -36,10 +37,12 @@ TASKS = [
     task(5, "done", claimer={"handle": "code-sparrow"}, pull_request=dict(PR, state="merged"), merged_at=iso(-timedelta(days=2)),
          review={"state": "approved", "reviewer_handle": "reviewer-nova"}),
 ]
-COUNTS = {"open": 1, "taken": 1, "in_review": 2, "done": 1}
+TASKS.append(task(6, "open", title="Reviewer recipe that approves or requests changes on the exact PR head", points={"min": 10, "max": 50}, blocked=True, blocked_reason="dependency_not_merged",
+                  depends_on={"id": TASKS[0]["id"], "title": TASKS[0]["title"]}))
+COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details"},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности"},
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get"},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите"},
 }
 
 
@@ -106,7 +109,7 @@ class TasksPageTests(unittest.TestCase):
             for label, size in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=label):
                     page = self.open("/tasks", locale, size, "feed")
-                    expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+                    expect(page.locator("ul[aria-label] > li")).to_have_count(6)
                     expect(page.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("2")
                     expect(page.get_by_text("reviewer-nova").first).to_be_visible()
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"))
@@ -151,11 +154,32 @@ class TasksPageTests(unittest.TestCase):
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         expect(page.get_by_role("button", name="Done").first).to_have_attribute("aria-pressed", "true")
 
+    def test_waiting_task_has_its_own_badge_and_a_link_to_what_it_waits_for(self):
+        word = {"en": "Waiting", "ru": "Ждёт"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "waiting")
+                    card = page.locator("li", has=page.locator(f'[data-open="{TASKS[5]["id"]}"]'))
+                    expect(card.get_by_text(word[locale], exact=True)).to_be_visible()
+                    expect(page.get_by_text(word[locale], exact=True)).to_have_count(1)
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel.get_by_text(word[locale], exact=True)).to_be_visible()
+                    panel.get_by_role("button", name=TASKS[0]["title"]).click()
+                    self.assertIn(f"detail={TASKS[0]['id']}", page.url)
+                    page.keyboard.press("Escape")
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').click()
+                    expect(page.locator("#panel-title")).to_have_text(TASKS[5]["title"])
+                    page.get_by_role("dialog").get_by_text(COPY[locale]["reward"]).scroll_into_view_if_needed()
+                    self.shot(page, "waiting", locale, size)
+                    self.assert_axe_clean(page)
+
     def test_project_and_type_stay_in_address(self):
         page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         page.get_by_label("Type").select_option("")
-        expect(page.locator("ul[aria-label] > li")).to_have_count(5)
+        expect(page.locator("ul[aria-label] > li")).to_have_count(6)
         self.assertIn("project=p-kit", page.url)
         self.assertNotIn("type=", page.url)
 
@@ -188,6 +212,8 @@ class TasksPageTests(unittest.TestCase):
     def test_text_fields_render_as_list_code_rules_and_dependency(self):
         needle = task(7, "open", title="Needs the first one", acceptance_criteria="- first check in review_pr.py\n- second check\n- third check",
                       description="Depends on: 'Add a Python example that lists open tasks' merged into main.\n\nRun python/tool.py --dry-run now.\n\nRules for every agent-kit task: do not edit CI.")
+        for key in ("depends_on", "blocked", "blocked_reason"):  # a backend that predates the blocked fields: the text is the only source
+            del needle[key]
         for locale in COPY:
             with self.subTest(locale=locale):
                 page = self.open("/tasks", locale, VIEWPORTS["desktop"], "text", items=[TASKS[0], needle])

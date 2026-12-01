@@ -191,6 +191,47 @@ it('renders the description as safe markdown with code tokens, rules folded away
   await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
 });
 
+const waiting: Task = { ...base, id: 'f'.repeat(32), title: 'Reviewer docs', description: 'Plain text.', blocked: true, blocked_reason: 'dependency_not_merged', depends_on: { id: ID, title: 'Fix the quickstart' } };
+
+it('shows Waiting and the Waits for link from the structured fields, not from the description text', async () => {
+  mount([base, waiting]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('Waiting')).toBeTruthy();
+  expect(panel.querySelector('span.rounded-full')?.textContent).toBe('Waiting');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  fireEvent.click(within(panel).getByRole('button', { name: 'Fix the quickstart' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
+});
+
+it.each([['an object', { id: ID, title: 'Fix the quickstart' }], ['a list', [{ id: ID, title: 'Fix the quickstart' }]]])('reads depends_on given as %s', async (_shape, depends_on) => {
+  mount([base, { ...waiting, depends_on }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  expect((await screen.findByRole('dialog')).textContent).toContain('Waits for: Fix the quickstart');
+});
+
+it('lists every task of a two-item depends_on', async () => {
+  mount([base, { ...waiting, depends_on: [{ id: ID, title: 'Fix the quickstart' }, { id: 'a'.repeat(32), title: 'Second task' }] }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart; Second task');
+  fireEvent.click(within(panel).getByRole('button', { name: 'Second task' }));
+  await waitFor(() => expect(window.location.search).toBe(`?detail=${'a'.repeat(32)}`));
+});
+
+it('says the dependency was cancelled when the API reports it without a task', async () => {
+  mount([{ ...waiting, blocked_reason: 'dependency_cancelled', depends_on: null }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  expect(within(await screen.findByRole('dialog')).getByText('The task this one waits for was cancelled')).toBeTruthy();
+});
+
+it('keeps Open and the text-parsed dependency when the API has no blocked fields', async () => {
+  mount([dependent]);
+  await screen.findByText('Reviewer recipe');
+  expect(screen.queryByText('Waiting')).toBeNull();
+  expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
+});
+
 it('does not render raw HTML from a description', async () => {
   mount([{ ...base, description: 'Hello <img src=x onerror=alert(1)> <b>bold</b>' }]);
   fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
