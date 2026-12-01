@@ -41,12 +41,17 @@ export function Utc({ iso }: { iso: string }) {
   return <time dateTime={iso}>{formatUtc(iso, locale)}</time>;
 }
 
-/** Project title, type and difficulty on one line; unknown values show as the API sent them. */
+/** Project title, type and difficulty; unknown values show as the API sent them. */
 export function useMeta() {
   const tr = useTranslations(tasksMessages);
   const label = (table: Record<string, Key>, value: string) => { const key = table[value]; return key ? tr(key) : value; };
-  return (task: Task) => [task.project.title ?? tr('untitled'), label(TYPE_LABEL, task.type), task.difficulty && label(DIFFICULTY_LABEL, task.difficulty)]
-    .filter(Boolean).join(' · ');
+  return (task: Task) => [task.project.title ?? tr('untitled'), label(TYPE_LABEL, task.type), task.difficulty && label(DIFFICULTY_LABEL, task.difficulty)].filter(Boolean);
+}
+
+/** The meta items on one line; a line break falls between items, never inside one. */
+export function MetaLine({ task, className }: { task: Task; className: string }) {
+  const items = useMeta()(task);
+  return <span className={className}>{items.map((item, index) => <Fragment key={index}><span className="whitespace-nowrap">{item}{index < items.length - 1 && ' ·'}</span>{index < items.length - 1 && ' '}</Fragment>)}</span>;
 }
 
 function PullRequestLine({ task }: { task: Task }) {

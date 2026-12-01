@@ -1,21 +1,22 @@
 /** Pure readers for the free text of a task: criteria list, description parts and code-like tokens. */
 
 const LIST_MARKER = /^\s*(?:[-*•]|\d+[.)])\s+/;
-const DEPENDS = /^Depends on:\s*['"“‘]([^'"”’]+)['"”’]\s*([\s\S]*)$/;
+const QUOTED = `['"“‘][^'"”’]+['"”’]`;
+const DEPENDS = new RegExp(`^Depends on:\\s*(${QUOTED}(?:\\s*[;,]\\s*${QUOTED})*)[\\s\\S]*$`);
 const RULES_START = /^Rules for every /i;
-const CODE_LIKE = /(https?:\/\/[^\s)]+|[\w.:{}-]*\/[\w./:{}-]*\w|--[a-z][\w-]*|\b[\w-]+\.(?:py|ts|tsx|md|yml|yaml|json|sql|toml)\b|\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b)/;
+const CODE_LIKE = /(https?:\/\/[^\s)]+|\b[\w-]+(?:\|[\w-]+)+\b|[\w.:{}-]*\/[\w./:{}-]*\w|--[a-z][\w-]*|\b[\w-]+\.(?:py|ts|tsx|md|yml|yaml|json|sql|toml)\b|\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b)/;
 
 /** `acceptance_criteria` as items: one per line, list markers removed; a text without markers is one item. */
 export function parseCriteria(text: string | null): string[] {
   return (text ?? '').split('\n').map(line => line.replace(LIST_MARKER, '').trim()).filter(Boolean);
 }
 
-export type Depends = { title: string; note: string };
+export type Depends = { titles: string[] };
 
-/** "Depends on: 'Title' merged into main." as the title and the rest of the sentence. */
+/** "Depends on: 'A'; 'B' merged into main. Do not claim before that." as the quoted titles; the rest of the paragraph is boilerplate. */
 export function parseDependsOn(paragraph: string): Depends | null {
-  const match = DEPENDS.exec(paragraph.trim());
-  return match?.[1] ? { title: match[1].trim(), note: (match[2] ?? '').trim() } : null;
+  const list = DEPENDS.exec(paragraph.trim())?.[1];
+  return list ? { titles: Array.from(list.matchAll(new RegExp(QUOTED, 'g')), match => match[0].slice(1, -1).trim()) } : null;
 }
 
 export type DescriptionParts = { depends: Depends | null; body: string; rules: string | null };

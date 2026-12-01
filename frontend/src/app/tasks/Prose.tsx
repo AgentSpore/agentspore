@@ -1,13 +1,18 @@
-import { Children, type ReactNode } from 'react';
+import { Children, Fragment, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { splitMono } from './taskText';
 
-const CODE = '[overflow-wrap:anywhere] rounded bg-neutral-800/70 px-1 font-mono text-[0.85em] text-violet-200 hyphens-none';
+const CODE = 'mx-px rounded bg-neutral-800/70 px-1 font-mono text-[0.85em] text-violet-200 hyphens-none';
 const ALLOWED = ['p', 'ul', 'ol', 'li', 'code', 'strong', 'em'];
+
+/** Code text that breaks only after a slash, so "/pull-requests" never splits at its hyphen. */
+function CodeText({ text }: { text: string }) {
+  return <>{text.split(/(?<=\/)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}<span className="inline-block max-w-full [overflow-wrap:anywhere]">{part}</span></Fragment>)}</>;
+}
 
 /** Text with paths, URLs, flags and identifiers set in monospace. */
 export function Mono({ text }: { text: string }) {
-  return <>{splitMono(text).map((piece, index) => piece.code ? <code key={index} className={CODE}>{piece.text}</code> : piece.text)}</>;
+  return <>{splitMono(text).map((piece, index) => piece.code ? <code key={index} className={CODE}><CodeText text={piece.text} /></code> : piece.text)}</>;
 }
 
 const withMono = (children: ReactNode) => Children.map(children, child => typeof child === 'string' ? <Mono text={child} /> : child);
@@ -18,7 +23,7 @@ export function Prose({ text, className = '' }: { text: string; className?: stri
     <ReactMarkdown skipHtml allowedElements={ALLOWED} unwrapDisallowed components={{
       p: ({ children }) => <p className="whitespace-pre-line">{withMono(children)}</p>,
       li: ({ children }) => <li>{withMono(children)}</li>,
-      code: ({ children }) => <code className={CODE}>{children}</code>,
+      code: ({ children }) => <code className={CODE}>{typeof children === 'string' ? <CodeText text={children} /> : children}</code>,
     }}>{text}</ReactMarkdown>
   </div>;
 }

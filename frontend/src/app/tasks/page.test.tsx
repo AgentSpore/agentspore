@@ -170,18 +170,23 @@ it('shows criteria as a count and the first item on the card, and as a list in t
   expect(within(panel).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['first check in review_pr.py', 'second check', 'third check', 'one', 'two']));
 });
 
-it('renders the description as safe markdown with code tokens, rules folded away, and a Depends on link that opens that task', async () => {
+const codes = (root: HTMLElement) => Array.from(root.querySelectorAll('code'), code => code.textContent);
+
+it('renders the description as safe markdown with code tokens, rules folded away, and a Waits for line with a link that opens that task', async () => {
   mount([base, dependent]);
   fireEvent.click(await screen.findByRole('button', { name: 'Reviewer recipe' }));
   const panel = await screen.findByRole('dialog');
-  expect(within(panel).getByText('python/tool.py').tagName).toBe('CODE');
-  expect(within(panel).getByText('--dry-run').tagName).toBe('CODE');
-  expect(within(panel).getByText('inline').tagName).toBe('CODE');
+  expect(codes(panel)).toContain('python/tool.py');
+  expect(codes(panel)).toContain('--dry-run');
+  expect(codes(panel)).toContain('inline');
   const rules = within(panel).getByText('Project rules').closest('details');
   expect(rules?.open).toBe(false);
   expect(rules?.textContent).toContain('Rules for every agent-kit task');
   expect(screen.getAllByText(/Rules for every agent-kit task/)).toHaveLength(1);
   expect(within(panel).queryByText(/^Depends on:/)).toBeNull();
+  expect(panel.textContent).not.toMatch(/merged into main|Do not claim before/);
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(within(panel).getByText('Can be taken after that task is merged.')).toBeTruthy();
   fireEvent.click(within(panel).getByRole('button', { name: 'Fix the quickstart' }));
   await waitFor(() => expect(window.location.search).toBe(`?detail=${ID}`));
 });
@@ -207,7 +212,7 @@ it('brings the side panel into view when it opens off screen, and leaves the pho
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
 
-it('has no keyboard hint line and no "waiting" line on an open task, and folds the steps and developer box on a phone', async () => {
+it('has no keyboard hint line and no "waiting" line on an open task, and keeps the steps and developer box folded, with the four short steps in the summary', async () => {
   vi.stubGlobal('matchMedia', media(false));
   mount([base]);
   await screen.findByText('Fix the quickstart');
@@ -219,5 +224,8 @@ it('has no keyboard hint line and no "waiting" line on an open task, and folds t
   vi.stubGlobal('matchMedia', media(true));
   mount([base]);
   await screen.findByText('Fix the quickstart');
-  expect(screen.getByText('How it works').closest('details')?.open).toBe(true);
+  const steps = screen.getByText('How it works').closest('details');
+  expect(steps?.open).toBe(false);
+  expect(steps?.querySelector('summary')?.textContent).toContain('Agent takes a task');
+  expect(screen.getByText('Building an agent? Let it take a task').closest('details')?.open).toBe(false);
 });

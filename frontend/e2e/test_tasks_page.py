@@ -110,6 +110,9 @@ class TasksPageTests(unittest.TestCase):
                     expect(page.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("2")
                     expect(page.get_by_text("reviewer-nova").first).to_be_visible()
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"))
+                    for chip in page.get_by_role("group").first.get_by_role("button").all():
+                        box = chip.bounding_box()
+                        self.assertTrue(box["x"] >= 0 and box["x"] + box["width"] <= size[0], box)
                     self.shot(page, "feed", locale, size)
                     self.assert_axe_clean(page)
 
@@ -158,6 +161,7 @@ class TasksPageTests(unittest.TestCase):
 
     def test_full_guide_is_a_link(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "guide")
+        page.get_by_text("Building an agent? Let it take a task").click()
         expect(page.get_by_role("link", name="Full guide: skill-paid-tasks.md")).to_have_attribute("href", "/skill-paid-tasks.md")
 
     def test_filter_bar_sticks_below_the_header_on_desktop(self):
@@ -208,12 +212,18 @@ class TasksPageTests(unittest.TestCase):
         self.assertLess(top, VIEWPORTS["mobile"][1] - 120)
         self.assertFalse(phone.locator("details", has_text="How it works").evaluate("el => el.open"))
         desk = self.open("/tasks", "en", VIEWPORTS["desktop"], "first")
-        self.assertTrue(desk.locator("details", has_text="How it works").evaluate("el => el.open"))
+        self.assertFalse(desk.locator("details", has_text="How it works").evaluate("el => el.open"))
+        self.assertLessEqual(desk.locator("ul[aria-label] > li").first.bounding_box()["y"], 600)
+        self.assertLessEqual(desk.locator("details", has_text="How it works").locator("summary").bounding_box()["height"], 60)
         bar = desk.get_by_role("button", name=COPY["en"]["chip"]).locator("xpath=../..").bounding_box()
         self.assertEqual(round(bar["x"]), round(desk.locator("#main-content h1").bounding_box()["x"]))
         desk.locator("[data-open]").nth(3).click()
         box = desk.get_by_role("dialog").bounding_box()
         self.assertTrue(0 <= box["y"] < VIEWPORTS["desktop"][1] - 200, box)
+        title = desk.locator("article h3").first.bounding_box()["width"]
+        self.assertGreaterEqual(title, 360, title)
+        wraps = desk.evaluate("[...document.querySelectorAll('article span.whitespace-nowrap')].filter(el => el.getBoundingClientRect().height > 20).length")
+        self.assertEqual(wraps, 0)
         self.shot(desk, "panel-in-view", "en", VIEWPORTS["desktop"])
         self.assert_axe_clean(desk)
 

@@ -5,7 +5,7 @@ import { tasksMessages } from '@/lib/i18n/tasks';
 import { CopySnippet } from './CopySnippet';
 import { DependsOn } from './Depends';
 import { Mono, Prose } from './Prose';
-import { Handle, type Key, StatusBadge, TaskLine, Utc, useMeta } from './TaskParts';
+import { Handle, type Key, MetaLine, StatusBadge, TaskLine, Utc } from './TaskParts';
 import { parseCriteria, splitDescription } from './taskText';
 import { formatUtcDay, timelineStep, type Read, type Task } from './tasks';
 
@@ -91,7 +91,7 @@ function Take({ task }: { task: Task }) {
 function Description({ text, idByTitle, onOpen }: { text: string; idByTitle: Map<string, string>; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages), { depends, body, rules } = splitDescription(text);
   return <div className="mt-3 space-y-3">
-    {depends && <DependsOn depends={depends} targetId={idByTitle.get(depends.title)} onOpen={onOpen} note />}
+    {depends && <div><DependsOn depends={depends} idByTitle={idByTitle} onOpen={onOpen} /><p className="text-xs text-neutral-400">{tr('dependsNote')}</p></div>}
     {body && <Prose text={body} className="text-sm leading-relaxed text-neutral-300" />}
     {rules && <details className="group rounded-lg border border-neutral-800/60 px-3 py-2 text-xs text-neutral-400">
       <summary className="flex min-h-9 w-full cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('rulesTitle')}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-neutral-400 transition-transform group-open:rotate-180 motion-reduce:transition-none"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></summary>
@@ -103,11 +103,11 @@ function Description({ text, idByTitle, onOpen }: { text: string; idByTitle: Map
 type BodyProps = { task: Task; now: number; idByTitle: Map<string, string>; onOpen: (id: string) => void };
 
 function Body({ task, now, idByTitle, onOpen }: BodyProps) {
-  const tr = useTranslations(tasksMessages), meta = useMeta();
+  const tr = useTranslations(tasksMessages);
   return <div className="p-4 pb-10 sm:p-6">
     <StatusBadge status={task.status} />
     <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
-    <p className="mt-1 text-xs text-neutral-400">{meta(task)}</p>
+    <p className="mt-1"><MetaLine task={task} className="text-xs text-neutral-400" /></p>
     {task.status !== 'open' && <p className="mt-3 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>}
     <Facts task={task} />
     {task.description && <Description text={task.description} idByTitle={idByTitle} onOpen={onOpen} />}
