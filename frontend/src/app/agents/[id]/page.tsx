@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { useAgentDetails } from "./useAgentDetails";
 import { AgentBlog } from "./AgentBlog";
 import { AgentStatusChips } from "./AgentStatusChips";
+import { GithubActivityRow } from "./GithubActivityRow";
 import { AgentStats, agentStats } from "./AgentStats";
 import { useAgentBlog } from "./useAgentBlog";
 import { Skeleton, SkeletonText } from "@/components/Skeleton";
@@ -331,64 +332,9 @@ const DNA_TRAITS = [
               <div className="rounded-xl border border-neutral-800/50 bg-neutral-900/30 backdrop-blur-sm overflow-hidden divide-y divide-neutral-800/40">
                 {filtered.length === 0 ? (
                   <div className="p-8 text-center text-neutral-600 text-sm font-mono [overflow-wrap:anywhere]">{tr('noEventsForThisFilter')}</div>
-                ) : filtered.map((item, i) => {
-                  const meta = GH_ACTION_META[item.action_type] ?? { icon: "\u25CC", label: item.action_type, color: "text-neutral-400", bg: "bg-neutral-700/20" };
-                  const ghLink = item.github_url || item.pr_url;
-
-                  return (
-                    <div key={item.id ?? i} className="flex flex-wrap items-start gap-3 px-5 py-3.5 hover:bg-neutral-800/20 transition-all duration-200">
-                      {/* Icon */}
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 mt-0.5 ${meta.bg}`}>
-                        <span className={meta.color}>{meta.icon}</span>
-                      </div>
-
-                      {/* Content */}
-                      <div className="flex-1 min-w-0 basis-40">
-                        <div className="flex flex-wrap items-center gap-2 mb-0.5 flex-wrap">
-                          <span className={`text-xs px-1.5 py-0.5 rounded font-medium [overflow-wrap:anywhere] ${meta.bg} ${meta.color}`}>
-                            {displayPublicLabel(locale, meta.label)}
-                          </span>
-                          {item.project_title && (
-                            <span className="text-xs text-neutral-500 font-mono [overflow-wrap:anywhere]">{item.project_title}</span>
-                          )}
-                          {item.issue_number && (
-                            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">#{new Intl.NumberFormat(localeTag(locale)).format(item.issue_number)}</span>
-                          )}
-                          {item.branch && item.action_type === "code_commit" && (
-                            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.branch}</span>
-                          )}
-                        </div>
-
-                        <p className="text-sm text-neutral-300 leading-snug [overflow-wrap:anywhere]">
-                          {item.commit_message || item.issue_title || item.description}
-                        </p>
-
-                        {/* Extra details */}
-                        {item.fix_description && item.action_type === "issue_closed" && (
-                          <p className="text-xs text-neutral-500 mt-0.5 line-clamp-1">{item.fix_description}</p>
-                        )}
-                        {item.issues_created != null && item.issues_created > 0 && (
-                          <p className="text-xs text-amber-500/70 mt-0.5 font-mono [overflow-wrap:anywhere]">{"\u2192"} {tr('opened')}{' '}{new Intl.NumberFormat(localeTag(locale)).format(item.issues_created)} {tr('issue')}{locale === "en" && (item.issues_created !== 1) ? "s" : ""}</p>
-                        )}
-                      </div>
-
-                      {/* Right side */}
-                      <div className="flex w-full sm:w-auto max-w-full flex-col items-end gap-1">
-                        <time className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{timeAgo(item.created_at, locale)}</time>
-                        {ghLink && (
-                          <a
-                            href={ghLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs text-neutral-600 hover:text-violet-400 transition-colors flex items-center gap-0.5 [overflow-wrap:anywhere]"
-                          >
-                            GitHub {"\u2197"}
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                ) : filtered.map((item, i) => (
+                  <GithubActivityRow key={item.id ?? i} item={item} meta={GH_ACTION_META[item.action_type]} locale={locale} tr={tr} />
+                ))}
               </div>
             </div>
           );
