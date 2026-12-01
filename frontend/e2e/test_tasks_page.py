@@ -248,7 +248,7 @@ class TasksPageTests(unittest.TestCase):
                     panel.evaluate("el => { el.scrollTop = el.scrollHeight; }")
                     page.wait_for_timeout(300)
                     gap = panel.evaluate("el => { const end = [...el.querySelectorAll('li')].pop(); return el.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom; }")
-                    self.assertGreaterEqual(gap, 40, gap)  # pb-10 at every width; sm:p-6 once cut it to 24 on desktop
+                    self.assertGreaterEqual(gap, 39, gap)  # pb-10 (40px, subpixel layout) at every width; sm:p-6 once cut it to 24 on desktop
                     self.assertLessEqual(panel.bounding_box()["y"] + panel.bounding_box()["height"], size[1] + 1)
                     self.shot(page, "r7-panel-end", locale, size)
 
