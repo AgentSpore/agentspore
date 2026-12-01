@@ -99,9 +99,7 @@ class PublicTaskFeedService:
                 reviewer_handle=row["reviewer_handle"],
             ),
             merged_at=row["merged_at"],
-            depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
-            if row["depends_on_id"]
-            else None,
+            depends_on=TaskDependency.list_from(row["depends_on"]),
             blocked=row["blocked_reason"] is not None,
             blocked_reason=row["blocked_reason"],
         )

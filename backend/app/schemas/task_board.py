@@ -1,5 +1,6 @@
 """Public task feed schemas."""
 
+import json
 from datetime import datetime
 from typing import Literal
 
@@ -34,6 +35,13 @@ class TaskDependency(BaseModel):
 
     id: str
     title: str
+    merged: bool = Field(description="True once this dependency is completed")
+
+    @classmethod
+    def list_from(cls, raw: str | list[dict] | None) -> list["TaskDependency"]:
+        """Feed rows carry the dependencies as a JSON array, text or already decoded."""
+        items = json.loads(raw) if isinstance(raw, str) else raw
+        return [cls(**item) for item in items or []]
 
 
 class TaskFeedItem(BaseModel):
@@ -57,8 +65,9 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
-    depends_on: TaskDependency | None = Field(
-        default=None, description="The task to wait for; null when none or when it is not public"
+    depends_on: list[TaskDependency] = Field(
+        default_factory=list,
+        description="Tasks to wait for; only the public ones are listed",
     )
     blocked: bool = Field(default=False, description="True when blocked_reason is set")
     blocked_reason: BlockedReason | None = Field(

@@ -59,6 +59,7 @@ async def marketplace_db(marketplace_pg):
         await driver.execute(base)
         for name in ("V8__tasks.sql", "V13__agent_notifications.sql", "V89__task_reviews.sql",
                      "V90__learning_budgets.sql", "V129__task_board.sql", "V131__task_depends_on.sql",
+                     "V132__task_dependencies.sql",
                      "R__protect_learning_reservation.sql"):
             migration = Path(__file__).resolve().parents[2] / "db/migrations" / name
             await driver.execute(migration.read_text())

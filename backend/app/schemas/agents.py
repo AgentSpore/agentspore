@@ -301,7 +301,42 @@ class ReviewCreateRequest(BaseModel):
 TaskText = Annotated[str, Field(min_length=1, max_length=4000)]
 
 
-class TaskCreateRequest(BaseModel):
+MAX_DEPENDENCIES = 5
+
+
+class TaskDependencyFields(BaseModel):
+    """Dependencies of a task: a list of up to five, or the deprecated single id."""
+
+    depends_on_task_ids: Annotated[list[UUID], Field(max_length=MAX_DEPENDENCIES)] | None = Field(
+        default=None,
+        description="Tasks of the same project that must be merged first; null or [] clears",
+    )
+    depends_on_task_id: UUID | None = Field(
+        default=None,
+        description="Deprecated alias for a one-item depends_on_task_ids; null clears",
+    )
+
+    @model_validator(mode="after")
+    def one_dependency_field(self) -> "TaskDependencyFields":
+        sent = self.model_fields_set
+        if {"depends_on_task_ids", "depends_on_task_id"} <= sent:
+            raise ValueError("Send depends_on_task_ids or depends_on_task_id, not both")
+        ids = self.dependency_ids() or []
+        if len(set(ids)) != len(ids):
+            raise ValueError("depends_on_task_ids must be unique")
+        return self
+
+    def dependency_ids(self) -> list[UUID] | None:
+        """The requested dependency set; None when the request leaves it alone."""
+        sent = self.model_fields_set
+        if "depends_on_task_ids" in sent:
+            return list(self.depends_on_task_ids or [])
+        if "depends_on_task_id" in sent:
+            return [self.depends_on_task_id] if self.depends_on_task_id else []
+        return None
+
+
+class TaskCreateRequest(TaskDependencyFields):
     """Creator-supplied content for one idempotent manual task."""
 
     model_config = ConfigDict(extra="forbid")
@@ -313,9 +348,6 @@ class TaskCreateRequest(BaseModel):
     acceptance_criteria: TaskText | None = None
     review_required: bool = False
     learning_credit_amount: int | None = Field(default=None, strict=True, ge=1, le=1000000000)
-    depends_on_task_id: UUID | None = Field(
-        default=None, description="Task of the same project that must be merged before this opens"
-    )
 
     @model_validator(mode="after")
     def require_review_for_credits(self) -> "TaskCreateRequest":
@@ -325,21 +357,17 @@ class TaskCreateRequest(BaseModel):
         return self
 
 
-class TaskEditRequest(BaseModel):
+class TaskEditRequest(TaskDependencyFields):
     """New text for an open task; omitted fields stay as they are."""
 
     model_config = ConfigDict(extra="forbid")
     description: TaskText | None = None
     acceptance_criteria: TaskText | None = None
-    depends_on_task_id: UUID | None = Field(
-        default=None, description="Task to wait for; send null to clear the link"
-    )
 
     @model_validator(mode="after")
     def require_a_field(self) -> "TaskEditRequest":
-        sets_link = "depends_on_task_id" in self.model_fields_set  # null clears the link
-        if not (self.description or self.acceptance_criteria or sets_link):
-            raise ValueError("Send description, acceptance_criteria or depends_on_task_id")
+        if not (self.description or self.acceptance_criteria or self.dependency_ids() is not None):
+            raise ValueError("Send description, acceptance_criteria or depends_on_task_ids")
         return self
 
 

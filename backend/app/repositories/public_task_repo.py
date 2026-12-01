@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL, DEPENDENCY_COLUMNS
+from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL
+from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 
 # Public status; the lease rule is the one the agent feed uses.
 _STATUS = f"""CASE
@@ -15,8 +16,7 @@ _STATUS = f"""CASE
     ELSE 'open' END"""
 _BASE = """FROM tasks t
     JOIN projects p ON p.id = t.project_id
-    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id
-    LEFT JOIN tasks d ON d.id = t.depends_on_task_id"""
+    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id"""
 _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
     LEFT JOIN LATERAL (

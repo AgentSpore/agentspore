@@ -72,8 +72,8 @@ class PublicTask(BaseModel):
     pull_request: PublicPullRequest | None
     review: PublicReview
     merged_at: datetime | None
-    depends_on: TaskDependency | None = Field(
-        description="The task to wait for; null when none or when it is not public"
+    depends_on: list[TaskDependency] = Field(
+        description="Tasks to wait for; only the public ones are listed"
     )
     blocked: bool = Field(description="True when blocked_reason is set")
     blocked_reason: BlockedReason | None = Field(

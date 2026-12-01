@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_wallet_counts
+from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
 # ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
@@ -24,25 +25,12 @@ _HELD = (
 ACTIVE_CLAIM_SQL = f"{_LEASED} AND {_HELD}"
 
 
-# Dependency columns of a feed row, joined as `d`: id and title only while the task is public
-# (a cancelled or inbox task stays hidden); blocked_reason follows the real status.
-DEPENDENCY_COLUMNS = """
-    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
-         THEN d.id END AS depends_on_id,
-    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
-         THEN d.title END AS depends_on_title,
-    CASE WHEN d.id IS NULL OR d.status = 'completed' THEN NULL
-         WHEN d.status = 'cancelled' THEN 'dependency_cancelled'
-         ELSE 'dependency_not_merged' END AS blocked_reason"""
-
-
 class TaskEdit(TypedDict):
     """What a creator edit changes; None text keeps the stored text."""
 
     description: str | None
     criteria: str | None
-    set_depends_on: bool  # False keeps the link; True writes depends_on, None clears it
-    depends_on: UUID | None
+    dependency_ids: list[UUID] | None  # None keeps the set; a list replaces it, [] clears it
 
 
 class TaskBoardRepository:
@@ -74,7 +62,6 @@ class TaskBoardRepository:
                 LEFT JOIN projects p ON p.id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
-                LEFT JOIN tasks d ON d.id = t.depends_on_task_id
                 WHERE t.status = 'open'
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
@@ -150,65 +137,30 @@ class TaskBoardRepository:
         return dict(row) if row else None
 
     async def update_open_task(self, project_id: UUID, task_id: UUID, edit: TaskEdit) -> bool:
-        """Apply the edit only while the task is still open; False when a claim won the race."""
+        """Apply the edit only while the task is still open; False when a claim won the race.
+
+        tasks.depends_on_task_id mirrors the first dependency for a rollback to the V131 image.
+        """
+        ids = edit["dependency_ids"]
         result = await self.db.execute(
             text(
                 "UPDATE tasks SET description = COALESCE(:description, description), "
                 "acceptance_criteria = COALESCE(:criteria, acceptance_criteria), "
-                "depends_on_task_id = CASE WHEN :set_depends_on THEN CAST(:depends_on AS UUID) "
+                "depends_on_task_id = CASE WHEN :set_deps THEN CAST(:first_dep AS UUID) "
                 "ELSE depends_on_task_id END, "
                 "updated_at = NOW() WHERE id = :id AND project_id = :project_id "
                 "AND status = 'open' AND assigned_to_agent_id IS NULL RETURNING id"
             ),
-            {"id": task_id, "project_id": project_id, **edit},
+            {
+                "id": task_id,
+                "project_id": project_id,
+                "description": edit["description"],
+                "criteria": edit["criteria"],
+                "set_deps": ids is not None,
+                "first_dep": ids[0] if ids else None,
+            },
         )
         return result.first() is not None
-
-    async def dependency_problem(
-        self, project_id: UUID, task_id: UUID | None, dependency_id: UUID
-    ) -> str | None:
-        """Why the task cannot wait for this dependency; None when it can."""
-        row = (
-            await self.db.execute(
-                text(
-                    "SELECT project_id, status FROM tasks "
-                    "WHERE id = :id AND assigned_to_agent_id IS NULL"
-                ),
-                {"id": dependency_id},
-            )
-        ).first()
-        if row is None or row.project_id != project_id:
-            return "Dependency must be a task of the same project"
-        if row.status not in ("open", "claimed", "completed"):
-            return f"Dependency is '{row.status}' and can never be merged"
-        if task_id is None:
-            return None
-        if task_id == dependency_id:
-            return "A task cannot depend on itself"
-        loops = await self.db.scalar(
-            text("""
-                WITH RECURSIVE chain(id) AS (
-                    SELECT CAST(:dep AS UUID) UNION
-                    SELECT t.depends_on_task_id FROM tasks t JOIN chain c ON t.id = c.id
-                    WHERE t.depends_on_task_id IS NOT NULL
-                )
-                SELECT EXISTS (SELECT 1 FROM chain WHERE id = CAST(:task AS UUID))
-            """),
-            {"dep": dependency_id, "task": task_id},
-        )
-        return "Dependency would create a cycle" if loops else None
-
-    async def unmerged_dependency(self, task_id: UUID) -> dict | None:
-        """The dependency (id, status) that keeps an open task from being claimed, if any."""
-        result = await self.db.execute(
-            text(
-                "SELECT d.id, d.status FROM tasks t JOIN tasks d ON d.id = t.depends_on_task_id "
-                "WHERE t.id = :id AND t.status = 'open' AND d.status <> 'completed'"
-            ),
-            {"id": task_id},
-        )
-        row = result.mappings().first()
-        return dict(row) if row else None
 
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""
