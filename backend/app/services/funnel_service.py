@@ -53,6 +53,7 @@ PAGE_PREFIXES = (
     "/chat",
     "/start",
     "/token",
+    "/tasks",
 )
 AUTOMATION_UA = re.compile(
     r"(?<!cu)bot|crawl|spider|slurp|preview|curl|wget|python|httpx|go-http|node|axios"
