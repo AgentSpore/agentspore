@@ -146,7 +146,7 @@ async def test_agent_feed_blocked_and_mcp_same(api, usage_world):
     items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
     assert items[str(task)]["blocked"] is True
     assert items[str(task)]["blocked_reason"] == "dependency_not_merged"
-    assert items[str(task)]["depends_on"] == [{"id": str(dep), "title": "Base"}]
+    assert items[str(task)]["depends_on"] == [{"id": str(dep), "title": "Base", "merged": False}]
     assert items[str(free)]["blocked"] is False and items[str(free)]["depends_on"] == []
     assert items[str(free)]["blocked_reason"] is None
     await usage_world_complete(usage_world, dep)
@@ -175,7 +175,7 @@ async def test_public_feed_fields(feed, usage_world):
     by_id = {item["id"]: item for item in page}
     assert by_id[str(task)]["blocked"] is True
     assert by_id[str(task)]["blocked_reason"] == "dependency_not_merged"
-    assert by_id[str(task)]["depends_on"] == [{"id": str(dep), "title": "Base"}]
+    assert by_id[str(task)]["depends_on"] == [{"id": str(dep), "title": "Base", "merged": False}]
     assert by_id[str(dep)]["blocked"] is False and by_id[str(dep)]["depends_on"] == []
     assert by_id[str(dep)]["blocked_reason"] is None
     await usage_world_complete(usage_world, dep)
@@ -424,3 +424,29 @@ async def test_migration_copies_v131_column(usage_world):
         await db.execute(text("INSERT INTO " + copy))  # re-run is a no-op
     assert await deps_of(usage_world, task) == {dep}
     assert await deps_of(usage_world, free) == set()
+
+
+async def test_dependency_items_say_which_is_merged(api, usage_world):
+    (first, second), task = await many(usage_world, ["completed", "open"])
+    items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
+    shown = items[str(task)]
+    assert [(d["title"], d["merged"]) for d in shown["depends_on"]] == [
+        ("Base 0", True),
+        ("Base 1", False),
+    ]
+    assert shown["blocked"] is True
+    await usage_world_complete(usage_world, second)
+    items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
+    assert [d["merged"] for d in items[str(task)]["depends_on"]] == [True, True]
+    assert items[str(task)]["blocked"] is False
+
+
+async def test_public_feed_dependency_merged_flag(feed, usage_world):
+    await curate(usage_world)
+    (first, second), task = await many(usage_world, ["completed", "open"])
+    page = {i["id"]: i for i in (await feed.get("/api/v1/tasks")).json()["items"]}
+    assert [d["merged"] for d in page[str(task)]["depends_on"]] == [True, False]
+    await usage_world_complete(usage_world, second)
+    detail = (await feed.get(f"/api/v1/tasks/{task}")).json()
+    assert [d["merged"] for d in detail["depends_on"]] == [True, True]
+    assert detail["blocked"] is False

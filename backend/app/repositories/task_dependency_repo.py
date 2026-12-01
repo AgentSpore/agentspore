@@ -13,7 +13,8 @@ _EDGES = (
 # dependencies (a cancelled or inbox task stays hidden); blocked_reason follows the real
 # status and a cancelled dependency wins over an unmerged one.
 DEPENDENCY_COLUMNS = f"""
-    (SELECT COALESCE(json_agg(json_build_object('id', d.id, 'title', d.title)
+    (SELECT COALESCE(json_agg(json_build_object('id', d.id, 'title', d.title,
+                                              'merged', d.status = 'completed')
                               ORDER BY d.title, d.id), '[]'::json)
      {_EDGES} AND d.status IN ('open', 'claimed', 'completed')
      AND d.assigned_to_agent_id IS NULL) AS depends_on,

@@ -35,12 +35,13 @@ class TaskDependency(BaseModel):
 
     id: str
     title: str
+    merged: bool = Field(description="True once this dependency is completed")
 
     @classmethod
     def list_from(cls, raw: str | list[dict] | None) -> list["TaskDependency"]:
         """Feed rows carry the dependencies as a JSON array, text or already decoded."""
         items = json.loads(raw) if isinstance(raw, str) else raw
-        return [cls(id=item["id"], title=item["title"]) for item in items or []]
+        return [cls(**item) for item in items or []]
 
 
 class TaskFeedItem(BaseModel):
