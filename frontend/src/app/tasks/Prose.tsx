@@ -4,7 +4,7 @@ import { glueMono } from './taskText';
 
 /** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
 const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none whitespace-normal';
-/** Longest code part (split at slashes) still glued to its marks; a mark beside a line-wide part would push past the panel edge. */
+/** Longest code part (split at slashes) kept whole; a longer part flows inline and breaks anywhere, so the marks glued to it never push past the panel edge. */
 const GLUE_MAX = 24;
 const ALLOWED = ['p', 'ul', 'ol', 'li', 'code', 'strong', 'em'];
 
@@ -13,10 +13,10 @@ function CodeText({ text }: { text: string }) {
   return <>{text.split(/(?<=\/)/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}<span className="inline-block max-w-full [overflow-wrap:anywhere]">{part}</span></Fragment>)}</>;
 }
 
-/** Marks touching the code ($, quotes, commas) wrap together with it, unless a code part is too long to share a line. */
+/** Marks touching the code ($, quotes, commas) wrap together with it. */
 function Glue({ before, after, code, children }: { before: string; after: string; code: string; children: ReactNode }) {
   const longest = Math.max(...code.split(/(?<=\/)/).map(part => part.length));
-  return longest > GLUE_MAX ? <>{before}{children}{after}</> : <span className="whitespace-nowrap">{before}{children}{after}</span>;
+  return <span className={longest > GLUE_MAX ? 'whitespace-nowrap [&_code_span]:inline' : 'whitespace-nowrap'}>{before}{children}{after}</span>;
 }
 
 /** Text with paths, URLs, flags and identifiers set in monospace. */

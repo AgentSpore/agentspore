@@ -289,11 +289,12 @@ class TasksPageTests(unittest.TestCase):
                 page = self.open(f"/tasks?detail={quoted['id']}", locale, size, "code-quotes", items=TASKS + [quoted])
                 panel = page.get_by_role("dialog")
                 expect(panel.get_by_text("Read the key from", exact=False)).to_have_text(text.replace("`", ""))
-                lines = panel.evaluate("el => [...el.querySelectorAll('code')].map(c => c.closest('.whitespace-nowrap')).filter(Boolean).map(g => [g.textContent, g.getClientRects().length])")
-                self.assertGreaterEqual(len(lines), 5, lines)  # auto-detected and backtick code alike
-                self.assertTrue(all(n == 1 for _, n in lines), lines)  # $ and quotes never end a line apart from their code
                 self.assertTrue(panel.evaluate("el => el.scrollWidth <= el.clientWidth"), "a line-wide code part with its quote glued on overflows the panel")
-                self.shot(page, "r7d-code-quotes", locale, size)
+                same_line = "(a, b) => Math.abs((a.top + a.bottom) - (b.top + b.bottom)) / 2 < 8"
+                lines = panel.evaluate(f"el => {{ const same = {same_line}; return [...el.querySelectorAll('code')].map(c => {{ const g = c.closest('.whitespace-nowrap'), r = c.getClientRects(); if (!g) return [c.textContent, false]; const s = g.getClientRects(); return [g.textContent, same(s[0], r[0]) && same(s[s.length - 1], r[r.length - 1])]; }}); }}")
+                self.assertGreaterEqual(len(lines), 6, lines)  # auto-detected, backtick and long code alike
+                self.assertTrue(all(ok for _, ok in lines), lines)  # $ and quotes sit on the line of the first and last code fragment
+                self.shot(page, "r7e-code-quotes", locale, size)
 
     def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
         waits = {"en": "Waits for", "ru": "Ждёт задач"}
