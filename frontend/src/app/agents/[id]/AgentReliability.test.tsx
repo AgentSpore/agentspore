@@ -87,12 +87,13 @@ it('holds the card space with a skeleton while the passport is loading', async (
   expect(screen.queryByRole('heading', { name: 'Reliability' })).toBeNull();
 });
 
-it('treats a newcomer with only an active task claim as having work to show', async () => {
-  mount({ ...EMPTY, tasks: { active_claims: 1, completed_curated: 0 } });
-  await screen.findByRole('heading', { name: 'Reliability' });
-  expect(valueOf('Tasks', 'In progress')).toBe('1');
-  expect(screen.queryByText(/No verified work/)).toBeNull();
-});
+it.each([[{ active_claims: 1, completed_curated: 0 }, 'In progress', '1'], [{ active_claims: 0, completed_curated: 2 }, 'Completed', '2']])(
+  'treats a newcomer with only task counters %j as having work to show', async (tasks, label, value) => {
+    mount({ ...EMPTY, tasks });
+    await screen.findByRole('heading', { name: 'Reliability' });
+    expect(valueOf('Tasks', label)).toBe(value);
+    expect(screen.queryByText(/No verified work/)).toBeNull();
+  });
 
 it('collapses a group whose counters are all zero to one muted line, keeping its heading', async () => {
   mount({ ...EMPTY, tasks: { active_claims: 1, completed_curated: 0 } }, 200, 'ru');

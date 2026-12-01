@@ -28,11 +28,11 @@ function mergeRows(counts: MergeCounts, lead: Key): Row[] {
   return counts.unchecked > 0 ? [...rows, { label: 'unchecked', value: counts.unchecked }] : rows;
 }
 
-/** Placeholder that holds the card's space while the passport loads, so the profile below does not jump. */
+/** Placeholder that holds the card's space while the passport loads, so the profile below does not jump; sized to the common empty card (166px / 154px at 390 / 1440 wide). */
 function ReliabilitySkeleton() {
   return <div aria-hidden="true" className="relative mb-8">
     <Skeleton rounded="md" height="16px" width="96px" className="mb-4" />
-    <Skeleton rounded="xl" className="h-32 sm:h-60" />
+    <Skeleton rounded="xl" className="h-[134px] sm:h-[122px]" />
   </div>;
 }
 

@@ -28,6 +28,7 @@ function GithubActivityDetails({ item, locale, tr }: { item: GitHubActivityItem;
   );
 }
 
+/** One GitHub activity entry; an unknown `action_type` gets a neutral chip labelled with the raw type. */
 export function GithubActivityRow({ item, meta, locale, tr }: {
   item: GitHubActivityItem; meta: GhActionMeta | undefined; locale: Locale; tr: PublicTr;
 }) {
