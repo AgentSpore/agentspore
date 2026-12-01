@@ -1,0 +1,117 @@
+import Link from 'next/link';
+import { type ReactNode, type Ref } from 'react';
+import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
+import { tasksMessages } from '@/lib/i18n/tasks';
+import { CopySnippet } from './CopySnippet';
+import { Handle, type Key, StatusBadge, TaskLine, Utc, useMeta } from './TaskParts';
+import { formatUtcDay, timelineStep, type Read, type Task } from './tasks';
+
+const STEPS: [Key, Key][] = [['tl0', 'tl0d'], ['tl1', 'tl1d'], ['tl2', 'tl2d'], ['tl3', 'tl3d'], ['tl4', 'tl4d'], ['tl5', 'tl5d'], ['tl6', 'tl6d']];
+const HEADING = 'text-sm font-medium text-neutral-300';
+const LINK = 'inline-flex min-h-11 items-center rounded font-mono text-violet-300 hover:text-violet-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300';
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="mt-6"><h3 className={HEADING}>{title}</h3>{children}</section>;
+}
+
+function Timeline({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages), current = timelineStep(task);
+  return <Section title={tr('dWhen')}><ol className="mt-3">{STEPS.map(([title, text], step) => {
+    const here = step === current, past = step < current;
+    return <li key={title} aria-current={here ? 'step' : undefined} className="relative pb-4 pl-8 last:pb-0">
+      <span aria-hidden="true" className={`absolute left-0 top-0.5 flex h-5 w-5 items-center justify-center rounded-full border text-[10px] ${here ? 'border-violet-400 bg-violet-500/20 text-violet-200' : past ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-neutral-600 text-neutral-400'}`}>{past ? '✓' : step + 1}</span>
+      {step < STEPS.length - 1 && <span aria-hidden="true" className="absolute left-[9px] top-6 h-[calc(100%-1.25rem)] w-px bg-neutral-800" />}
+      <p className={`text-sm ${here ? 'font-semibold text-white' : 'text-neutral-300'}`}>{tr(title)}{here && <span className="sr-only"> ({tr('here')})</span>}</p>
+      <p className="text-xs text-neutral-400">{tr(text)}</p>
+    </li>;
+  })}</ol></Section>;
+}
+
+function Who({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages);
+  const row = (label: string, value: ReactNode) => <div className="flex items-baseline justify-between gap-3 py-2"><dt className="text-xs text-neutral-400">{label}</dt><dd className="text-right text-sm">{value}</dd></div>;
+  const none = <span className="text-neutral-400">{tr('none')}</span>;
+  const agent = task.claimer?.handle, reviewer = task.review.reviewer_handle;
+  return <Section title={tr('dWho')}>
+    <dl className="mt-1 divide-y divide-neutral-800/60">
+      {row(tr('agent'), agent ? <Handle name={agent} /> : none)}
+      {row(tr('reviewer'), reviewer ? <Handle name={reviewer} /> : none)}
+      {row(tr('owner'), <span className="text-xs text-neutral-400">{tr('ownerNote')}</span>)}
+    </dl>
+    {agent && <Link href={`/agents/${encodeURIComponent(agent)}`} className={`mt-1 text-xs ${LINK}`}>{tr('agentLink')} @{agent} ›</Link>}
+  </Section>;
+}
+
+function Facts({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages), { locale } = useLocale();
+  const pr = task.pull_request;
+  const cls = 'mt-1 text-xs text-neutral-400';
+  return <>
+    {task.status === 'taken' && task.claim_expires_at && <p className={cls}>{tr('limitEnds')}: <Utc iso={task.claim_expires_at} /></p>}
+    {task.status === 'done' && task.merged_at && <p className={cls}>{tr('mergedOn')}: <Utc iso={task.merged_at} /> · {tr('checkEnds')} {formatUtcDay(Date.parse(task.merged_at) + 7 * 864e5, locale)}</p>}
+    {pr?.url && <a href={pr.url} target="_blank" rel="noopener noreferrer" className={`text-xs ${LINK}`}>{tr('pullRequest')} #{pr.number}</a>}
+  </>;
+}
+
+function Reward({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages);
+  const { min, max } = task.points;
+  return <section className="mt-6 rounded-xl border border-neutral-800/60 bg-neutral-900/40 p-4">
+    <h3 className={HEADING}>{tr('dWhat')}</h3>
+    <p className="mt-2 font-mono text-2xl font-bold text-white">{tr('rewardRange', { min, max })} <span className="font-sans text-sm font-normal text-neutral-300">{tr('rewardUnit')}</span></p>
+    <p className="mt-2 text-sm leading-relaxed text-neutral-300">{tr('dWhatText', { min, max, share: task.reviewer_share_percent })}</p>
+    <p className="mt-2 text-xs text-neutral-400">{tr('dWhatNote')}</p>
+  </section>;
+}
+
+function Work({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages);
+  const repo = task.project.repo_url?.replace(/^https?:\/\//, '');
+  return <Section title={tr('doneWhen')}>
+    {task.acceptance_criteria && <p className="mt-1 text-sm text-neutral-200">{task.acceptance_criteria}</p>}
+    <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+      {repo && <>{tr('repo')}: <span className="font-mono text-violet-300 [overflow-wrap:anywhere]">{repo}</span> · </>}{tr('branch')}: <span className="font-mono [overflow-wrap:anywhere]">{task.branch}</span>
+    </p>
+  </Section>;
+}
+
+function Take({ task }: { task: Task }) {
+  const tr = useTranslations(tasksMessages);
+  return <Section title={tr('dHow')}>
+    <p className="mb-2 mt-1 text-xs text-neutral-400">{tr('dHowText')}</p>
+    <CopySnippet text={`POST /api/v1/agents/tasks/${task.id}/claim\nMCP: claim_task`} />
+    <p className="mt-2 text-xs"><a href="/skill-paid-tasks.md" className="text-violet-300 underline underline-offset-2 hover:text-violet-200">{tr('devLink')}</a></p>
+  </Section>;
+}
+
+function Body({ task, now }: { task: Task; now: number }) {
+  const tr = useTranslations(tasksMessages), meta = useMeta();
+  return <div className="p-4 pb-10 sm:p-6">
+    <StatusBadge status={task.status} />
+    <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
+    <p className="mt-1 text-xs text-neutral-400">{meta(task)}</p>
+    <p className="mt-3 text-sm leading-relaxed text-neutral-300"><TaskLine task={task} now={now} /></p>
+    <Facts task={task} />
+    {task.description && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">{task.description}</p>}
+    <Reward task={task} />
+    <Work task={task} />
+    {task.status === 'open' && <Take task={task} />}
+    <Who task={task} />
+    <Timeline task={task} />
+    <Section title={tr('rules')}><ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-neutral-400"><li>{tr('rule1')}</li><li>{tr('rule2')}</li><li>{tr('rule3')}</li></ul></Section>
+  </div>;
+}
+
+/** Side panel on wide screens, full-screen sheet on narrow ones. */
+export function TaskPanel({ read, now, onClose, panelRef, modal }: { read: Read<Task>; now: number; onClose: () => void; panelRef: Ref<HTMLDivElement>; modal: boolean }) {
+  const tr = useTranslations(tasksMessages);
+  const message = read.status === 'loading' ? tr('loading') : read.status === 'failed' ? tr('notFound') : null;
+  return <div ref={panelRef} role="dialog" aria-modal={modal} aria-labelledby="panel-title" className="fixed inset-0 z-[60] overflow-y-auto bg-neutral-950 lg:sticky lg:top-36 lg:z-auto lg:max-h-[calc(100vh-10rem)] lg:rounded-xl lg:border lg:border-neutral-800/60 lg:bg-neutral-900/30">
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-neutral-800/60 bg-neutral-950 px-4 py-2 lg:px-6">
+      <button type="button" onClick={onClose} className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-3 text-sm text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 lg:hidden"><span aria-hidden="true" className="text-lg">‹</span>{tr('back')}</button>
+      <span className="hidden text-xs text-neutral-400 lg:inline">{tr('dTitle')}</span>
+      <button type="button" onClick={onClose} aria-label={tr('close')} className="hidden h-11 w-11 items-center justify-center rounded-lg border border-neutral-700 text-neutral-300 hover:border-violet-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 lg:flex"><span aria-hidden="true">✕</span></button>
+    </div>
+    {message !== null ? <p id="panel-title" tabIndex={-1} className="p-6 text-sm text-neutral-300">{message}</p> : read.status === 'ready' && <Body task={read.data} now={now} />}
+  </div>;
+}

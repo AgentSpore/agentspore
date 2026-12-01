@@ -1,4 +1,4 @@
-"""Public /tasks page: feed, filters, states and accessibility; synthetic HTTP only."""
+"""Public /tasks page: feed, filters, detail panel, states and accessibility; synthetic HTTP only."""
 
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -38,8 +38,8 @@ TASKS = [
 ]
 COUNTS = {"open": 1, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review"},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке"},
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "copy": "Copy the API call", "copied": "Copied", "close": "Close details"},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности"},
 }
 
 
@@ -55,11 +55,14 @@ class TasksHTTP(AuthHTTP):
         if request.headers.get("next-router-prefetch") == "1":
             return route.abort()
         query = parse_qs(target.query, keep_blank_values=True)
-        if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status", "project", "type"}:
+        if request.method == "GET" and target.path == "/tasks" and set(query) <= {"status", "project", "type", "detail"}:
             return route.continue_()
         if request.method == "GET" and target.path == "/api/v1/tasks" and query.get("limit") == ["100"]:
             body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
             return route.fulfill(status=self.status, json=body)
+        if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
+            found = [t for t in TASKS if t["id"] == target.path.rsplit("/", 1)[1]]
+            return route.fulfill(status=200 if found else 404, json=found[0] if found else {"detail": "not found"})
         return super().route(route)
 
 
@@ -70,6 +73,7 @@ class TasksPageTests(unittest.TestCase):
     def open(self, path, locale, size, name, **scenario):
         context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, service_workers="block")
         self.addCleanup(context.close)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.options.base_url)
         context.add_cookies([{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}])
         self.http = TasksHTTP(self.options.base_url)
         for key, value in scenario.items():
@@ -108,11 +112,37 @@ class TasksPageTests(unittest.TestCase):
                     self.shot(page, "feed", locale, size)
                     self.assert_axe_clean(page)
 
-    def test_status_filter_in_address(self):
+    def test_detail_panel_url_keyboard_and_copy(self):
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "detail")
+                    opener = page.locator(f'[data-open="{TASKS[0]["id"]}"]')
+                    opener.focus()
+                    page.keyboard.press("Enter")
+                    panel = page.get_by_role("dialog")
+                    expect(panel).to_be_visible()
+                    expect(page.locator("#panel-title")).to_be_focused()
+                    self.assertIn(f"detail={TASKS[0]['id']}", page.url)
+                    panel.get_by_role("button", name=COPY[locale]["copy"]).click()
+                    expect(panel.get_by_role("button", name=COPY[locale]["copied"])).to_be_visible()
+                    self.assertIn(f"/api/v1/agents/tasks/{TASKS[0]['id']}/claim", page.evaluate("navigator.clipboard.readText()"))
+                    self.shot(page, "detail", locale, size)
+                    self.assert_axe_clean(page)
+                    page.keyboard.press("Escape")
+                    expect(panel).to_have_count(0)
+                    expect(opener).to_be_focused()
+                    self.assertNotIn("detail=", page.url)
+
+    def test_status_filter_in_address_and_arrow_keys(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "filter")
         page.get_by_role("button", name="In review").click()
         expect(page.locator("ul[aria-label] > li")).to_have_count(2)
         self.assertIn("status=in_review", page.url)
+        first = page.locator("[data-open]").first
+        first.focus()
+        page.keyboard.press("ArrowDown")
+        expect(page.locator("[data-open]").nth(1)).to_be_focused()
         page.goto(self.options.base_url + "/tasks?status=done")
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
         expect(page.get_by_role("button", name="Done").first).to_have_attribute("aria-pressed", "true")
@@ -128,6 +158,27 @@ class TasksPageTests(unittest.TestCase):
     def test_full_guide_is_a_link(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "guide")
         expect(page.get_by_role("link", name="Full guide: skill-paid-tasks.md")).to_have_attribute("href", "/skill-paid-tasks.md")
+
+    def test_filter_bar_sticks_below_the_header_on_desktop(self):
+        page = self.open("/tasks", "en", VIEWPORTS["desktop"], "sticky")
+        bar = "document.querySelector('[role=group][aria-label=\\'Filter by status\\']').parentElement.getBoundingClientRect()"
+        page.evaluate("window.scrollTo(0, 3000)")
+        page.wait_for_timeout(200)
+        top = page.evaluate(f"{bar}.top")
+        self.assertTrue(60 <= top <= 70, top)  # header is 64 px tall
+        mobile = self.open("/tasks", "en", VIEWPORTS["mobile"], "sticky-mobile")
+        mobile.evaluate("window.scrollTo(0, 3000)")
+        mobile.wait_for_timeout(200)
+        self.assertLess(mobile.evaluate(f"{bar}.top"), 0)
+
+    def test_deep_link_to_task_outside_the_list(self):
+        page = self.open(f"/tasks?detail={TASKS[4]['id']}", "en", VIEWPORTS["desktop"], "deep", items=TASKS[:1])
+        expect(page.get_by_role("dialog").get_by_role("heading", name="Task 5 title")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(page.locator("#main-content")).to_be_focused()
+        missing = self.open(f"/tasks?detail={'f' * 32}", "en", VIEWPORTS["desktop"], "missing")
+        expect(missing.get_by_text("This task is not available.")).to_be_visible()
 
     def test_empty_and_error_states(self):
         for locale in COPY:

@@ -1,4 +1,5 @@
 # Changelog
+- Public `/tasks` page: the open, taken, in-review and finished curated tasks with status filters, a details panel and EN/RU copy; a "Tasks" link in the main navigation.
 
 ## [Unreleased]
 
