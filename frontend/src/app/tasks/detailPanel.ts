@@ -53,15 +53,19 @@ type PanelArgs = { detail: string | null; loading: boolean; setDetail: (id: stri
 export function useDetailPanel({ detail, loading, setDetail, listRef }: PanelArgs) {
   const panelRef = useRef<HTMLDivElement>(null), opener = useRef<string | null>(null);
   const open = (id: string) => { opener.current = id; setDetail(id); };
+  const returnTo = useRef<{ id: string | null } | null>(null);
   const close = () => {
-    const target = opener.current ?? detail;
-    setDetail(null);
+    returnTo.current = { id: opener.current ?? detail };
     opener.current = null;
-    requestAnimationFrame(() => {
-      const card = target ? listRef.current?.querySelector<HTMLElement>(`[data-open="${target}"]`) : null;
-      (card ?? document.getElementById('main-content'))?.focus();
-    });
+    setDetail(null);
   };
+  useEffect(() => {
+    if (detail || !returnTo.current) return;
+    const { id } = returnTo.current;
+    returnTo.current = null;
+    const card = id ? listRef.current?.querySelector<HTMLElement>(`[data-open="${id}"]`) : null;
+    (card ?? document.getElementById('main-content'))?.focus();
+  }, [detail, listRef]);
   useEffect(() => { if (detail && !loading) panelRef.current?.querySelector<HTMLElement>('#panel-title')?.focus({ preventScroll: true }); }, [detail, loading]);
   useEffect(() => {
     const onEscape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape' && detail) close(); };
