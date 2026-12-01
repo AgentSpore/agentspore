@@ -7,7 +7,7 @@ import { tasksMessages } from '@/lib/i18n/tasks';
 import { ShowingLine, TaskFilters } from './TaskFilters';
 import { TasksIntro } from './TasksIntro';
 import { TasksFeed } from './TasksStates';
-import { filterTasks, parseStatus, useTask, useTasks, waitingCount, type StatusFilter, type TaskPage } from './tasks';
+import { filterTasks, parseStatus, useTask, useTasks, PAGE_LIMIT, splitOpen, tasksPath, type StatusFilter, type TaskPage } from './tasks';
 import { useFilterOptions } from './filterOptions';
 import { TaskPanel } from './TaskPanel';
 import { useDetailPanel, useListKeys, useModalSheet, useNarrowScreen } from './detailPanel';
@@ -48,11 +48,12 @@ function useAddressView() {
   return { view, change };
 }
 
-/** Waiting tasks for the chips: from the shown page when it holds every open task, else from the open feed. */
-function useWaiting(page: TaskPage | null) {
-  const own = page ? waitingCount(page) : null;
-  const open = useTasks(page && own === null ? 'open' : null);
-  return own ?? (page && open.status === 'ready' ? waitingCount(open.data) : null);
+/** Open/Waiting split for the chips: from the shown page when it holds every open task, else one read of the open feed; none when no single page can hold them all. */
+function useOpenSplit(page: TaskPage | null, filter: StatusFilter) {
+  const own = page ? splitOpen(page) : null;
+  const needed = page !== null && own === null && tasksPath(filter) !== tasksPath('open') && page.counts.open <= PAGE_LIMIT;
+  const open = useTasks(needed ? 'open' : null);
+  return { split: own ?? (needed && open.status === 'ready' ? splitOpen(open.data) : null), reload: open.reload };
 }
 
 export default function TasksPage() {
@@ -72,16 +73,17 @@ export default function TasksPage() {
   const { projects, types } = useFilterOptions(items, project, type, tr);
   const idByTitle = useMemo(() => new Map((items ?? []).map(item => [item.title, item.id])), [items]);
   const page = read.status === 'ready' ? read.data : null;
-  const waiting = useWaiting(page);
+  const { split, reload: reloadSplit } = useOpenSplit(page, filter);
+  const feed = { ...read, reload: () => { read.reload(); reloadSplit(); } };
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header />
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
       <TasksIntro />
-      <TaskFilters page={page} waiting={waiting} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
-      <div className="mt-2"><ShowingLine page={page} waiting={waiting} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
+      <TaskFilters page={page} split={split} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
+      <div className="mt-2"><ShowingLine page={page} split={split} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
-          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
+          <TasksFeed read={feed} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
         </div>
         {detail && <TaskPanel read={task} now={now} onClose={close} onOpen={open} idByTitle={idByTitle} panelRef={panelRef} modal={narrow} />}
       </div>

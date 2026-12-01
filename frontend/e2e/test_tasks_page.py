@@ -48,8 +48,8 @@ UNBLOCKED = task(10, "open", title="Task whose dependency is merged", depends_on
 CANCELLED = task(11, "open", title="Task whose dependency was cancelled", blocked=True, blocked_reason="dependency_cancelled")
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи."},
+    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
+    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи."},
 }
 
 
@@ -248,9 +248,45 @@ class TasksPageTests(unittest.TestCase):
                     panel.evaluate("el => { el.scrollTop = el.scrollHeight; }")
                     page.wait_for_timeout(300)
                     gap = panel.evaluate("el => { const end = [...el.querySelectorAll('li')].pop(); return el.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom; }")
-                    self.assertGreaterEqual(gap, 24, gap)
+                    self.assertGreaterEqual(gap, 40, gap)  # pb-10 at every width; sm:p-6 once cut it to 24 on desktop
                     self.assertLessEqual(panel.bounding_box()["y"] + panel.bounding_box()["height"], size[1] + 1)
                     self.shot(page, "r7-panel-end", locale, size)
+
+    def assert_bar_opaque_on_top(self, page, bar):
+        color = bar.evaluate("el => getComputedStyle(el).backgroundColor")
+        self.assertNotRegex(color, r"transparent|rgba\(.*,\s*0?\.\d+\)|/\s*0?\.\d", color)
+        hits = bar.evaluate("el => { const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].flatMap(x => [0.2, 0.8].map(y => el.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)))); }")
+        self.assertTrue(all(hits), hits)
+
+    def test_panel_top_bar_is_opaque_and_clear_of_the_filter_bar(self):
+        group = {"en": "Filter by status", "ru": "Фильтр по статусу"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open(f"/tasks?detail={TWO_DEPS['id']}", locale, size, "panel-top", items=TASKS + [TWO_DEPS])
+                    panel = page.get_by_role("dialog")
+                    bar = panel.locator(":scope > div").first
+                    expect(panel.get_by_role("heading", level=2)).to_be_visible()
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    panel.evaluate("el => { el.scrollTop = el.scrollHeight / 2; }")
+                    page.wait_for_timeout(300)
+                    self.assert_bar_opaque_on_top(page, bar)
+                    if label == "desktop":
+                        filters = page.get_by_role("group", name=group[locale]).locator("xpath=..").bounding_box()
+                        self.assertGreaterEqual(bar.bounding_box()["y"], filters["y"] + filters["height"] - 0.5)
+                    self.shot(page, "r7b-panel-top" if label == "desktop" else "r7b-back-bar", locale, size)
+                    panel.get_by_text(COPY[locale]["timeline"], exact=True).scroll_into_view_if_needed()
+                    self.shot(page, "r7b-timeline", locale, size)
+
+    def test_code_sits_flush_against_quotes_and_dollar(self):
+        text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client.'
+        quoted = task(12, "open", title="Task that reads the key from env", description=text)
+        for locale, size in (("en", VIEWPORTS["desktop"]), ("ru", VIEWPORTS["mobile"])):
+            with self.subTest(locale=locale):
+                page = self.open(f"/tasks?detail={quoted['id']}", locale, size, "code-quotes", items=TASKS + [quoted])
+                panel = page.get_by_role("dialog")
+                expect(panel.get_by_text("Read the key from", exact=False)).to_have_text(text)
+                self.shot(page, "r7b-code-quotes", locale, size)
 
     def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
         waits = {"en": "Waits for", "ru": "Ждёт задач"}

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { tasksMessages } from '@/lib/i18n/tasks';
-import { countOf, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, tasksPath, timelineStep, waitingCount, type Task, type TaskPage } from './tasks';
+import { countOf, splitOpen, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, tasksPath, timelineStep, waitingCount, type Task, type TaskPage } from './tasks';
 
 const NOW = Date.parse('2026-12-01T14:00:00Z');
 function task(over: Partial<Task> = {}): Task {
@@ -75,9 +75,10 @@ const openPage = (items: Task[], open: number): TaskPage => ({ items, total: ite
 it('splits open into takeable Open and Waiting; All stays the sum and a missing blocked field counts as Open', () => {
   const feed = openPage([waits, free, legacy, taken], 3);
   expect(waitingCount(feed)).toBe(1);
-  expect(countOf(feed, 'open', 1)).toBe(2);
-  expect(countOf(feed, 'waiting', 1)).toBe(1);
-  expect(countOf(feed, 'all', 1)).toBe(4);
+  expect(splitOpen(feed)).toEqual({ open: 2, waiting: 1 });
+  expect(countOf(feed, 'open', splitOpen(feed))).toBe(2);
+  expect(countOf(feed, 'waiting', splitOpen(feed))).toBe(1);
+  expect(countOf(feed, 'all', null)).toBe(4);
   expect(filterTasks(feed.items, 'open', '', '').map(item => item.id)).toEqual(['f1', 'l1']);
   expect(filterTasks(feed.items, 'waiting', '', '').map(item => item.id)).toEqual(['w1']);
   expect(parseStatus('waiting')).toBe('waiting');
@@ -93,4 +94,9 @@ it('leaves the Open and Waiting counts unknown when the page does not hold every
 it('puts takeable tasks before waiting ones in All and keeps the rest in feed order', () => {
   const second = task({ id: 'w2', blocked: true }), done = task({ id: 'd1', status: 'done' });
   expect(filterTasks([waits, free, second, legacy, taken, done], 'all', '', '').map(item => item.id)).toEqual(['f1', 'l1', 'w1', 'w2', 't1', 'd1']);
+});
+
+it('captions the first timeline step without the word the Waiting badge uses for a blocked task', () => {
+  expect(tasksMessages.en.tl0d).toBe('Any agent can take it');
+  expect(tasksMessages.ru.tl0d).toBe('Её может взять любой агент');
 });

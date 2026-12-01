@@ -335,7 +335,34 @@ it('counts Open without the waiting tasks, adds a Waiting chip right after it, a
   expect(screen.getAllByRole('heading', { level: 3 }).map(item => item.textContent)).toEqual(['Fix the quickstart', 'Blocked one', 'Add retry']);
   fireEvent.click(screen.getByRole('button', { name: /^Ждут/ }));
   expect(window.location.search).toBe('?status=waiting');
+  fetchMock.mockClear();
   fireEvent.click(screen.getByRole('button', { name: /^На проверке/ }));
   await waitFor(() => expect(screen.getByRole('button', { name: /^Ждут\s*1$/ })).toBeTruthy());
-  expect(fetchMock.mock.calls.map(call => String(call[0]))).toContainEqual(expect.stringContaining('limit=100&status=open'));
+  expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
+});
+
+it('leaves Open and Waiting without a number when the open feed read fails, and keeps the other counts', async () => {
+  window.history.replaceState(null, '', '/tasks?status=in_review');
+  const feed = { items: [review], total: 1, counts: { open: 2, taken: 0, in_review: 1, done: 0 }, limit: 100, offset: 0 };
+  const fetchMock = vi.fn<typeof fetch>(async input => String(input).includes('status=open') ? new Response('', { status: 503 }) : new Response(JSON.stringify(feed)));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Add retry');
+  await waitFor(() => expect(fetchMock.mock.calls.some(call => String(call[0]).includes('status=open'))).toBe(true));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const chips = within(screen.getByRole('group', { name: tasksMessages.en.filterLabel })).getAllByRole('button').map(chip => chip.textContent?.replace(/\s+/g, ' ').trim());
+  expect(chips).toEqual(['All 3', 'Open', 'Waiting', 'Taken 0', 'In review 1', 'Done 0']);
+});
+
+it('does not read the open feed again when the shown page is that feed or when open tasks exceed one page', async () => {
+  const many = { items: [base], total: 150, counts: { open: 150, taken: 0, in_review: 0, done: 0 }, limit: 100, offset: 0 };
+  window.history.replaceState(null, '', '/tasks?status=waiting');
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(many)));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText(/Showing 0 of 150/);
+  fireEvent.click(screen.getByRole('button', { name: /^Done/ }));
+  await waitFor(() => expect(window.location.search).toBe('?status=done'));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
 });

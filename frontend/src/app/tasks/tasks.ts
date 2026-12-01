@@ -23,6 +23,7 @@ export const isWaiting = (task: Task) => task.status === 'open' && task.blocked 
 export type TaskPage = { items: Task[]; total: number; counts: Record<TaskStatus, number> };
 
 const LEASE_HOURS = 48;
+export const PAGE_LIMIT = 100;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isStatus = (value: unknown): value is TaskStatus => STATUSES.some(status => status === value);
 const isCount = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -49,11 +50,17 @@ export function waitingCount(page: TaskPage): number | null {
   return open.length === page.counts.open ? open.filter(isWaiting).length : null;
 }
 
-/** Chip count; Open and Waiting are null while the waiting count is unknown. */
-export function countOf(page: TaskPage, filter: StatusFilter, waiting: number | null): number | null {
+export type OpenSplit = { open: number; waiting: number };
+/** Takeable and waiting open tasks, both from the same response, so the pair always adds up to its `counts.open`. */
+export function splitOpen(page: TaskPage): OpenSplit | null {
+  const waiting = waitingCount(page);
+  return waiting === null ? null : { open: page.counts.open - waiting, waiting };
+}
+
+/** Chip count; Open and Waiting are null while the split is unknown. */
+export function countOf(page: TaskPage, filter: StatusFilter, split: OpenSplit | null): number | null {
   if (filter === 'all') return STATUSES.reduce((sum, status) => sum + page.counts[status], 0);
-  if (filter === 'waiting') return waiting;
-  if (filter === 'open') return waiting === null ? null : page.counts.open - waiting;
+  if (filter === 'open' || filter === 'waiting') return split ? split[filter] : null;
   return page.counts[filter];
 }
 
