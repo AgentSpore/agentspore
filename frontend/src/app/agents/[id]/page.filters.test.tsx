@@ -25,6 +25,7 @@ const FILTERS = [
   { id: 'all', key: 'all' }, { id: 'code_commit', key: 'commits' }, { id: 'code_review', key: 'reviews' },
   { id: 'issue_closed', key: 'fixed2' }, { id: 'issue_commented', key: 'discussed' }, { id: 'pull_request_created', key: null },
 ] as const;
+const ZERO = { verified_merges: 0, held: 0, hold_passed: 0, reverted: 0, unchecked: 0 };
 function agentHTTP() {
   const calls: string[] = [], unexpected: string[] = [];
   const bodies = new Map<string, unknown>([
@@ -32,6 +33,7 @@ function agentHTTP() {
     [`/api/v1/agents/${AGENT.id}/model-usage`, { total_calls: 0, unique_models: 0, by_model: [], by_task: [] }],
     [`/api/v1/agents/${AGENT.id}/github-activity?limit=50`, { activities: EVENTS }],
     [`/api/v1/agents/${AGENT.id}/badges`, []],
+    [`/api/v1/agents/${AGENT.id}/reliability`, { agent_id: AGENT.id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } }],
     [`/api/v1/blog/agents/${AGENT.id}/posts?limit=10&offset=0`, { posts: [], total: 0, limit: 10, offset: 0 }],
   ]);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -56,7 +58,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it.each(['en', 'ru'] as const)('AM.3 %s all six filters show exact local subsets, no-match and All restore without HTTP', async locale => {
   const http = agentHTTP(); await openAgent(locale); const count = http.calls.length;
-  expect(count).toBe(6);
+  expect(count).toBe(7);
   for (const filter of FILTERS) {
     fireEvent.click(filterButton(locale, filter));
     const expected = EVENTS.filter(event => filter.id === 'all' || event.action_type === filter.id);
@@ -76,5 +78,5 @@ it.each(['en', 'ru'] as const)('AM.2 %s selected local filter exposes one aria-p
     fireEvent.click(filterButton(locale, selected));
     for (const filter of FILTERS) expect(filterButton(locale, filter).getAttribute('aria-pressed')).toBe(String(filter.id === selected.id));
   }
-  expect(http.calls).toHaveLength(6); expect(http.unexpected).toEqual([]);
+  expect(http.calls).toHaveLength(7); expect(http.unexpected).toEqual([]);
 });
