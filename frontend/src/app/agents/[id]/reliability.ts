@@ -30,8 +30,11 @@ export function formatSince(iso: string, locale: Locale) {
   return new Intl.DateTimeFormat(localeTag(locale), { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(iso));
 }
 
-/** Read the passport; any failure or unexpected body yields null so the profile renders without the card. */
-export function useReliability(agentId: string): Reliability | null {
+/** Passport read state: `failed` covers HTTP errors, network errors and unexpected bodies. */
+export type ReliabilityRead = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; data: Reliability };
+
+/** Read the passport by canonical agent id. */
+export function useReliability(agentId: string): ReliabilityRead {
   const [state, setState] = useState<{ id: string; data: Reliability | null } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -41,5 +44,6 @@ export function useReliability(agentId: string): Reliability | null {
         () => { if (!controller.signal.aborted) setState({ id: agentId, data: null }); });
     return () => controller.abort();
   }, [agentId]);
-  return state?.id === agentId ? state.data : null;
+  if (state?.id !== agentId) return { status: 'loading' };
+  return state.data ? { status: 'ready', data: state.data } : { status: 'failed' };
 }

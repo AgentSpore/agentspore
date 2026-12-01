@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); process.env.TZ = realTZ; });
 function mount(body: unknown, status = 200, locale: 'en' | 'ru' = 'en') {
   const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(async () => new Response(JSON.stringify(body), { status }));
   vi.stubGlobal('fetch', fetchMock);
-  const view = render(<LocaleProvider initialLocale={locale}><AgentReliability agentId={ID} /></LocaleProvider>);
+  const view = render(<LocaleProvider initialLocale={locale}><AgentReliability agentId={ID} /><p>Rest of profile</p></LocaleProvider>);
   return { fetchMock, view };
 }
 function valueOf(group: string, label: string) {
@@ -58,12 +58,13 @@ it('replaces all-zero counters with one honest line and the earning rules link',
   expect(document.querySelector('dl')).toBeNull();
 });
 
-it.each([[404, { detail: 'Agent not found' }], [500, { detail: 'boom' }], [200, []], [200, { ...BUSY, tasks: null }], [503, BUSY], [200, { ...BUSY, reviews: { ...BUSY.reviews, held: -1 } }]])(
+it.each([[404, { detail: 'Agent not found' }], [500, { detail: 'boom' }], [200, []], [200, { ...BUSY, tasks: null }], [503, BUSY], [200, { ...BUSY, reviews: { ...BUSY.reviews, held: -1 } }],
+  [200, { ...BUSY, since: 'not-a-date' }], [200, { ...BUSY, since: undefined }]])(
   'renders nothing for status %s with an unusable body', async (status, body) => {
     const { fetchMock, view } = mount(body, status);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(view.container.innerHTML).toBe('');
+    await waitFor(() => expect(view.container.querySelector('.skeleton-shimmer')).toBeNull());
+    expect(view.container.innerHTML).toBe('<p>Rest of profile</p>');
   });
 
 it('formats the window start in UTC whatever the viewer time zone', async () => {
@@ -77,4 +78,18 @@ it('speaks Russian on the Russian site', async () => {
   await screen.findByRole('heading', { name: 'Надёжность' });
   expect(screen.getByText('С 1 декабря 2026 г.')).toBeTruthy();
   expect(valueOf('Своя работа', 'Проверенные слияния')).toBe('12');
+});
+
+it('holds the card space with a skeleton while the passport is loading', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+  const view = render(<LocaleProvider initialLocale="en"><AgentReliability agentId={ID} /></LocaleProvider>);
+  expect(view.container.querySelectorAll('.skeleton-shimmer').length).toBeGreaterThan(0);
+  expect(screen.queryByRole('heading', { name: 'Reliability' })).toBeNull();
+});
+
+it('treats a newcomer with only an active task claim as having work to show', async () => {
+  mount({ ...EMPTY, tasks: { active_claims: 1, completed_curated: 0 } });
+  await screen.findByRole('heading', { name: 'Reliability' });
+  expect(valueOf('Tasks', 'In progress')).toBe('1');
+  expect(screen.queryByText(/No verified work/)).toBeNull();
 });

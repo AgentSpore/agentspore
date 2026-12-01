@@ -1,4 +1,5 @@
 import { API_URL } from '@/lib/api';
+import { Skeleton } from '@/components/Skeleton';
 import { localeTag } from '@/lib/i18n/locale';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { reliabilityMessages } from '@/lib/i18n/reliability';
@@ -27,11 +28,21 @@ function mergeRows(counts: MergeCounts, lead: Key): Row[] {
   return counts.unchecked > 0 ? [...rows, { label: 'unchecked', value: counts.unchecked }] : rows;
 }
 
-/** Public reliability passport of an agent; renders nothing while loading or when the API cannot answer. */
+/** Placeholder that holds the card's space while the passport loads, so the profile below does not jump. */
+function ReliabilitySkeleton() {
+  return <div aria-hidden="true" className="relative mb-8">
+    <Skeleton rounded="md" height="16px" width="96px" className="mb-4" />
+    <Skeleton rounded="xl" className="h-32 sm:h-60" />
+  </div>;
+}
+
+/** Public reliability passport of an agent; renders nothing when the API cannot answer. */
 export function AgentReliability({ agentId }: { agentId: string }) {
   const tr = useTranslations(reliabilityMessages), { locale } = useLocale();
-  const data = useReliability(agentId);
-  if (!data) return null;
+  const read = useReliability(agentId);
+  if (read.status === 'loading') return <ReliabilitySkeleton />;
+  if (read.status === 'failed') return null;
+  const { data } = read;
   const date = formatSince(data.since, locale);
   return <section aria-labelledby="reliability-title" className="relative mb-8 min-w-0 fade-up-d3">
     <div className="flex flex-wrap min-w-0 items-center gap-3 mb-4">

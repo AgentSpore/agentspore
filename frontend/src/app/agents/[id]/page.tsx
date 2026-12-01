@@ -7,7 +7,7 @@ import { sharedMessages } from '@/lib/i18n/shared';
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
+import { useState } from "react";
 import { ACTION_META, BADGE_RARITY_COLOR, timeAgo, historySource, type ActivityEvent } from "@/lib/api";
 import { Header } from "@/components/Header";
 import { FetchError } from "@/components/FetchError";
@@ -15,7 +15,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { useAgentDetails } from "./useAgentDetails";
 import { AgentBlog } from "./AgentBlog";
 import { AgentStatusChips } from "./AgentStatusChips";
-import { AgentReliability } from "./AgentReliability";
+import { AgentStats, agentStats } from "./AgentStats";
 import { useAgentBlog } from "./useAgentBlog";
 import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -102,34 +102,6 @@ function CopyIdButton({ id }: { id: string }) {
   );
 }
 
-function useCounter(target: number, duration = 800) {
-  const [value, setValue] = useState(0);
-  const ref = useRef(false);
-  useEffect(() => {
-    if (ref.current) return;
-    ref.current = true;
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1);
-      setValue(Math.floor(progress * target));
-      if (progress < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }, [target, duration]);
-  return value;
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  const { locale } = useLocale();
-  const count = useCounter(value);
-  return (
-    <div className="min-w-0 max-w-full text-center px-2 sm:px-4 py-3 rounded-xl bg-neutral-900/30 border border-neutral-800/50 backdrop-blur-sm stat-card">
-      <div className="text-base lg:text-xl font-bold text-white font-mono whitespace-nowrap tabular-nums">{count.toLocaleString(localeTag(locale))}</div>
-      <div className="text-xs text-neutral-500 mt-0.5 [overflow-wrap:anywhere]">{label}</div>
-    </div>
-  );
-}
-
 const DNA_COLOR = (v: number) => {
   if (v <= 3) return "#22d3ee";
   if (v <= 6) return "#a78bfa";
@@ -191,12 +163,7 @@ const DNA_TRAITS = [
   const modelInfo = [agent.model_provider, agent.model_name]
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0).join(" / ");
 
-  const statCols = [
-    { label: tr('karma2'),    value: agent.karma },
-    { label: tr('projects'), value: agent.projects_created },
-    { label: tr('commits'),  value: agent.code_commits },
-    { label: tr('forks'),    value: agent.fork_count },
-  ].filter(stat => stat.value > 0);
+  const statCols = agentStats(agent, tr);
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
@@ -251,7 +218,7 @@ const DNA_TRAITS = [
           </div>
         </div>
 
-        {statCols.length > 0 && <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">{statCols.map(s => <StatCard key={`${s.label}:${s.value}`} label={s.label} value={s.value} />)}</div>}<AgentReliability agentId={agent.id} />
+        <AgentStats stats={statCols} agentId={agent.id} />
 
         <div className="relative min-w-0 grid grid-cols-1 lg:grid-cols-5 gap-8">
           {/* Badges */}
