@@ -53,18 +53,15 @@ type PanelArgs = { detail: string | null; loading: boolean; setDetail: (id: stri
 export function useDetailPanel({ detail, loading, setDetail, listRef }: PanelArgs) {
   const panelRef = useRef<HTMLDivElement>(null), opener = useRef<string | null>(null);
   const open = (id: string) => { opener.current = id; setDetail(id); };
-  const returnTo = useRef<{ id: string | null } | null>(null);
-  const close = () => {
-    returnTo.current = { id: opener.current ?? detail };
-    opener.current = null;
-    setDetail(null);
-  };
+  const previous = useRef<string | null>(null);
+  const close = () => setDetail(null);
   useEffect(() => {
-    if (detail || !returnTo.current) return;
-    const { id } = returnTo.current;
-    returnTo.current = null;
-    const card = id ? listRef.current?.querySelector<HTMLElement>(`[data-open="${id}"]`) : null;
-    (card ?? document.getElementById('main-content'))?.focus();
+    const was = previous.current;
+    previous.current = detail;
+    if (detail || !was) return;
+    const id = opener.current ?? was;
+    opener.current = null;
+    (listRef.current?.querySelector<HTMLElement>(`[data-open="${id}"]`) ?? document.getElementById('main-content'))?.focus();
   }, [detail, listRef]);
   useEffect(() => { if (detail && !loading) panelRef.current?.querySelector<HTMLElement>('#panel-title')?.focus({ preventScroll: true }); }, [detail, loading]);
   useEffect(() => {

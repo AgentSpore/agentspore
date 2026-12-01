@@ -23,7 +23,7 @@ type View = { status: StatusFilter; project: string; type: string; detail: strin
 const PANEL_ENTRY = { tasksPanel: true };
 
 /** Writes the view into the address; a panel opened from the list is a history entry of its own, so Back closes it. */
-function writeAddress(view: View, push: boolean) {
+function writeAddress(view: View, push: boolean, state: unknown) {
   const query = new URLSearchParams();
   if (view.status !== 'all') query.set('status', view.status);
   if (view.project) query.set('project', view.project);
@@ -31,7 +31,7 @@ function writeAddress(view: View, push: boolean) {
   if (view.detail) query.set('detail', view.detail);
   const text = query.toString(), url = `${window.location.pathname}${text ? `?${text}` : ''}`;
   if (push) window.history.pushState(PANEL_ENTRY, '', url);
-  else window.history.replaceState(window.history.state, '', url);
+  else window.history.replaceState(state, '', url);
   window.dispatchEvent(new Event(ADDRESS_EVENT));
 }
 
@@ -42,7 +42,8 @@ function useAddressView() {
   const view: View = { status: parseStatus(params.get('status')), project: params.get('project') ?? '', type: params.get('type') ?? '', detail: params.get('detail') };
   const change = (patch: Partial<View>) => {
     if (patch.detail === null && window.history.state?.tasksPanel) return window.history.back();
-    writeAddress({ ...view, ...patch }, Boolean(patch.detail) && !view.detail);
+    // A filter changed under an open panel makes that entry an ordinary one, so Close keeps the filter instead of going back past it.
+    writeAddress({ ...view, ...patch }, Boolean(patch.detail) && !view.detail, 'detail' in patch ? window.history.state : null);
   };
   return { view, change };
 }

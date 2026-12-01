@@ -17,7 +17,7 @@ const body = (items: Task[]) => ({ items, total: items.length, counts: { open: 1
 
 const media = (narrow: boolean) => (query: string) => ({ matches: narrow, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() });
 beforeEach(() => { window.history.replaceState(null, '', '/tasks'); vi.stubGlobal('matchMedia', media(false)); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function mount(items: Task[], status = 200) {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body(items)), { status }));
   vi.stubGlobal('fetch', fetchMock);
@@ -98,7 +98,6 @@ it('writes the address without URLSearchParams.size, which Safari 16.4 lacks', a
   await screen.findByText('Fix the quickstart');
   fireEvent.click(screen.getByRole('button', { name: /^In review/ }));
   expect(window.location.search).toBe('?status=in_review');
-  vi.restoreAllMocks();
 });
 
 it('opens the panel as a history entry so Back closes it, and returns focus without a clicked opener', async () => {
@@ -110,6 +109,7 @@ it('opens the panel as a history entry so Back closes it, and returns focus with
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(window.location.search).toBe('');
+  expect(window.history.state?.tasksPanel).toBeFalsy();
   cleanup();
   window.history.replaceState(null, '', `/tasks?detail=${ID}`);
   mount([base, review]);
@@ -130,4 +130,28 @@ it('makes everything behind the sheet inert and the dialog modal below the wide 
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(document.querySelector('[inert]')).toBeNull());
   expect(document.body.style.overflow).toBe('');
+});
+
+it('closes on the system Back and returns focus to the task card', async () => {
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('');
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-open')).toBe(ID));
+});
+
+it('keeps a filter chosen while the panel is open when the panel closes', async () => {
+  mount([base, review]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix the quickstart' }));
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('button', { name: /^Open\s*1$/ }));
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.search).toBe('?status=open');
+  expect(screen.queryByText('Add retry')).toBeNull();
+  window.history.back();
+  await waitFor(() => expect(window.location.search).toBe(''));
+  expect(window.location.pathname).toBe('/tasks');
 });
