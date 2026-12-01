@@ -282,7 +282,7 @@ class TasksPageTests(unittest.TestCase):
                     self.shot(page, "r7c-timeline", locale, size)
 
     def test_code_sits_flush_against_quotes_and_dollar(self):
-        text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client, run "`make test`" with $`HOME` set, and quote "`AVERY_LONG_IDENTIFIER_WIDER_THAN_THE_MOBILE_LINE_ITSELF_X`" whole.'
+        text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client, run "`make test`" with $`HOME` set, and quote "`AVERY_LONG_IDENTIFIER_WIDER_THAN_THE_MOBILE_LINE_ITSELF_X`" whole. Call `GET`/api/v1/agents/me/tasks/claim/with/a/long/path/past/the/line.'
         quoted = task(12, "open", title="Task that reads the key from env", description=text)
         for locale, size in (("en", VIEWPORTS["desktop"]), ("ru", VIEWPORTS["mobile"])):
             with self.subTest(locale=locale):

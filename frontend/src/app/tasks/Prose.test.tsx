@@ -27,3 +27,11 @@ it('glues backtick code to the quotes and $ around it, long code included', () =
   expect(glued).toEqual(['"make test",', '$HOME,', '"AVERY_LONG_IDENTIFIER_WIDER_THAN_A_PHONE_LINE"']);
   expect(container.textContent).toBe(text.replace(/`/g, ''));
 });
+
+it('leaves a path or URL touching backtick code in its own code element instead of gluing it as plain text', () => {
+  const text = 'Call https://agentspore.com/api/v1/mcp/`tools` or `GET`/api/v1/agents/me/tasks/claim now.';
+  const { container } = render(<Prose text={text} />);
+  const codes = [...container.querySelectorAll('code')].map(code => code.textContent);
+  expect(codes).toEqual(['https://agentspore.com/api/v1/mcp/', 'tools', 'GET', '/api/v1/agents/me/tasks/claim']);
+  expect(container.textContent).toBe(text.replace(/`/g, ''));
+});

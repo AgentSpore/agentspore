@@ -1,6 +1,6 @@
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { HEAD, TAIL, edgeRun, glueMono } from './taskText';
+import { HEAD, TAIL, edgeMarks, glueMono } from './taskText';
 
 /** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
 const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none whitespace-normal';
@@ -30,14 +30,15 @@ function InlineCode({ children }: { children?: ReactNode }) {
   return <code className={CODE}>{typeof children === 'string' ? <CodeText text={children} /> : children}</code>;
 }
 
-/** Backtick code takes the non-space run of the text on each side, as auto-detected code does. */
+/** Backtick code takes the marks touching it on each side, as auto-detected code does. */
 function withMono(children: ReactNode) {
   const items = Children.toArray(children);
   const take = (at: number, edge: RegExp) => {
     const item = items[at];
     if (typeof item !== 'string') return '';
-    items[at] = item.replace(edge, '');
-    return edgeRun(item, edge);
+    const mark = edgeMarks(item, edge);
+    items[at] = edge === TAIL ? item.slice(0, item.length - mark.length) : item.slice(mark.length);
+    return mark;
   };
   items.forEach((child, index) => {
     if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== InlineCode) return;
