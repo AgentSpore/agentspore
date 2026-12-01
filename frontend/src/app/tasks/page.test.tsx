@@ -214,7 +214,8 @@ it('lists every task of a two-item depends_on', async () => {
   mount([base, { ...waiting, depends_on: [{ id: ID, title: 'Fix the quickstart' }, { id: 'a'.repeat(32), title: 'Second task' }] }]);
   fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
   const panel = await screen.findByRole('dialog');
-  expect(panel.textContent).toContain('Waits for: Fix the quickstart; Second task');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(within(panel).getByRole('button', { name: 'Second task' })).toBeTruthy();
   fireEvent.click(within(panel).getByRole('button', { name: 'Second task' }));
   await waitFor(() => expect(window.location.search).toBe(`?detail=${'a'.repeat(32)}`));
 });

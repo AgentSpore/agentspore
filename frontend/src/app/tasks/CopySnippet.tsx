@@ -18,10 +18,12 @@ export function CopySnippet({ text }: { text: string }) {
     timer.current = setTimeout(() => setResult('idle'), RESET_MS);
   };
   const label = result === 'copied' ? tr('copied') : result === 'failed' ? tr('copyFail') : tr('copy');
-  return <div className="relative">
-    <pre tabIndex={0} aria-label="API" className="w-full whitespace-pre-wrap break-all rounded-lg bg-neutral-950 p-3 pr-24 font-mono text-xs leading-5 text-violet-300">{text}</pre>
-    <button type="button" onClick={copy} aria-label={result === 'idle' ? tr('copyLabel') : undefined}
-      className="absolute right-2 top-2 inline-flex min-h-8 items-center rounded-md border border-neutral-700 bg-neutral-900 px-2.5 text-xs text-neutral-200 hover:border-violet-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">{label}</button>
+  return <div className="overflow-hidden rounded-lg bg-neutral-950">
+    <div className="flex justify-end px-2 pt-2">
+      <button type="button" onClick={copy} aria-label={result === 'idle' ? tr('copyLabel') : undefined}
+        className="inline-flex min-h-8 items-center rounded-md border border-neutral-700 bg-neutral-900 px-2.5 text-xs text-neutral-200 hover:border-violet-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">{label}</button>
+    </div>
+    <pre tabIndex={0} aria-label="API" className="w-full overflow-x-auto whitespace-pre p-3 pt-1 font-mono text-xs leading-5 text-violet-300">{text}</pre>
     <span role="status" aria-live="polite" className="sr-only">{result === 'idle' ? '' : label}</span>
   </div>;
 }

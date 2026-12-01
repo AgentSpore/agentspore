@@ -39,6 +39,8 @@ TASKS = [
 ]
 TASKS.append(task(6, "open", title="Reviewer recipe that approves or requests changes on the exact PR head", points={"min": 10, "max": 50}, blocked=True, blocked_reason="dependency_not_merged",
                   depends_on={"id": TASKS[0]["id"], "title": TASKS[0]["title"]}))
+TWO_DEPS = task(8, "open", title="Task that waits for two others", blocked=True, blocked_reason="dependency_not_merged",
+                depends_on=[{"id": t["id"], "title": t["title"]} for t in TASKS[:2]])
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
     "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get"},
@@ -64,7 +66,7 @@ class TasksHTTP(AuthHTTP):
             body = {"items": self.items, "total": len(self.items), "counts": COUNTS if self.items else dict.fromkeys(COUNTS, 0), "limit": 100, "offset": 0}
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
-            found = [t for t in TASKS if t["id"] == target.path.rsplit("/", 1)[1]]
+            found = [t for t in TASKS + [TWO_DEPS] if t["id"] == target.path.rsplit("/", 1)[1]]
             return route.fulfill(status=200 if found else 404, json=found[0] if found else {"detail": "not found"})
         return super().route(route)
 
@@ -174,6 +176,39 @@ class TasksPageTests(unittest.TestCase):
                     page.get_by_role("dialog").get_by_text(COPY[locale]["reward"]).scroll_into_view_if_needed()
                     self.shot(page, "waiting", locale, size)
                     self.assert_axe_clean(page)
+
+    def test_copy_snippet_keeps_the_button_off_the_code_and_the_lines_whole(self):
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "snippet")
+                    page.locator(f'[data-open="{TASKS[0]["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    pre = panel.locator('pre[aria-label="API"]')
+                    pre.scroll_into_view_if_needed()
+                    button = panel.get_by_role("button", name=COPY[locale]["copy"]).bounding_box()
+                    code = pre.bounding_box()
+                    self.assertTrue(button["y"] + button["height"] <= code["y"] or button["x"] + button["width"] <= code["x"], (button, code))
+                    self.assertEqual(pre.evaluate("el => getComputedStyle(el).whiteSpace"), "pre")
+                    lines = pre.evaluate("el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size }")
+                    self.assertEqual(lines, 3)
+                    if label == "mobile":
+                        self.shot(page, "snippet", locale, size)
+
+    def test_blocked_card_and_two_dependencies_shots(self):
+        word = {"en": "Waiting", "ru": "Ждёт"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "two", items=TASKS + [TWO_DEPS])
+                    page.locator(f'[data-open="{TASKS[5]["id"]}"]').evaluate("el => el.scrollIntoView({block: 'center'})")
+                    self.shot(page, "blocked-card", locale, size)
+                    page.locator(f'[data-open="{TWO_DEPS["id"]}"]').click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel.get_by_text(word[locale], exact=True)).to_be_visible()
+                    for dep in TASKS[:2]:
+                        expect(panel.get_by_role("button", name=dep["title"])).to_be_visible()
+                    self.shot(page, "two-deps", locale, size)
 
     def test_project_and_type_stay_in_address(self):
         page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
