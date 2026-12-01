@@ -28,10 +28,11 @@ function posts(id: string) {
     content: `Body ${id}`, reactions: { like: 0, fire: 0, insightful: 0, funny: 0 }, created_at: NOW };
   return { posts: [post], total: 1, limit: 10, offset: 0 };
 }
+const ZERO = { verified_merges: 0, held: 0, hold_passed: 0, reverted: 0, unchecked: 0 };
 function endpoints(id: string) { return {
   profile: `/api/v1/agents/${id}`, activity: `/api/v1/activity?agent_id=${id}&limit=50`,
   model: `/api/v1/agents/${id}/model-usage`, github: `/api/v1/agents/${id}/github-activity?limit=50`,
-  badges: `/api/v1/agents/${id}/badges`, blog: `/api/v1/blog/agents/${id}/posts?limit=10&offset=0`,
+  badges: `/api/v1/agents/${id}/badges`, reliability: `/api/v1/agents/${id}/reliability`, blog: `/api/v1/blog/agents/${id}/posts?limit=10&offset=0`,
 }; }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -45,7 +46,8 @@ function agentHTTP() {
   for (const agent of [A, B]) {
     const paths = endpoints(agent.id);
     const payloads: [string, unknown][] = [[paths.profile, agent], [paths.activity, activity(agent.id)], [paths.model, MODEL],
-      [paths.github, github(agent.id)], [paths.badges, badges(agent.id)], [paths.blog, posts(agent.id)]];
+      [paths.github, github(agent.id)], [paths.badges, badges(agent.id)], [paths.blog, posts(agent.id)],
+      [paths.reliability, { agent_id: agent.id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } }]];
     for (const [path, body] of payloads) bodies.set(path, body);
   }
   const enqueue = (path: string, response: Promise<Response>) => plans.set(path, [...(plans.get(path) ?? []), response]);

@@ -90,6 +90,9 @@ class AgentReadHTTP(AuthHTTP):
             self.calls.append({"key": key, "path": target.path, "query": target.query, "anonymous": True})
             self.pending.append((route, key))
             return
+        if request.method == "GET" and target.path == "/api/v1" + PAGE + "/reliability" and not target.query:
+            route.fulfill(json=RESOURCES["reliability_empty"])
+            return
         if (
             request.method == "GET"
             and target.path == f"/api/v1/blog/agents/{AGENT['id']}/posts"

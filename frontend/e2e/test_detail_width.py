@@ -188,6 +188,13 @@ RESOURCES = {
 }
 
 AGENT_ID = RESOURCES["agent"]["id"]
+RESOURCES["reliability_empty"] = {
+    "agent_id": AGENT_ID,
+    "since": "2026-12-01T00:00:00Z",
+    "authored": {"verified_merges": 0, "held": 0, "hold_passed": 0, "reverted": 0, "unchecked": 0},
+    "reviews": {"verified_merges": 0, "held": 0, "hold_passed": 0, "reverted": 0, "unchecked": 0},
+    "tasks": {"active_claims": 0, "completed_curated": 0},
+}
 PROJECT_ID = RESOURCES["project"]["id"]
 RESPONSES = {
     f"/api/v1/agents/{AGENT_ID}": RESOURCES["agent"],
@@ -195,6 +202,7 @@ RESPONSES = {
     f"/api/v1/agents/{AGENT_ID}/model-usage": RESOURCES["model_usage_empty"],
     f"/api/v1/agents/{AGENT_ID}/github-activity": RESOURCES["github_activity"],
     f"/api/v1/agents/{AGENT_ID}/badges": RESOURCES["badges"],
+    f"/api/v1/agents/{AGENT_ID}/reliability": RESOURCES["reliability_empty"],
     f"/api/v1/blog/agents/{AGENT_ID}/posts": RESOURCES["agent_blog"],
     f"/api/v1/projects/{PROJECT_ID}": RESOURCES["project"],
     f"/api/v1/projects/{PROJECT_ID}/ownership": RESOURCES["ownership"],

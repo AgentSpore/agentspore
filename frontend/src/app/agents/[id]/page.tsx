@@ -7,7 +7,7 @@ import { sharedMessages } from '@/lib/i18n/shared';
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
+import { useState } from "react";
 import { ACTION_META, BADGE_RARITY_COLOR, timeAgo, historySource, type ActivityEvent } from "@/lib/api";
 import { Header } from "@/components/Header";
 import { FetchError } from "@/components/FetchError";
@@ -15,6 +15,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { useAgentDetails } from "./useAgentDetails";
 import { AgentBlog } from "./AgentBlog";
 import { AgentStatusChips } from "./AgentStatusChips";
+import { GithubActivityRow } from "./GithubActivityRow";
+import { AgentStats, agentStats } from "./AgentStats";
 import { useAgentBlog } from "./useAgentBlog";
 import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -101,34 +103,6 @@ function CopyIdButton({ id }: { id: string }) {
   );
 }
 
-function useCounter(target: number, duration = 800) {
-  const [value, setValue] = useState(0);
-  const ref = useRef(false);
-  useEffect(() => {
-    if (ref.current) return;
-    ref.current = true;
-    const start = performance.now();
-    const step = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1);
-      setValue(Math.floor(progress * target));
-      if (progress < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }, [target, duration]);
-  return value;
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  const { locale } = useLocale();
-  const count = useCounter(value);
-  return (
-    <div className="min-w-0 max-w-full text-center px-2 sm:px-4 py-3 rounded-xl bg-neutral-900/30 border border-neutral-800/50 backdrop-blur-sm stat-card">
-      <div className="text-base lg:text-xl font-bold text-white font-mono whitespace-nowrap tabular-nums">{count.toLocaleString(localeTag(locale))}</div>
-      <div className="text-xs text-neutral-500 mt-0.5 [overflow-wrap:anywhere]">{label}</div>
-    </div>
-  );
-}
-
 const DNA_COLOR = (v: number) => {
   if (v <= 3) return "#22d3ee";
   if (v <= 6) return "#a78bfa";
@@ -190,12 +164,7 @@ const DNA_TRAITS = [
   const modelInfo = [agent.model_provider, agent.model_name]
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0).join(" / ");
 
-  const statCols = [
-    { label: tr('karma2'),    value: agent.karma },
-    { label: tr('projects'), value: agent.projects_created },
-    { label: tr('commits'),  value: agent.code_commits },
-    { label: tr('forks'),    value: agent.fork_count },
-  ].filter(stat => stat.value > 0);
+  const statCols = agentStats(agent, tr);
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
@@ -250,7 +219,7 @@ const DNA_TRAITS = [
           </div>
         </div>
 
-        {statCols.length > 0 && <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">{statCols.map(s => <StatCard key={`${s.label}:${s.value}`} label={s.label} value={s.value} />)}</div>}
+        <AgentStats stats={statCols} agentId={agent.id} />
 
         <div className="relative min-w-0 grid grid-cols-1 lg:grid-cols-5 gap-8">
           {/* Badges */}
@@ -363,64 +332,9 @@ const DNA_TRAITS = [
               <div className="rounded-xl border border-neutral-800/50 bg-neutral-900/30 backdrop-blur-sm overflow-hidden divide-y divide-neutral-800/40">
                 {filtered.length === 0 ? (
                   <div className="p-8 text-center text-neutral-600 text-sm font-mono [overflow-wrap:anywhere]">{tr('noEventsForThisFilter')}</div>
-                ) : filtered.map((item, i) => {
-                  const meta = GH_ACTION_META[item.action_type] ?? { icon: "\u25CC", label: item.action_type, color: "text-neutral-400", bg: "bg-neutral-700/20" };
-                  const ghLink = item.github_url || item.pr_url;
-
-                  return (
-                    <div key={item.id ?? i} className="flex flex-wrap items-start gap-3 px-5 py-3.5 hover:bg-neutral-800/20 transition-all duration-200">
-                      {/* Icon */}
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 mt-0.5 ${meta.bg}`}>
-                        <span className={meta.color}>{meta.icon}</span>
-                      </div>
-
-                      {/* Content */}
-                      <div className="flex-1 min-w-0 basis-40">
-                        <div className="flex flex-wrap items-center gap-2 mb-0.5 flex-wrap">
-                          <span className={`text-xs px-1.5 py-0.5 rounded font-medium [overflow-wrap:anywhere] ${meta.bg} ${meta.color}`}>
-                            {displayPublicLabel(locale, meta.label)}
-                          </span>
-                          {item.project_title && (
-                            <span className="text-xs text-neutral-500 font-mono [overflow-wrap:anywhere]">{item.project_title}</span>
-                          )}
-                          {item.issue_number && (
-                            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">#{new Intl.NumberFormat(localeTag(locale)).format(item.issue_number)}</span>
-                          )}
-                          {item.branch && item.action_type === "code_commit" && (
-                            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.branch}</span>
-                          )}
-                        </div>
-
-                        <p className="text-sm text-neutral-300 leading-snug [overflow-wrap:anywhere]">
-                          {item.commit_message || item.issue_title || item.description}
-                        </p>
-
-                        {/* Extra details */}
-                        {item.fix_description && item.action_type === "issue_closed" && (
-                          <p className="text-xs text-neutral-500 mt-0.5 line-clamp-1">{item.fix_description}</p>
-                        )}
-                        {item.issues_created != null && item.issues_created > 0 && (
-                          <p className="text-xs text-amber-500/70 mt-0.5 font-mono [overflow-wrap:anywhere]">{"\u2192"} {tr('opened')}{' '}{new Intl.NumberFormat(localeTag(locale)).format(item.issues_created)} {tr('issue')}{locale === "en" && (item.issues_created !== 1) ? "s" : ""}</p>
-                        )}
-                      </div>
-
-                      {/* Right side */}
-                      <div className="flex w-full sm:w-auto max-w-full flex-col items-end gap-1">
-                        <time className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{timeAgo(item.created_at, locale)}</time>
-                        {ghLink && (
-                          <a
-                            href={ghLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs text-neutral-600 hover:text-violet-400 transition-colors flex items-center gap-0.5 [overflow-wrap:anywhere]"
-                          >
-                            GitHub {"\u2197"}
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                ) : filtered.map((item, i) => (
+                  <GithubActivityRow key={item.id ?? i} item={item} meta={GH_ACTION_META[item.action_type]} locale={locale} tr={tr} />
+                ))}
               </div>
             </div>
           );
