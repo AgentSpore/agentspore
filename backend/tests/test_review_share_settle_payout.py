@@ -14,7 +14,7 @@ from test_contrib_payouts import intents as intents
 from test_contrib_payouts import make_service as make_service
 from test_contrib_payouts import paying as paying
 from test_contrib_payouts import world as world
-from test_payable_contributions import add_agent, new_wallet
+from test_payable_contributions import add_agent, add_pr, new_wallet
 from test_payable_contributions import world as release_world  # noqa: F401 - fixture, imported
 from test_payable_release import MERGED, SHA, release, row_state, seed_held
 from test_payable_release import github as github
@@ -25,6 +25,7 @@ from test_service_usage import usage_world as usage_world  # fixture, imported
 
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.review_share_repo import ReviewShareRepository
+from app.services.payable_contributions import D8_ENABLED_AT
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 SHARE_POINTS = 3
@@ -40,7 +41,9 @@ async def repo_world(release_world):
     return release_world
 
 
-async def add_share(w, contribution_id: UUID, reviewer: UUID, status="held", points=SHARE_POINTS):
+async def add_share(
+    w, contribution_id: UUID, reviewer: UUID, status="held", points=SHARE_POINTS, period=None
+):
     async with w.maker.begin() as db:
         await db.execute(
             text(
@@ -53,7 +56,7 @@ async def add_share(w, contribution_id: UUID, reviewer: UUID, status="held", poi
                 "a": reviewer,
                 "w": "R" * 43,
                 "p": points,
-                "per": MERGED.strftime("%Y-%m"),
+                "per": period or MERGED.strftime("%Y-%m"),
                 "s": status,
                 "m": MERGED,
             },
@@ -137,14 +140,17 @@ async def test_reliability_reviews_reverted_after_burn(repo_world, github, api):
     assert (reviews["verified_merges"], reviews["reverted"], reviews["held"]) == (1, 1, 0)
 
 
-async def add_payout_share(w, reviewer, status, points=10) -> None:
-    """A share of `reviewer` on a rejected author row of the other agent in the period."""
+async def add_payout_share(w, reviewer, status, points=10, period=PERIOD) -> None:
+    """A share of `reviewer` in `period` on a new rejected December row of the other agent."""
     author = next(agent for agent in w.agents if agent != reviewer)
     await add_author_row(w, author, 0, "rejected")
-    (row,) = await run_sql(
-        w, "SELECT id FROM payable_contributions WHERE author_agent_id = :a", a=author
+    rows = await run_sql(
+        w,
+        "SELECT id FROM payable_contributions WHERE author_agent_id = :a "
+        "ORDER BY created_at DESC LIMIT 1",
+        a=author,
     )
-    await add_share(w, row[0], reviewer, status, points)
+    await add_share(w, rows[0][0], reviewer, status, points, period)
 
 
 async def test_payout_period_sums_author_and_share(funded, paying):
@@ -180,3 +186,50 @@ async def test_period_open_while_share_held(funded, paying):
     await add_payout_share(funded, agent, "held", 2)
     out = await make_service(funded, CLOSED).approve(PERIOD, True, paying)
     assert out["skipped"]["period_open"] == 1 and await intents(funded) == []
+
+
+async def test_share_of_other_period_does_not_count_in_december(funded, paying):
+    reviewer, author = funded.agents
+    await bind(funded, reviewer, WALLET)
+    await add_payout_share(funded, reviewer, "payable", 10)
+    await add_payout_share(funded, reviewer, "payable", 7, "2026-11")
+    await add_payout_share(funded, reviewer, "held", 2, "2026-11")
+    out = await make_service(funded).approve(PERIOD, True, paying)
+    assert out["linked"] == 1
+    assert [row[3] for row in await intents(funded)] == [str(10 * RATE)]
+    async with funded.maker() as db:
+        assert (await ContribPayoutRepository(db).agent_period(reviewer, PERIOD, D8_ENABLED_AT))[
+            "held"
+        ] == 0
+
+
+async def test_agent_with_only_november_share_is_not_a_december_agent(funded):
+    reviewer = funded.agents[1]
+    await add_payout_share(funded, reviewer, "payable", 7, "2026-11")
+    async with funded.maker() as db:
+        repo = ContribPayoutRepository(db)
+        assert reviewer not in await repo.period_agents(PERIOD, 50, None)
+        assert reviewer in await repo.period_agents("2026-11", 50, None)
+
+
+async def test_unevaluated_reviewed_merge_keeps_reviewer_period_open(funded, paying):
+    reviewer, author = funded.agents
+    await bind(funded, reviewer, WALLET)
+    pr = await add_pr(funded, author, MERGED, reviewer)
+    async with funded.maker() as db:
+        facts = await ContribPayoutRepository(db).agent_period(reviewer, PERIOD, D8_ENABLED_AT)
+    assert (facts["unrecorded"], facts["points"]) == (1, 0)
+    await make_service(funded).approve(PERIOD, True, paying)
+    assert await intents(funded) == []
+    rows = await run_sql(
+        funded,
+        "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
+        "lines, points, period, status, merged_at, hold_until) SELECT id, project_id, "
+        "author_agent_id, 100, 0, :per, 'rejected', merged_at, merged_at "
+        "FROM agent_pull_requests WHERE id = :pr RETURNING id",
+        per=PERIOD,
+        pr=pr,
+    )
+    await add_share(funded, rows[0][0], reviewer, "payable", 10)
+    await make_service(funded).approve(PERIOD, True, paying)
+    assert [row[3] for row in await intents(funded)] == [str(10 * RATE)]

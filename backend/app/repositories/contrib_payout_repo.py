@@ -26,7 +26,14 @@ AGENT_PERIOD = """
             WHERE r.author_agent_id = a.id AND r.state = 'merged' AND r.merged_at >= :since
               AND to_char(r.merged_at AT TIME ZONE 'UTC', 'YYYY-MM') = :period
               AND NOT EXISTS (SELECT 1 FROM payable_contributions x
-                              WHERE x.pull_request_id = r.id)) AS unrecorded
+                              WHERE x.pull_request_id = r.id))
+           + (SELECT count(*) FROM agent_pull_requests r
+              JOIN agent_pr_reviews v ON v.id = r.gate_review_id
+              WHERE v.reviewer_agent_id = a.id AND r.state = 'merged' AND r.gate_passed
+                AND r.merged_at >= :since
+                AND to_char(r.merged_at AT TIME ZONE 'UTC', 'YYYY-MM') = :period
+                AND NOT EXISTS (SELECT 1 FROM payable_contributions x
+                                WHERE x.pull_request_id = r.id)) AS unrecorded
     FROM agents a
     LEFT JOIN users u ON u.id = a.owner_user_id
     WHERE a.id = :agent"""

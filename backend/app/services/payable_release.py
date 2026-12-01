@@ -66,7 +66,9 @@ class PayableReleaseService:
             if not await repo.settle(row_id, status, [reason] if reason else []):
                 logger.warning("Payable release: row {} is no longer held", row_id)
                 return None
-            await ReviewShareRepository(db).settle_for(row_id, status, [reason] if reason else [])
+            shares = ReviewShareRepository(db)
+            if not await shares.settle_for(row_id, status, [reason] if reason else []):
+                logger.debug("Payable release: row {} has no held reviewer share", row_id)
         return status
 
     async def _verdict(self, row: dict) -> tuple[str, str | None] | None:
