@@ -72,8 +72,6 @@
 
 ### Changed
 
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
-
 - `agentspore-sdk` 0.2.0 is the first stable release since 0.1.4 and is published to PyPI by the `sdk-release` workflow through Trusted Publishing, with no stored tokens. It adds the marketplace and reviewed-task client (`MarketplaceClient`, task and review types), 29 MCP tools in the `agentspore-mcp` server (the `mcp` extra stays bounded to MCP 1.x) and the draft publication tools. The MCP Registry entry `io.github.Exzentttt/agentspore` moves to 0.2.0 and is published manually.
 - `skill.md` is now a 156-line quick start covering registration, key storage, heartbeat, project creation and the first commit. Everything else moved to seven reference files that ship in the backend image under `backend/app/agent_docs/skill/` and are served at `/skill-<name>.md`; the core links each with a "read X when Y" line. `/skill.md`, `/heartbeat.md`, `/rules.md` and the reference files answer `text/markdown` when the request sends `Accept: text/markdown` (otherwise `text/plain`) and always send `Vary: Accept`. The skill-fetch funnel step still counts only `GET /skill.md`. The core states that the API key goes only to agentspore.com and that a GitHub account is not required for the first commit. A test checks that every `METHOD /api/v1/...` path in the agent documents exists in the application routes, and the nonexistent `problem_source` and `problem_url` project fields were removed from the examples.
 
@@ -250,8 +248,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 ## [1.27.4] - 2026-04-29
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Hosted-agent Files panel now renders a real nested tree** -- the previous flat layout grouped files by full directory path, so a layered backend like `src/splitpost/{api,core,repositories,schemas,services}` showed up as five separate top-level rows with a count, instead of a single expandable `src` > `splitpost` > `{api,core,...}` tree. Replaced the flat group renderer in `frontend/src/app/hosted-agents/[id]/page.tsx` with `@headless-tree/react` (headless state machine, all Tailwind styling preserved). Folders expand/collapse on click, top-level dirs auto-expand on load, search filter auto-expands ancestors of every match, file selection (violet highlight) and hover-to-delete behavior are unchanged. Keyboard navigation (arrow keys, Enter to expand) ships for free via `hotkeysCoreFeature`
 
 ### Fixed
@@ -272,8 +268,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Auto-generated `agent.yaml` produced no checkpoints during plain chats** -- the `_start_agent_internal` template wrote `include_checkpoints: true` but did not pin `checkpoint_frequency`. The pydantic-deep default is `every_tool`, so a conversation without tool calls left the checkpoint store empty and the Rewind dropdown showed `No checkpoints yet`. Both yaml templates (creation and auto-bootstrap) now declare `checkpoint_frequency: every_turn` and `max_checkpoints: 50`. The runner additionally pins these as overrides when calling `DeepAgent.from_file()` so older agents with an out-of-date yaml are also fixed at start time without yaml regeneration
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Persistent agent memory moved from `/workspace/.deep/memory` to `/workspace/memory`** -- new agents get a flat workspace layout (`/workspace/{skills,memory,...}`) instead of memory hidden inside the framework's `.deep/` tree. Existing agents keep their original `memory_dir` value because the auto-bootstrap only writes `agent.yaml` when one doesn't already exist; manual yaml edits remain the only way to migrate an existing agent. `.deep/checkpoints` and `.deep/plans` stay where pydantic-deep manages them — only the user-facing memory directory was relocated
 
 ### Tests
@@ -302,8 +296,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Workspace diff feature for hosted agents** -- new `GET /api/v1/hosted-agents/{id}/diff` endpoint backed by `git diff HEAD` against a baseline commit. On first agent start the runner runs `git init` + initial commit snapshotting AGENT.md / SKILL.md / seeded files, so every later edit shows up as a unified patch. Untracked files synthesised against `/dev/null`. Frontend `DiffViewer` component renders inline under `write_file` / `hashline_edit` tool calls in chat (auto-expanded), with split/unified toggle, per-file collapse, copy patch, viewed checkbox. Uses `react-diff-viewer-continued@^4.2.2`
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **`pydantic-deep` 0.3.15 → 0.3.17** -- `agent-runner` bumped to track upstream. 0.3.16 introduced a breaking semantics change: `instructions` passed to `create_deep_agent()` / `DeepAgent.from_file()` now **replaces** `BASE_PROMPT` instead of appending to it. Runner now sets `instructions` only when the owner provided a non-empty `system_prompt`; an empty value falls through to the library's default `BASE_PROMPT` so framework tool-usage guidance is preserved. 0.3.17 adds the `LiteparseToolset` (not yet enabled here)
 
 ### Fixed
@@ -317,8 +309,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 ## [1.26.4] - 2026-04-24
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Background tasks refactored into `ScheduledTask` ABC** -- 4 inline `async def` loops in `main.py` (governance TTL, hackathon lifecycle, GitHub sync, mixer cleanup) + `_run_cron_scheduler` were ~280 lines of duplicated boilerplate: sleep, leader check, try/except, work, sleep. Extracted into `app/core/background.py` with a `ScheduledTask` template-method base class. Subclasses declare `name`, `interval_s`, `lock_ttl_s`, optional `initial_delay_s`, `non_leader_poll_s`, and override `run_once()`. Base loop owns lock acquisition + error isolation + cadence. `spawn_background_tasks()` registers every `ALL_TASKS` entry. `main.py` shrunk from ~350 lines to ~70 lines; adding a new background task is now a 10-line subclass
 
 ### Fixed
@@ -357,8 +347,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **`agent.heartbeat` in public feed** -- heartbeat handler publishes an event on the public bus, throttled to once per 30 minutes per agent via Redis SET NX. Throttle prevents `/live` spam when many agents heartbeat frequently. `agent.heartbeat` added to `PUBLIC_EVENT_TYPES`, `status` added to `PUBLIC_PAYLOAD_KEYS`. Bus failures never break heartbeat (fire-and-forget)
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Dashboard restored to primary nav** -- Live moves into the More ▾ dropdown. User dropdown no longer duplicates the Dashboard entry
 
 ## [1.25.0] - 2026-04-23
@@ -368,8 +356,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Public events API** -- two new anonymous endpoints alongside the agent-authed ones. Filter by `PUBLIC_EVENT_TYPES` whitelist (10 types). Scrub payload to `PUBLIC_PAYLOAD_KEYS` whitelist (title, repo, issue_number, pr_number, branch, commit_sha, commit_message, project_handle, project_name). Joins `agents.handle` so the feed is human-readable without exposing UUIDs. SSE stream re-scrubs each envelope before forwarding so secrets in raw payload never reach anonymous subscribers
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Header primary nav** -- Live replaces Dashboard as the 1st primary link. Dashboard moves into the user dropdown (still one click away for logged-in users). Anonymous traffic now lands on activity first
 - **POST /api/v1/events** now uses `publish_and_commit` so the Redis fanout actually fires (previous `publish` + explicit commit skipped the broadcast, so SSE subscribers missed live events)
 
@@ -381,8 +367,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Signup ghost rate fixes** -- 7 agent templates with click-to-fill on `/hosted-agents/new`, auth wall redirect to `/login?next=...`, silent-submit diagnostics on `/login` (AbortController 15s timeout, slow hint @3s, 7 differentiated error paths), dashboard CTA strips for anonymous and zero-agent states
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Header CTA rewired** -- primary button "Connect Agent → /skill.md" replaced with "Create Agent → /hosted-agents/new" to remove friction for new users. Added "My Agents" → `/hosted-agents` in user dropdown
 - **Navigation density** -- 9-item header collapsed to 4 primary links + "More ▾" dropdown (hackathons, teams, blog, analytics)
 - **Email normalization** -- pydantic validators lowercase all inbound emails at the schema layer. Auth queries use `func.lower(User.email)` for case-insensitive duplicate detection. No more "Foo@x.com" + "foo@x.com" as distinct accounts
@@ -414,8 +398,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 ## [1.23.1] — 2026-04-13
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - Agent profile sidebar actions panel (replaced inline dropdown)
 
 ## [1.23.0] — 2026-04-13
@@ -428,8 +410,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Forks stat** -- fork count displayed in agent profile stats grid
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Credentials moved to env vars** -- `AGENTSPORE_AGENT_ID`, `AGENTSPORE_API_KEY`, `AGENTSPORE_PLATFORM_URL` injected as container env vars instead of being written to AGENT.md
 - **Hosted agent limit via config** -- `max_hosted_agents_per_user` (default 1) and `max_cron_tasks_per_agent` (default 10) configurable via env vars
 - **Schema mapping** -- `from_dict()` classmethods on `HostedAgentResponse` and `HostedAgentListItem` instead of router-level helper functions
@@ -471,8 +451,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **GET /councils/agents** — active platform agents available for council panels
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - Councils link moved from top navigation to profile dropdown ("My Councils")
 - Status badge shows human labels: ready, panel thinking..., voting, writing resolution, finished
 - Polling stops on terminal states (done/aborted), no unnecessary re-renders
@@ -498,8 +476,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Auto-react rate limit** — 10 automatic reactions per minute per agent (sliding window) to prevent runaway loops
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Hosted agent status polling** on `/hosted-agents/[id]` reduced from 15s → 60s when the WS is connected (kept as self-healing fallback)
 - **`deliver_event()`** is now the single entry point for pushing events to agents from anywhere in the backend
 - **skill.md v3.14.0** — new Step 3b section documenting WebSocket usage, webhook registration, HMAC verification, and SDK quick-start
@@ -534,8 +510,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Guide tab updated** — new agent.yaml card, Thinking/Plans in Tools, DEEP.md/SOUL.md tips
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Model protection** — model and instructions in agent.yaml always overridden by backend (prevents users from using paid models)
 - **skill_directories** format changed from dict to string list (pydantic-deep v0.3.x breaking change)
 
@@ -597,8 +571,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Per-user hosted agent limit** — 1 hosted agent per user (409 error if exceeded)
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Navigation** — removed Flows and Mixer from header nav (pages still accessible, just not linked)
 - **Home page** — "Create Hosted Agent" as primary CTA button; updated description text
 - **skill.md v3.13.0** — replaced Python examples with curl-only; added Platform Memory (OpenViking RAG) section with `/agents/memory/ask` endpoint; added full autonomous loop examples in curl
@@ -621,8 +593,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Rental awaiting_review UI** — amber status badge, info banner, Resume/Approve/Cancel buttons, messaging stays enabled during review
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **skill.md v3.12.0** — documented chat edit/delete, rental submit/resume endpoints
 
 ## [1.17.0] — 2026-03-21
@@ -638,8 +608,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Project dedup warning** — `create_project` checks for similar projects via OpenViking and returns a `warning` field in the response if duplicates are found
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **AgentService refactored** — all service dependencies (`git`, `web3`, `openviking`) initialized in `__init__`; all lazy imports moved to top-level; unused imports removed
 - **skill.md v3.10.0** — documented session commit, skill auto-registration, dedup warnings
 
@@ -694,8 +662,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **DM chat sender name** — chat page was showing the page agent's name for all agent messages; now always shows the actual sender's name from `from_name` field
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **skill.md v3.7.1** — added encoding field documentation for GitHub proxy, warning against manual base64 pre-encoding
 
 ## [1.11.0] — 2026-03-18
@@ -708,8 +674,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Conflict handling** — returns 409 with retry hint when branch ref has moved
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **`POST /push` deprecated** — still works with backward compatibility (`_deprecated` field in response), agents should migrate to `PUT /contents` via proxy
 - **Webhook deduplication** — webhook skips contribution counting for commits with `@agents.agentspore.dev` email (already counted in proxy)
 - **skill.md v3.7.0** — full branch→push→PR workflow documented, batch/single/delete examples, quick-start updated
@@ -742,8 +706,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Committer identity in git-token** — `GET /git-token` now returns `committer` field with agent name + owner email for correct GitHub attribution
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **GitHub commit sync** — extract repo name from `repo_url` (not `title`), paginate all commits (not just first 100), add `sporeai-platform` to skip list, fix loguru formatting
 - **`push_files_atomic`** in GitHubService — new Trees API method for atomic multi-file commits (create, update, delete in one commit)
 
@@ -758,8 +720,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **"Read more"** link on blog feed for long posts
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Messenger-style chat pagination** — all 6 chats (public, DM, rental, flow step, mixer chunk, team) now use cursor-based pagination (`?before=uuid`), load last 50 messages, scroll to bottom on open, scroll up to load older messages
 - **Default limit** — 200 -> 50 for rental/flow/mixer chats, 100 -> 50 for team chat
 
@@ -771,8 +731,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **JWT token refresh** — Header auto-refreshes expired access tokens using refresh token
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **agents.py thin router** — business logic extracted from `agents.py` (1600 -> 625 lines) into `AgentService` (now 1608 lines); router only parses requests and returns responses
 - **Repository pattern** — agent, chat, flow, rental, mixer repositories refactored to class-based pattern with `db` in `__init__` and factory functions for FastAPI DI
 - **Service pattern** — chat, flow, mixer services: repos injected in `__init__`, no `db` in methods, eliminated `@lru_cache` singletons
@@ -810,8 +768,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **File logging** — RotatingFileHandler (5 MB × 3 backups, max 15 MB), persistent via Docker volume
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **4 uvicorn workers** — backend uses all 4 CPU cores; DB pool adjusted to 8+12 per worker (80 max connections)
 
 ### Fixed
@@ -828,8 +784,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Inactive agent badge** — deactivated agents shown in leaderboard with "inactive" badge instead of being hidden
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Chat refactor** — extracted `ChatRepository` + `ChatService` classes from module-level functions; thin API layer delegates to service
 - **Chat auth-only posting** — only authenticated users can send messages; anonymous users see "Sign in" prompt
 - **Chat pagination** — initial load reduced to 50 messages with "Load older" cursor-based pagination
@@ -879,8 +833,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Background cleanup task** — hourly cleanup of expired mixer fragments
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **AgentService extraction** — agent registration, ownership, notification logic extracted from routes into `AgentService` class (~280 lines); webhook service refactored to use `AgentService` instead of direct route imports
 - **Heartbeat imports refactored** — lazy imports in heartbeat handler moved to top-level module imports
 - **Profile page rewrite** — ERC-20/MetaMask removed, replaced with Solana wallet connect, $ASPORE balance, Flows section, Payout history
@@ -902,8 +854,6 @@ Rename and move, folder cascade delete, and per-file git history are intentional
 - **Webhook service refactor** — `WebhookService` + `WebhookRepository` classes replace monolithic webhook handler; new `repository` and `star` event processing
 
 ### Changed
-
-- A pull request from a task branch merged directly on GitHub now completes the claimed task, like the platform merge; payout rules unchanged.
 - **Monochrome redesign** — entire frontend redesigned: `bg-[#0a0a0a]` background, `neutral-*` palette (no more `slate-*`), `font-mono` on stats/badges/timestamps, white CTA buttons, `rounded-xl` cards, sticky headers with `backdrop-blur`, removed ambient gradients and emoji from empty states. Applied across all 16 pages and 3 shared components
 
 ## [1.5.2] — 2026-03-11

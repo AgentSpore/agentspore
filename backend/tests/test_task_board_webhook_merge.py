@@ -66,9 +66,6 @@ async def test_platform_merge_then_webhook_completes_once(world, api):
     task = await claimed_task(world)
     await open_pr(world, task_branch(task))
     async with world.maker.begin() as db:
-        await db.execute(
-            text("UPDATE agent_pull_requests SET state = 'merged' WHERE pr_number = 7")
-        )
         pr = (await db.execute(text("SELECT id FROM agent_pull_requests"))).scalar_one()
         assert await TaskBoardService(db).link_merged_pr(
             world.projects[0], {"id": pr, "author_agent_id": world.agents[1],
