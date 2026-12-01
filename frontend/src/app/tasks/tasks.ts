@@ -75,17 +75,21 @@ async function load<T>(path: string, guard: (body: unknown) => body is T, signal
   }
 }
 
-/** First page of tasks of every status; `reload` retries after a failure. */
-export function useTasks(): Read<TaskPage> & { reload: () => void } {
+/** Feed path: the server filters by the chosen status, so a chip never shows a slice of a partial page. */
+export const tasksPath = (filter: StatusFilter) => `/tasks?limit=100${filter === 'all' ? '' : `&status=${filter}`}`;
+
+/** First page (100) of tasks of the chosen status; `reload` retries after a failure. */
+export function useTasks(filter: StatusFilter): Read<TaskPage> & { reload: () => void } {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ attempt: number; data: TaskPage | null } | null>(null);
+  const key = `${attempt}:${filter}`;
+  const [state, setState] = useState<{ key: string; data: TaskPage | null } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    load('/tasks?limit=100', isTaskPage, controller.signal).then(data => { if (!controller.signal.aborted) setState({ attempt, data }); });
+    load(tasksPath(filter), isTaskPage, controller.signal).then(data => { if (!controller.signal.aborted) setState({ key, data }); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [key, filter]);
   const reload = useCallback(() => { setState(null); setAttempt(value => value + 1); }, []);
-  if (state?.attempt !== attempt) return { status: 'loading', reload };
+  if (state?.key !== key) return { status: 'loading', reload };
   return state.data ? { status: 'ready', data: state.data, reload } : { status: 'failed', reload };
 }
 

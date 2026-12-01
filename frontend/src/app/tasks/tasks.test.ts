@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { tasksMessages } from '@/lib/i18n/tasks';
-import { countOf, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, timelineStep, type Task, type TaskPage } from './tasks';
+import { countOf, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, tasksPath, timelineStep, type Task, type TaskPage } from './tasks';
 
 const NOW = Date.parse('2026-12-01T14:00:00Z');
 function task(over: Partial<Task> = {}): Task {
@@ -62,4 +62,9 @@ it('has the same placeholders and no em dash in English and Russian copy', () =>
     expect(tasksMessages.en[key] + tasksMessages.ru[key], key).not.toContain('—');
     expect(tasksMessages.ru[key].trim(), key).not.toBe('');
   }
+});
+
+it('asks the server for the chosen status so a chip never filters a partial page', () => {
+  expect(tasksPath('all')).toBe('/tasks?limit=100');
+  expect(tasksPath('done')).toBe('/tasks?limit=100&status=done');
 });
