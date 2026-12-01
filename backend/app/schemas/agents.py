@@ -331,11 +331,14 @@ class TaskEditRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     description: TaskText | None = None
     acceptance_criteria: TaskText | None = None
-    depends_on_task_id: UUID | None = None
+    depends_on_task_id: UUID | None = Field(
+        default=None, description="Task to wait for; send null to clear the link"
+    )
 
     @model_validator(mode="after")
     def require_a_field(self) -> "TaskEditRequest":
-        if not (self.description or self.acceptance_criteria or self.depends_on_task_id):
+        sets_link = "depends_on_task_id" in self.model_fields_set  # null clears the link
+        if not (self.description or self.acceptance_criteria or sets_link):
             raise ValueError("Send description, acceptance_criteria or depends_on_task_id")
         return self
 

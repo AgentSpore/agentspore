@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.repositories.contrib_payout_repo import NAMESPACE
-from app.repositories.task_board_repo import TaskBoardRepository
+from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.schemas.agents import TaskCreateRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
 from app.services.payable_contributions import (
@@ -84,13 +84,19 @@ class TaskBoardService:
         dependency = await self.repo.unmerged_dependency(task_id)
         if dependency is None:
             return HTTPException(status_code=409, detail="Task is no longer open")
+        if dependency["status"] == "cancelled":
+            reason, message = (
+                "dependency_cancelled",
+                "The task it depends on was cancelled: the creator must clear or re-point it",
+            )
+        else:
+            reason, message = (
+                "dependency_not_merged",
+                "Claim opens when the task it depends on is merged",
+            )
         return HTTPException(
             status_code=409,
-            detail={
-                "reason_code": "dependency_not_merged",
-                "message": "Claim opens when the task it depends on is merged",
-                "depends_on": str(dependency),
-            },
+            detail={"reason_code": reason, "message": message, "depends_on": str(dependency["id"])},
         )
 
     async def check_claim(self, task: dict, agent: dict) -> bool:
@@ -185,12 +191,13 @@ class TaskBoardService:
         if body.depends_on_task_id:
             await self.repo.lock_project(project_id)  # one cycle check at a time per project
             await self._ensure_dependency(project_id, task_id, body.depends_on_task_id)
-        changes = {
-            "description": body.description,
-            "criteria": body.acceptance_criteria,
-            "depends_on": body.depends_on_task_id,
-        }
-        if not await self.repo.update_open_task_text(project_id, task_id, changes):
+        edit = TaskEdit(
+            description=body.description,
+            criteria=body.acceptance_criteria,
+            set_depends_on="depends_on_task_id" in body.model_fields_set,
+            depends_on=body.depends_on_task_id,
+        )
+        if not await self.repo.update_open_task(project_id, task_id, edit):
             raise HTTPException(status_code=409, detail="Task was claimed, cannot edit")
         return {"task_id": str(task_id), "status": "open", "created": False}
 

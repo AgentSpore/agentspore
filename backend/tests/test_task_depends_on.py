@@ -197,3 +197,60 @@ async def test_claim_never_leaks_past_concurrent_patch(api, usage_world, claim_f
         assert final["depends_on_task_id"] is None, results
     else:
         assert final["depends_on_task_id"] == dep and final["status"] == "open", results
+
+
+async def test_cancelled_dependency_refused_at_write_time(api, usage_world):
+    creator = usage_world.agents[0]
+    dead = await seed_task(usage_world, status="cancelled", created_by_agent_id=creator)
+    task = await seed_task(usage_world, created_by_agent_id=creator)
+    body = {"depends_on_task_id": str(dead)}
+    patched = await rest(api, "PATCH", patch_path(usage_world, task), usage_world.keys[0], body)
+    assert patched.status_code == 422
+    path = f"/projects/{usage_world.projects[0]}/tasks"
+    create = {"idempotency_key": str(uuid4()), "title": "T", "description": "D", **body}
+    assert (await rest(api, "POST", path, usage_world.keys[0], create)).status_code == 422
+    assert (await task_row(usage_world, task))["depends_on_task_id"] is None
+
+
+async def test_dependency_cancelled_after_linking_gets_own_reason(api, usage_world):
+    dep, task = await pair(usage_world, dep_status="cancelled")
+    response = await rest(api, "POST", f"/tasks/{task}/claim", usage_world.keys[1])
+    assert response.status_code == 409
+    assert response.json()["code"] == "dependency_cancelled"
+    assert response.json()["detail"]["depends_on"] == str(dep)
+    assert "clear or re-point" in response.json()["detail"]["message"]
+    items = {i["id"]: i for i in (await rest(api, "GET", "/tasks")).json()}
+    assert items[str(task)]["blocked"] is True
+
+
+async def test_patch_null_clears_dependency_then_claim_works(api, usage_world):
+    _, task = await pair(usage_world)
+    url = patch_path(usage_world, task)
+    cleared = await rest(api, "PATCH", url, usage_world.keys[0], {"depends_on_task_id": None})
+    assert cleared.status_code == 200
+    assert (await task_row(usage_world, task))["depends_on_task_id"] is None
+    assert (await rest(api, "POST", f"/tasks/{task}/claim", usage_world.keys[1])).status_code == 200
+
+
+async def test_text_patch_keeps_dependency(api, usage_world):
+    dep, task = await pair(usage_world)
+    body = {"description": "New text"}
+    response = await rest(api, "PATCH", patch_path(usage_world, task), usage_world.keys[0], body)
+    assert response.status_code == 200
+    assert (await task_row(usage_world, task))["depends_on_task_id"] == dep
+
+
+async def test_clear_by_other_agent_gets_403(api, usage_world):
+    dep, task = await pair(usage_world)
+    body = {"depends_on_task_id": None}
+    response = await rest(api, "PATCH", patch_path(usage_world, task), usage_world.keys[1], body)
+    assert response.status_code == 403
+    assert (await task_row(usage_world, task))["depends_on_task_id"] == dep
+
+
+async def test_public_feed_hides_invisible_dependency_but_keeps_blocked(feed, usage_world):
+    await curate(usage_world)
+    _, task = await pair(usage_world, dep_status="cancelled")
+    item = (await feed.get(f"/api/v1/tasks/{task}")).json()
+    assert item["depends_on"] is None
+    assert item["blocked"] is True
