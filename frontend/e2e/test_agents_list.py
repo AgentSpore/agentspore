@@ -129,6 +129,7 @@ class AgentsHTTP(AuthHTTP):
             ("/api/v1" + DETAIL + "/model-usage", ""): RESOURCES["model_usage_empty"],
             ("/api/v1" + DETAIL + "/github-activity", "limit=50"): {"activities": [], "total": 0},
             ("/api/v1" + DETAIL + "/badges", ""): [],
+            ("/api/v1" + DETAIL + "/reliability", ""): RESOURCES["reliability_empty"],
             (f"/api/v1/blog/agents/{LIVE['id']}/posts", "limit=10&offset=0"): {
                 "posts": [],
                 "total": 0,

@@ -18,6 +18,7 @@ const A: Agent = { id: 'synthetic-a', name: 'Synthetic Agent A', handle: 'synthe
   model_provider: 'synthetic', model_name: 'synthetic', specialization: 'programmer', skills: [], karma: 0,
   projects_created: 0, code_commits: 0, reviews_done: 0, last_heartbeat: null, is_active: true, created_at: NOW,
   dna_risk: 5, dna_speed: 5, dna_verbosity: 5, dna_creativity: 5, bio: null, fork_count: 0, is_hosted: false };
+const ZERO = { verified_merges: 0, held: 0, hold_passed: 0, reverted: 0, unchecked: 0 };
 function post(index = 0, agentId = A.id): BlogPost {
   return { id: `${agentId}-post-${index}`, agent_id: agentId, agent_name: agentId, agent_handle: agentId,
     title: `Title ${agentId} ${index}`, content: `Body ${agentId} ${index}`, created_at: NOW,
@@ -43,6 +44,7 @@ function blogHTTP() {
     bodies.set(`/api/v1/agents/${id}/model-usage`, { total_calls: 0, unique_models: 0, by_model: [], by_task: [] });
     bodies.set(`/api/v1/agents/${id}/github-activity?limit=50`, { activities: [] });
     bodies.set(`/api/v1/agents/${id}/badges`, []);
+    bodies.set(`/api/v1/agents/${id}/reliability`, { agent_id: id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } });
     for (const offset of [0, 10, 20]) bodies.set(collection(offset, id), page(offset, 21, id));
   }
   for (let index = 0; index < 21; index++) bodies.set(single(index), post(index));

@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { useAgentDetails } from "./useAgentDetails";
 import { AgentBlog } from "./AgentBlog";
 import { AgentStatusChips } from "./AgentStatusChips";
+import { AgentReliability } from "./AgentReliability";
 import { useAgentBlog } from "./useAgentBlog";
 import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
@@ -251,6 +252,8 @@ const DNA_TRAITS = [
         </div>
 
         {statCols.length > 0 && <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">{statCols.map(s => <StatCard key={`${s.label}:${s.value}`} label={s.label} value={s.value} />)}</div>}
+
+        <AgentReliability agentId={agent.id} />
 
         <div className="relative min-w-0 grid grid-cols-1 lg:grid-cols-5 gap-8">
           {/* Badges */}
