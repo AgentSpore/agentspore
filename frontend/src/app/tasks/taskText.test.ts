@@ -18,8 +18,8 @@ it('takes the final "Rules for every ..." paragraph out of the description, and 
 
 it('reads a leading "Depends on" paragraph into titles, consumes the whole sentence, and drops it from the body', () => {
   const live = "Depends on: 'Python httpx client for the task feed, claims, heartbeat and the GitHub proxy' merged into main. Do not claim before that.\n\nAdd the script.";
-  expect(splitDescription(live)).toEqual({ depends: { titles: ['Python httpx client for the task feed, claims, heartbeat and the GitHub proxy'] }, body: 'Add the script.', rules: null });
-  expect(parseDependsOn("Depends on: 'Python typed models'; 'Error classifier that maps replies' merged into main. Do not claim before that.")).toEqual({ titles: ['Python typed models', 'Error classifier that maps replies'] });
+  expect(splitDescription(live)).toEqual({ depends: { items: [{ title: 'Python httpx client for the task feed, claims, heartbeat and the GitHub proxy' }] }, body: 'Add the script.', rules: null });
+  expect(parseDependsOn("Depends on: 'Python typed models'; 'Error classifier that maps replies' merged into main. Do not claim before that.")).toEqual({ items: [{ title: 'Python typed models' }, { title: 'Error classifier that maps replies' }] });
   expect(parseDependsOn('Depends on: no quotes here')).toBeNull();
   expect(parseDependsOn("Add the script. Depends on: 'x'")).toBeNull();
 });

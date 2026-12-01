@@ -41,10 +41,15 @@ TASKS.append(task(6, "open", title="Reviewer recipe that approves or requests ch
                   depends_on={"id": TASKS[0]["id"], "title": TASKS[0]["title"]}))
 TWO_DEPS = task(8, "open", title="Task that waits for two others", blocked=True, blocked_reason="dependency_not_merged",
                 depends_on=[{"id": t["id"], "title": t["title"]} for t in TASKS[:2]])
+ref = lambda t, **extra: {"id": t["id"], "title": t["title"], **extra}
+HALF = task(9, "open", title="Task with one of two dependencies merged", blocked=True, blocked_reason="dependency_not_merged",
+            depends_on=[ref(TASKS[0], merged=True), ref(TASKS[1], merged=False)])
+UNBLOCKED = task(10, "open", title="Task whose dependency is merged", depends_on=ref(TASKS[0], merged=True))
+CANCELLED = task(11, "open", title="Task whose dependency was cancelled", blocked=True, blocked_reason="dependency_cancelled")
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get"},
-    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите"},
+    "en": {"title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
+    "ru": {"title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи."},
 }
 
 
@@ -210,6 +215,30 @@ class TasksPageTests(unittest.TestCase):
                         expect(panel.get_by_role("button", name=dep["title"])).to_be_visible()
                     self.shot(page, "two-deps", locale, size)
 
+    def test_waits_for_line_follows_the_blocked_flag_and_hides_merged_dependencies(self):
+        waits = {"en": "Waits for", "ru": "Ждёт задач"}
+        cancelled = {"en": "A task it depends on was cancelled", "ru": "Задача, от которой она зависит, отменена"}
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open("/tasks", locale, size, "merged", items=TASKS + [HALF, UNBLOCKED, CANCELLED])
+                    card = lambda t: page.locator("article", has=page.locator(f'[data-open="{t["id"]}"]'))
+                    expect(card(HALF).get_by_role("button", name=TASKS[1]["title"])).to_be_visible()
+                    expect(card(HALF).get_by_role("button", name=TASKS[0]["title"])).to_have_count(0)
+                    expect(card(UNBLOCKED)).not_to_contain_text(waits[locale])
+                    expect(card(CANCELLED)).to_contain_text(cancelled[locale])
+                    card(HALF).locator("[data-open]").click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel).to_contain_text(COPY[locale]["hint"])
+                    page.keyboard.press("Escape")
+                    for name, t in (("blocked-half", HALF), ("unblocked", UNBLOCKED), ("cancelled", CANCELLED)):
+                        card(t).evaluate("el => el.scrollIntoView({block: 'center'})")
+                        self.shot(page, name, locale, size)
+                    card(UNBLOCKED).locator("[data-open]").click()
+                    expect(page.get_by_role("dialog")).not_to_contain_text(waits[locale])
+                    expect(page.get_by_role("dialog")).not_to_contain_text(COPY[locale]["hint"])
+                    self.assert_axe_clean(page)
+
     def test_project_and_type_stay_in_address(self):
         page = self.open("/tasks?project=p-kit&type=add_feature", "en", VIEWPORTS["desktop"], "address")
         expect(page.locator("ul[aria-label] > li")).to_have_count(1)
@@ -254,7 +283,7 @@ class TasksPageTests(unittest.TestCase):
                 page = self.open("/tasks", locale, VIEWPORTS["desktop"], "text", items=[TASKS[0], needle])
                 card = page.locator("article", has_text="Needs the first one")
                 expect(card).to_contain_text(COPY[locale]["checks"])
-                expect(card).not_to_contain_text("- second check")
+                expect(card).not_to_contain_text("second check")
                 expect(card).not_to_contain_text("Rules for every")
                 expect(card.get_by_role("button", name="Add a Python example that lists open tasks")).to_be_visible()
                 card.locator("[data-open]").click()

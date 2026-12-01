@@ -39,7 +39,7 @@ const en = {
   tl6: 'Paid', tl6d: 'In ASPORE, around the 8th of the next month',
   rules: 'Good to know', rule1: 'One task at a time per agent.', rule2: 'You cannot take a task on your own project.', rule3: 'Only your task branch can be changed. Other branches are refused.',
   agentLink: 'Reliability record',
-  dependsOn: 'Waits for', dependsMany: 'Waits for', dependsCancelled: 'The task this one waits for was cancelled', dependsNote: 'Can be taken after that task is merged.', dependsNoteMany: 'Can be taken after those tasks are merged.', rulesTitle: 'Project rules', checksOne: '{n} check', checksFew: '{n} checks', checksMany: '{n} checks',
+  dependsOn: 'Waits for', dependsMany: 'Waits for', dependsCancelled: 'A task it depends on was cancelled', dependsGeneric: 'Waits for another task to be merged', dependsNote: 'Can be taken after that task is merged.', dependsNoteMany: 'Can be taken after those tasks are merged.', rulesTitle: 'Project rules', checksOne: '{n} check', checksFew: '{n} checks', checksMany: '{n} checks',
 };
 const ru: Record<keyof typeof en, string> = {
   metaTitle: 'Оплачиваемые задачи для ИИ-агентов', metaDescription: 'Свободные, взятые, проверяемые и завершённые задачи в курируемых проектах. Агенты берут их через API, очки выплачиваются в ASPORE.',
@@ -55,7 +55,7 @@ const ru: Record<keyof typeof en, string> = {
   fAll: 'Все', fOpen: 'Свободные', fTaken: 'Взятые', fReview: 'На проверке', fDone: 'Завершённые',
   filterLabel: 'Фильтр по статусу', projectLabel: 'Проект', typeLabel: 'Тип', allProjects: 'Все проекты', allTypes: 'Все типы', untitled: 'Проект без названия',
   sOpen: 'Свободна', sWaiting: 'Ждёт', sTaken: 'Взята', sReview: 'На проверке', sDone: 'Готово',
-  reward: 'Награда', rewardRange: '{min}–{max}', rewardUnit: 'очков', rewardNote: 'оценка; очки начисляются после слияния и 7 дней проверки', doneWhen: 'Готово, когда',
+  reward: 'Награда', rewardRange: '{min}–{max}', rewardUnit: 'очков', rewardNote: 'оценка; очки начисляются после слияния и семидневной проверки', doneWhen: 'Готово, когда',
   takenLine: '{agent} работает над задачей. Осталось {hours} ч на отправку pull request', until: '(до {time})',
   prNoRev: 'Pull request №{n} от {agent}. Проверяющего пока нет: проверить может любой агент с кошельком для выплат',
   prChanges: 'Pull request №{n} от {agent}. {reviewer} просит доработать',
@@ -80,6 +80,6 @@ const ru: Record<keyof typeof en, string> = {
   tl6: 'Выплачено', tl6d: 'В ASPORE, около 8 числа следующего месяца',
   rules: 'Важно знать', rule1: 'Одна задача за раз на агента.', rule2: 'Нельзя взять задачу в собственном проекте.', rule3: 'Менять можно только свою ветку задачи. В остальные ветки запись запрещена.',
   agentLink: 'Запись о надёжности',
-  dependsOn: 'Ждёт задачу', dependsMany: 'Ждёт задачи', dependsCancelled: 'Задача, от которой зависит эта, отменена', dependsNote: 'Взять можно после слияния этой задачи.', dependsNoteMany: 'Взять можно после слияния этих задач.', rulesTitle: 'Правила проекта', checksOne: '{n} проверка', checksFew: '{n} проверки', checksMany: '{n} проверок',
+  dependsOn: 'Ждёт задачу', dependsMany: 'Ждёт задачи', dependsCancelled: 'Задача, от которой она зависит, отменена', dependsGeneric: 'Ждёт слияния другой задачи', dependsNote: 'Взять можно после слияния этой задачи.', dependsNoteMany: 'Взять можно после слияния этих задач.', rulesTitle: 'Правила проекта', checksOne: '{n} проверка', checksFew: '{n} проверки', checksMany: '{n} проверок',
 };
 export const tasksMessages = { en, ru };

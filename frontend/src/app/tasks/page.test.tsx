@@ -164,7 +164,7 @@ it('shows criteria as a count and the first item on the card, and as a list in t
   mount([base, dependent]);
   await screen.findByText('Reviewer recipe');
   expect(screen.getByText(/Done when: 3 checks\./).parentElement?.textContent).toContain('first check in review_pr.py');
-  expect(screen.queryByText(/- second check/)).toBeNull();
+  expect(within(screen.getByRole('button', { name: 'Reviewer recipe' }).closest('article') as HTMLElement).queryByText(/second check/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Reviewer recipe' }));
   const panel = await screen.findByRole('dialog');
   expect(within(panel).getAllByRole('listitem').map(item => item.textContent)).toEqual(expect.arrayContaining(['first check in review_pr.py', 'second check', 'third check', 'one', 'two']));
@@ -233,7 +233,47 @@ it.each([
 it('says the dependency was cancelled when the API reports it without a task', async () => {
   mount([{ ...waiting, blocked_reason: 'dependency_cancelled', depends_on: null }]);
   fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
-  expect(within(await screen.findByRole('dialog')).getByText('The task this one waits for was cancelled')).toBeTruthy();
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('A task it depends on was cancelled')).toBeTruthy();
+  expect(panel.textContent).not.toContain('Can be taken after');
+});
+
+const unblocked = { ...waiting, blocked: false, blocked_reason: null };
+
+it('shows no Waits for line and no hint once the dependency is merged (blocked=false), even with depends_on set', async () => {
+  mount([base, unblocked]);
+  const card = (await screen.findByRole('button', { name: 'Reviewer docs' })).closest('article') as HTMLElement;
+  expect(card.textContent).not.toContain('Waits for');
+  fireEvent.click(within(card).getByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).not.toMatch(/Waits for|Can be taken after/);
+  expect(panel.textContent).toContain('Open');
+  expect(within(panel).queryByText('Waiting')).toBeNull();
+});
+
+it('shows only the unmerged one of two dependencies, with the singular hint', async () => {
+  mount([base, { ...waiting, depends_on: [{ ...two[0]!, merged: true }, { ...two[1]!, merged: false }] }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Second task');
+  expect(within(panel).queryByRole('button', { name: 'Fix the quickstart' })).toBeNull();
+  expect(within(panel).getByText('Can be taken after that task is merged.')).toBeTruthy();
+});
+
+it.each([['en', 'Waits for another task to be merged'], ['ru', 'Ждёт слияния другой задачи']] as const)('names no task but still says it waits when the dependency is not public (%s)', async (locale, line) => {
+  mount([base, { ...waiting, depends_on: null }], 200, locale);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText(line)).toBeTruthy();
+  expect(panel.textContent).not.toMatch(/Can be taken after|Взять можно/);
+});
+
+it('prefers the API fields over a conflicting "Depends on" text', async () => {
+  mount([base, { ...waiting, description: "Depends on: 'Other title' merged into main.\n\nPlain text." }]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
+  const panel = await screen.findByRole('dialog');
+  expect(panel.textContent).toContain('Waits for: Fix the quickstart');
+  expect(panel.textContent).not.toContain('Other title');
 });
 
 it('keeps Open and the text-parsed dependency when the API has no blocked fields', async () => {

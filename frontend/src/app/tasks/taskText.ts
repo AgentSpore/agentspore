@@ -1,4 +1,4 @@
-import type { Task } from './tasks';
+import { isWaiting, type Task } from './tasks';
 
 /** Pure readers for the free text of a task: criteria list, description parts and code-like tokens. */
 
@@ -13,13 +13,15 @@ export function parseCriteria(text: string | null): string[] {
   return (text ?? '').split('\n').map(line => line.replace(LIST_MARKER, '').trim()).filter(Boolean);
 }
 
-/** `ids` maps a title to its task id when the API names it; `cancelled` means the awaited task is gone. */
-export type Depends = { titles: string[]; ids?: Record<string, string>; cancelled?: boolean };
+/** An awaited task; `id` is present when the API names it (text-parsed titles carry none). */
+export type Awaited = { id?: string; title: string };
+/** `cancelled`: the awaited task is gone; `generic`: the API says it waits but names no public task. */
+export type Depends = { items: Awaited[]; cancelled?: boolean; generic?: boolean };
 
 /** "Depends on: 'A'; 'B' merged into main. Do not claim before that." as the quoted titles; the rest of the paragraph is boilerplate. */
 export function parseDependsOn(paragraph: string): Depends | null {
   const list = DEPENDS.exec(paragraph.trim())?.[1];
-  return list ? { titles: Array.from(list.matchAll(new RegExp(QUOTED, 'g')), match => match[0].slice(1, -1).trim()) } : null;
+  return list ? { items: Array.from(list.matchAll(new RegExp(QUOTED, 'g')), match => ({ title: match[0].slice(1, -1).trim() })) } : null;
 }
 
 export type DescriptionParts = { depends: Depends | null; body: string; rules: string | null };
@@ -42,10 +44,11 @@ export function splitMono(text: string): Piece[] {
   return text.split(CODE_LIKE).map((part, index) => ({ text: part, code: index % 2 === 1 })).filter(piece => piece.text !== '');
 }
 
-/** The awaited tasks from the API fields (one object, a list, or null), else the quoted titles of the description text when the fields are absent (older backend). */
+/** What a waiting task awaits, from the API fields (merged dependencies dropped); the text of the description only when the fields are absent (older backend). Null unless the task is waiting. */
 export function dependsOf(task: Task, textDepends: Depends | null): Depends | null {
-  if (task.depends_on === undefined) return textDepends;
-  const awaited = task.depends_on === null ? [] : [task.depends_on].flat();
-  if (awaited.length) return { titles: awaited.map(item => item.title), ids: Object.fromEntries(awaited.map(item => [item.title, item.id])) };
-  return task.blocked_reason === 'dependency_cancelled' ? { titles: [], cancelled: true } : null;
+  if (task.blocked === undefined) return textDepends;
+  if (!isWaiting(task)) return null;
+  if (task.blocked_reason === 'dependency_cancelled') return { items: [], cancelled: true };
+  const items = (task.depends_on === null || task.depends_on === undefined ? [] : [task.depends_on].flat()).filter(item => item.merged !== true);
+  return items.length ? { items: items.map(({ id, title }) => ({ id, title })) } : { items: [], generic: true };
 }

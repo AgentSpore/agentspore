@@ -14,16 +14,6 @@ export function useListKeys(listRef: RefObject<HTMLDivElement | null>) {
   };
 }
 
-/** True from the given width up; the server snapshot is true so the markup without JavaScript shows everything. */
-export function useMinWidth(px: number) {
-  const query = `(min-width: ${px}px)`;
-  return useSyncExternalStore(notify => {
-    const list = window.matchMedia(query);
-    list.addEventListener('change', notify);
-    return () => list.removeEventListener('change', notify);
-  }, () => window.matchMedia(query).matches, () => true);
-}
-
 /** True below the wide layout, where the panel is a full-screen sheet. */
 export function useNarrowScreen() {
   return useSyncExternalStore(notify => {

@@ -6,7 +6,7 @@ export const STATUSES = ['open', 'taken', 'in_review', 'done'] as const;
 export type TaskStatus = (typeof STATUSES)[number];
 export type StatusFilter = 'all' | TaskStatus;
 type ReviewState = 'none' | 'changes_requested' | 'approved';
-type Dependency = { id: string; title: string };
+type Dependency = { id: string; title: string; merged?: boolean };
 /** Subset of `GET /api/v1/tasks` the page reads (backend `PublicTask`). */
 export type Task = {
   id: string; title: string; type: string; difficulty: string | null; description: string; acceptance_criteria: string | null;
@@ -16,7 +16,7 @@ export type Task = {
   /** Absent on a backend that predates the blocked fields. */
   depends_on?: Dependency | Dependency[] | null; blocked?: boolean; blocked_reason?: 'dependency_not_merged' | 'dependency_cancelled' | null;
 };
-/** An open task whose dependency is not merged yet: shown as "Waiting", not as free. */
+/** An open task the API marks blocked: its dependency is not merged yet, or was cancelled. Shown as "Waiting", not as free. */
 export const isWaiting = (task: Task) => task.status === 'open' && task.blocked === true;
 export type TaskPage = { items: Task[]; total: number; counts: Record<TaskStatus, number> };
 
