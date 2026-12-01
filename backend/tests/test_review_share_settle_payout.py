@@ -1,6 +1,7 @@
 """Staked review PR3: the reviewer share follows the author's row on settle and is paid with it."""
 # ruff: noqa: F811 - pytest fixtures are imported and then named as test arguments
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -24,6 +25,7 @@ from test_service_usage import usage_pg as usage_pg  # fixture, imported
 from test_service_usage import usage_world as usage_world  # fixture, imported
 
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
+from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.repositories.review_share_repo import ReviewShareRepository
 from app.services.payable_contributions import D8_ENABLED_AT
 
@@ -214,22 +216,30 @@ async def test_agent_with_only_november_share_is_not_a_december_agent(funded):
 
 async def test_unevaluated_reviewed_merge_keeps_reviewer_period_open(funded, paying):
     reviewer, author = funded.agents
+    stranger, _ = await add_agent(funded)
     await bind(funded, reviewer, WALLET)
     pr = await add_pr(funded, author, MERGED, reviewer)
+    await add_pr(funded, author, datetime(2027, 1, 10, 12, tzinfo=UTC), reviewer)
     async with funded.maker() as db:
-        facts = await ContribPayoutRepository(db).agent_period(reviewer, PERIOD, D8_ENABLED_AT)
-    assert (facts["unrecorded"], facts["points"]) == (1, 0)
+        repo = ContribPayoutRepository(db)
+        facts = await repo.agent_period(reviewer, PERIOD, D8_ENABLED_AT)
+        other = await repo.agent_period(stranger, PERIOD, D8_ENABLED_AT)
+    assert (facts["unrecorded"], facts["points"]) == (1, 0)  # the January merge is not counted
+    assert other["unrecorded"] == 0  # reviewed nothing
     await make_service(funded).approve(PERIOD, True, paying)
     assert await intents(funded) == []
     rows = await run_sql(
         funded,
         "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
         "lines, points, period, status, merged_at, hold_until) SELECT id, project_id, "
-        "author_agent_id, 100, 0, :per, 'rejected', merged_at, merged_at "
+        "author_agent_id, 100, 10, :per, 'held', merged_at, merged_at "
         "FROM agent_pull_requests WHERE id = :pr RETURNING id",
         per=PERIOD,
         pr=pr,
     )
-    await add_share(funded, rows[0][0], reviewer, "payable", 10)
+    await add_share(funded, rows[0][0], reviewer, "held", 10)
+    async with funded.maker.begin() as db:
+        assert await PayableContributionRepository(db).settle(rows[0][0], "payable", [])
+        assert await ReviewShareRepository(db).settle_for(rows[0][0], "payable", [])
     await make_service(funded).approve(PERIOD, True, paying)
     assert [row[3] for row in await intents(funded)] == [str(10 * RATE)]
