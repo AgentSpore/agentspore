@@ -383,9 +383,12 @@ it('does not read the open feed again when the shown page is that feed or when o
   const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(many)));
   vi.stubGlobal('fetch', fetchMock);
   render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
-  await screen.findByText(/Showing 0 of 150/);
+  await screen.findByText(/Showing 0/);
+  expect(screen.queryByText(/of 150/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^Done/ }));
   await waitFor(() => expect(window.location.search).toBe('?status=done'));
   await new Promise(resolve => setTimeout(resolve, 50));
   expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+  await screen.findByText(/Showing 1 of 150/);
 });

@@ -39,6 +39,8 @@ export function TaskFilters({ page, split, filter, onFilter, projects, project, 
 /** Live count of the visible tasks with a way back to the full list. */
 export function ShowingLine({ page, split, filter, shown, onClear }: { page: TaskPage | null; split: OpenSplit | null; filter: StatusFilter; shown: number; onClear: () => void }) {
   const tr = useTranslations(tasksMessages);
-  return <p aria-live="polite" className="text-xs text-neutral-400">{page && page.items.length > 0 && tr('showing', { shown, total: countOf(page, filter, split) ?? page.counts.open })}
+  // counts.open is an upper bound for Open only; Waiting has no total when the split is unknown.
+  const total = page ? countOf(page, filter, split) ?? (filter === 'open' ? page.counts.open : null) : null;
+  return <p aria-live="polite" className="text-xs text-neutral-400">{page && page.items.length > 0 && (total === null ? tr('showingNoTotal', { shown }) : tr('showing', { shown, total }))}
     {page && filter !== 'all' && <> · <button type="button" onClick={onClear} className="inline-flex min-h-6 items-center text-violet-300 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('clear')}</button></>}</p>;
 }

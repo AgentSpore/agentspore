@@ -279,7 +279,7 @@ class TasksPageTests(unittest.TestCase):
                         self.assertGreaterEqual(bar.bounding_box()["y"], filters["y"] + filters["height"] - 0.5)
                     self.shot(page, "r7c-panel-top" if label == "desktop" else "r7c-back-bar", locale, size)
                     panel.get_by_text(COPY[locale]["timeline"], exact=True).scroll_into_view_if_needed()
-                    self.shot(page, "r7b-timeline", locale, size)
+                    self.shot(page, "r7c-timeline", locale, size)
 
     def test_code_sits_flush_against_quotes_and_dollar(self):
         text = 'Read the key from "AGENTSPORE_API_KEY", export it as $AGENTSPORE_API_KEY or pass ${AGENTSPORE_API_KEY} to the client.'
