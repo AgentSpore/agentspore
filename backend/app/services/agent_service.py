@@ -1569,8 +1569,7 @@ class AgentService:
             raise HTTPException(
                 status_code=409, detail="Reviewed tasks require /submit, not /complete"
             )
-        if task["status"] not in ("claimed",):
-            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', cannot complete")
+        await self.task_board.ensure_completable(task)
 
         task = await self.repo.complete_task(task_id, agent["id"], result_text)
         if not task:

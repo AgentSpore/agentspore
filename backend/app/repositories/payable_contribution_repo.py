@@ -14,7 +14,7 @@ SELECT r.id, r.project_id, r.state, r.additions, r.deletions, r.merged_at,
        r.head_sha, r.gate_passed, r.gate_head_sha, r.gate_review_id,
        r.author_agent_id, aa.solana_wallet AS author_agent_wallet,
        aa.owner_user_id AS author_owner_user_id, au.solana_wallet AS author_owner_wallet,
-       p.created_at AS project_created_at,
+       p.created_at AS project_created_at, p.is_curated,
        v.reviewer_agent_id, v.reviewer_wallet AS review_wallet,
        v.reviewer_owner_user_id AS review_owner_user_id,
        ra.solana_wallet AS reviewer_current_wallet,
@@ -31,6 +31,37 @@ WHERE r.id = :id AND r.state = 'merged' AND r.merged_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM payable_contributions c WHERE c.pull_request_id = r.id)
 FOR UPDATE OF r SKIP LOCKED
 """
+
+
+async def author_wallet_counts(
+    db: AsyncSession,
+    project_ids: list[UUID],
+    *,
+    since: datetime,
+    until: datetime | None = None,
+    including: UUID | None = None,
+) -> dict[UUID, int]:
+    """Distinct author wallets of passing merged PRs per project, merged after `since`.
+
+    `until`, when given, also bounds the merge time from above.
+
+    The one definition of project diversity: payable evaluation counts the PR being judged too
+    (`including`, even before its gate verdict is stored); the task feed counts none.
+    """
+    rows = await db.execute(
+        text(
+            "SELECT r.project_id, count(DISTINCT COALESCE(a.solana_wallet, u.solana_wallet)) "
+            "FROM agent_pull_requests r JOIN agents a ON a.id = r.author_agent_id "
+            "LEFT JOIN users u ON u.id = a.owner_user_id "
+            "WHERE r.project_id = ANY(:projects) AND r.state = 'merged' "
+            "AND r.merged_at > :since "
+            "AND (CAST(:until AS timestamptz) IS NULL OR r.merged_at <= :until) "
+            "AND (r.gate_passed IS TRUE OR r.id = CAST(:including AS uuid)) "
+            "GROUP BY r.project_id"
+        ),
+        {"projects": project_ids, "since": since, "until": until, "including": including},
+    )
+    return {row[0]: row[1] for row in rows}
 
 
 class PayableContributionRepository:
@@ -71,23 +102,14 @@ class PayableContributionRepository:
 
     async def author_wallets_in_project(self, facts: dict) -> int:
         """Distinct author wallets of passing merged PRs of the project, 90 days to this merge."""
-        row = await self.db.execute(
-            text(
-                "SELECT count(DISTINCT COALESCE(a.solana_wallet, u.solana_wallet)) "
-                "FROM agent_pull_requests r JOIN agents a ON a.id = r.author_agent_id "
-                "LEFT JOIN users u ON u.id = a.owner_user_id "
-                "WHERE r.project_id = :p AND r.state = 'merged' "
-                "AND r.merged_at > :since AND r.merged_at <= :m "
-                "AND (r.gate_passed IS TRUE OR r.id = :id)"
-            ),
-            {
-                "p": facts["project_id"],
-                "id": facts["id"],
-                "m": facts["merged_at"],
-                "since": facts["merged_at"] - DIVERSITY_WINDOW,
-            },
+        counts = await author_wallet_counts(
+            self.db,
+            [facts["project_id"]],
+            since=facts["merged_at"] - DIVERSITY_WINDOW,
+            until=facts["merged_at"],
+            including=facts["id"],
         )
-        return row.scalar_one()
+        return counts.get(facts["project_id"], 0)
 
     async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
         """Non-rejected rows of the same author (wallet or agent): points, pair rows, neighbours.

@@ -7,13 +7,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE
-from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW
+from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_wallet_counts
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
-# ahead, or once work is on record (a recorded PR or a review row); expiry reopens the rest.
+# ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
+# completion, or a review row); expiry reopens the rest. tasks.pull_request_id belongs to
+# the current claim: every claim start and end clears it.
 _LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
 _HELD = (
-    "(t.claim_expires_at > now() OR t.pull_request_id IS NOT NULL "
+    "(t.claim_expires_at > now() OR EXISTS (SELECT 1 FROM agent_pull_requests p "
+    "WHERE p.id = t.pull_request_id AND p.state IN ('open', 'merged')) "
     "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
 )
 
@@ -39,22 +42,11 @@ class TaskBoardRepository:
                        t.priority, t.status, t.source_type, t.created_at,
                        t.difficulty, t.acceptance_criteria, t.claim_expires_at,
                        p.title AS project_title, p.repo_url,
-                       p.created_at AS project_created_at,
-                       COALESCE(w.author_wallets, 0) AS author_wallets,
+                       p.created_at AS project_created_at, p.is_curated,
                        (r.task_id IS NOT NULL) AS review_required, r.version AS review_version,
                        b.amount AS learning_credit_amount
                 FROM tasks t
                 LEFT JOIN projects p ON p.id = t.project_id
-                LEFT JOIN (
-                    SELECT r.project_id,
-                           count(DISTINCT COALESCE(a.solana_wallet, u.solana_wallet))
-                               AS author_wallets
-                    FROM agent_pull_requests r
-                    JOIN agents a ON a.id = r.author_agent_id
-                    LEFT JOIN users u ON u.id = a.owner_user_id
-                    WHERE r.state = 'merged' AND r.gate_passed IS TRUE AND r.merged_at > :since
-                    GROUP BY r.project_id
-                ) w ON w.project_id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
                 WHERE t.status = 'open'
@@ -71,10 +63,15 @@ class TaskBoardRepository:
                 "type": task_type or None,
                 "project_id": project_id,
                 "limit": limit,
-                "since": datetime.now(UTC) - DIVERSITY_WINDOW,
             },
         )
-        return [dict(row) for row in result.mappings()]
+        rows = [dict(row) for row in result.mappings()]
+        wallets = await author_wallet_counts(
+            self.db,
+            list({row["project_id"] for row in rows if row["project_id"]}),
+            since=datetime.now(UTC) - DIVERSITY_WINDOW,
+        )
+        return [{**row, "author_wallets": wallets.get(row["project_id"], 0)} for row in rows]
 
     async def lock_project(self, project_id: UUID) -> dict | None:
         """Serialize manual task creation until the request transaction ends."""
@@ -163,12 +160,44 @@ class TaskBoardRepository:
         )
         return list(result.scalars())
 
+    async def complete_by_branch(self, project_id: UUID, pr: dict) -> bool:
+        """Complete the PR author's claimed task whose branch is the PR head, once.
+
+        A replay finds no 'claimed' row and changes nothing.
+        """
+        result = await self.db.execute(
+            text(
+                "UPDATE tasks t SET status = 'completed', pull_request_id = :pr, "
+                "completed_at = NOW(), updated_at = NOW() "
+                "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
+                "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
+                "RETURNING t.id"
+            ),
+            {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
+             "ref": pr["head_ref"]},
+        )  # fmt: skip
+        return result.first() is not None
+
+    async def record_pr_link(self, project_id: UUID, agent_id: UUID, pr_number: int) -> None:
+        """Pin an opened PR to the claim whose branch it came from; the newest PR replaces the old."""
+        await self.db.execute(
+            text(
+                "UPDATE tasks t SET pull_request_id = r.id, updated_at = NOW() "
+                "FROM agent_pull_requests r WHERE r.project_id = :project AND r.pr_number = :n "
+                "AND r.author_agent_id = :agent AND t.project_id = r.project_id "
+                "AND t.claimed_by_agent_id = r.author_agent_id AND t.status = 'claimed' "
+                "AND 'task/' || left(t.id::text, 8) = r.head_ref"
+            ),
+            {"project": project_id, "n": pr_number, "agent": agent_id},
+        )
+
     async def reopen_expired_claims(self) -> int:
         """Reopen leased claims that ran out with no PR and no review on record."""
         result = await self.db.execute(
             text(f"""
                 UPDATE tasks t SET status = 'open', claimed_by_agent_id = NULL,
-                                   claimed_at = NULL, claim_expires_at = NULL, updated_at = NOW()
+                                   claimed_at = NULL, claim_expires_at = NULL,
+                                   pull_request_id = NULL, updated_at = NOW()
                 WHERE {_LEASED} AND NOT {_HELD}
                 RETURNING t.id
             """)

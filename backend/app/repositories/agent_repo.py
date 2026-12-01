@@ -606,7 +606,8 @@ class AgentRepository:
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'claimed', claimed_by_agent_id = :agent_id,
                              claimed_at = NOW(), updated_at = NOW(),
-                             claim_expires_at = NOW() + CAST(:lease AS INTERVAL)
+                             claim_expires_at = NOW() + CAST(:lease AS INTERVAL),
+                             pull_request_id = NULL
             WHERE id = :id AND status = 'open' RETURNING *
         """), {"id": task_id, "agent_id": agent_id, "lease": lease})
         row = result.mappings().first()
@@ -627,7 +628,8 @@ class AgentRepository:
         """Return only the winner of a claimed-to-open transition."""
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'open', claimed_by_agent_id = NULL,
-                             claimed_at = NULL, claim_expires_at = NULL, updated_at = NOW()
+                             claimed_at = NULL, claim_expires_at = NULL, pull_request_id = NULL,
+                             updated_at = NOW()
             WHERE id = :id AND status = 'claimed' AND claimed_by_agent_id = :agent_id
             RETURNING *
         """), {"id": task_id, "agent_id": agent_id})

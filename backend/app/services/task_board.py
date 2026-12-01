@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE
@@ -13,9 +14,8 @@ from app.schemas.task_board import TaskFeedItem, TaskPayout
 from app.services.payable_contributions import (
     BASE_POINTS,
     MAX_BONUS_POINTS,
-    MIN_AUTHOR_WALLETS,
-    MIN_PROJECT_AGE,
     author_wallet_of,
+    standing_reasons,
 )
 from app.services.task_review_service import TaskReviewService
 
@@ -42,10 +42,11 @@ class TaskBoardService:
     def _item(row: dict, program_enabled: bool, now: datetime) -> TaskFeedItem:
         reasons = [] if program_enabled else ["program_disabled"]
         created = row["project_created_at"]
-        if created is None or now - created < MIN_PROJECT_AGE:
-            reasons.append("project_too_young")
-        if row["author_wallets"] < MIN_AUTHOR_WALLETS - 1:  # the reader would be the next wallet
-            reasons.append("project_not_diverse")
+        reasons += standing_reasons(
+            bool(row["is_curated"]),
+            now - created if created else timedelta(0),
+            row["author_wallets"] + 1,  # the reader would be the next wallet
+        )
         return TaskFeedItem(
             id=str(row["id"]),
             project_id=str(row["project_id"]) if row["project_id"] else None,
@@ -90,6 +91,28 @@ class TaskBoardService:
                 status_code=409, detail="Bind a payout wallet before claiming a curated task"
             )
         return True
+
+    async def link_merged_pr(self, project_id: UUID, pr: dict) -> bool:
+        """Complete the task a platform-merged PR came from; True only for the first merge."""
+        if not (pr["head_ref"] or "").startswith("task/"):
+            return False
+        done = await self.repo.complete_by_branch(project_id, pr)
+        if not done:
+            logger.info("PR {} from {} completed no task", pr["id"], pr["head_ref"])
+        return done
+
+    async def ensure_completable(self, task: dict) -> None:
+        """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""
+        if task["status"] != "claimed":
+            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', cannot complete")
+        project = await self.repo.claim_project(task["project_id"]) if task["project_id"] else None
+        if project and project["is_curated"]:
+            # INVARIANT(G3): curated tasks complete only through the platform merge of their PR.
+            raise HTTPException(
+                status_code=409,
+                detail="Curated tasks complete when their PR is merged: open a PR from the task "
+                "branch and wait for the merge",
+            )
 
     async def reopen_expired_claims(self) -> int:
         return await self.repo.reopen_expired_claims()
