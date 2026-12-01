@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+AUTHOR_REJECTED = "author_rejected"
+
 
 class ReviewShareRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -40,5 +42,27 @@ class ReviewShareRepository:
                 ":merged_at, :hold_until) ON CONFLICT (contribution_id) DO NOTHING RETURNING id"
             ),
             values,
+        )
+        return result.first() is not None
+
+    async def settle_for(self, contribution_id: UUID, status: str, reasons: list[str]) -> bool:
+        """Give the share the author row's verdict; a rejected author burns it to 0 points.
+
+        False when the share does not exist or is no longer held, so a repeat changes nothing.
+        """
+        burned = status == "rejected"
+        result = await self.db.execute(
+            text(
+                "UPDATE review_shares SET status = CAST(:s AS varchar), "
+                "points = CASE WHEN :burned THEN 0 ELSE points END, "
+                "reasons = reasons || CAST(:added AS text[]), evaluated_at = now() "
+                "WHERE contribution_id = :c AND status = 'held' RETURNING id"
+            ),
+            {
+                "c": contribution_id,
+                "s": status,
+                "burned": burned,
+                "added": [AUTHOR_REJECTED, *reasons] if burned else reasons,
+            },
         )
         return result.first() is not None
