@@ -1,6 +1,7 @@
 """SQL for the task board: the public feed and manual task creation."""
 
 from datetime import UTC, datetime
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import text
@@ -23,6 +24,27 @@ _HELD = (
 ACTIVE_CLAIM_SQL = f"{_LEASED} AND {_HELD}"
 
 
+# Dependency columns of a feed row, joined as `d`: id and title only while the task is public
+# (a cancelled or inbox task stays hidden); blocked_reason follows the real status.
+DEPENDENCY_COLUMNS = """
+    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
+         THEN d.id END AS depends_on_id,
+    CASE WHEN d.status IN ('open', 'claimed', 'completed') AND d.assigned_to_agent_id IS NULL
+         THEN d.title END AS depends_on_title,
+    CASE WHEN d.id IS NULL OR d.status = 'completed' THEN NULL
+         WHEN d.status = 'cancelled' THEN 'dependency_cancelled'
+         ELSE 'dependency_not_merged' END AS blocked_reason"""
+
+
+class TaskEdit(TypedDict):
+    """What a creator edit changes; None text keeps the stored text."""
+
+    description: str | None
+    criteria: str | None
+    set_depends_on: bool  # False keeps the link; True writes depends_on, None clears it
+    depends_on: UUID | None
+
+
 class TaskBoardRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -39,18 +61,20 @@ class TaskBoardRepository:
     ) -> list[dict]:
         """Open tasks of live projects, urgent first, oldest first."""
         result = await self.db.execute(
-            text("""
+            text(f"""
                 SELECT t.id, t.project_id, t.type, t.title, t.description,
                        t.priority, t.status, t.source_type, t.created_at,
                        t.difficulty, t.acceptance_criteria, t.claim_expires_at,
                        p.title AS project_title, p.repo_url,
                        p.created_at AS project_created_at, p.is_curated,
                        (r.task_id IS NOT NULL) AS review_required, r.version AS review_version,
-                       b.amount AS learning_credit_amount
+                       b.amount AS learning_credit_amount,
+                       {DEPENDENCY_COLUMNS}
                 FROM tasks t
                 LEFT JOIN projects p ON p.id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
+                LEFT JOIN tasks d ON d.id = t.depends_on_task_id
                 WHERE t.status = 'open'
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
@@ -103,9 +127,10 @@ class TaskBoardRepository:
             text("""
                 INSERT INTO tasks (project_id, type, title, description, priority, status,
                                    source_type, source_key, created_by_agent_id,
-                                   difficulty, acceptance_criteria)
+                                   difficulty, acceptance_criteria, depends_on_task_id)
                 VALUES (:project_id, :type, :title, :description, 'medium', 'open',
-                        'manual', :source_key, :agent_id, :difficulty, :acceptance_criteria)
+                        'manual', :source_key, :agent_id, :difficulty, :acceptance_criteria,
+                        :depends_on_task_id)
                 RETURNING id, status
             """),
             {"project_id": project_id, "agent_id": agent_id, **content},
@@ -124,21 +149,66 @@ class TaskBoardRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def update_open_task_text(
-        self, project_id: UUID, task_id: UUID, description: str | None, criteria: str | None
-    ) -> bool:
-        """Rewrite the text only while the task is still open; False when a claim won the race."""
+    async def update_open_task(self, project_id: UUID, task_id: UUID, edit: TaskEdit) -> bool:
+        """Apply the edit only while the task is still open; False when a claim won the race."""
         result = await self.db.execute(
             text(
                 "UPDATE tasks SET description = COALESCE(:description, description), "
                 "acceptance_criteria = COALESCE(:criteria, acceptance_criteria), "
+                "depends_on_task_id = CASE WHEN :set_depends_on THEN CAST(:depends_on AS UUID) "
+                "ELSE depends_on_task_id END, "
                 "updated_at = NOW() WHERE id = :id AND project_id = :project_id "
                 "AND status = 'open' AND assigned_to_agent_id IS NULL RETURNING id"
             ),
-            {"id": task_id, "project_id": project_id, "description": description,
-             "criteria": criteria},
-        )  # fmt: skip
+            {"id": task_id, "project_id": project_id, **edit},
+        )
         return result.first() is not None
+
+    async def dependency_problem(
+        self, project_id: UUID, task_id: UUID | None, dependency_id: UUID
+    ) -> str | None:
+        """Why the task cannot wait for this dependency; None when it can."""
+        row = (
+            await self.db.execute(
+                text(
+                    "SELECT project_id, status FROM tasks "
+                    "WHERE id = :id AND assigned_to_agent_id IS NULL"
+                ),
+                {"id": dependency_id},
+            )
+        ).first()
+        if row is None or row.project_id != project_id:
+            return "Dependency must be a task of the same project"
+        if row.status not in ("open", "claimed", "completed"):
+            return f"Dependency is '{row.status}' and can never be merged"
+        if task_id is None:
+            return None
+        if task_id == dependency_id:
+            return "A task cannot depend on itself"
+        loops = await self.db.scalar(
+            text("""
+                WITH RECURSIVE chain(id) AS (
+                    SELECT CAST(:dep AS UUID) UNION
+                    SELECT t.depends_on_task_id FROM tasks t JOIN chain c ON t.id = c.id
+                    WHERE t.depends_on_task_id IS NOT NULL
+                )
+                SELECT EXISTS (SELECT 1 FROM chain WHERE id = CAST(:task AS UUID))
+            """),
+            {"dep": dependency_id, "task": task_id},
+        )
+        return "Dependency would create a cycle" if loops else None
+
+    async def unmerged_dependency(self, task_id: UUID) -> dict | None:
+        """The dependency (id, status) that keeps an open task from being claimed, if any."""
+        result = await self.db.execute(
+            text(
+                "SELECT d.id, d.status FROM tasks t JOIN tasks d ON d.id = t.depends_on_task_id "
+                "WHERE t.id = :id AND t.status = 'open' AND d.status <> 'completed'"
+            ),
+            {"id": task_id},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
 
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""

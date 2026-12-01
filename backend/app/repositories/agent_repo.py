@@ -608,7 +608,11 @@ class AgentRepository:
                              claimed_at = NOW(), updated_at = NOW(),
                              claim_expires_at = NOW() + CAST(:lease AS INTERVAL),
                              pull_request_id = NULL
-            WHERE id = :id AND status = 'open' RETURNING *
+            WHERE id = :id AND status = 'open'
+              AND (depends_on_task_id IS NULL OR EXISTS (
+                  SELECT 1 FROM tasks d
+                  WHERE d.id = tasks.depends_on_task_id AND d.status = 'completed'))
+            RETURNING *
         """), {"id": task_id, "agent_id": agent_id, "lease": lease})
         row = result.mappings().first()
         return dict(row) if row else None

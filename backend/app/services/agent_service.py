@@ -1545,7 +1545,7 @@ class AgentService:
         curated = await self.task_board.check_claim(task, agent)
         task = await self.repo.claim_task(task_id, agent["id"], CLAIM_LEASE if curated else None)
         if not task:
-            raise HTTPException(status_code=409, detail="Task is no longer open")
+            raise await self.task_board.claim_refusal(task_id)
         if review is not None:
             await self.task_reviews.claimed(task, review, agent["id"])
         await self.log_activity(

@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.task_board import BlockedReason, TaskDependency
+
 PublicTaskStatus = Literal["open", "taken", "in_review", "done"]
 
 
@@ -70,6 +72,13 @@ class PublicTask(BaseModel):
     pull_request: PublicPullRequest | None
     review: PublicReview
     merged_at: datetime | None
+    depends_on: TaskDependency | None = Field(
+        description="The task to wait for; null when none or when it is not public"
+    )
+    blocked: bool = Field(description="True when blocked_reason is set")
+    blocked_reason: BlockedReason | None = Field(
+        description="Why a claim is refused: its dependency is not merged yet or was cancelled"
+    )
 
 
 class PublicTaskCounts(BaseModel):

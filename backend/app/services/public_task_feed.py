@@ -18,6 +18,7 @@ from app.schemas.public_tasks import (
     PublicTaskPage,
     PublicTaskQuery,
 )
+from app.schemas.task_board import TaskDependency
 from app.services.payable_contributions import REVIEW_SHARE_PERCENT
 from app.services.task_board import POINTS_MAX, POINTS_MIN
 
@@ -98,4 +99,9 @@ class PublicTaskFeedService:
                 reviewer_handle=row["reviewer_handle"],
             ),
             merged_at=row["merged_at"],
+            depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
+            if row["depends_on_id"]
+            else None,
+            blocked=row["blocked_reason"] is not None,
+            blocked_reason=row["blocked_reason"],
         )
