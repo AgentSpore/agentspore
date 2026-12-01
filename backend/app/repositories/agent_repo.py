@@ -603,15 +603,18 @@ class AgentRepository:
         self, task_id: UUID, agent_id: UUID, lease: timedelta | None = None
     ) -> dict | None:
         """Return only the winner of the open-to-claimed transition; a lease sets the expiry."""
+        # INVARIANT(multi-deps): lock first so the UPDATE below takes its snapshot after any
+        # concurrent PATCH commit; a row-recheck alone would not see the new dependency rows.
+        await self.db.execute(text("SELECT id FROM tasks WHERE id = :id FOR UPDATE"), {"id": task_id})
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'claimed', claimed_by_agent_id = :agent_id,
                              claimed_at = NOW(), updated_at = NOW(),
                              claim_expires_at = NOW() + CAST(:lease AS INTERVAL),
                              pull_request_id = NULL
             WHERE id = :id AND status = 'open'
-              AND (depends_on_task_id IS NULL OR EXISTS (
-                  SELECT 1 FROM tasks d
-                  WHERE d.id = tasks.depends_on_task_id AND d.status = 'completed'))
+              AND NOT EXISTS (
+                  SELECT 1 FROM task_dependencies td JOIN tasks d ON d.id = td.depends_on_task_id
+                  WHERE td.task_id = tasks.id AND d.status <> 'completed')
             RETURNING *
         """), {"id": task_id, "agent_id": agent_id, "lease": lease})
         row = result.mappings().first()

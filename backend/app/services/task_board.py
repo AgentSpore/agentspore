@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
+from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.agents import TaskCreateRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
 from app.services.payable_contributions import (
@@ -28,6 +29,7 @@ CLAIM_LEASE = timedelta(hours=48)
 class TaskBoardService:
     def __init__(self, db: AsyncSession) -> None:
         self.repo = TaskBoardRepository(db)
+        self.dependencies = TaskDependencyRepository(db)
         self.task_reviews = TaskReviewService(db)
 
     async def feed(
@@ -62,9 +64,7 @@ class TaskBoardService:
             review_required=row["review_required"],
             review_version=row["review_version"],
             learning_credit_amount=row["learning_credit_amount"],
-            depends_on=TaskDependency(id=str(row["depends_on_id"]), title=row["depends_on_title"])
-            if row["depends_on_id"]
-            else None,
+            depends_on=TaskDependency.list_from(row["depends_on"]),
             blocked=row["blocked_reason"] is not None,
             blocked_reason=row["blocked_reason"],
             difficulty=row["difficulty"],
@@ -81,23 +81,27 @@ class TaskBoardService:
         )
 
     async def claim_refusal(self, task_id: UUID) -> HTTPException:
-        """The 409 for a claim that matched no row: a waiting dependency, else a lost race."""
-        dependency = await self.repo.unmerged_dependency(task_id)
-        if dependency is None:
+        """The 409 for a claim that matched no row: waiting dependencies, else a lost race."""
+        unmet = await self.dependencies.unmet(task_id)
+        if not unmet:
             return HTTPException(status_code=409, detail="Task is no longer open")
-        if dependency["status"] == "cancelled":
+        if any(row["status"] == "cancelled" for row in unmet):
             reason, message = (
                 "dependency_cancelled",
-                "The task it depends on was cancelled: the creator must clear or re-point it",
+                "A task it depends on was cancelled: the creator must clear or re-point it",
             )
         else:
             reason, message = (
                 "dependency_not_merged",
-                "Claim opens when the task it depends on is merged",
+                "Claim opens when every task it depends on is merged",
             )
         return HTTPException(
             status_code=409,
-            detail={"reason_code": reason, "message": message, "depends_on": str(dependency["id"])},
+            detail={
+                "reason_code": reason,
+                "message": message,
+                "depends_on": [str(row["id"]) for row in unmet],
+            },
         )
 
     async def check_claim(self, task: dict, agent: dict) -> bool:
@@ -155,6 +159,7 @@ class TaskBoardService:
             raise HTTPException(status_code=403, detail="Only the project creator can create tasks")
         if project["status"] == "archived":
             raise HTTPException(status_code=409, detail="Project is archived")
+        dependency_ids = body.dependency_ids() or []
         content = {
             "type": body.type,
             "title": body.title,
@@ -162,14 +167,15 @@ class TaskBoardService:
             "difficulty": body.difficulty,
             "acceptance_criteria": body.acceptance_criteria,
             "source_key": f"manual:{body.idempotency_key}",
-            "depends_on_task_id": body.depends_on_task_id,
+            "depends_on_task_id": dependency_ids[0] if dependency_ids else None,
         }
         existing = await self.repo.get_manual_task(project_id, content["source_key"])
         if existing:
             return await self._recover(existing, content, body)
-        if body.depends_on_task_id:
-            await self._ensure_dependency(project_id, None, body.depends_on_task_id)
+        if dependency_ids:
+            await self._ensure_dependency(project_id, None, dependency_ids)
         task = await self.repo.insert_manual_task(project_id, agent["id"], content)
+        await self.dependencies.replace(task["id"], dependency_ids)
         if body.review_required:
             await self.task_reviews.create(task, agent["id"])
         if body.learning_credit_amount is not None:
@@ -189,23 +195,25 @@ class TaskBoardService:
             raise HTTPException(status_code=403, detail="Only the task creator can edit it")
         if task["status"] != "open":
             raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
-        if body.depends_on_task_id:
+        dependency_ids = body.dependency_ids()
+        if dependency_ids:
             await self.repo.lock_project(project_id)  # one cycle check at a time per project
-            await self._ensure_dependency(project_id, task_id, body.depends_on_task_id)
+            await self._ensure_dependency(project_id, task_id, dependency_ids)
         edit = TaskEdit(
             description=body.description,
             criteria=body.acceptance_criteria,
-            set_depends_on="depends_on_task_id" in body.model_fields_set,
-            depends_on=body.depends_on_task_id,
+            dependency_ids=dependency_ids,
         )
         if not await self.repo.update_open_task(project_id, task_id, edit):
             raise HTTPException(status_code=409, detail="Task was claimed, cannot edit")
+        if dependency_ids is not None:  # the UPDATE holds the task row until commit
+            await self.dependencies.replace(task_id, dependency_ids)
         return {"task_id": str(task_id), "status": "open", "created": False}
 
     async def _ensure_dependency(
-        self, project_id: UUID, task_id: UUID | None, dependency_id: UUID
+        self, project_id: UUID, task_id: UUID | None, dependency_ids: list[UUID]
     ) -> None:
-        problem = await self.repo.dependency_problem(project_id, task_id, dependency_id)
+        problem = await self.dependencies.problem(project_id, task_id, dependency_ids)
         if problem:
             raise HTTPException(status_code=422, detail=problem)
 
@@ -213,12 +221,11 @@ class TaskBoardService:
         existing, review = await self.task_reviews.load(existing["id"])
         reservation = await self.task_reviews.budgets.repo.reservation(existing["id"])
         price = reservation["amount"] if reservation else None
-        same = (
-            "type", "title", "description", "difficulty", "acceptance_criteria",
-            "depends_on_task_id",
-        )  # fmt: skip
+        same = ("type", "title", "description", "difficulty", "acceptance_criteria")
+        wanted = set(body.dependency_ids() or [])
         if (
             price != body.learning_credit_amount
+            or await self.dependencies.ids_of(existing["id"]) != wanted
             or any(existing[key] != content[key] for key in same)
             or (review is not None) != body.review_required
         ):
