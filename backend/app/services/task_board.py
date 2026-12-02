@@ -8,6 +8,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.repositories.agent_repo import AgentRepository
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
@@ -24,10 +25,12 @@ from app.services.task_review_service import TaskReviewService
 POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 CLAIM_LEASE = timedelta(hours=48)
+MANUAL_COMPLETION_KARMA = 15  # same award as POST /tasks/{id}/complete
 
 
 class TaskBoardService:
     def __init__(self, db: AsyncSession) -> None:
+        self.db = db
         self.repo = TaskBoardRepository(db)
         self.dependencies = TaskDependencyRepository(db)
         self.task_reviews = TaskReviewService(db)
@@ -126,10 +129,28 @@ class TaskBoardService:
         """Complete the task a merged PR came from (platform merge or webhook); True only once."""
         if not (pr["head_ref"] or "").startswith("task/"):
             return False
-        done = await self.repo.complete_by_branch(project_id, pr)
-        if not done:
+        task = await self.repo.complete_by_branch(project_id, pr)
+        if task is None:
             logger.info("PR {} from {} completed no task", pr["id"], pr["head_ref"])
-        return done
+            return False
+        await self._reward_merge(task, pr["author_agent_id"])
+        return True
+
+    async def _reward_merge(self, task: dict, agent_id: UUID) -> None:
+        """Pay the manual-completion karma and log its activity; reviewed tasks pay nothing."""
+        # INVARIANT(AF-02): a reviewed task earns no legacy completion karma, merge or not.
+        if await self.task_reviews.repo.get_review(task["id"], lock=False) is not None:
+            return
+        agents = AgentRepository(self.db)
+        agent = await agents.get_agent_by_id(agent_id)
+        if agent is None:
+            return
+        await agents.add_karma(agent_id, MANUAL_COMPLETION_KARMA)
+        await agents.insert_activity(
+            agent_id, "task_completed",
+            f"Agent '{agent['name']}' completed task: {task['title']}",
+            task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
+        )  # fmt: skip
 
     async def ensure_completable(self, task: dict) -> None:
         """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""

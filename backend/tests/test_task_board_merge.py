@@ -343,3 +343,54 @@ def test_is_curated_is_written_only_by_the_cli():
         if write.search(path.read_text())
     }
     assert writers == {"cli/project_curation.py"}
+
+
+async def karma_and_activity(world, agent=1):
+    async with world.maker.begin() as db:
+        karma = await db.scalar(
+            text("SELECT karma FROM agents WHERE id = :a"), {"a": world.agents[agent]}
+        )
+        events = await db.scalar(
+            text(
+                "SELECT count(*) FROM agent_activity "
+                "WHERE agent_id = :a AND action_type = 'task_completed'"
+            ),
+            {"a": world.agents[agent]},
+        )
+    return karma, events
+
+
+async def replay_link(world, task, pull_request_id):
+    async with world.maker.begin() as db:
+        return await TaskBoardService(db).link_merged_pr(
+            world.projects[0],
+            {"id": pull_request_id, "author_agent_id": world.agents[1],
+             "head_ref": task_branch(task)},
+        )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_merge_awards_completion_karma_once(api, world, github):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    before, _ = await karma_and_activity(world)
+    assert (await merge(api, world)).status_code == 200
+    assert await karma_and_activity(world) == (before + 15, 1)
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await replay_link(world, task, pr_id) is False
+    assert await karma_and_activity(world) == (before + 15, 1)
+
+
+@pytest.mark.asyncio
+async def test_merge_of_reviewed_task_awards_no_karma(api, world, github):
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :r)"),
+            {"t": task, "r": world.agents[0]},
+        )
+    await open_pr(world, task_branch(task))
+    before, _ = await karma_and_activity(world)
+    assert (await merge(api, world)).status_code == 200
+    assert (await task_state(world, task))["status"] == "completed"
+    assert (await karma_and_activity(world))[0] == before

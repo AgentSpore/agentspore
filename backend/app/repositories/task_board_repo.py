@@ -212,10 +212,10 @@ class TaskBoardRepository:
         )
         return list(result.scalars())
 
-    async def complete_by_branch(self, project_id: UUID, pr: dict) -> bool:
+    async def complete_by_branch(self, project_id: UUID, pr: dict) -> dict | None:
         """Complete the PR author's claimed task whose branch is the PR head, once.
 
-        A replay finds no 'claimed' row and changes nothing.
+        Returns the completed task row; a replay finds no 'claimed' row and returns None.
         """
         result = await self.db.execute(
             text(
@@ -223,12 +223,13 @@ class TaskBoardRepository:
                 "completed_at = NOW(), updated_at = NOW() "
                 "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
                 "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
-                "RETURNING t.id"
+                "RETURNING t.id, t.title, t.type, t.project_id"
             ),
             {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
              "ref": pr["head_ref"]},
         )  # fmt: skip
-        return result.first() is not None
+        row = result.mappings().first()
+        return dict(row) if row else None
 
     async def record_pr_link(self, project_id: UUID, agent_id: UUID, pr_number: int) -> None:
         """Pin an opened PR to the claim whose branch it came from; the newest PR replaces the old."""
