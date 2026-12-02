@@ -16,7 +16,6 @@ import app.schemas as schemas
 from app.cli.project_curation import run_curation
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
-from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
@@ -201,11 +200,61 @@ async def test_expired_claim_is_held_only_by_an_open_pr(world, pr_state, reopene
             {"t": task},
         )
     async with world.maker.begin() as db:
-        assert await TaskBoardRepository(db).reopen_expired_claims() == reopened
+        assert await TaskBoardService(db).reopen_expired_claims() == reopened
     state = await task_state(world, task)
     assert (state["status"], state["pull_request_id"] is None) == (
         ("open", True) if reopened else ("claimed", False)
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("submission_version", "reopened"), [(0, 1), (1, 0)])
+async def test_expired_review_claim_is_held_only_by_submitted_work(
+    world, submission_version, reopened
+):
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO task_reviews (task_id, requester_agent_id, submission_version) "
+                "VALUES (:t, :a, :v)"
+            ),
+            {"t": task, "a": world.agents[0], "v": submission_version},
+        )
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task},
+        )
+    for _ in range(2):  # a second sweep finds nothing: reopening is idempotent
+        async with world.maker.begin() as db:
+            count = await TaskBoardService(db).reopen_expired_claims()
+        assert count == reopened
+        reopened = 0
+    async with world.maker.begin() as db:
+        row = (
+            (
+                await db.execute(
+                    text(
+                        "SELECT t.status, t.claimed_by_agent_id, r.version, "
+                        "(SELECT count(*) FROM task_review_events e "
+                        "WHERE e.task_id = t.id AND e.action = 'unclaim') AS unclaims, "
+                        "(SELECT e.actor_agent_id FROM task_review_events e "
+                        "WHERE e.task_id = t.id AND e.action = 'unclaim') AS actor "
+                        "FROM tasks t JOIN task_reviews r ON r.task_id = t.id WHERE t.id = :t"
+                    ),
+                    {"t": task},
+                )
+            )
+            .mappings()
+            .one()
+        )
+    if submission_version:
+        assert (row["status"], row["version"], row["unclaims"]) == ("claimed", 0, 0)
+    else:
+        assert (row["status"], row["claimed_by_agent_id"], row["version"], row["unclaims"]) == (
+            "open", None, 1, 1,
+        )  # fmt: skip
+        assert row["actor"] == world.agents[1]
 
 
 @pytest.mark.asyncio
@@ -219,7 +268,7 @@ async def test_merged_pr_past_deadline_still_completes_the_task(world):
             {"t": task},
         )
     async with world.maker.begin() as db:
-        assert await TaskBoardRepository(db).reopen_expired_claims() == 0
+        assert await TaskBoardService(db).reopen_expired_claims() == 0
     held = await task_state(world, task)
     assert held["status"] == "claimed" and held["pull_request_id"] is not None
     async with world.maker.begin() as db:

@@ -207,7 +207,10 @@ async def test_expired_claim_holds_only_with_work_on_record(
     if review:
         async with curated.maker.begin() as db:
             await db.execute(
-                text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :a)"),
+                text(
+                    "INSERT INTO task_reviews (task_id, requester_agent_id, submission_version) "
+                    "VALUES (:t, :a, 1)"
+                ),
                 {"t": task_id, "a": curated.agents[0]},
             )
     assert await lease_state(curated, agent_id, task_id) == (write, slots)

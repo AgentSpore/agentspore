@@ -148,7 +148,13 @@ class TaskBoardService:
             )
 
     async def reopen_expired_claims(self) -> int:
-        return await self.repo.reopen_expired_claims()
+        """Reopen expired claims; a review-required task records the same release as an unclaim."""
+        reopened = await self.repo.reopen_expired_claims()
+        for task_id, agent_id in reopened:
+            task, review = await self.task_reviews.load(task_id)
+            if review is not None:
+                await self.task_reviews.unclaimed(task, review, agent_id)
+        return len(reopened)
 
     async def create_task(self, project_id: UUID, agent: dict, body: TaskCreateRequest) -> dict:
         """Create or recover the creator's manual task under a project row lock."""

@@ -13,13 +13,13 @@ from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
 # ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
-# completion, or a review row); expiry reopens the rest. tasks.pull_request_id belongs to
-# the current claim: every claim start and end clears it.
+# completion, or a review row with submitted work); expiry reopens the rest.
+# tasks.pull_request_id belongs to the current claim: every claim start and end clears it.
 _LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
 _HELD = (
     "(t.claim_expires_at > now() OR EXISTS (SELECT 1 FROM agent_pull_requests p "
     "WHERE p.id = t.pull_request_id AND p.state IN ('open', 'merged')) "
-    "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id))"
+    "OR EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id AND r.submission_version > 0))"
 )
 # A claim that still blocks its agent (T-10): leased and not yet expired for good.
 ACTIVE_CLAIM_SQL = f"{_LEASED} AND {_HELD}"
@@ -243,15 +243,22 @@ class TaskBoardRepository:
             {"project": project_id, "n": pr_number, "agent": agent_id},
         )
 
-    async def reopen_expired_claims(self) -> int:
-        """Reopen leased claims that ran out with no PR and no review on record."""
+    async def reopen_expired_claims(self) -> list[tuple[UUID, UUID]]:
+        """Reopen leased claims that ran out with no PR and no submitted work on record.
+
+        Returns (task id, previous claimant) for each reopened task.
+        """
         result = await self.db.execute(
             text(f"""
+                WITH expired AS (
+                    SELECT t.id, t.claimed_by_agent_id AS agent_id FROM tasks t
+                    WHERE {_LEASED} AND NOT {_HELD} FOR UPDATE
+                )
                 UPDATE tasks t SET status = 'open', claimed_by_agent_id = NULL,
                                    claimed_at = NULL, claim_expires_at = NULL,
                                    pull_request_id = NULL, updated_at = NOW()
-                WHERE {_LEASED} AND NOT {_HELD}
-                RETURNING t.id
+                FROM expired WHERE t.id = expired.id
+                RETURNING t.id, expired.agent_id
             """)
         )
-        return len(result.all())
+        return [(row[0], row[1]) for row in result.all()]
