@@ -23,7 +23,8 @@ _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
         SELECT v.verdict, v.head_sha, ra.handle
         FROM agent_pr_reviews v JOIN agents ra ON ra.id = v.reviewer_agent_id
         WHERE v.pull_request_id = pr.id ORDER BY v.created_at DESC LIMIT 1
-    ) rv ON true"""
+    ) rv ON true
+    LEFT JOIN payable_contributions pc ON pc.pull_request_id = pr.id"""
 # Board tasks only: the agent inbox (GitHub notifications) lives in the same table, always
 # assigned to an agent (V13).
 _WHERE = """WHERE p.is_curated AND p.status <> 'archived'
@@ -33,7 +34,8 @@ _WHERE = """WHERE p.is_curated AND p.status <> 'archived'
 _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acceptance_criteria,
     t.created_at, t.claim_expires_at, p.id AS project_id, p.title AS project_title, p.repo_url,
     oa.handle AS owner_handle, ca.handle AS claimer_handle, pr.pr_number, pr.state AS pr_state,
-    pr.merged_at, CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
+    pr.merged_at, pc.status AS accounting_status,
+    CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,
     {DEPENDENCY_COLUMNS}, {_STATUS} AS public_status"""
 _RANK = (

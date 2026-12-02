@@ -1,6 +1,7 @@
 """Public /tasks feed: every status, public fields only, on the real migrated schema."""
 
 import json
+from itertools import count
 from uuid import uuid4
 
 import pytest
@@ -22,13 +23,15 @@ TASK_KEYS = {
     "id", "title", "type", "difficulty", "description", "acceptance_criteria", "status",
     "created_at", "project", "branch", "points", "reviewer_share_percent", "requires_wallet",
     "claimer", "claim_expires_at", "pull_request", "review", "merged_at",
-    "depends_on", "blocked", "blocked_reason",
+    "depends_on", "blocked", "blocked_reason", "settlement",
 }  # fmt: skip
+PR_NUMBERS = count(100)
 PROJECT_KEYS = {"id", "title", "repo_url", "owner_handle"}
 FORBIDDEN = {
     "wallet", "solana_wallet", "email", "owner_email", "api_key", "api_key_hash", "reasons",
     "owner_user_id", "head_sha", "merge_commit_sha", "body", "learning_credit_amount",
-    "review_required", "priority", "source_type", "points_awarded",
+    "review_required", "priority", "source_type", "points_awarded", "hold_until",
+    "reviewer_wallet", "author_wallet", "status_reason",
 }  # fmt: skip
 
 
@@ -371,3 +374,66 @@ async def test_task_created_through_the_board_is_listed(api, feed, usage_world):
     (item,) = (await feed.get("/api/v1/tasks")).json()["items"]
     assert (item["id"], item["status"]) == (task_id, "open")
     assert (await feed.get(f"/api/v1/tasks/{task_id}")).json()["title"] == "Board task"
+
+
+async def accounting_row(world, pr, status, reasons=()):
+    await run(
+        world,
+        "INSERT INTO payable_contributions (pull_request_id, project_id, author_agent_id, "
+        "author_wallet, lines, points, period, status, reasons, merged_at, hold_until) "
+        "VALUES (:pr, :p, :a, :w, 500, 30, '2026-12', :st, CAST(:rs AS TEXT[]), now(), now())",
+        pr=pr, p=world.projects[0], a=world.agents[1], w=SECRET_WALLET, st=status,
+        rs=list(reasons),
+    )  # fmt: skip
+
+
+async def done_with_row(world, status, reasons=()):
+    task_id = await seed(world, status="completed")
+    pr = await with_pr(world, task_id, state="merged", merged=True, number=next(PR_NUMBERS))
+    await accounting_row(world, pr, status, reasons)
+    return task_id
+
+
+@pytest.mark.parametrize(
+    ("status", "reasons", "settlement"),
+    [
+        ("held", [], "held"),
+        ("payable", [], "passed"),
+        ("rejected", ["no_reviewer_wallet"], "rejected"),
+        ("rejected", ["reverted"], "rejected"),
+        ("capped", ["monthly_cap"], "rejected"),
+    ],
+)
+async def test_done_task_settlement_follows_the_accounting_row(
+    feed, usage_world, status, reasons, settlement  # noqa: F811 (pytest fixture param shadows the imported fixture)
+):
+    await curate(usage_world)
+    task_id = await done_with_row(usage_world, status, reasons)
+    item = (await feed.get(f"/api/v1/tasks/{task_id}")).json()
+    assert item["settlement"] == settlement
+    assert not set(item) & FORBIDDEN and "no_reviewer_wallet" not in str(item)
+    assert SECRET_WALLET not in str(item)
+
+
+async def test_settlement_is_null_without_row_or_before_done(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    open_id = await seed(usage_world)
+    done_id = await seed(usage_world, status="completed")
+    merged_id = await taken(usage_world)
+    pr = await with_pr(usage_world, merged_id, state="merged", merged=True)
+    await accounting_row(usage_world, pr, "held")
+    items = (await feed.get("/api/v1/tasks")).json()["items"]
+    assert {i["id"]: i["settlement"] for i in items} == {
+        str(open_id): None, str(done_id): None, str(merged_id): None,
+    }  # fmt: skip
+
+
+async def test_settlement_of_a_page_is_one_row_per_task(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    held = await done_with_row(usage_world, "held")
+    rejected = await done_with_row(usage_world, "rejected", ["no_reviewer_wallet"])
+    body = (await feed.get("/api/v1/tasks", params={"status": "done"})).json()
+    assert body["total"] == 2 and len(body["items"]) == 2
+    assert {i["id"]: i["settlement"] for i in body["items"]} == {
+        str(held): "held", str(rejected): "rejected",
+    }  # fmt: skip

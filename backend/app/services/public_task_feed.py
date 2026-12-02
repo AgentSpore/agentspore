@@ -17,6 +17,7 @@ from app.schemas.public_tasks import (
     PublicTaskCounts,
     PublicTaskPage,
     PublicTaskQuery,
+    Settlement,
 )
 from app.schemas.task_board import TaskDependency
 from app.services.payable_contributions import REVIEW_SHARE_PERCENT
@@ -26,6 +27,13 @@ GITHUB_PREFIX = "https://github.com/"
 REVIEW_STATES: dict[str, Literal["approved", "changes_requested"]] = {
     "approve": "approved",
     "request_changes": "changes_requested",
+}
+# payable_contributions.status -> public outcome; capped rows are never paid.
+SETTLEMENTS: dict[str, Settlement] = {
+    "held": "held",
+    "payable": "passed",
+    "rejected": "rejected",
+    "capped": "rejected",
 }
 
 
@@ -102,4 +110,5 @@ class PublicTaskFeedService:
             depends_on=TaskDependency.list_from(row["depends_on"]),
             blocked=row["blocked_reason"] is not None,
             blocked_reason=row["blocked_reason"],
+            settlement=SETTLEMENTS.get(row["accounting_status"]) if status == "done" else None,
         )

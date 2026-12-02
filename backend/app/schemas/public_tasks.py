@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.task_board import BlockedReason, TaskDependency
 
 PublicTaskStatus = Literal["open", "taken", "in_review", "done"]
+Settlement = Literal["held", "passed", "rejected"]
 
 
 class PublicTaskQuery(BaseModel):
@@ -78,6 +79,10 @@ class PublicTask(BaseModel):
     blocked: bool = Field(description="True when blocked_reason is set")
     blocked_reason: BlockedReason | None = Field(
         description="Why a claim is refused: its dependency is not merged yet or was cancelled"
+    )
+    settlement: Settlement | None = Field(
+        description="Payout outcome of a done task: held (7-day hold running), passed (hold "
+        "passed) or rejected (no payout, any reason); null while there is no outcome"
     )
 
 
