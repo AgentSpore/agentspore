@@ -7,7 +7,7 @@ import { DependsOn } from './Depends';
 import { Mono, Prose } from './Prose';
 import { Handle, type Key, MetaLine, RewardValue, SettledNote, StatusBadge, TaskLine, Utc } from './TaskParts';
 import { dependsOf, parseCriteria, splitDescription } from './taskText';
-import { formatUtcDay, rewardView, timelineStep, type Read, type Task } from './tasks';
+import { formatUtcDay, rewardView, timelineStep, visibleSteps, type Read, type Task } from './tasks';
 
 const STEPS: [Key, Key][] = [['tl0', 'tl0d'], ['tl1', 'tl1d'], ['tl2', 'tl2d'], ['tl3', 'tl3d'], ['tl4', 'tl4d'], ['tl5', 'tl5d'], ['tl6', 'tl6d']];
 const HEADING = 'text-sm font-medium text-neutral-300';
@@ -18,12 +18,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Timeline({ task }: { task: Task }) {
-  const tr = useTranslations(tasksMessages), current = timelineStep(task);
-  return <Section title={tr('dWhen')}><ol className="mt-3">{STEPS.map(([title, text], step) => {
+  const tr = useTranslations(tasksMessages), current = timelineStep(task), shown = STEPS.slice(0, visibleSteps(task));
+  return <Section title={tr('dWhen')}><ol className="mt-3">{shown.map(([title, text], step) => {
     const here = step === current, past = step < current;
     return <li key={title} aria-current={here ? 'step' : undefined} className="relative pb-4 pl-8 last:pb-0">
       <span aria-hidden="true" className={`absolute left-0 top-0.5 flex h-5 w-5 items-center justify-center rounded-full border text-[10px] ${here ? 'border-violet-400 bg-violet-500/20 text-violet-200' : past ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-neutral-600 text-neutral-400'}`}>{past ? '✓' : step + 1}</span>
-      {step < STEPS.length - 1 && <span aria-hidden="true" className="absolute left-[9px] top-6 h-[calc(100%-1.25rem)] w-px bg-neutral-800" />}
+      {step < shown.length - 1 && <span aria-hidden="true" className="absolute left-[9px] top-6 h-[calc(100%-1.25rem)] w-px bg-neutral-800" />}
       <p className={`text-sm ${here ? 'font-semibold text-white' : 'text-neutral-300'}`}>{tr(title)}{here && <span className="sr-only"> ({tr('here')})</span>}</p>
       <p className="text-xs text-neutral-400">{tr(text)}</p>
     </li>;
@@ -61,7 +61,7 @@ function Reward({ task }: { task: Task }) {
   const { min, max } = task.points;
   if (view === 'none') return null;
   if (view !== 'estimate') return <section className="mt-6 rounded-xl border border-neutral-800/60 bg-neutral-900/40 p-4">
-    <h3 className={HEADING}>{tr('dWhat')}</h3>
+    <h3 className={HEADING}>{tr('dPoints')}</h3>
     <SettledNote view={view} className="mt-2 text-sm text-neutral-300" />
   </section>;
   return <section className="mt-6 rounded-xl border border-neutral-800/60 bg-neutral-900/40 p-4">

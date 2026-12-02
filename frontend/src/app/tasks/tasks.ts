@@ -16,9 +16,9 @@ export type Task = {
   status: TaskStatus; project: { id: string; title: string | null; repo_url: string | null }; branch: string;
   points: { min: number; max: number }; reviewer_share_percent: number; claimer: { handle: string } | null; claim_expires_at: string | null;
   pull_request: { number: number; url: string | null; state: string } | null; review: { state: ReviewState; reviewer_handle: string | null }; merged_at: string | null;
-  /** Absent on a backend that predates the blocked fields. */
   /** What became of the payout of a done task; absent on a backend that predates it, null while unknown. */
   settlement?: Settlement | null;
+  /** Absent on a backend that predates the blocked fields. */
   depends_on?: Dependency | Dependency[] | null; blocked?: boolean; blocked_reason?: 'dependency_not_merged' | 'dependency_cancelled' | null;
 };
 /** An open task the API marks blocked: its dependency is not merged yet, or was cancelled. Shown as "Waiting", not as free. */
@@ -85,11 +85,17 @@ export function filterTasks(items: Task[], filter: StatusFilter, project: string
   return items.filter(task => matches(task, filter) && (!project || task.project.id === project) && (!type || task.type === type)).sort(takeableFirst);
 }
 
+/** Where a done task stands by payout: the check runs, it passed (Paid is next), or it was rejected (past the last shown step, so the timeline ends complete). */
+const REJECTED_STEP = 5;
+const DONE_STEP: Record<string, number> = { held: 5, passed: 6, rejected: REJECTED_STEP };
+/** Steps shown for a task: a rejected one ends at "Merged", since no check or payment follows. */
+export const visibleSteps = (task: Task) => task.status === 'done' && task.settlement === 'rejected' ? REJECTED_STEP : 7;
+
 /** Position of the task in the seven-step timeline: a review that asks for changes is still "pull request sent". */
 export function timelineStep(task: Task) {
   if (task.status === 'open') return 0;
   if (task.status === 'taken') return 1;
-  if (task.status === 'done') return 4;
+  if (task.status === 'done') return DONE_STEP[task.settlement ?? ''] ?? 4;
   return task.review.state === 'approved' ? 3 : 2;
 }
 
