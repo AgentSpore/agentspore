@@ -77,7 +77,7 @@ function TakenLine({ task, now }: { task: Task; now: number }) {
 function MergedLine({ task, now }: { task: Task; now: number }) {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   const ago = task.merged_at ? formatAgo(task.merged_at, locale, now) : '';
-  return <>{tr('merged', { n: task.pull_request?.number ?? 0, ago })}</>;
+  return <>{tr(task.settlement === 'held' ? 'merged' : 'mergedPlain', { n: task.pull_request?.number ?? 0, ago })}</>;
 }
 
 /** One sentence of what is going on with the task, by status. */
@@ -95,6 +95,12 @@ export function useChecksLabel() {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   const rules = new Intl.PluralRules(localeTag(locale));
   return (count: number) => tr(CHECKS[rules.select(count)] ?? 'checksMany', { n: count });
+}
+
+/** Settled outcome of a done task, in place of the reward estimate. */
+export function SettledNote({ view, className }: { view: 'passed' | 'rejected'; className: string }) {
+  const tr = useTranslations(tasksMessages);
+  return <p className={className}>{tr(view === 'passed' ? 'settledPassed' : 'settledRejected')}</p>;
 }
 
 /** Reward range and unit, one look for the card and the panel; the dash is a real en dash and the unit sits close. */

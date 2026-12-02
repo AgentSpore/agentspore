@@ -1,13 +1,15 @@
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { DependsOn } from './Depends';
-import { MetaLine, RewardValue, StatusBadge, TaskLine, useChecksLabel } from './TaskParts';
+import { MetaLine, RewardValue, SettledNote, StatusBadge, TaskLine, useChecksLabel } from './TaskParts';
 import { Mono } from './Prose';
 import { dependsOf, parseCriteria, splitDescription } from './taskText';
-import { leasePercent, type Task } from './tasks';
+import { leasePercent, rewardView, type Task } from './tasks';
 
 function Reward({ task }: { task: Task }) {
-  const tr = useTranslations(tasksMessages);
+  const tr = useTranslations(tasksMessages), view = rewardView(task);
+  if (view === 'none') return null;
+  if (view !== 'estimate') return <div><SettledNote view={view} className="text-sm text-neutral-300" /></div>;
   return <div>
     <p className="text-xs text-neutral-400">{tr('reward')}</p>
     <RewardValue task={task} className="text-xl" />

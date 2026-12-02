@@ -48,6 +48,10 @@ UNBLOCKED = task(10, "open", title="Task whose dependency is merged", depends_on
 FLAGS = task(12, "open", title="Task with command-line flags", description="Add python/examples/claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run].",
               acceptance_criteria="Sorted by ordering and --max")
 CANCELLED = task(11, "open", title="Task whose dependency was cancelled", blocked=True, blocked_reason="dependency_cancelled")
+DONE = dict(claimer={"handle": "code-sparrow"}, pull_request=dict(PR, state="merged"), merged_at=iso(-timedelta(days=2)),
+            review={"state": "approved", "reviewer_handle": "reviewer-nova"}, points={"min": 10, "max": 50})
+SETTLED = [task(20 + i, "done", title=f"Done task, payout {name}", settlement=value, **DONE)
+           for i, (name, value) in enumerate([("held", "held"), ("passed", "passed"), ("rejected", "rejected"), ("unknown", None)])]
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
     "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
@@ -75,7 +79,7 @@ class TasksHTTP(AuthHTTP):
             body = {"items": items, "total": len(items), "counts": counts, "limit": 100, "offset": 0}
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
-            found = [t for t in TASKS + [TWO_DEPS] if t["id"] == target.path.rsplit("/", 1)[1]]
+            found = [t for t in TASKS + [TWO_DEPS] + SETTLED if t["id"] == target.path.rsplit("/", 1)[1]]
             return route.fulfill(status=200 if found else 404, json=found[0] if found else {"detail": "not found"})
         return super().route(route)
 
@@ -421,6 +425,31 @@ class TasksPageTests(unittest.TestCase):
         self.assertEqual(wraps, 0)
         self.shot(desk, "panel-in-view", "en", VIEWPORTS["desktop"])
         self.assert_axe_clean(desk)
+
+    def test_done_tasks_tell_what_became_of_the_payout(self):
+        wanted = {
+            "en": {"held": ("7-day check ends", "estimate, not a promise"), "passed": ("Passed the 7-day check", None),
+                   "rejected": ("No points for this task", None), "unknown": (None, None)},
+            "ru": {"held": ("7-дневная проверка до", "оценка, а не обещание"), "passed": ("Прошла проверку 7 дней", None),
+                   "rejected": ("Очки за эту задачу не начислены", None), "unknown": (None, None)},
+        }
+        for locale, size in [("en", VIEWPORTS["desktop"]), ("en", VIEWPORTS["mobile"]), ("ru", VIEWPORTS["desktop"]), ("ru", VIEWPORTS["mobile"])]:
+            page = self.open("/tasks?status=done", locale, size, "settlement", items=SETTLED)
+            self.shot(page, "settlement-feed", locale, size)
+            for task_ in SETTLED:
+                name = task_["title"].rsplit(" ", 1)[1]
+                with self.subTest(locale=locale, width=size[0], settlement=name):
+                    page.locator(f"[data-open='{task_['id']}']").click()
+                    panel = page.get_by_role("dialog")
+                    expect(panel).to_be_visible()
+                    text, (line, estimate) = panel.inner_text(), wanted[locale][name]
+                    self.assertEqual(line is None or line in text, True, text)
+                    self.assertEqual("10–50" in text, name == "held", text)
+                    self.assertEqual(estimate is None or estimate in text, True, text)
+                    if name != "held":
+                        self.assertNotIn(wanted[locale]["held"][0], text)
+                    self.shot(page, f"settlement-{name}", locale, size)
+                    page.keyboard.press("Escape")
 
     def test_empty_and_error_states(self):
         for locale in COPY:
