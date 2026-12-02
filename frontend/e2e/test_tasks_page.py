@@ -453,16 +453,22 @@ class TasksPageTests(unittest.TestCase):
                     page.keyboard.press("Escape")
 
     def test_phone_bar_keeps_connect_agent_and_scroll_button_clears_the_last_card(self):
-        for locale, size in [(locale, size) for locale in COPY for size in ((375, 812), (385, 812), VIEWPORTS["mobile"])]:
+        for locale, size in [(locale, size) for locale in COPY for size in ((320, 640), (375, 812), (385, 812), VIEWPORTS["mobile"])]:
             with self.subTest(locale=locale, width=size[0]):
                 page = self.open("/tasks", locale, size, "phone-bar")
                 cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
-                expect(cta).to_be_visible()
-                self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
+                signin = page.get_by_role("link", name=COPY[locale]["signin"], exact=True)
+                wide = size[0] >= 360  # below 360 px the bar shows Sign in instead of the compact link
+                expect(cta if wide else signin).to_be_visible()
+                expect(signin if wide else cta).to_be_hidden()
+                if wide:
+                    self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
                 self.assertLess(page.locator("header").first.bounding_box()["height"], 80)  # one row, no wrap
                 self.shot(page, "phone-top", locale, size)
                 page.locator("header").first.get_by_role("button", name=COPY[locale]["menu"]).click()
-                expect(page.locator(".mobile-menu-enter").get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_be_visible()
+                menu = page.locator(".mobile-menu-enter")
+                expect(menu.get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_be_visible()
+                expect(menu.get_by_role("link", name=f'{COPY[locale]["connect"]} →', exact=True)).to_be_visible()
                 page.keyboard.press("Escape")
                 page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
                 button = page.locator("button:has(polyline[points='18 15 12 9 6 15'])")

@@ -29,19 +29,22 @@ export function TasksEmpty() {
   </div>;
 }
 
-/** After Show more, focus goes to the first card it added; the mark is dropped once the list is replaced (filter change, reload). */
-function useFocusNewCard(count: number) {
+/** After Show more, focus goes to the first card that was not on screen before; the mark ends with the round, so a later list change never moves focus. */
+function useFocusNewCard(more: More) {
   const listRef = useRef<HTMLUListElement>(null);
-  const from = useRef<number | null>(null);
+  const shown = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (from.current === null || count <= from.current) {
-      if (from.current !== null && count < from.current) from.current = null;
-      return;
-    }
-    listRef.current?.querySelectorAll<HTMLElement>(':scope > li [data-open]')[from.current]?.focus();
-    from.current = null;
-  }, [count]);
-  return { listRef, mark: () => { from.current = count; } };
+    if (more === 'loading' || shown.current === null) return;
+    const before = shown.current;
+    shown.current = null;
+    const cards = listRef.current?.querySelectorAll<HTMLElement>(':scope > li [data-open]') ?? [];
+    Array.from(cards).find(card => !before.has(card.dataset.open ?? ''))?.focus();
+  }, [more]);
+  const mark = () => {
+    const cards = listRef.current?.querySelectorAll<HTMLElement>(':scope > li [data-open]') ?? [];
+    shown.current = new Set(Array.from(cards, card => card.dataset.open ?? ''));
+  };
+  return { listRef, mark };
 }
 
 /** Next page of the feed; on a failure the same button tries again. Stays focusable while loading, so the keyboard user is not dropped to the page start. */
@@ -60,7 +63,7 @@ function ShowMore({ more, onMore }: { more: More; onMore: () => void }) {
 /** The list, or whichever state stands in for it: loading, error, nothing yet, nothing matching; Show more while the server holds more. */
 export function TasksFeed({ read, visible, now, selected, onOpen, idByTitle }: { idByTitle: Map<string, string>; read: TaskFeed; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages);
-  const { listRef, mark } = useFocusNewCard(visible.length);
+  const { listRef, mark } = useFocusNewCard(read.more);
   if (read.status === 'failed') return <FetchError onRetry={read.reload} />;
   if (read.status === 'loading') return <TasksSkeleton />;
   if (read.data.items.length === 0) return <TasksEmpty />;

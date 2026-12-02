@@ -425,3 +425,33 @@ it('loads the tasks past the first 100 with Show more, keeps the chip counts fro
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   expect(screen.getByRole('button', { name: /^All/ }).textContent).toContain('101');
 });
+
+function mountPaged(first: Task[], second: Task[], path = '/tasks') {
+  window.history.replaceState(null, '', path);
+  const counts = { open: first.length + second.length, taken: 0, in_review: 0, done: 0 };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+    const offset = Number(new URL(String(input)).searchParams.get('offset') ?? 0);
+    return new Response(JSON.stringify({ items: offset ? second : first, total: first.length + second.length, counts, limit: 100, offset }));
+  }));
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+}
+const numbered = (n: number, patch: Partial<Task> = {}): Task => ({ ...base, id: n.toString(16).padStart(32, '0'), title: `Task ${n}`, ...patch });
+
+it('drops the focus target when Show more adds no visible card, so a later filter change does not jump to a card', async () => {
+  const other = { id: 'p2', title: 'other', repo_url: null };
+  mountPaged(Array.from({ length: 100 }, (_, n) => numbered(n)), [numbered(100, { project: other })], '/tasks?project=p1');
+  await screen.findByText('Task 99');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Show more|Loading/ })).toBeNull());
+  fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: '' } });
+  await screen.findByText('Task 100');
+  expect(document.activeElement?.closest('li')).toBeNull();
+});
+
+it('focuses the card Show more added even when it sorts above the loaded ones', async () => {
+  mountPaged(Array.from({ length: 100 }, (_, n) => numbered(n, { blocked: true })), [numbered(100)]);
+  await screen.findByText('Task 99');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await screen.findByText('Task 100');
+  await waitFor(() => expect(document.activeElement?.closest('li')?.textContent).toContain('Task 100'));
+});
