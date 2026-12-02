@@ -45,6 +45,8 @@ ref = lambda t, **extra: {"id": t["id"], "title": t["title"], **extra}
 HALF = task(9, "open", title="Task with one of two dependencies merged", blocked=True, blocked_reason="dependency_not_merged",
             depends_on=[ref(TASKS[0], merged=True), ref(TASKS[1], merged=False)])
 UNBLOCKED = task(10, "open", title="Task whose dependency is merged", depends_on=ref(TASKS[0], merged=True))
+FLAGS = task(12, "open", title="Task with command-line flags", description="Add python/examples/claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run].",
+              acceptance_criteria="Sorted by ordering and --max")
 CANCELLED = task(11, "open", title="Task whose dependency was cancelled", blocked=True, blocked_reason="dependency_cancelled")
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
@@ -251,6 +253,27 @@ class TasksPageTests(unittest.TestCase):
                     self.assertGreaterEqual(gap, 39, gap)  # pb-10 (40px, subpixel layout) at every width; sm:p-6 once cut it to 24 on desktop
                     self.assertLessEqual(panel.bounding_box()["y"] + panel.bounding_box()["height"], size[1] + 1)
                     self.shot(page, "r7-panel-end", locale, size)
+
+    MONO_LOADED = """async el => { await document.fonts.ready; const family = getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/['"]/g, '');
+        return [family, [...document.fonts].some(face => face.family.replace(/['"]/g, '') === family && face.status === 'loaded')]; }"""
+
+    def test_flag_after_a_word_keeps_its_space_and_every_mono_glyph_its_width(self):
+        flag_width = """el => { const range = document.createRange(); range.selectNodeContents(el); const width = range.getBoundingClientRect().width;
+            const probe = document.createElement('span'); probe.textContent = 'x'.repeat(el.textContent.length); el.append(probe);
+            const gap = width - probe.getBoundingClientRect().width; probe.remove(); return gap; }"""
+        for locale in COPY:
+            for label, size in VIEWPORTS.items():
+                with self.subTest(locale=locale, viewport=label):
+                    page = self.open(f"/tasks?detail={FLAGS['id']}", locale, size, "flags", items=TASKS + [FLAGS])
+                    panel = page.get_by_role("dialog")
+                    expect(panel).to_contain_text("claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run].")
+                    expect(panel).to_contain_text("ordering and --max")
+                    family, loaded = panel.locator("code").first.evaluate(self.MONO_LOADED)
+                    self.assertTrue(loaded, f"mono font {family!r} not loaded: widths below would measure the proportional fallback")
+                    for flag in ("--task-id", "--title", "--max"):
+                        gap = panel.locator("code", has_text=flag).first.evaluate(flag_width)
+                        self.assertLess(abs(gap), 1, (flag, gap))  # a "--" ligature draws narrower and over the space before it
+                    self.shot(page, "r8-flags", locale, size)
 
     def assert_bar_opaque_on_top(self, page, bar):
         color = bar.evaluate("el => getComputedStyle(el).backgroundColor")

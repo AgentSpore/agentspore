@@ -42,3 +42,12 @@ it('glues only the marks between auto-detected code and backtick code on both si
   expect([...container.querySelectorAll('code')].map(code => code.closest('.whitespace-nowrap')?.textContent)).toEqual(['foo/bar', '"q",', 'baz/qux']);
   expect(container.textContent).toBe(text.replace(/`/g, ''));
 });
+
+it('keeps every space around flags in the text and sets ligatures off on every code element (the e2e measures the width)', () => {
+  const text = 'Add python/examples/claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run]. Sort by ordering and --max, after claim_expires_at. --dry-run prints.';
+  const { container } = render(<Prose text={text} />);
+  expect(container.textContent).toBe(text);
+  const codes = [...container.querySelectorAll('code')].map(code => code.textContent);
+  expect(codes).toEqual(expect.arrayContaining(['python/examples/claim_to_pr.py', '--task-id', '--title', '--dry-run', '--max']));
+  container.querySelectorAll('code').forEach(code => expect(code.className).toContain('[font-variant-ligatures:none]'));
+});

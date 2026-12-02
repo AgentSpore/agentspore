@@ -2,8 +2,8 @@ import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { HEAD, TAIL, edgeMarks, glueMono } from './taskText';
 
-/** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. */
-const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] text-violet-200 hyphens-none whitespace-normal';
+/** No outer margin: code sits flush against quotes and $ exactly as written; the padding alone frames it. No ligatures: Geist Mono draws "--" leftward over the space before a flag. */
+const CODE = 'rounded bg-neutral-800/70 px-0.5 font-mono text-[0.85em] [font-variant-ligatures:none] text-violet-200 hyphens-none whitespace-normal';
 /** Longest code part (split at slashes) kept whole; a longer part flows inline and breaks anywhere, so the marks glued to it never push past the panel edge. */
 const GLUE_MAX = 24;
 const ALLOWED = ['p', 'ul', 'ol', 'li', 'code', 'strong', 'em'];
