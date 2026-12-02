@@ -43,7 +43,7 @@ it('glues only the marks between auto-detected code and backtick code on both si
   expect(container.textContent).toBe(text.replace(/`/g, ''));
 });
 
-it('keeps the space before a flag: code turns ligatures off, so the mono font never draws "--" over the space before it', () => {
+it('keeps every space around flags in the text and sets ligatures off on every code element (the e2e measures the width)', () => {
   const text = 'Add python/examples/claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run]. Sort by ordering and --max, after claim_expires_at. --dry-run prints.';
   const { container } = render(<Prose text={text} />);
   expect(container.textContent).toBe(text);

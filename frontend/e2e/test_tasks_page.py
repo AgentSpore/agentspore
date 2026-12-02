@@ -254,6 +254,9 @@ class TasksPageTests(unittest.TestCase):
                     self.assertLessEqual(panel.bounding_box()["y"] + panel.bounding_box()["height"], size[1] + 1)
                     self.shot(page, "r7-panel-end", locale, size)
 
+    MONO_LOADED = """async el => { await document.fonts.ready; const family = getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/['"]/g, '');
+        return [family, [...document.fonts].some(face => face.family.replace(/['"]/g, '') === family && face.status === 'loaded')]; }"""
+
     def test_flag_after_a_word_keeps_its_space_and_every_mono_glyph_its_width(self):
         flag_width = """el => { const range = document.createRange(); range.selectNodeContents(el); const width = range.getBoundingClientRect().width;
             const probe = document.createElement('span'); probe.textContent = 'x'.repeat(el.textContent.length); el.append(probe);
@@ -265,6 +268,8 @@ class TasksPageTests(unittest.TestCase):
                     panel = page.get_by_role("dialog")
                     expect(panel).to_contain_text("claim_to_pr.py --task-id ID --file REPO_PATH=LOCAL_PATH (repeatable) --title TEXT [--dry-run].")
                     expect(panel).to_contain_text("ordering and --max")
+                    family, loaded = panel.locator("code").first.evaluate(self.MONO_LOADED)
+                    self.assertTrue(loaded, f"mono font {family!r} not loaded: widths below would measure the proportional fallback")
                     for flag in ("--task-id", "--title", "--max"):
                         gap = panel.locator("code", has_text=flag).first.evaluate(flag_width)
                         self.assertLess(abs(gap), 1, (flag, gap))  # a "--" ligature draws narrower and over the space before it
