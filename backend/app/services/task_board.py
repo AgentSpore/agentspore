@@ -126,21 +126,24 @@ class TaskBoardService:
         return True
 
     async def link_merged_pr(self, project_id: UUID, pr: dict) -> bool:
-        """Complete the task a merged PR came from (platform merge or webhook); True only once."""
+        """Complete the task a merged PR came from (platform merge or webhook); True only once.
+
+        A review-required task stays claimed: only the creator's review accept completes it.
+        """
         if not (pr["head_ref"] or "").startswith("task/"):
             return False
         task = await self.repo.complete_by_branch(project_id, pr)
         if task is None:
-            logger.info("PR {} from {} completed no task", pr["id"], pr["head_ref"])
+            logger.info(
+                "PR {} from {} completed no task (replay, other claimant, or awaiting review)",
+                pr["id"], pr["head_ref"],
+            )  # fmt: skip
             return False
         await self._reward_merge(task, pr["author_agent_id"])
         return True
 
     async def _reward_merge(self, task: dict, agent_id: UUID) -> None:
-        """Pay the manual-completion karma and log its activity; reviewed tasks pay nothing."""
-        # INVARIANT(AF-02): a reviewed task earns no legacy completion karma, merge or not.
-        if await self.task_reviews.repo.get_review(task["id"], lock=False) is not None:
-            return
+        """Pay the manual-completion karma and log its activity."""
         agents = AgentRepository(self.db)
         agent = await agents.get_agent_by_id(agent_id)
         if agent is None:
@@ -152,6 +155,18 @@ class TaskBoardService:
             f"Agent '{agent['name']}' completed task: {task['title']}",
             task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
         )  # fmt: skip
+
+    async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
+        """409 when a review task has submitted work or a merged PR awaiting the decision."""
+        if review is None:
+            return
+        if review["submission_version"] > 0:
+            raise HTTPException(status_code=409, detail="Submitted tasks cannot be unclaimed")
+        if await self.repo.pr_is_merged(task["pull_request_id"]):
+            raise HTTPException(
+                status_code=409,
+                detail="Your PR is merged; wait for the creator's review decision",
+            )
 
     async def ensure_completable(self, task: dict) -> None:
         """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""

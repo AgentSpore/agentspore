@@ -9,7 +9,13 @@ from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
 from tests.test_agent_pull_requests import api, deliver, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
-from tests.test_task_board_merge import claimed_task, karma_and_activity, task_state
+from tests.test_task_board_merge import (
+    budget_state,
+    claimed_task,
+    karma_and_activity,
+    merged_review_task,
+    task_state,
+)
 
 pytestmark = [pytest.mark.integration]
 
@@ -36,6 +42,15 @@ async def test_github_merge_completes_the_claimed_task(world, api):
     done = await task_state(world, task)
     assert done["status"] == "completed" and done["pull_request_id"] is not None
     assert await karma_and_activity(world) == (before + 15, 1)
+
+
+@pytest.mark.asyncio
+async def test_github_merge_leaves_review_task_claimed(world, api):
+    task = await merged_review_task(world)
+    assert (await merge_on_github(api, task_branch(task))).status_code == 200
+    state = await task_state(world, task)
+    assert (state["status"], state["completed_at"]) == ("claimed", None)
+    assert (await budget_state(world, task))[2] == "reserved"
 
 
 @pytest.mark.asyncio

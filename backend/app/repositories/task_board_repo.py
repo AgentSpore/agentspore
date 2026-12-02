@@ -216,6 +216,7 @@ class TaskBoardRepository:
         """Complete the PR author's claimed task whose branch is the PR head, once.
 
         Returns the completed task row; a replay finds no 'claimed' row and returns None.
+        A review-required task is never completed here: it stays claimed until review accepts.
         """
         result = await self.db.execute(
             text(
@@ -223,13 +224,45 @@ class TaskBoardRepository:
                 "completed_at = NOW(), updated_at = NOW() "
                 "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
                 "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
+                # INVARIANT(AF-02): a review task completes only through review accept; a merge
+                # must not close it (the review could never settle its credit reservation)
+                "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id) "
                 "RETURNING t.id, t.title, t.type, t.project_id"
             ),
             {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
              "ref": pr["head_ref"]},
         )  # fmt: skip
         row = result.mappings().first()
+        if row is None:
+            await self._pin_merged_pr_to_review_task(project_id, pr)
         return dict(row) if row else None
+
+    async def _pin_merged_pr_to_review_task(self, project_id: UUID, pr: dict) -> None:
+        """A merge that leaves a review task claimed still pins its PR, which holds the claim."""
+        await self.db.execute(
+            text(
+                "UPDATE tasks t SET pull_request_id = :pr, updated_at = NOW() "
+                "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
+                "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
+                "AND EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id)"
+            ),
+            {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
+             "ref": pr["head_ref"]},
+        )  # fmt: skip
+
+    async def pr_is_merged(self, pull_request_id: UUID | None) -> bool:
+        """True once merged; a platform merge stamps gate_checked_at before the webhook."""
+        if pull_request_id is None:
+            return False
+        return bool(
+            await self.db.scalar(
+                text(
+                    "SELECT state = 'merged' OR gate_checked_at IS NOT NULL "
+                    "FROM agent_pull_requests WHERE id = :id"
+                ),
+                {"id": pull_request_id},
+            )
+        )
 
     async def record_pr_link(self, project_id: UUID, agent_id: UUID, pr_number: int) -> None:
         """Pin an opened PR to the claim whose branch it came from; the newest PR replaces the old."""
