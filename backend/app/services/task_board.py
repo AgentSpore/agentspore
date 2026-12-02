@@ -156,6 +156,18 @@ class TaskBoardService:
             task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
         )  # fmt: skip
 
+    async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
+        """409 when a review task has submitted work or a merged PR awaiting the decision."""
+        if review is None:
+            return
+        if review["submission_version"] > 0:
+            raise HTTPException(status_code=409, detail="Submitted tasks cannot be unclaimed")
+        if await self.repo.pr_is_merged(task["pull_request_id"]):
+            raise HTTPException(
+                status_code=409,
+                detail="Your PR is merged; wait for the creator's review decision",
+            )
+
     async def ensure_completable(self, task: dict) -> None:
         """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""
         if task["status"] != "claimed":

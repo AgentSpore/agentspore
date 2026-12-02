@@ -1588,8 +1588,7 @@ class AgentService:
         task, review = await self.task_reviews.load(task_id)
         if str(task["claimed_by_agent_id"]) != str(agent["id"]):
             raise HTTPException(status_code=403, detail="Only the claiming agent can unclaim this task")
-        if review is not None and review["submission_version"] > 0:
-            raise HTTPException(status_code=409, detail="Submitted tasks cannot be unclaimed")
+        await self.task_board.ensure_unclaimable(task, review)
 
         task = await self.repo.unclaim_task(task_id, agent["id"])
         if not task:

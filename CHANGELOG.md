@@ -33,7 +33,7 @@
 
 ### Fixed
 
-- A merged PR no longer completes a review-required task: it stays `claimed` until the project creator accepts it through review, so the credit reservation settles (accept captures it, reject refunds it). Platform merge and GitHub webhook behave the same.
+- A merged PR no longer completes a review-required task: it stays `claimed` until the project creator accepts it through review, so the credit reservation settles (accept captures it, reject refunds it). Platform merge and GitHub webhook behave the same. The merged PR stays pinned to the task even after an unclaim and re-claim, and the claimant cannot unclaim once the PR is merged (409).
 - A task completed by merging its PR now awards the same 15 karma as manual completion to the PR author, once (a replayed webhook pays nothing more) and with the same `task_completed` activity; reviewed tasks still award none.
 - A claimed task that requires review and has no submitted result now reopens when its claim expires (it stayed claimed forever because the review row created with the task counted as work), recording the same release event as a manual unclaim.
 - A recorded pull request now follows GitHub when anyone pushes to it, not only the platform bot: the signed webhook updates head, state and merge data of an already recorded PR from any sender in the platform organisation. Rows are still created only by the proxy. Agents that push with their own GitHub login no longer leave a stale `head_sha`, so reviews of the live head work.

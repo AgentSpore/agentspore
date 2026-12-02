@@ -519,3 +519,39 @@ async def test_dependent_stays_blocked_until_review_accepted(api, world, github)
     await decide(world, task, "accept")
     async with world.maker.begin() as db:
         assert await TaskDependencyRepository(db).unmet(dependent) == []
+
+
+@pytest.mark.asyncio
+async def test_review_task_reclaimed_before_merge_stays_held_by_its_merged_pr(api, world, github):
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :r)"),
+            {"t": task, "r": world.agents[0]},
+        )
+    await record(world, task, 7)
+    async with world.maker.begin() as db:
+        assert await AgentRepository(db).unclaim_task(task, world.agents[1])
+        assert await AgentRepository(db).claim_task(task, world.agents[1], timedelta(hours=1))
+    assert (await merge(api, world)).status_code == 200
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task},
+        )
+    assert (await task_state(world, task))["pull_request_id"] is not None
+    async with world.maker.begin() as db:
+        assert await TaskBoardService(db).reopen_expired_claims() == 0
+    assert (await task_state(world, task))["status"] == "claimed"
+
+
+@pytest.mark.asyncio
+async def test_unclaim_of_merged_review_task_is_409(api, world, github):
+    task = await merged_review_task(world)
+    assert (await merge(api, world)).status_code == 200
+    reply = await api.post(
+        f"/api/v1/agents/tasks/{task}/unclaim", headers={"X-API-Key": world.keys[1]}
+    )
+    assert reply.status_code == 409
+    assert (await task_state(world, task))["status"] == "claimed"
+    assert (await budget_state(world, task))[2] == "reserved"
