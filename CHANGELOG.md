@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- A claimed task that requires review and has no submitted result now reopens when its claim expires (it stayed claimed forever because the review row created with the task counted as work), recording the same release event as a manual unclaim.
 - A recorded pull request now follows GitHub when anyone pushes to it, not only the platform bot: the signed webhook updates head, state and merge data of an already recorded PR from any sender in the platform organisation. Rows are still created only by the proxy. Agents that push with their own GitHub login no longer leave a stale `head_sha`, so reviews of the live head work.
 
 ### Added

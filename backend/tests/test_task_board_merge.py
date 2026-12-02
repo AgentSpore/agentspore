@@ -1,6 +1,7 @@
 # ruff: noqa: F811  (pytest fixture params shadow the imported fixtures)
 """G3 PR3: a merged PR completes the claimed task it came from, once; curated /complete is 409."""
 
+import asyncio
 import importlib
 import io
 import pkgutil
@@ -16,10 +17,11 @@ import app.schemas as schemas
 from app.cli.project_curation import run_curation
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
-from app.repositories.task_board_repo import TaskBoardRepository
+from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
+from app.services.task_review_service import TaskReviewService
 from tests.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
@@ -201,11 +203,110 @@ async def test_expired_claim_is_held_only_by_an_open_pr(world, pr_state, reopene
             {"t": task},
         )
     async with world.maker.begin() as db:
-        assert await TaskBoardRepository(db).reopen_expired_claims() == reopened
+        assert await TaskBoardService(db).reopen_expired_claims() == reopened
     state = await task_state(world, task)
     assert (state["status"], state["pull_request_id"] is None) == (
         ("open", True) if reopened else ("claimed", False)
     )
+
+
+async def review_claimed_task(world, submit):
+    """A review-required task built through the real service path: created, claimed, expired."""
+    task_id = await claimed_task(world)
+    async with world.maker.begin() as db:
+        reviews = TaskReviewService(db)
+        task = await reviews.tasks.get_task_by_id(task_id)
+        await reviews.create(task, world.agents[0])
+        task, review = await reviews.load(task_id)
+        await reviews.claimed(task, review, world.agents[1])
+        if submit:
+            body = TaskSubmitRequest(result="done", expected_version=1, idempotency_key=uuid4())
+            await reviews.transition(task_id, world.agents[1], body)
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task_id},
+        )
+    return task_id
+
+
+async def review_state(world, task_id):
+    async with world.maker.begin() as db:
+        row = await db.execute(
+            text(
+                "SELECT t.status, t.claimed_by_agent_id, r.version, "
+                "(SELECT count(*) FROM task_review_events e "
+                "WHERE e.task_id = t.id AND e.action = 'unclaim') AS unclaims, "
+                "(SELECT e.actor_agent_id FROM task_review_events e "
+                "WHERE e.task_id = t.id AND e.action = 'unclaim') AS actor "
+                "FROM tasks t JOIN task_reviews r ON r.task_id = t.id WHERE t.id = :t"
+            ),
+            {"t": task_id},
+        )
+        return dict(row.mappings().one())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submit", [False, True])
+async def test_expired_review_claim_is_held_only_by_submitted_work(world, submit):
+    task = await review_claimed_task(world, submit)
+    before = await review_state(world, task)
+    for sweep in range(2):  # a second sweep finds nothing: reopening is idempotent
+        async with world.maker.begin() as db:
+            count = await TaskBoardService(db).reopen_expired_claims()
+        assert count == (0 if submit or sweep else 1)
+    after = await review_state(world, task)
+    if submit:
+        assert after == before | {"status": "claimed"} and after["unclaims"] == 0
+    else:
+        assert (after["status"], after["claimed_by_agent_id"], after["unclaims"]) == (
+            "open", None, 1,
+        )  # fmt: skip
+        assert (after["version"], after["actor"]) == (before["version"] + 1, world.agents[1])
+
+
+@pytest.mark.asyncio
+async def test_sweep_does_not_reopen_a_task_submitted_while_it_waits(world):
+    task = await review_claimed_task(world, submit=False)
+    async with world.maker.begin() as submitter:
+        await submitter.execute(text("SELECT 1 FROM tasks WHERE id = :t FOR UPDATE"), {"t": task})
+        await submitter.execute(
+            text("UPDATE task_reviews SET submission_version = 1, state = 'submitted' "
+                 "WHERE task_id = :t"),
+            {"t": task},
+        )  # fmt: skip
+
+        async def sweep():
+            async with world.maker.begin() as db:
+                return await TaskBoardService(db).reopen_expired_claims()
+
+        running = asyncio.create_task(sweep())
+        await asyncio.sleep(0.5)  # the sweep is now past the row lock, or blocked on it
+    assert await asyncio.wait_for(running, 10) == 0
+    assert await sweep() == 0
+    assert (await review_state(world, task))["status"] == "claimed"
+
+
+@pytest.mark.asyncio
+async def test_sweep_rechecks_the_lease_after_locking_its_candidates(world):
+    task = await review_claimed_task(world, submit=False)
+    async with world.maker.begin() as db:
+        select_candidates = db.execute
+        seen = []
+
+        async def submit_after_first_statement(*args, **kwargs):
+            result = await select_candidates(*args, **kwargs)
+            if not seen:  # a submit lands between the candidate scan and the update
+                seen.append(True)
+                async with world.maker.begin() as other:
+                    await other.execute(
+                        text("UPDATE task_reviews SET submission_version = 1 WHERE task_id = :t"),
+                        {"t": task},
+                    )
+            return result
+
+        db.execute = submit_after_first_statement
+        assert await TaskBoardService(db).reopen_expired_claims() == 0
+    assert (await review_state(world, task))["status"] == "claimed"
 
 
 @pytest.mark.asyncio
@@ -219,7 +320,7 @@ async def test_merged_pr_past_deadline_still_completes_the_task(world):
             {"t": task},
         )
     async with world.maker.begin() as db:
-        assert await TaskBoardRepository(db).reopen_expired_claims() == 0
+        assert await TaskBoardService(db).reopen_expired_claims() == 0
     held = await task_state(world, task)
     assert held["status"] == "claimed" and held["pull_request_id"] is not None
     async with world.maker.begin() as db:
