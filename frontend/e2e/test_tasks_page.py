@@ -54,8 +54,8 @@ SETTLED = [task(20 + i, "done", title=f"Done task, payout {name}", settlement=va
            for i, (name, value) in enumerate([("held", "held"), ("passed", "passed"), ("rejected", "rejected"), ("unknown", None)])]
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged.", "connect": "Connect agent", "more": "Show more"},
-    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи.", "connect": "Подключить агента", "more": "Показать ещё"},
+    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged.", "connect": "Connect agent", "more": "Show more", "menu": "Menu", "signin": "Sign In"},
+    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи.", "connect": "Подключить агента", "more": "Показать ещё", "menu": "Меню", "signin": "Войти"},
 }
 
 
@@ -453,13 +453,17 @@ class TasksPageTests(unittest.TestCase):
                     page.keyboard.press("Escape")
 
     def test_phone_bar_keeps_connect_agent_and_scroll_button_clears_the_last_card(self):
-        for locale in COPY:
-            with self.subTest(locale=locale):
-                page = self.open("/tasks", locale, VIEWPORTS["mobile"], "phone-bar")
+        for locale, size in [(locale, size) for locale in COPY for size in ((375, 812), (385, 812), VIEWPORTS["mobile"])]:
+            with self.subTest(locale=locale, width=size[0]):
+                page = self.open("/tasks", locale, size, "phone-bar")
                 cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
                 expect(cta).to_be_visible()
                 self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
                 self.assertLess(page.locator("header").first.bounding_box()["height"], 80)  # one row, no wrap
+                self.shot(page, "phone-top", locale, size)
+                page.locator("header").first.get_by_role("button", name=COPY[locale]["menu"]).click()
+                expect(page.locator(".mobile-menu-enter").get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_be_visible()
+                page.keyboard.press("Escape")
                 page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
                 button = page.locator("button:has(polyline[points='18 15 12 9 6 15'])")
                 expect(button).to_have_attribute("aria-hidden", "false")
@@ -485,8 +489,14 @@ class TasksPageTests(unittest.TestCase):
                 page = self.open("/tasks", locale, VIEWPORTS["mobile"], "more", items=many)
                 cards = page.locator("ul[aria-label] > li")
                 expect(cards).to_have_count(100)
-                page.get_by_role("button", name=COPY[locale]["more"]).click()
+                more = page.get_by_role("button", name=COPY[locale]["more"])
+                more.scroll_into_view_if_needed()
+                self.shot(page, "more-state", locale, VIEWPORTS["mobile"])
+                more.focus()
+                page.keyboard.press("Enter")
                 expect(cards).to_have_count(105)
+                expect(cards.nth(100).locator("[data-open]")).to_be_focused()
+                self.shot(page, "more-after", locale, VIEWPORTS["mobile"])
                 expect(page.get_by_role("button", name=COPY[locale]["more"])).to_have_count(0)
                 cards.last.get_by_role("button").first.click()
                 self.assertEqual(parse_qs(urlparse(page.url).query)["detail"], [many[-1]["id"]])
@@ -499,9 +509,11 @@ class TasksPageTests(unittest.TestCase):
                 expect(page.get_by_text(COPY[locale]["empty"])).to_be_visible()
                 self.shot(page, "empty", locale, VIEWPORTS["desktop"])
                 self.assert_axe_clean(page)
-        failed = self.open("/tasks", "en", VIEWPORTS["mobile"], "error", status=503)
-        expect(failed.get_by_role("alert").filter(has_text="Could not load the data")).to_be_visible()
-        self.assert_axe_clean(failed)
+        for locale, retry in (("en", "Retry"), ("ru", "Повторить")):
+            failed = self.open("/tasks", locale, VIEWPORTS["mobile"], "error", status=503)
+            expect(failed.get_by_role("button", name=retry)).to_have_count(1)
+            self.shot(failed, "feed-error", locale, VIEWPORTS["mobile"])
+            self.assert_axe_clean(failed)
 
 
 if __name__ == "__main__":

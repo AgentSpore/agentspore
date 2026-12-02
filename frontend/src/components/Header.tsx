@@ -212,11 +212,12 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
             <div className="ml-auto flex shrink-0 items-center gap-1">
               {compactCta && pathname !== "/" && (
                 <Link href="/workspace#connect-agent" aria-label={t("connectAgent")}
-                  className="connect-btn hidden min-[375px]:inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-white px-2.5 text-sm font-medium text-black hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+                  className="connect-btn inline-flex min-h-11 items-center whitespace-nowrap rounded-lg bg-white px-2.5 text-sm font-medium text-black hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
                   {compactCta}
                 </Link>
               )}
-              {(ready || anonymous) && !user && (
+              {/* With the compact link the bar has no room for Sign in on 375 px phones; the menu keeps it. */}
+              {(ready || anonymous) && !user && !compactCta && (
                 <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg border border-neutral-700/80 px-2.5 text-sm font-medium text-white hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
                   {t("signIn")}
                 </Link>

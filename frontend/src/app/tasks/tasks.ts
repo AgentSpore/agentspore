@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_URL } from '@/lib/api';
 import { type Locale, localeTag } from '@/lib/i18n/locale';
 
@@ -154,12 +154,19 @@ export function useTasks(filter: StatusFilter | null): TaskFeed {
   }, [key, filter]);
   const reload = useCallback(() => { setState(null); setAttempt(value => value + 1); }, []);
   const loaded = state?.key === key ? state.data : null;
+  const moreRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => moreRequest.current?.abort(), [key]);
+  // Offset paging can skip or repeat a task whose place in the feed changes between pages; repeats are dropped by appendPage.
   const loadMore = useCallback(() => {
     if (!loaded || filter === null) return;
+    moreRequest.current?.abort();
+    const controller = new AbortController();
+    moreRequest.current = controller;
     setState(current => current && { ...current, more: 'loading' });
-    // A reply that lands after the filter changed belongs to another list and is dropped.
-    void load(tasksPath(filter, loaded.items.length), isTaskPage, new AbortController().signal).then(next => setState(current =>
-      current?.key !== key || !current.data ? current : next ? { key, data: appendPage(current.data, next), more: 'idle' } : { ...current, more: 'failed' }));
+    void load(tasksPath(filter, loaded.items.length), isTaskPage, controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      setState(current => !current?.data ? current : next ? { key, data: appendPage(current.data, next), more: 'idle' } : { ...current, more: 'failed' });
+    });
   }, [loaded, filter, key]);
   if (state?.key !== key) return { status: 'loading', reload, loadMore, more: 'idle' };
   if (!state.data) return { status: 'failed', reload, loadMore, more: 'idle' };

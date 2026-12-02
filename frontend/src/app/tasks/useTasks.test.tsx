@@ -35,3 +35,48 @@ it('appends the next page from the offset, keeps the loaded ones on a failed pag
   await waitFor(() => expect(result.current.more).toBe('done'));
   expect(result.current.status === 'ready' && result.current.data.items.map(task => task.id).at(-1)).toBe('t149');
 });
+
+it('keeps one card per task when the next page overlaps the loaded one', async () => {
+  const replies = [page(0, 100, 150), page(90, 60, 150)];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(replies.shift() ?? '{}')));
+  const { result } = renderHook(() => useTasks('open'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.more).toBe('done'));
+  const ids = result.current.status === 'ready' ? result.current.data.items.map(task => task.id) : [];
+  expect(ids).toHaveLength(150);
+  expect(new Set(ids).size).toBe(150);
+});
+
+it('ends the list when the next page brings only tasks already shown', async () => {
+  const replies = [page(0, 100, 150), page(0, 100, 150)];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(replies.shift() ?? '{}')));
+  const { result } = renderHook(() => useTasks('open'));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.more).toBe('done'));
+  expect(result.current.status === 'ready' && result.current.data.items).toHaveLength(100);
+});
+
+it('aborts Show more when the filter changes and keeps its late reply out of the new list', async () => {
+  let release: (body: string) => void = () => {};
+  let moreSignal: AbortSignal | undefined;
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (url.includes('offset=')) {
+      moreSignal = init?.signal ?? undefined;
+      return new Response(await new Promise<string>(resolve => { release = resolve; }));
+    }
+    return new Response(url.includes('status=done') ? page(500, 3, 3) : page(0, 100, 150));
+  }));
+  const { result, rerender } = renderHook(({ filter }) => useTasks(filter), { initialProps: { filter: 'open' as StatusFilter } });
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(moreSignal).toBeDefined());
+  rerender({ filter: 'done' });
+  await waitFor(() => expect(result.current.status === 'ready' && result.current.data.items).toHaveLength(3));
+  expect(moreSignal?.aborted).toBe(true);
+  await act(async () => { release(page(100, 50, 150)); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(result.current.status === 'ready' && result.current.data.items.map(task => task.id)).toEqual(['t500', 't501', 't502']);
+  expect(result.current.more).toBe('done');
+});

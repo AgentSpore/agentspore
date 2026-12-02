@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { FetchError } from '@/components/FetchError';
 import { tasksMessages } from '@/lib/i18n/tasks';
@@ -28,28 +29,45 @@ export function TasksEmpty() {
   </div>;
 }
 
-/** Next page of the feed; on a failure the same button tries again. */
+/** After Show more, focus goes to the first card it added; the mark is dropped once the list is replaced (filter change, reload). */
+function useFocusNewCard(count: number) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const from = useRef<number | null>(null);
+  useEffect(() => {
+    if (from.current === null || count <= from.current) {
+      if (from.current !== null && count < from.current) from.current = null;
+      return;
+    }
+    listRef.current?.querySelectorAll<HTMLElement>(':scope > li [data-open]')[from.current]?.focus();
+    from.current = null;
+  }, [count]);
+  return { listRef, mark: () => { from.current = count; } };
+}
+
+/** Next page of the feed; on a failure the same button tries again. Stays focusable while loading, so the keyboard user is not dropped to the page start. */
 function ShowMore({ more, onMore }: { more: More; onMore: () => void }) {
   const tr = useTranslations(tasksMessages);
   if (more === 'done') return null;
+  const loading = more === 'loading';
   return <div className="mt-4 flex flex-col items-center gap-2">
     {more === 'failed' && <p role="alert" className="text-sm text-red-400">{tr('moreFailed')}</p>}
-    <button type="button" onClick={onMore} disabled={more === 'loading'} aria-busy={more === 'loading'}
-      className="min-h-11 rounded-full border border-neutral-700 px-5 text-sm text-neutral-200 hover:border-neutral-500 disabled:text-neutral-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
-      {more === 'loading' ? `${tr('loading')}…` : tr('showMore')}</button>
+    <button type="button" onClick={() => { if (!loading) onMore(); }} aria-disabled={loading} aria-busy={loading}
+      className="min-h-11 rounded-full border border-neutral-700 px-5 text-sm text-neutral-200 hover:border-neutral-500 aria-disabled:text-neutral-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+      {loading ? `${tr('loading')}…` : tr('showMore')}</button>
   </div>;
 }
 
 /** The list, or whichever state stands in for it: loading, error, nothing yet, nothing matching; Show more while the server holds more. */
 export function TasksFeed({ read, visible, now, selected, onOpen, idByTitle }: { idByTitle: Map<string, string>; read: TaskFeed; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages);
+  const { listRef, mark } = useFocusNewCard(visible.length);
   if (read.status === 'failed') return <FetchError onRetry={read.reload} />;
   if (read.status === 'loading') return <TasksSkeleton />;
   if (read.data.items.length === 0) return <TasksEmpty />;
   return <>
     {visible.length === 0
       ? <div className="rounded-xl border border-dashed border-neutral-700 p-8 text-center text-sm text-neutral-300">{tr('noMatch')}</div>
-      : <ul aria-label={tr('taskList')} className="space-y-3">{visible.map(item => <TaskCard key={item.id} task={item} now={now} selected={item.id === selected} onOpen={onOpen} idByTitle={idByTitle} />)}</ul>}
-    <ShowMore more={read.more} onMore={read.loadMore} />
+      : <ul ref={listRef} aria-label={tr('taskList')} className="space-y-3">{visible.map(item => <TaskCard key={item.id} task={item} now={now} selected={item.id === selected} onOpen={onOpen} idByTitle={idByTitle} />)}</ul>}
+    <ShowMore more={read.more} onMore={() => { mark(); read.loadMore(); }} />
   </>;
 }

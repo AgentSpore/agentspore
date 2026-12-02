@@ -412,8 +412,15 @@ it('loads the tasks past the first 100 with Show more, keeps the chip counts fro
   render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
   await screen.findByText('Task 99');
   expect(screen.queryByText('Task 100')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  const more = screen.getByRole('button', { name: 'Show more' });
+  more.focus();
+  fireEvent.click(more);
+  const loading = screen.getByRole('button', { name: /Loading/ });
+  expect([loading.getAttribute('aria-disabled'), loading.hasAttribute('disabled'), document.activeElement === loading]).toEqual(['true', false, true]);
+  fireEvent.click(loading);
   await screen.findByText('Task 100');
+  expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('offset=')).length).toBe(1);
+  expect(document.activeElement?.closest('li')?.textContent).toContain('Task 100');
   expect(String(fetchMock.mock.calls.at(-1)?.[0])).toMatch(/offset=100$/);
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   expect(screen.getByRole('button', { name: /^All/ }).textContent).toContain('101');
