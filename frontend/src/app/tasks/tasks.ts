@@ -7,6 +7,7 @@ export type TaskStatus = (typeof STATUSES)[number];
 /** `open` is the takeable part of the open tasks, `waiting` the blocked part; the API knows only `open`. */
 export type StatusFilter = 'all' | TaskStatus | 'waiting';
 const FILTERS: readonly StatusFilter[] = ['all', 'open', 'waiting', 'taken', 'in_review', 'done'];
+export type Settlement = 'held' | 'passed' | 'rejected';
 type ReviewState = 'none' | 'changes_requested' | 'approved';
 type Dependency = { id: string; title: string; merged?: boolean };
 /** Subset of `GET /api/v1/tasks` the page reads (backend `PublicTask`). */
@@ -16,10 +17,19 @@ export type Task = {
   points: { min: number; max: number }; reviewer_share_percent: number; claimer: { handle: string } | null; claim_expires_at: string | null;
   pull_request: { number: number; url: string | null; state: string } | null; review: { state: ReviewState; reviewer_handle: string | null }; merged_at: string | null;
   /** Absent on a backend that predates the blocked fields. */
+  /** What became of the payout of a done task; absent on a backend that predates it, null while unknown. */
+  settlement?: Settlement | null;
   depends_on?: Dependency | Dependency[] | null; blocked?: boolean; blocked_reason?: 'dependency_not_merged' | 'dependency_cancelled' | null;
 };
 /** An open task the API marks blocked: its dependency is not merged yet, or was cancelled. Shown as "Waiting", not as free. */
 export const isWaiting = (task: Task) => task.status === 'open' && task.blocked === true;
+/** Reward block of a task: the estimate until the payout is settled, then only what is known. A done task without a known settlement shows nothing. */
+export type RewardView = 'estimate' | 'passed' | 'rejected' | 'none';
+export function rewardView(task: Task): RewardView {
+  if (task.status !== 'done') return 'estimate';
+  if (task.settlement === 'held') return 'estimate';
+  return task.settlement === 'passed' || task.settlement === 'rejected' ? task.settlement : 'none';
+}
 export type TaskPage = { items: Task[]; total: number; counts: Record<TaskStatus, number> };
 
 const LEASE_HOURS = 48;
