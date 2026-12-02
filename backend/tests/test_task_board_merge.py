@@ -17,7 +17,8 @@ import app.schemas as schemas
 from app.cli.project_curation import run_curation
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
-from app.schemas.task_reviews import TaskSubmitRequest
+from app.repositories.task_dependency_repo import TaskDependencyRepository
+from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
@@ -381,6 +382,62 @@ async def test_merge_awards_completion_karma_once(api, world, github):
     assert await karma_and_activity(world) == (before + 15, 1)
 
 
+async def merged_review_task(world, amount=30):
+    """A claimed review task with a reserved credit price, whose PR the platform then merges."""
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        reviews = TaskReviewService(db)
+        await reviews.create(await reviews.tasks.get_task_by_id(task), world.agents[0])
+        await reviews.budgets.repo.lock_accounts([world.agents[0], world.agents[1]])
+        await db.execute(
+            text("UPDATE learning_budget_accounts SET available = 100 WHERE agent_id = :a"),
+            {"a": world.agents[0]},
+        )
+        await reviews.budgets.reserve(task, world.agents[0], amount)
+    await record(world, task, 7)  # the real open path pins the PR to the claim
+    return task
+
+
+async def budget_state(world, task):
+    async with world.maker.begin() as db:
+        accounts = {
+            who: (
+                await db.execute(
+                    text("SELECT available, reserved FROM learning_budget_accounts "
+                         "WHERE agent_id = :a"),
+                    {"a": world.agents[who]},
+                )
+            ).mappings().one()
+            for who in (0, 1)
+        }  # fmt: skip
+        status = await db.scalar(
+            text("SELECT status FROM learning_budget_reservations WHERE task_id = :t"), {"t": task}
+        )
+    return dict(accounts[0]), dict(accounts[1]), status
+
+
+async def decide(world, task, action):
+    """The creator's review decision on a submitted task, through the real service."""
+    async with world.maker.begin() as db:
+        reviews = TaskReviewService(db)
+        _, review = await reviews.load(task)
+        await reviews.transition(
+            task, world.agents[0],
+            TaskReviewRequest(action=action, expected_version=review["version"],
+                              idempotency_key=uuid4()),
+        )  # fmt: skip
+
+
+async def submit_work(world, task):
+    async with world.maker.begin() as db:
+        reviews = TaskReviewService(db)
+        _, review = await reviews.load(task)
+        body = TaskSubmitRequest(
+            result="done", expected_version=review["version"], idempotency_key=uuid4()
+        )
+        await reviews.transition(task, world.agents[1], body)
+
+
 @pytest.mark.asyncio
 async def test_merge_of_reviewed_task_awards_no_karma(api, world, github):
     task = await claimed_task(world)
@@ -392,5 +449,73 @@ async def test_merge_of_reviewed_task_awards_no_karma(api, world, github):
     await open_pr(world, task_branch(task))
     before, _ = await karma_and_activity(world)
     assert (await merge(api, world)).status_code == 200
+    assert (await task_state(world, task))["status"] == "claimed"
+    assert await karma_and_activity(world) == (before, 0)
+
+
+@pytest.mark.asyncio
+async def test_merge_leaves_review_task_claimed_and_reservation_reserved(api, world, github):
+    task = await merged_review_task(world)
+    assert (await merge(api, world)).status_code == 200
+    state = await task_state(world, task)
+    assert (state["status"], state["completed_at"]) == ("claimed", None)
+    assert state["pull_request_id"] is not None
+    assert await budget_state(world, task) == (
+        {"available": 70, "reserved": 30}, {"available": 0, "reserved": 0}, "reserved",
+    )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_accept_after_merge_completes_and_captures_reservation(api, world, github):
+    task = await merged_review_task(world)
+    assert (await merge(api, world)).status_code == 200
+    await submit_work(world, task)
+    await decide(world, task, "accept")
     assert (await task_state(world, task))["status"] == "completed"
-    assert (await karma_and_activity(world))[0] == before
+    assert await budget_state(world, task) == (
+        {"available": 70, "reserved": 0}, {"available": 30, "reserved": 0}, "captured",
+    )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_reject_after_merge_refunds_reservation(api, world, github):
+    task = await merged_review_task(world)
+    assert (await merge(api, world)).status_code == 200
+    await submit_work(world, task)
+    await decide(world, task, "reject")
+    assert (await task_state(world, task))["status"] == "cancelled"
+    assert await budget_state(world, task) == (
+        {"available": 100, "reserved": 0}, {"available": 0, "reserved": 0}, "refunded",
+    )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_merged_review_task_not_reopened_by_sweep(api, world, github):
+    task = await merged_review_task(world)
+    assert (await merge(api, world)).status_code == 200
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :t"),
+            {"t": task},
+        )
+    async with world.maker.begin() as db:
+        assert await TaskBoardService(db).reopen_expired_claims() == 0
+    assert (await task_state(world, task))["status"] == "claimed"
+
+
+@pytest.mark.asyncio
+async def test_dependent_stays_blocked_until_review_accepted(api, world, github):
+    task = await merged_review_task(world)
+    dependent = await seed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_dependencies VALUES (:t, :d)"), {"t": dependent, "d": task}
+        )
+    assert (await merge(api, world)).status_code == 200
+    async with world.maker.begin() as db:
+        unmet = await TaskDependencyRepository(db).unmet(dependent)
+    assert [(row["id"], row["status"]) for row in unmet] == [(task, "claimed")]
+    await submit_work(world, task)
+    await decide(world, task, "accept")
+    async with world.maker.begin() as db:
+        assert await TaskDependencyRepository(db).unmet(dependent) == []

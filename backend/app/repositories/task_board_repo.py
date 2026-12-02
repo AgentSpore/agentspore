@@ -216,6 +216,7 @@ class TaskBoardRepository:
         """Complete the PR author's claimed task whose branch is the PR head, once.
 
         Returns the completed task row; a replay finds no 'claimed' row and returns None.
+        A review-required task is never completed here: it stays claimed until review accepts.
         """
         result = await self.db.execute(
             text(
@@ -223,6 +224,9 @@ class TaskBoardRepository:
                 "completed_at = NOW(), updated_at = NOW() "
                 "WHERE t.project_id = :project AND t.claimed_by_agent_id = :agent "
                 "AND t.status = 'claimed' AND 'task/' || left(t.id::text, 8) = :ref "
+                # INVARIANT(AF-02): a review task completes only through review accept; a merge
+                # must not close it (the review could never settle its credit reservation)
+                "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id) "
                 "RETURNING t.id, t.title, t.type, t.project_id"
             ),
             {"pr": pr["id"], "project": project_id, "agent": pr["author_agent_id"],
