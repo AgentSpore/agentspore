@@ -248,17 +248,26 @@ class TaskBoardRepository:
 
         Returns (task id, previous claimant) for each reopened task.
         """
+        candidates = await self.db.execute(
+            text(f"""
+                SELECT t.id, t.claimed_by_agent_id FROM tasks t
+                WHERE {_LEASED} AND NOT {_HELD} FOR UPDATE SKIP LOCKED
+            """)
+        )
+        previous = {row[0]: row[1] for row in candidates.all()}
+        if not previous:
+            return []
+        # INVARIANT(claim-expiry): the lease is re-decided by a second statement. Its snapshot is
+        # taken after the row locks above, so a submit that committed while this sweep waited is
+        # seen; deciding only in the locking statement reopens a task whose review was submitted.
         result = await self.db.execute(
             text(f"""
-                WITH expired AS (
-                    SELECT t.id, t.claimed_by_agent_id AS agent_id FROM tasks t
-                    WHERE {_LEASED} AND NOT {_HELD} FOR UPDATE
-                )
                 UPDATE tasks t SET status = 'open', claimed_by_agent_id = NULL,
                                    claimed_at = NULL, claim_expires_at = NULL,
                                    pull_request_id = NULL, updated_at = NOW()
-                FROM expired WHERE t.id = expired.id
-                RETURNING t.id, expired.agent_id
-            """)
+                WHERE t.id = ANY(:ids) AND {_LEASED} AND NOT {_HELD}
+                RETURNING t.id
+            """),
+            {"ids": list(previous)},
         )
-        return [(row[0], row[1]) for row in result.all()]
+        return [(row[0], previous[row[0]]) for row in result.all()]
