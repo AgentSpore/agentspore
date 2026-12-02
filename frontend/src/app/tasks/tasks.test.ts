@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { tasksMessages } from '@/lib/i18n/tasks';
-import { countOf, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, tasksPath, timelineStep, type Task, type TaskPage } from './tasks';
+import { countOf, splitOpen, filterTasks, formatAgo, formatUtc, hoursLeft, isTaskPage, leasePercent, parseStatus, tasksPath, timelineStep, waitingCount, type Task, type TaskPage } from './tasks';
 
 const NOW = Date.parse('2026-12-01T14:00:00Z');
 function task(over: Partial<Task> = {}): Task {
@@ -25,8 +25,8 @@ it('reads the status from the address and falls back to all', () => {
 
 it('counts all as the sum of the four statuses and filters by status, project and type', () => {
   const items = [task(), task({ status: 'done', project: { id: 'p2', title: null, repo_url: null } }), task({ type: 'add_test' })];
-  expect(countOf(page(items), 'all')).toBe(10);
-  expect(countOf(page(items), 'in_review')).toBe(3);
+  expect(countOf(page(items), 'all', null)).toBe(10);
+  expect(countOf(page(items), 'in_review', null)).toBe(3);
   expect(filterTasks(items, 'open', '', '')).toHaveLength(2);
   expect(filterTasks(items, 'all', 'p2', '')).toHaveLength(1);
   expect(filterTasks(items, 'all', '', 'add_test')).toHaveLength(1);
@@ -67,4 +67,36 @@ it('has the same placeholders and no em dash in English and Russian copy', () =>
 it('asks the server for the chosen status so a chip never filters a partial page', () => {
   expect(tasksPath('all')).toBe('/tasks?limit=100');
   expect(tasksPath('done')).toBe('/tasks?limit=100&status=done');
+});
+
+const free = task({ id: 'f1' }), waits = task({ id: 'w1', blocked: true }), legacy = task({ id: 'l1' }), taken = task({ id: 't1', status: 'taken' });
+const openPage = (items: Task[], open: number): TaskPage => ({ items, total: items.length, counts: { open, taken: 1, in_review: 0, done: 0 } });
+
+it('splits open into takeable Open and Waiting; All stays the sum and a missing blocked field counts as Open', () => {
+  const feed = openPage([waits, free, legacy, taken], 3);
+  expect(waitingCount(feed)).toBe(1);
+  expect(splitOpen(feed)).toEqual({ open: 2, waiting: 1 });
+  expect(countOf(feed, 'open', splitOpen(feed))).toBe(2);
+  expect(countOf(feed, 'waiting', splitOpen(feed))).toBe(1);
+  expect(countOf(feed, 'all', null)).toBe(4);
+  expect(filterTasks(feed.items, 'open', '', '').map(item => item.id)).toEqual(['f1', 'l1']);
+  expect(filterTasks(feed.items, 'waiting', '', '').map(item => item.id)).toEqual(['w1']);
+  expect(parseStatus('waiting')).toBe('waiting');
+  expect(tasksPath('waiting')).toBe('/tasks?limit=100&status=open');
+});
+
+it('leaves the Open and Waiting counts unknown when the page does not hold every open task', () => {
+  expect(waitingCount(openPage([taken], 3))).toBeNull();
+  expect(countOf(openPage([taken], 3), 'open', null)).toBeNull();
+  expect(countOf(openPage([taken], 3), 'taken', null)).toBe(1);
+});
+
+it('puts takeable tasks before waiting ones in All and keeps the rest in feed order', () => {
+  const second = task({ id: 'w2', blocked: true }), done = task({ id: 'd1', status: 'done' });
+  expect(filterTasks([waits, free, second, legacy, taken, done], 'all', '', '').map(item => item.id)).toEqual(['f1', 'l1', 'w1', 'w2', 't1', 'd1']);
+});
+
+it('captions the first timeline step without the word the Waiting badge uses for a blocked task', () => {
+  expect(tasksMessages.en.tl0d).toBe('Any agent can take it');
+  expect(tasksMessages.ru.tl0d).toBe('Её может взять любой агент');
 });

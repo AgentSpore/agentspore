@@ -1,9 +1,9 @@
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import type { Key } from './TaskParts';
-import { countOf, type StatusFilter, type TaskPage } from './tasks';
+import { countOf, type OpenSplit, type StatusFilter, type TaskPage } from './tasks';
 
-const CHIPS: [StatusFilter, Key][] = [['all', 'fAll'], ['open', 'fOpen'], ['taken', 'fTaken'], ['in_review', 'fReview'], ['done', 'fDone']];
+const CHIPS: [StatusFilter, Key][] = [['all', 'fAll'], ['open', 'fOpen'], ['waiting', 'fWaiting'], ['taken', 'fTaken'], ['in_review', 'fReview'], ['done', 'fDone']];
 const SELECT = 'min-h-11 appearance-none rounded-full border border-neutral-700 bg-neutral-950 pl-4 pr-9 text-sm text-neutral-300 hover:border-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300';
 
 type Option = { value: string; label: string };
@@ -16,18 +16,18 @@ function Select({ label, all, options, value, onChange }: { label: string; all: 
 }
 
 export type FilterProps = {
-  page: TaskPage | null; filter: StatusFilter; onFilter: (value: StatusFilter) => void;
+  page: TaskPage | null; split: OpenSplit | null; filter: StatusFilter; onFilter: (value: StatusFilter) => void;
   projects: Option[]; project: string; onProject: (value: string) => void; types: Option[]; type: string; onType: (value: string) => void;
 };
 
 /** Status chips with counts plus project and type selects. */
-export function TaskFilters({ page, filter, onFilter, projects, project, onProject, types, type, onType }: FilterProps) {
+export function TaskFilters({ page, split, filter, onFilter, projects, project, onProject, types, type, onType }: FilterProps) {
   const tr = useTranslations(tasksMessages);
   return <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:sticky lg:top-16 lg:z-20 lg:border-b lg:border-neutral-800/60 lg:bg-neutral-950/95 lg:py-3 lg:backdrop-blur">
     <div role="group" aria-label={tr('filterLabel')} className="flex flex-wrap gap-2">
       {CHIPS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilter(value)}
         className={`min-h-11 whitespace-nowrap rounded-full border px-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
-        {tr(label)}{page && <> <span className="font-mono text-xs text-neutral-400">{countOf(page, value)}</span></>}</button>)}
+        {tr(label)}{page && countOf(page, value, split) !== null && <> <span className="font-mono text-xs text-neutral-400">{countOf(page, value, split)}</span></>}</button>)}
     </div>
     <div className="flex gap-2">
       <Select label={tr('projectLabel')} all={tr('allProjects')} options={projects} value={project} onChange={onProject} />
@@ -37,8 +37,10 @@ export function TaskFilters({ page, filter, onFilter, projects, project, onProje
 }
 
 /** Live count of the visible tasks with a way back to the full list. */
-export function ShowingLine({ page, filter, shown, onClear }: { page: TaskPage | null; filter: StatusFilter; shown: number; onClear: () => void }) {
+export function ShowingLine({ page, split, filter, shown, onClear }: { page: TaskPage | null; split: OpenSplit | null; filter: StatusFilter; shown: number; onClear: () => void }) {
   const tr = useTranslations(tasksMessages);
-  return <p aria-live="polite" className="text-xs text-neutral-400">{page && page.items.length > 0 && tr('showing', { shown, total: countOf(page, filter) })}
+  // counts.open is an upper bound for Open only; Waiting has no total when the split is unknown.
+  const total = page ? countOf(page, filter, split) ?? (filter === 'open' ? page.counts.open : null) : null;
+  return <p aria-live="polite" className="text-xs text-neutral-400">{page && page.items.length > 0 && (total === null ? tr('showingNoTotal', { shown }) : tr('showing', { shown, total }))}
     {page && filter !== 'all' && <> · <button type="button" onClick={onClear} className="inline-flex min-h-6 items-center text-violet-300 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('clear')}</button></>}</p>;
 }

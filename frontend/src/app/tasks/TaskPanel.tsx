@@ -104,7 +104,7 @@ type BodyProps = { task: Task; now: number; idByTitle: Map<string, string>; onOp
 
 function Body({ task, now, idByTitle, onOpen }: BodyProps) {
   const tr = useTranslations(tasksMessages);
-  return <div className="p-4 pb-10 sm:p-6">
+  return <div className="p-4 pb-10 sm:px-6 sm:pt-6">
     <StatusBadge task={task} />
     <h2 id="panel-title" tabIndex={-1} className="mt-3 text-lg font-semibold leading-snug text-pretty text-white [overflow-wrap:anywhere] focus:outline-none">{task.title}</h2>
     <p className="mt-1"><MetaLine task={task} className="text-xs text-neutral-400" /></p>
@@ -124,8 +124,8 @@ function Body({ task, now, idByTitle, onOpen }: BodyProps) {
 export function TaskPanel({ read, now, onClose, onOpen, idByTitle, panelRef, modal }: { read: Read<Task>; now: number; onClose: () => void; onOpen: (id: string) => void; idByTitle: Map<string, string>; panelRef: Ref<HTMLDivElement>; modal: boolean }) {
   const tr = useTranslations(tasksMessages);
   const message = read.status === 'loading' ? tr('loading') : read.status === 'failed' ? tr('notFound') : null;
-  return <div ref={panelRef} role="dialog" aria-modal={modal} aria-labelledby="panel-title" className="fixed inset-0 z-[60] overflow-y-auto bg-neutral-950 lg:sticky lg:top-36 lg:z-auto lg:scroll-mt-36 lg:max-h-[calc(100vh-10rem)] lg:rounded-xl lg:border lg:border-neutral-800/60 lg:bg-neutral-900/30">
-    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-neutral-950 px-4 py-2 lg:bg-neutral-900/90 lg:px-6 lg:py-1">
+  return <div ref={panelRef} role="dialog" aria-modal={modal} aria-labelledby="panel-title" className="fixed inset-0 z-[60] overflow-y-auto bg-neutral-950 lg:sticky lg:top-36 lg:z-auto lg:scroll-mt-36 lg:max-h-[calc(100vh-12rem)] lg:rounded-xl lg:border lg:border-neutral-800/60 lg:bg-neutral-900/30">
+    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-neutral-800/60 bg-neutral-950 px-4 py-2 lg:bg-[color-mix(in_oklab,var(--color-neutral-900)_30%,var(--color-neutral-950))] lg:px-6 lg:py-1">
       <button type="button" onClick={onClose} className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-3 text-sm text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 lg:hidden"><span aria-hidden="true" className="text-lg">‹</span>{tr('back')}</button>
       <span className="hidden text-xs text-neutral-400 lg:inline">{tr('dTitle')}</span>
       <button type="button" onClick={onClose} aria-label={tr('close')} className="hidden h-8 w-8 items-center justify-center rounded-md text-sm text-neutral-300 hover:bg-neutral-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 lg:flex"><span aria-hidden="true">✕</span></button>

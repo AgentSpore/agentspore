@@ -1,13 +1,13 @@
 'use client';
 
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Header } from '@/components/Header';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { ShowingLine, TaskFilters } from './TaskFilters';
 import { TasksIntro } from './TasksIntro';
 import { TasksFeed } from './TasksStates';
-import { filterTasks, parseStatus, useTask, useTasks, type StatusFilter } from './tasks';
+import { filterTasks, parseStatus, useTask, useTasks, PAGE_LIMIT, splitOpen, tasksPath, type StatusFilter, type TaskPage } from './tasks';
 import { useFilterOptions } from './filterOptions';
 import { TaskPanel } from './TaskPanel';
 import { useDetailPanel, useListKeys, useModalSheet, useNarrowScreen } from './detailPanel';
@@ -48,6 +48,23 @@ function useAddressView() {
   return { view, change };
 }
 
+const SPLIT_RETRY_MS = 1000;
+
+/** Open/Waiting split for the chips: from the shown page when it holds every open task, else one read of the open feed (retried once after a failure); none when no single page can hold them all. */
+function useOpenSplit(page: TaskPage | null, filter: StatusFilter) {
+  const own = page ? splitOpen(page) : null;
+  const needed = page !== null && own === null && tasksPath(filter) !== tasksPath('open') && page.counts.open <= PAGE_LIMIT;
+  const open = useTasks(needed ? 'open' : null);
+  const [retried, setRetried] = useState(false);
+  const { status, reload } = open;
+  useEffect(() => {
+    if (status !== 'failed' || retried) return;
+    const timer = setTimeout(() => { setRetried(true); reload(); }, SPLIT_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [status, retried, reload]);
+  return needed && open.status === 'ready' ? splitOpen(open.data) : own;
+}
+
 export default function TasksPage() {
   const tr = useTranslations(tasksMessages);
   const { view, change } = useAddressView();
@@ -65,12 +82,13 @@ export default function TasksPage() {
   const { projects, types } = useFilterOptions(items, project, type, tr);
   const idByTitle = useMemo(() => new Map((items ?? []).map(item => [item.title, item.id])), [items]);
   const page = read.status === 'ready' ? read.data : null;
+  const split = useOpenSplit(page, filter);
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header />
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
       <TasksIntro />
-      <TaskFilters page={page} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
-      <div className="mt-2"><ShowingLine page={page} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
+      <TaskFilters page={page} split={split} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
+      <div className="mt-2"><ShowingLine page={page} split={split} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'}>
           <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />

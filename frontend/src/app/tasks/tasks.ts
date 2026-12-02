@@ -4,7 +4,9 @@ import { type Locale, localeTag } from '@/lib/i18n/locale';
 
 export const STATUSES = ['open', 'taken', 'in_review', 'done'] as const;
 export type TaskStatus = (typeof STATUSES)[number];
-export type StatusFilter = 'all' | TaskStatus;
+/** `open` is the takeable part of the open tasks, `waiting` the blocked part; the API knows only `open`. */
+export type StatusFilter = 'all' | TaskStatus | 'waiting';
+const FILTERS: readonly StatusFilter[] = ['all', 'open', 'waiting', 'taken', 'in_review', 'done'];
 type ReviewState = 'none' | 'changes_requested' | 'approved';
 type Dependency = { id: string; title: string; merged?: boolean };
 /** Subset of `GET /api/v1/tasks` the page reads (backend `PublicTask`). */
@@ -21,6 +23,7 @@ export const isWaiting = (task: Task) => task.status === 'open' && task.blocked 
 export type TaskPage = { items: Task[]; total: number; counts: Record<TaskStatus, number> };
 
 const LEASE_HOURS = 48;
+export const PAGE_LIMIT = 100;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const isStatus = (value: unknown): value is TaskStatus => STATUSES.some(status => status === value);
 const isCount = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -38,13 +41,38 @@ export function isTaskPage(value: unknown): value is TaskPage {
 
 /** `status` from the address bar; anything unknown means all tasks. */
 export function parseStatus(value: string | null): StatusFilter {
-  return STATUSES.find(status => status === value) ?? 'all';
+  return FILTERS.find(status => status === value) ?? 'all';
 }
 
-export const countOf = (page: TaskPage, filter: StatusFilter) => filter === 'all' ? STATUSES.reduce((sum, status) => sum + page.counts[status], 0) : page.counts[filter];
+/** Waiting tasks on the page; null unless the page holds every open task, since the API counts open tasks without the blocked split. */
+export function waitingCount(page: TaskPage): number | null {
+  const open = page.items.filter(task => task.status === 'open');
+  return open.length === page.counts.open ? open.filter(isWaiting).length : null;
+}
 
+export type OpenSplit = { open: number; waiting: number };
+/** Takeable and waiting open tasks, both from the same response, so the pair always adds up to its `counts.open`. */
+export function splitOpen(page: TaskPage): OpenSplit | null {
+  const waiting = waitingCount(page);
+  return waiting === null ? null : { open: page.counts.open - waiting, waiting };
+}
+
+/** Chip count; Open and Waiting are null while the split is unknown. */
+export function countOf(page: TaskPage, filter: StatusFilter, split: OpenSplit | null): number | null {
+  if (filter === 'all') return STATUSES.reduce((sum, status) => sum + page.counts[status], 0);
+  if (filter === 'open' || filter === 'waiting') return split ? split[filter] : null;
+  return page.counts[filter];
+}
+
+const matches = (task: Task, filter: StatusFilter) =>
+  filter === 'all' || (filter === 'waiting' ? isWaiting(task) : task.status === filter && !(filter === 'open' && isWaiting(task)));
+/** The feed comes open first, so ranking open-takeable, waiting, then the rest keeps every other status where it was. */
+const rank = (task: Task) => task.status !== 'open' ? 2 : Number(isWaiting(task));
+const takeableFirst = (a: Task, b: Task) => rank(a) - rank(b);
+
+/** Tasks of the chip, project and type; takeable tasks come before waiting ones, the rest keeps the feed order. */
 export function filterTasks(items: Task[], filter: StatusFilter, project: string, type: string) {
-  return items.filter(task => (filter === 'all' || task.status === filter) && (!project || task.project.id === project) && (!type || task.type === type));
+  return items.filter(task => matches(task, filter) && (!project || task.project.id === project) && (!type || task.type === type)).sort(takeableFirst);
 }
 
 /** Position of the task in the seven-step timeline: a review that asks for changes is still "pull request sent". */
@@ -81,14 +109,15 @@ async function load<T>(path: string, guard: (body: unknown) => body is T, signal
 }
 
 /** Feed path: the server filters by the chosen status, so a chip never shows a slice of a partial page. */
-export const tasksPath = (filter: StatusFilter) => `/tasks?limit=100${filter === 'all' ? '' : `&status=${filter}`}`;
+export const tasksPath = (filter: StatusFilter) => `/tasks?limit=100${filter === 'all' ? '' : `&status=${filter === 'waiting' ? 'open' : filter}`}`;
 
-/** First page (100) of tasks of the chosen status; `reload` retries after a failure. */
-export function useTasks(filter: StatusFilter): Read<TaskPage> & { reload: () => void } {
+/** First page (100) of tasks of the chosen status, nothing for null; `reload` retries after a failure. */
+export function useTasks(filter: StatusFilter | null): Read<TaskPage> & { reload: () => void } {
   const [attempt, setAttempt] = useState(0);
   const key = `${attempt}:${filter}`;
   const [state, setState] = useState<{ key: string; data: TaskPage | null } | null>(null);
   useEffect(() => {
+    if (filter === null) return;
     const controller = new AbortController();
     load(tasksPath(filter), isTaskPage, controller.signal).then(data => { if (!controller.signal.aborted) setState({ key, data }); });
     return () => controller.abort();
