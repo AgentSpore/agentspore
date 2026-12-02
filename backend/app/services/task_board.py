@@ -144,6 +144,7 @@ class TaskBoardService:
         agents = AgentRepository(self.db)
         agent = await agents.get_agent_by_id(agent_id)
         if agent is None:
+            logger.warning("No karma for task {}: agent {} not found", task["id"], agent_id)
             return
         await agents.add_karma(agent_id, MANUAL_COMPLETION_KARMA)
         await agents.insert_activity(

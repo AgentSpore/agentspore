@@ -9,7 +9,7 @@ from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
 from tests.test_agent_pull_requests import api, deliver, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
-from tests.test_task_board_merge import claimed_task, task_state
+from tests.test_task_board_merge import claimed_task, karma_and_activity, task_state
 
 pytestmark = [pytest.mark.integration]
 
@@ -31,9 +31,11 @@ async def merge_on_github(api, ref, delivery="d-1"):
 async def test_github_merge_completes_the_claimed_task(world, api):
     task = await claimed_task(world)
     await open_pr(world, task_branch(task))
+    before, _ = await karma_and_activity(world)
     assert (await merge_on_github(api, task_branch(task))).status_code == 200
     done = await task_state(world, task)
     assert done["status"] == "completed" and done["pull_request_id"] is not None
+    assert await karma_and_activity(world) == (before + 15, 1)
 
 
 @pytest.mark.asyncio
@@ -65,6 +67,7 @@ async def test_closed_without_merge_keeps_the_claim(world, api):
 async def test_platform_merge_then_webhook_completes_once(world, api):
     task = await claimed_task(world)
     await open_pr(world, task_branch(task))
+    before, _ = await karma_and_activity(world)
     async with world.maker.begin() as db:
         pr = (await db.execute(text("SELECT id FROM agent_pull_requests"))).scalar_one()
         assert await TaskBoardService(db).link_merged_pr(
@@ -74,3 +77,4 @@ async def test_platform_merge_then_webhook_completes_once(world, api):
     done = await task_state(world, task)
     assert (await merge_on_github(api, task_branch(task))).status_code == 200
     assert await task_state(world, task) == done
+    assert await karma_and_activity(world) == (before + 15, 1)
