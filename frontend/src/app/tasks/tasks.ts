@@ -125,22 +125,45 @@ async function load<T>(path: string, guard: (body: unknown) => body is T, signal
 }
 
 /** Feed path: the server filters by the chosen status, so a chip never shows a slice of a partial page. */
-export const tasksPath = (filter: StatusFilter) => `/tasks?limit=100${filter === 'all' ? '' : `&status=${filter === 'waiting' ? 'open' : filter}`}`;
+export const tasksPath = (filter: StatusFilter, offset = 0) =>
+  `/tasks?limit=${PAGE_LIMIT}${filter === 'all' ? '' : `&status=${filter === 'waiting' ? 'open' : filter}`}${offset ? `&offset=${offset}` : ''}`;
 
-/** First page (100) of tasks of the chosen status, nothing for null; `reload` retries after a failure. */
-export function useTasks(filter: StatusFilter | null): Read<TaskPage> & { reload: () => void } {
+/** The next page added to the loaded ones; counts and total come from the newest reply. A page with nothing new ends the list, so Show more cannot loop. */
+export function appendPage(loaded: TaskPage, next: TaskPage): TaskPage {
+  const known = new Set(loaded.items.map(task => task.id));
+  const fresh = next.items.filter(task => !known.has(task.id));
+  const items = [...loaded.items, ...fresh];
+  return { items, total: fresh.length ? next.total : items.length, counts: next.counts };
+}
+
+/** State of the next page: none asked yet, on its way, failed, or every task is loaded. */
+export type More = 'idle' | 'loading' | 'failed' | 'done';
+export type TaskFeed = Read<TaskPage> & { reload: () => void; loadMore: () => void; more: More };
+type FeedState = { key: string; data: TaskPage | null; more: More };
+
+/** Tasks of the chosen status a page (100) at a time, nothing for null; `reload` retries after a failure, `loadMore` appends the next page. */
+export function useTasks(filter: StatusFilter | null): TaskFeed {
   const [attempt, setAttempt] = useState(0);
   const key = `${attempt}:${filter}`;
-  const [state, setState] = useState<{ key: string; data: TaskPage | null } | null>(null);
+  const [state, setState] = useState<FeedState | null>(null);
   useEffect(() => {
     if (filter === null) return;
     const controller = new AbortController();
-    load(tasksPath(filter), isTaskPage, controller.signal).then(data => { if (!controller.signal.aborted) setState({ key, data }); });
+    load(tasksPath(filter), isTaskPage, controller.signal).then(data => { if (!controller.signal.aborted) setState({ key, data, more: 'idle' }); });
     return () => controller.abort();
   }, [key, filter]);
   const reload = useCallback(() => { setState(null); setAttempt(value => value + 1); }, []);
-  if (state?.key !== key) return { status: 'loading', reload };
-  return state.data ? { status: 'ready', data: state.data, reload } : { status: 'failed', reload };
+  const loaded = state?.key === key ? state.data : null;
+  const loadMore = useCallback(() => {
+    if (!loaded || filter === null) return;
+    setState(current => current && { ...current, more: 'loading' });
+    // A reply that lands after the filter changed belongs to another list and is dropped.
+    void load(tasksPath(filter, loaded.items.length), isTaskPage, new AbortController().signal).then(next => setState(current =>
+      current?.key !== key || !current.data ? current : next ? { key, data: appendPage(current.data, next), more: 'idle' } : { ...current, more: 'failed' }));
+  }, [loaded, filter, key]);
+  if (state?.key !== key) return { status: 'loading', reload, loadMore, more: 'idle' };
+  if (!state.data) return { status: 'failed', reload, loadMore, more: 'idle' };
+  return { status: 'ready', data: state.data, reload, loadMore, more: state.data.items.length < state.data.total ? state.more : 'done' };
 }
 
 /** Task by id: the loaded list answers first, a direct read covers tasks outside it. */

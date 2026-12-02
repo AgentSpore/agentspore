@@ -331,7 +331,7 @@ it('counts Open without the waiting tasks, adds a Waiting chip right after it, a
   render(<LocaleProvider initialLocale="ru"><TasksPage /></LocaleProvider>);
   await screen.findByText('Blocked one');
   const chips = within(screen.getByRole('group', { name: tasksMessages.ru.filterLabel })).getAllByRole('button').map(chip => chip.textContent?.replace(/\s+/g, ' ').trim());
-  expect(chips).toEqual(['Все 3', 'Свободные 1', 'Ждут 1', 'Взятые 0', 'На проверке 1', 'Завершённые 0']);
+  expect(chips).toEqual(['Все 3', 'Свободные 1', 'Ждут 1', 'Взятые 0', 'На проверке 1', 'Готовые 0']);
   expect(screen.getAllByRole('heading', { level: 3 }).map(item => item.textContent)).toEqual(['Fix the quickstart', 'Blocked one', 'Add retry']);
   fireEvent.click(screen.getByRole('button', { name: /^Ждут/ }));
   expect(window.location.search).toBe('?status=waiting');
@@ -399,4 +399,22 @@ it('does not read the open feed again when the shown page is that feed or when o
   expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
   await screen.findByText(/Showing 1 of 150/);
+});
+
+it('loads the tasks past the first 100 with Show more, keeps the chip counts from the server, and drops the button once all are shown', async () => {
+  const many = Array.from({ length: 101 }, (_, n): Task => ({ ...base, id: n.toString(16).padStart(32, '0'), title: `Task ${n}` }));
+  const counts = { open: 101, taken: 0, in_review: 0, done: 0 };
+  const fetchMock = vi.fn<typeof fetch>(async input => {
+    const offset = Number(new URL(String(input)).searchParams.get('offset') ?? 0);
+    return new Response(JSON.stringify({ items: many.slice(offset, offset + 100), total: 101, counts, limit: 100, offset }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Task 99');
+  expect(screen.queryByText('Task 100')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await screen.findByText('Task 100');
+  expect(String(fetchMock.mock.calls.at(-1)?.[0])).toMatch(/offset=100$/);
+  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^All/ }).textContent).toContain('101');
 });

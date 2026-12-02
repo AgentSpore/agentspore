@@ -370,3 +370,15 @@ it.each(["en", "ru"] as const)("labels the desktop navigation and keeps every na
   expect(names).toHaveLength(4);
   expect(new Set(names).size).toBe(4);
 });
+
+it.each([["en", "Connect"], ["ru", "Подключить"]] as const)("puts a compact connect-agent link in the phone bar only where the page asks for it, in %s", (locale, short) => {
+  route.pathname = "/tasks";
+  const name = locale === "en" ? "Connect agent" : "Подключить агента";
+  render(<LocaleProvider initialLocale={locale}><Header compactCta={short} /></LocaleProvider>);
+  const compact = screen.getAllByRole("link", { name }).filter(link => link.textContent?.trim() === short);
+  expect(compact).toHaveLength(1);
+  expect(compact[0]?.getAttribute("href")).toBe("/workspace#connect-agent");
+  cleanup();
+  render(<LocaleProvider initialLocale={locale}><Header /></LocaleProvider>);
+  expect(screen.queryAllByRole("link", { name }).filter(link => link.textContent?.trim() === short)).toHaveLength(0);
+});
