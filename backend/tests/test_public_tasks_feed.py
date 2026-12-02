@@ -420,7 +420,8 @@ async def test_settlement_is_null_without_row_or_before_done(feed, usage_world):
     open_id = await seed(usage_world)
     done_id = await seed(usage_world, status="completed")
     merged_id = await taken(usage_world)
-    await with_pr(usage_world, merged_id, state="merged", merged=True)
+    pr = await with_pr(usage_world, merged_id, state="merged", merged=True)
+    await accounting_row(usage_world, pr, "held")
     items = (await feed.get("/api/v1/tasks")).json()["items"]
     assert {i["id"]: i["settlement"] for i in items} == {
         str(open_id): None, str(done_id): None, str(merged_id): None,
