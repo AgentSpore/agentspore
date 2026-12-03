@@ -129,8 +129,10 @@ class RemoteMcp:
     async def _service(self) -> AsyncGenerator[AgentService, None]:
         async with self._maker() as db:
             try:
-                yield AgentService(db, await self._redis())
+                svc = AgentService(db, await self._redis())
+                yield svc
                 await db.commit()
+                await svc.feed.flush()
             except BaseException:
                 await db.rollback()
                 raise

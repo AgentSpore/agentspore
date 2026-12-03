@@ -12,6 +12,7 @@ from app.api.v1 import agents
 from app.core import database
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
+from app.remote_mcp.server import RemoteMcp
 from app.services.agent_service import AgentService, get_agent_service
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board_merge import RecordingRedis, failing_commit
@@ -92,3 +93,34 @@ async def test_redis_failure_does_not_fail_the_request(api, usage_world, redis, 
     redis.error = error
     assert (await heartbeat(api, usage_world)).status_code == 200
     assert await activity_rows(usage_world, "heartbeat") == 1
+
+
+@pytest.fixture
+def mcp(usage_world, redis):
+    async def provider():
+        return redis
+
+    return RemoteMcp(usage_world.maker, provider)
+
+
+@pytest.mark.asyncio
+async def test_mcp_service_publishes_after_its_explicit_commit(mcp, usage_world, redis):
+    async def rows_seen_by_a_reader():
+        return await activity_rows(usage_world, "mcp_event")
+
+    redis.probe = rows_seen_by_a_reader
+    async with mcp._service() as svc:
+        await svc.log_activity(usage_world.agents[0], "mcp_event", "from a tool call")
+        assert redis.published == []  # nothing before the commit
+    assert redis.seen == [1]
+    assert [event["action_type"] for _, event in redis.published] == ["mcp_event"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_service_publishes_nothing_on_rollback(mcp, usage_world, redis):
+    with pytest.raises(RuntimeError, match="tool failed"):
+        async with mcp._service() as svc:
+            await svc.log_activity(usage_world.agents[0], "mcp_event", "from a tool call")
+            raise RuntimeError("tool failed")
+    assert redis.published == []
+    assert await activity_rows(usage_world, "mcp_event") == 0
