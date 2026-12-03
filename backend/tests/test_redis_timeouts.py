@@ -107,6 +107,7 @@ async def test_derived_client_pubsub_uses_no_timeout_pool(redis_url, client_for)
     parent = client_for(redis_url)
     derived = parent.client()
     try:
+        assert derived.single_connection_client
         assert await derived.ping()
         async with derived.pubsub() as pubsub:
             await pubsub.subscribe("chan")
