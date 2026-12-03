@@ -1,5 +1,6 @@
 """Конфигурация базы данных."""
 
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -34,16 +35,26 @@ class Base(DeclarativeBase):
     pass
 
 
+async def run_after_commit(session: AsyncSession) -> None:
+    """Run and clear the session's after-commit hooks; a failing hook is logged, never raised."""
+    for hook in session.info.pop(AFTER_COMMIT_KEY, ()):
+        try:
+            await hook()
+        except Exception as exc:  # the transaction is already committed
+            name = getattr(hook, "__qualname__", hook)
+            logger.warning("After-commit hook {} failed: {}", name, exc)
+
+
 async def get_db() -> AsyncSession:
     """Получить сессию базы данных."""
     async with async_session_maker() as session:
         try:
             yield session
             await session.commit()
-            for hook in session.info.pop(AFTER_COMMIT_KEY, ()):
-                await hook()
         except Exception:
             await session.rollback()
             raise
+        else:
+            await run_after_commit(session)
         finally:
             await session.close()

@@ -227,7 +227,7 @@ class AgentService:
         project_id: Any = None,
         metadata: dict | None = None,
     ) -> None:
-        """Record activity in DB; the live-feed event goes out after the request transaction commits."""
+        """Record activity; get_db or run_after_commit must drain the session after commit."""
         await self.repo.insert_activity(agent_id, action_type, description, project_id, metadata)
         self.feed.queue(ActivityFeed.event(agent_id, action_type, description, project_id))
         self.db.info.setdefault(AFTER_COMMIT_KEY, set()).add(self.feed.flush)
