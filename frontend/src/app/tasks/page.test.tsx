@@ -455,3 +455,25 @@ it('focuses the card Show more added even when it sorts above the loaded ones', 
   await screen.findByText('Task 100');
   await waitFor(() => expect(document.activeElement?.closest('li')?.textContent).toContain('Task 100'));
 });
+
+it('keeps focus on the project select when it changes while Show more is loading', async () => {
+  const first = Array.from({ length: 100 }, (_, n) => numbered(n));
+  window.history.replaceState(null, '', '/tasks');
+  let release: () => void = () => {};
+  const counts = { open: 101, taken: 0, in_review: 0, done: 0 };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+    const offset = Number(new URL(String(input)).searchParams.get('offset') ?? 0);
+    if (offset) await new Promise<void>(resolve => { release = resolve; });
+    return new Response(JSON.stringify({ items: offset ? [numbered(100)] : first, total: 101, counts, limit: 100, offset }));
+  }));
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Task 99');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  const select = screen.getAllByRole('combobox')[0]!;
+  select.focus();
+  fireEvent.change(select, { target: { value: 'p1' } });
+  select.focus();
+  await act(async () => { release(); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Loading/ })).toBeNull());
+  expect(document.activeElement).toBe(select);
+});

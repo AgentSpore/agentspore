@@ -30,9 +30,11 @@ export function TasksEmpty() {
 }
 
 /** After Show more, focus goes to the first card that was not on screen before; the mark ends with the round, so a later list change never moves focus. */
-function useFocusNewCard(more: More) {
+function useFocusNewCard(more: More, scope: string) {
   const listRef = useRef<HTMLUListElement>(null);
   const shown = useRef<Set<string> | null>(null);
+  // A filter changed since the click: focus belongs to the control the user is on. Declared first, so it runs before the effect below in the same commit.
+  useEffect(() => { shown.current = null; }, [scope]);
   useEffect(() => {
     if (more === 'loading' || shown.current === null) return;
     const before = shown.current;
@@ -61,9 +63,9 @@ function ShowMore({ more, onMore }: { more: More; onMore: () => void }) {
 }
 
 /** The list, or whichever state stands in for it: loading, error, nothing yet, nothing matching; Show more while the server holds more. */
-export function TasksFeed({ read, visible, now, selected, onOpen, idByTitle }: { idByTitle: Map<string, string>; read: TaskFeed; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
+export function TasksFeed({ read, visible, now, selected, onOpen, idByTitle, scope }: { scope: string; idByTitle: Map<string, string>; read: TaskFeed; visible: Task[]; now: number; selected: string | null; onOpen: (id: string) => void }) {
   const tr = useTranslations(tasksMessages);
-  const { listRef, mark } = useFocusNewCard(read.more);
+  const { listRef, mark } = useFocusNewCard(read.more, scope);
   if (read.status === 'failed') return <FetchError onRetry={read.reload} />;
   if (read.status === 'loading') return <TasksSkeleton />;
   if (read.data.items.length === 0) return <TasksEmpty />;

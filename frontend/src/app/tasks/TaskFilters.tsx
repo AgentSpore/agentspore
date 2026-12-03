@@ -4,15 +4,15 @@ import type { Key } from './TaskParts';
 import { countOf, type OpenSplit, type StatusFilter, type TaskPage } from './tasks';
 
 const CHIPS: [StatusFilter, Key][] = [['all', 'fAll'], ['open', 'fOpen'], ['waiting', 'fWaiting'], ['taken', 'fTaken'], ['in_review', 'fReview'], ['done', 'fDone']];
-const SELECT = 'min-h-11 appearance-none rounded-full border border-neutral-700 bg-neutral-950 pl-4 pr-9 text-sm text-neutral-300 hover:border-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300';
+const SELECT = 'min-h-11 appearance-none rounded-full border border-neutral-700 bg-neutral-950 pl-3 pr-8 text-sm sm:pl-4 sm:pr-9 text-neutral-300 hover:border-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300';
 
 type Option = { value: string; label: string };
 function Select({ label, all, options, value, onChange }: { label: string; all: string; options: Option[]; value: string; onChange: (value: string) => void }) {
   return <label className="relative min-w-0"><span className="sr-only">{label}</span>
-    <select value={value} onChange={event => onChange(event.target.value)} className={`${SELECT} w-full max-w-[12rem]`}>
+    <select value={value} onChange={event => onChange(event.target.value)} className={`${SELECT} w-full sm:max-w-[12rem]`}>
       <option value="">{all}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-neutral-400"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></label>;
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="pointer-events-none absolute right-3 top-1/2 sm:right-4 -translate-y-1/2 text-neutral-400"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></label>;
 }
 
 export type FilterProps = {
@@ -24,12 +24,12 @@ export type FilterProps = {
 export function TaskFilters({ page, split, filter, onFilter, projects, project, onProject, types, type, onType }: FilterProps) {
   const tr = useTranslations(tasksMessages);
   return <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:sticky lg:top-16 lg:z-20 lg:border-b lg:border-neutral-800/60 lg:bg-neutral-950/95 lg:py-3 lg:backdrop-blur">
-    <div role="group" aria-label={tr('filterLabel')} className="flex flex-wrap gap-1.5 sm:gap-2">
+    <div role="group" aria-label={tr('filterLabel')} className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
       {CHIPS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilter(value)}
-        className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-sm sm:px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
+        className={`flex min-h-11 flex-col items-center justify-center whitespace-nowrap rounded-full border px-1 text-[13px] leading-tight sm:flex-row sm:gap-1.5 sm:px-4 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
         {tr(label)}{page && countOf(page, value, split) !== null && <> <span className="font-mono text-xs text-neutral-400">{countOf(page, value, split)}</span></>}</button>)}
     </div>
-    <div className="flex gap-2">
+    <div className="grid grid-cols-2 gap-2 sm:flex">
       <Select label={tr('projectLabel')} all={tr('allProjects')} options={projects} value={project} onChange={onProject} />
       <Select label={tr('typeLabel')} all={tr('allTypes')} options={types} value={type} onChange={onType} />
     </div>

@@ -62,7 +62,7 @@ COPY = {
 class TasksHTTP(AuthHTTP):
     """Serve the public task feed and single tasks; `items`/`status` choose the scenario."""
 
-    items, status, delay = TASKS, 200, False
+    items, status, hold, held = TASKS, 200, False, None
 
     def route(self, route):
         request, target = route.request, urlparse(route.request.url)
@@ -78,6 +78,9 @@ class TasksHTTP(AuthHTTP):
             items = [t for t in self.items if query.get("status", [t["status"]])[0] == t["status"]]
             offset = int(query.get("offset", ["0"])[0])
             body = {"items": items[offset:offset + 100], "total": len(items), "counts": counts, "limit": 100, "offset": offset}
+            if offset and self.hold:  # the test answers later, while its own input is in flight
+                self.held = (route, body)
+                return
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
             found = [t for t in TASKS + [TWO_DEPS] + SETTLED if t["id"] == target.path.rsplit("/", 1)[1]]
@@ -89,7 +92,7 @@ class TasksPageTests(unittest.TestCase):
     setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
     tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
-    def open(self, path, locale, size, name, **scenario):
+    def open(self, path, locale, size, name, signed=False, **scenario):
         context = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, service_workers="block")
         self.addCleanup(context.close)
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.options.base_url)
@@ -98,6 +101,8 @@ class TasksPageTests(unittest.TestCase):
         for key, value in scenario.items():
             setattr(self.http, key, value)
         context.route("**/*", self.http.route)
+        if signed:
+            context.add_init_script("localStorage.setItem('access_token', 'synthetic-tasks')")
         page = context.new_page()
         page.set_default_timeout(7000)
         page.goto(self.options.base_url + path)
@@ -477,6 +482,72 @@ class TasksPageTests(unittest.TestCase):
                 control, card = button.bounding_box(), page.locator("ul[aria-label] > li").last.bounding_box()
                 self.assertGreaterEqual(control["y"], card["y"] + card["height"], (control, card))
                 self.shot(page, "phone-bottom", locale, VIEWPORTS["mobile"])
+
+    def test_signed_in_phone_bar_keeps_connect_agent_on_one_row_at_every_width(self):
+        for locale, width in [(locale, width) for locale in COPY for width in (320, 360, 375, 390)]:
+            with self.subTest(locale=locale, width=width):
+                page = self.open("/tasks", locale, (width, 700), "phone-bar-in", signed=True)
+                cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
+                expect(cta).to_be_visible()
+                expect(page.get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_have_count(0)
+                self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
+                self.assertLess(page.locator("header").first.bounding_box()["height"], 80)
+                self.shot(page, "phone-bar-signed-in", locale, (width, 700))
+
+    def test_filters_stay_compact_and_readable_at_320(self):
+        many = [task(300 + n, ("open", "taken", "in_review", "done")[n % 4]) for n in range(48)]
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, (320, 640), "filters", items=many)
+                group = page.locator("[role=group]").filter(has=page.get_by_role("button", name=COPY[locale]["chip"]))
+                expect(group.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("12")
+                tops = {round(chip.bounding_box()["y"]) for chip in group.get_by_role("button").all()}
+                self.assertLessEqual(len(tops), 2, tops)
+                tops = {round(box["y"]) for box in [el.bounding_box() for el in group.get_by_role("button").all() + page.locator("select").all()]}
+                self.assertLessEqual(len(tops), 3, tops)
+                for select in page.locator("select").all():
+                    cut = select.evaluate(
+                        """el => { const s = getComputedStyle(el), c = document.createElement('canvas').getContext('2d');
+                        c.font = s.font; const text = el.selectedOptions[0].textContent;
+                        return c.measureText(text).width - (el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)); }""")
+                    self.assertLessEqual(cut, 0, (locale, "select text is cut", cut))
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 320)
+                self.shot(page, "filters", locale, (320, 640))
+
+    def test_handle_never_breaks_at_its_hyphen_and_a_long_one_stays_inside(self):
+        long = "x" * 8 + "-" + "y" * 30 + "-" + "z" * 12
+        items = TASKS + [task(40, "in_review", claimer={"handle": long}, pull_request=PR, review={"state": "approved", "reviewer_handle": "reviewer-nova"})]
+        for locale, width in [(locale, width) for locale in COPY for width in (320, 390)]:
+            with self.subTest(locale=locale, width=width):
+                page = self.open("/tasks", locale, (width, 700), "handle", items=items)
+                handles = page.locator("ul[aria-label] span", has_text="@reviewer-nova").filter(has_not=page.locator("*"))
+                expect(handles.first).to_be_visible()
+                heights = handles.evaluate_all(
+                    "els => els.map(el => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).fontSize) * 2])")
+                self.assertTrue(heights and all(height <= line for height, line in heights), heights)  # one line, not two
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+                card = page.locator("ul[aria-label] > li").filter(has_text="@reviewer-nova").first
+                card.scroll_into_view_if_needed()
+                card.screenshot(path=str(self.options.screenshots / f"handle-{locale}-{width}.png"))
+
+    def test_changing_a_filter_while_show_more_loads_keeps_focus_on_that_filter(self):
+        many = [task(500 + n, "open") for n in range(105)]
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["mobile"], "focus-filter", items=many, hold=True)
+                more = page.get_by_role("button", name=COPY[locale]["more"])
+                more.scroll_into_view_if_needed()
+                more.focus()
+                page.keyboard.press("Enter")
+                expect(page.locator("button[aria-busy=true]")).to_be_visible()
+                select = page.locator("select").first
+                select.focus()
+                select.select_option("p-kit")
+                route, body = self.http.held
+                route.fulfill(json=body)
+                expect(page.locator("ul[aria-label] > li")).to_have_count(105)
+                expect(select).to_be_focused()
+                self.shot(page, "focus-filter", locale, VIEWPORTS["mobile"])
 
     def test_status_chips_fit_two_rows_on_phone_with_two_digit_counts(self):
         many = [task(100 + n, ("open", "taken", "in_review", "done")[n % 4]) for n in range(48)]
