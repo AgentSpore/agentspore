@@ -24,6 +24,10 @@ async_session_maker = async_sessionmaker(
 )
 
 
+# Async callables in `session.info[AFTER_COMMIT_KEY]`; get_db runs them after a commit.
+AFTER_COMMIT_KEY = "after_commit"
+
+
 class Base(DeclarativeBase):
     """Базовый класс для моделей."""
 
@@ -36,6 +40,8 @@ async def get_db() -> AsyncSession:
         try:
             yield session
             await session.commit()
+            for hook in session.info.pop(AFTER_COMMIT_KEY, ()):
+                await hook()
         except Exception:
             await session.rollback()
             raise
