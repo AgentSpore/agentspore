@@ -40,7 +40,7 @@ async def run_after_commit(session: AsyncSession) -> None:
     for hook in session.info.pop(AFTER_COMMIT_KEY, ()):
         try:
             await hook()
-        except Exception as exc:  # the transaction is already committed
+        except Exception as exc:  # noqa: BLE001 (hooks are arbitrary; the commit already happened)
             name = getattr(hook, "__qualname__", hook)
             logger.warning("After-commit hook {} failed: {}", name, exc)
 
