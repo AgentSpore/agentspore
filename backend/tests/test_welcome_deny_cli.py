@@ -149,5 +149,5 @@ async def test_expired_allow_is_superseded_by_deny_with_one_email(review, mailer
     mailer.reset_mock()
     grant = await grant_of(ledger.maker, ledger.owner)
     code, out = await deny(ledger.maker, grant[:8], apply=True)
-    assert (code, out["verdict"], out["revision"]) == (0, "recorded", 2)
+    assert (code, out["verdict"], out.get("revision")) == (0, "recorded", 2)
     assert mailer.call_count == 1 and mailer.call_args.args[1] is False
