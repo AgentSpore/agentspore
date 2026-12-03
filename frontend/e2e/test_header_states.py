@@ -287,7 +287,9 @@ class HeaderStateTests(unittest.TestCase):
         elif self.width >= 1024:
             self.account(page).wait_for()
         else:
-            page.locator(f"{HEADER} .lg\\:hidden .ml-auto > .rounded-full").wait_for(state="attached")  # hidden below 360 px to keep the connect link on the bar
+            page.locator(f"{HEADER} .lg\\:hidden .ml-auto > .rounded-full").wait_for(
+                state="attached" if self.width < 360 else "visible"  # hidden below 360 px to keep the connect link on the bar
+            )
 
     def test_desktop_shell_and_panels(self):
         for layout in (value for value in LAYOUTS if value[1] >= 1024):

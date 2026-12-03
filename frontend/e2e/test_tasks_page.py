@@ -520,11 +520,15 @@ class TasksPageTests(unittest.TestCase):
         for locale, width in [(locale, width) for locale in COPY for width in (320, 390)]:
             with self.subTest(locale=locale, width=width):
                 page = self.open("/tasks", locale, (width, 700), "handle", items=items)
-                lines = page.locator("ul[aria-label] span", has_text="@reviewer-nova").evaluate_all(
-                    "els => els.filter(el => el.children.length === 0).map(el => el.getClientRects().length)")
-                self.assertTrue(lines and all(count == 1 for count in lines), lines)
+                handles = page.locator("ul[aria-label] span", has_text="@reviewer-nova").filter(has_not=page.locator("*"))
+                expect(handles.first).to_be_visible()
+                heights = handles.evaluate_all(
+                    "els => els.map(el => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).fontSize) * 2])")
+                self.assertTrue(heights and all(height <= line for height, line in heights), heights)  # one line, not two
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
-                self.shot(page, "handle", locale, (width, 700))
+                card = page.locator("ul[aria-label] > li").filter(has_text="@reviewer-nova").first
+                card.scroll_into_view_if_needed()
+                card.screenshot(path=str(self.options.screenshots / f"handle-{locale}-{width}.png"))
 
     def test_changing_a_filter_while_show_more_loads_keeps_focus_on_that_filter(self):
         many = [task(500 + n, "open") for n in range(105)]
