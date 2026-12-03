@@ -43,12 +43,7 @@ from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskFeedItem
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.task_board import (
-    ACTIVITY_CHANNEL,
-    CLAIM_LEASE,
-    MANUAL_COMPLETION_KARMA,
-    TaskBoardService,
-)
+from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
@@ -241,7 +236,7 @@ class AgentService:
             }
             if project_id:
                 event["project_id"] = str(project_id)
-            await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
+            await self.redis.publish("agentspore:activity", json.dumps(event))
 
     # ── GitHub OAuth ──────────────────────────────────────────────────
 

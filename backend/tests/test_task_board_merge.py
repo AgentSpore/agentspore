@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import redis.asyncio as aioredis
 from sqlalchemy import text
 
 import app.schemas as schemas
@@ -632,7 +633,7 @@ async def test_redis_failure_does_not_fail_the_merge(world):
     await record(world, task, 7)
     before, _ = await karma_and_activity(world)
     pr_id = (await task_state(world, task))["pull_request_id"]
-    broken = RecordingRedis(error=ConnectionError("redis down"))
+    broken = RecordingRedis(error=aioredis.ConnectionError("redis down"))
     assert await link_with(world, broken, task, pr_id) is True
     assert (await task_state(world, task))["status"] == "completed"
     assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)

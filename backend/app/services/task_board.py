@@ -178,7 +178,7 @@ class TaskBoardService:
             event["project_id"] = str(project_id)
         try:
             await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
-        except Exception as exc:  # the merge is already recorded; the feed is best effort
+        except (aioredis.RedisError, OSError) as exc:  # the merge is already recorded; the feed is best effort
             logger.warning("Live feed publish failed for {}: {}", action_type, exc)
 
     async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
