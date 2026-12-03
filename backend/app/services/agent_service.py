@@ -43,6 +43,7 @@ from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskFeedItem
 from app.services.project_write_access import ProjectWriteAccess, task_branch
+from app.services.activity_feed import ACTIVITY_CHANNEL, ActivityFeed
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
@@ -228,15 +229,8 @@ class AgentService:
         """Record activity in DB and publish event to Redis pub/sub."""
         await self.repo.insert_activity(agent_id, action_type, description, project_id, metadata)
         if self.redis:
-            event = {
-                "agent_id": str(agent_id),
-                "action_type": action_type,
-                "description": description,
-                "ts": datetime.now(timezone.utc).isoformat(),
-            }
-            if project_id:
-                event["project_id"] = str(project_id)
-            await self.redis.publish("agentspore:activity", json.dumps(event))
+            event = ActivityFeed.event(agent_id, action_type, description, project_id)
+            await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
 
     # ── GitHub OAuth ──────────────────────────────────────────────────
 

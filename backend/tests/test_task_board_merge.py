@@ -13,16 +13,24 @@ from uuid import uuid4
 
 import pytest
 import redis.asyncio as aioredis
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 import app.schemas as schemas
+from app.api.v1 import agents
 from app.cli.project_curation import run_curation
+from app.core.database import get_db
+from app.core.errors import install_problem_handlers
+from app.core.redis_client import get_optional_redis, get_redis
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
+from app.services import merge_gate_service
+from app.services.activity_feed import ActivityFeed
 from app.services.merge_gate_service import MergeGateService
 from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
@@ -577,22 +585,19 @@ def feed():
 
 
 async def link_with(world, redis, task, pull_request_id):
+    """Link through a service on its own transaction; the feed flushes after the commit."""
+    feed = ActivityFeed(redis)
     async with world.maker.begin() as db:
-        return await TaskBoardService(db, redis).link_merged_pr(
+        completed = await TaskBoardService(db, feed).link_merged_pr(
             world.projects[0],
             {"id": pull_request_id, "author_agent_id": world.agents[1],
              "head_ref": task_branch(task)},
         )  # fmt: skip
+    await feed.flush()
+    return completed
 
 
-@pytest.mark.asyncio
-async def test_platform_merge_publishes_one_feed_event(world, github, feed):
-    task = await claimed_task(world)
-    await open_pr(world, task_branch(task))
-    async with world.maker.begin() as db:
-        await MergeGateService(db, github.git, feed).merge(
-            world.projects[0], {"id": world.agents[0]}, {"pr_number": 7}
-        )
+def assert_completion_event(feed, world):
     [(channel, event)] = feed.published
     assert channel == "agentspore:activity"
     assert set(event) == {"agent_id", "action_type", "description", "ts", "project_id"}
@@ -600,6 +605,18 @@ async def test_platform_merge_publishes_one_feed_event(world, github, feed):
         str(world.agents[1]), "task_completed", str(world.projects[0]),
     )  # fmt: skip
     assert event["description"].endswith("completed task: Synthetic task")
+
+
+@pytest.mark.asyncio
+async def test_platform_merge_publishes_one_feed_event_after_commit(world, github, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    async with world.maker() as db:
+        gate = MergeGateService(db, github.git, ActivityFeed(feed))
+        await gate.merge(world.projects[0], {"id": world.agents[0]}, {"pr_number": 7})
+        assert feed.published == []  # the transaction is still open
+        await gate.commit_and_publish()
+    assert_completion_event(feed, world)
 
 
 @pytest.mark.asyncio
@@ -628,12 +645,43 @@ async def test_review_required_task_publishes_nothing(world, feed):
 
 
 @pytest.mark.asyncio
-async def test_redis_failure_does_not_fail_the_merge(world):
+@pytest.mark.parametrize(
+    "error",
+    [aioredis.ConnectionError("redis down"), ConnectionResetError("reset")],
+    ids=["redis-error", "os-error"],
+)
+async def test_redis_failure_does_not_fail_the_merge(world, error):
     task = await claimed_task(world)
     await record(world, task, 7)
     before, _ = await karma_and_activity(world)
     pr_id = (await task_state(world, task))["pull_request_id"]
-    broken = RecordingRedis(error=aioredis.ConnectionError("redis down"))
-    assert await link_with(world, broken, task, pr_id) is True
+    assert await link_with(world, RecordingRedis(error=error), task, pr_id) is True
     assert (await task_state(world, task))["status"] == "completed"
     assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
+
+
+@pytest.fixture
+async def feed_api(world, github, feed, monkeypatch):
+    """The real merge-pr route and DI chain; only Redis and the git client are replaced."""
+    monkeypatch.setattr(merge_gate_service, "get_git_service", lambda: github.git)
+    app = FastAPI()
+    app.include_router(agents.router, prefix="/api/v1")
+    install_problem_handlers(app)
+
+    async def request_db():
+        async with world.maker() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = request_db
+    app.dependency_overrides[get_redis] = lambda: None
+    app.dependency_overrides[get_optional_redis] = lambda: feed
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+@pytest.mark.asyncio
+async def test_merge_pr_route_publishes_one_feed_event(feed_api, world, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    assert (await merge(feed_api, world)).status_code == 200
+    assert_completion_event(feed, world)

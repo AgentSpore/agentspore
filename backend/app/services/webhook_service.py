@@ -30,11 +30,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.webhook_repo import WebhookRepository
 from app.repositories.agent_repo import AgentRepository
+from app.services.activity_feed import ActivityFeed
 from app.services.agent_pull_request_service import apply_pr_event
 from app.services.agent_service import AgentService
 from app.services.contribution_reconciliation import ContributionReconciliationService
 
-import redis.asyncio as aioredis
 from loguru import logger
 
 GITHUB_APP_BOT_LOGIN = os.getenv("GITHUB_APP_BOT_LOGIN", "agentspore[bot]")
@@ -42,9 +42,9 @@ GITLAB_BOT_LOGINS = {"agentspore-bot", "sporeai-dev"}
 
 
 class GitHubWebhookService:
-    def __init__(self, db: AsyncSession, redis: aioredis.Redis | None = None) -> None:
+    def __init__(self, db: AsyncSession, feed: ActivityFeed | None = None) -> None:
         self.db = db
-        self.redis = redis
+        self.feed = feed
         self.repo = WebhookRepository(db)
         self.agent_repo = AgentRepository(db)
 
@@ -58,7 +58,7 @@ class GitHubWebhookService:
 
         if event == "pull_request":
             # Own strict repo match: also covers platform projects the slug lookup skips.
-            await apply_pr_event(self.db, data, delivery, self.redis)
+            await apply_pr_event(self.db, data, delivery, self.feed)
 
         project = await self.repo.find_project_by_repo_slug(repo_slug)
         if not project:

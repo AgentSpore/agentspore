@@ -2,13 +2,18 @@
 """G3 T-12: a PR merged directly on GitHub completes the claimed task, same as the proxy merge."""
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
-from app.services.agent_pull_request_service import apply_pr_event
+from app.api.v1 import webhooks
+from app.core.database import get_db
+from app.core.redis_client import get_optional_redis
+from app.repositories.webhook_repo import WebhookRepository
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
-from tests.test_agent_pull_requests import HEAD, ORG, SLUG, api, deliver, world  # noqa: F401 (pytest fixture)
+from tests.test_agent_pull_requests import SECRET, api, deliver, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board_merge import (
     budget_state,
@@ -97,21 +102,46 @@ async def test_platform_merge_then_webhook_completes_once(world, api):
     assert await karma_and_activity(world) == (before + 15, 1)
 
 
+@pytest.fixture
+async def feed_api(world, feed, monkeypatch):
+    """The real webhook route and DI chain; only Redis is replaced."""
+    monkeypatch.setattr(webhooks, "GITHUB_WEBHOOK_SECRET", SECRET)
+    app = FastAPI()
+    app.include_router(webhooks.router, prefix="/api/v1")
+
+    async def request_db():
+        async with world.maker() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = request_db
+    app.dependency_overrides[get_optional_redis] = lambda: feed
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
 @pytest.mark.asyncio
-async def test_github_merge_publishes_one_feed_event(world, feed):
+async def test_webhook_route_publishes_one_feed_event_after_commit(world, feed_api, feed):
     task = await claimed_task(world)
     await open_pr(world, task_branch(task))
-    data = {
-        "action": "closed",
-        "pull_request": {
-            "number": 7, "merged": True, "head": {"ref": task_branch(task), "sha": HEAD},
-        },
-        "repository": {"full_name": f"{ORG}/{SLUG}", "owner": {"login": ORG}},
-    }
-    for delivery in ("d-1", "d-2"):  # the second delivery is a replay
-        async with world.maker.begin() as db:
-            await apply_pr_event(db, data, delivery, feed)
+    assert (await merge_on_github(feed_api, task_branch(task))).status_code == 200
+    assert (await task_state(world, task))["status"] == "completed"
     [(channel, event)] = feed.published
     assert (channel, event["action_type"], event["agent_id"]) == (
         "agentspore:activity", "task_completed", str(world.agents[1]),
     )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_webhook_failing_after_the_merge_publishes_nothing(
+    world, feed_api, feed, monkeypatch
+):
+    async def boom(self, slug):
+        raise RuntimeError("late write failed")
+
+    monkeypatch.setattr(WebhookRepository, "find_project_by_repo_slug", boom)
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    with pytest.raises(RuntimeError):
+        await merge_on_github(feed_api, task_branch(task))
+    assert feed.published == []
+    assert (await task_state(world, task))["status"] == "claimed"

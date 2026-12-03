@@ -3,12 +3,12 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
+from app.services.activity_feed import ActivityFeed
 from app.services.github_service import GITHUB_ORG
 from app.services.task_board import TaskBoardService
 
@@ -70,7 +70,7 @@ def _parse_time(value: str | None) -> datetime | None:
 
 
 async def apply_pr_event(
-    db: AsyncSession, data: dict, delivery: str | None, redis: aioredis.Redis | None = None
+    db: AsyncSession, data: dict, delivery: str | None, feed: ActivityFeed | None = None
 ) -> bool:
     """Update an already recorded PR from a signed event in the platform org.
 
@@ -101,5 +101,5 @@ async def apply_pr_event(
         return False
     if fields["state"] == "merged":
         # Same completion as the platform merge; a payout still needs the verified-work gate.
-        await TaskBoardService(db, redis).link_merged_pr(row["project_id"], row)
+        await TaskBoardService(db, feed).link_merged_pr(row["project_id"], row)
     return True

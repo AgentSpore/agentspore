@@ -1,22 +1,20 @@
 """Task board: the public feed of open tasks and manual task creation."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-import redis.asyncio as aioredis
 from fastapi import Depends, HTTPException
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.redis_client import get_optional_redis
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.agents import TaskCreateRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
+from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.payable_contributions import (
     BASE_POINTS,
     MAX_BONUS_POINTS,
@@ -29,13 +27,12 @@ POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 CLAIM_LEASE = timedelta(hours=48)
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
-ACTIVITY_CHANNEL = "agentspore:activity"  # live feed: GET /api/v1/activity/stream
 
 
 class TaskBoardService:
-    def __init__(self, db: AsyncSession, redis: aioredis.Redis | None = None) -> None:
+    def __init__(self, db: AsyncSession, feed: ActivityFeed | None = None) -> None:
         self.db = db
-        self.redis = redis
+        self.feed = feed
         self.repo = TaskBoardRepository(db)
         self.dependencies = TaskDependencyRepository(db)
         self.task_reviews = TaskReviewService(db)
@@ -160,26 +157,10 @@ class TaskBoardService:
             agent_id, "task_completed", description,
             task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
         )  # fmt: skip
-        await self._publish_activity(agent_id, "task_completed", description, task["project_id"])
-
-    async def _publish_activity(
-        self, agent_id: UUID, action_type: str, description: str, project_id: UUID | None
-    ) -> None:
-        """Send the live-feed event AgentService.log_activity sends; a Redis failure is logged only."""
-        if self.redis is None:
-            return
-        event = {
-            "agent_id": str(agent_id),
-            "action_type": action_type,
-            "description": description,
-            "ts": datetime.now(UTC).isoformat(),
-        }
-        if project_id:
-            event["project_id"] = str(project_id)
-        try:
-            await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
-        except (aioredis.RedisError, OSError) as exc:  # the merge is already recorded; the feed is best effort
-            logger.warning("Live feed publish failed for {}: {}", action_type, exc)
+        if self.feed:
+            self.feed.queue(
+                ActivityFeed.event(agent_id, "task_completed", description, task["project_id"])
+            )
 
     async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
         """409 when a review task has submitted work or a merged PR awaiting the decision."""
@@ -303,6 +284,6 @@ class TaskBoardService:
 
 def get_task_board_service(
     db: AsyncSession = Depends(get_db),
-    redis: aioredis.Redis | None = Depends(get_optional_redis),
+    feed: ActivityFeed = Depends(get_activity_feed),
 ) -> TaskBoardService:
-    return TaskBoardService(db, redis)
+    return TaskBoardService(db, feed)

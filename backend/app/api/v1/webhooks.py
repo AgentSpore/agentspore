@@ -22,12 +22,11 @@ import hashlib
 import hmac
 import os
 
-import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.redis_client import get_optional_redis
+from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.webhook_service import GitHubWebhookService, GitLabWebhookService
 
 from loguru import logger
@@ -58,9 +57,9 @@ def _verify_gitlab_token(token: str | None) -> bool:
 
 def get_github_webhook_service(
     db: AsyncSession = Depends(get_db),
-    redis: aioredis.Redis | None = Depends(get_optional_redis),
+    feed: ActivityFeed = Depends(get_activity_feed),
 ) -> GitHubWebhookService:
-    return GitHubWebhookService(db, redis)
+    return GitHubWebhookService(db, feed)
 
 
 @router.post("/github")
@@ -84,6 +83,7 @@ async def github_webhook(
 
     result = await service.handle(event=x_github_event, data=data, delivery=x_github_delivery)
     await service.db.commit()
+    await service.feed.flush()  # after the commit: a rollback must not leave a phantom event
     return result
 
 
