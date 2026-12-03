@@ -30,7 +30,7 @@ class _Redis(aioredis.Redis):
         self._pubsub_pool = pubsub_pool
 
     def pubsub(self, **kwargs) -> PubSub:
-        # redis-py types the parameter as EventDispatcher but its own Redis.pubsub passes the interface.
+        # redis-py annotates EventDispatcher but its Redis.pubsub passes the interface.
         return PubSub(
             self._pubsub_pool,
             event_dispatcher=self._event_dispatcher,  # ty: ignore[invalid-argument-type]
