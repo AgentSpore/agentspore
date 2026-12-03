@@ -106,8 +106,16 @@ async def test_email_only_to_verified_address_after_commit(review, mailer, verif
             {"v": verified, "o": ledger.owner},
         )
     grant = await grant_of(ledger.maker, ledger.owner)
+    committed_at_send = []
+
+    async def probe(*_):
+        committed_at_send.append(await scalar(ledger.maker, DECISIONS))
+        return True
+
+    mailer.side_effect = probe
     assert (await deny(ledger.maker, grant[:8], apply=True))[1]["verdict"] == "recorded"
     assert mailer.call_count == sent
+    assert committed_at_send == [1] * sent  # separate session sees the decision at send time
     if sent:
         assert mailer.call_args.args[1] is False
 
@@ -126,3 +134,20 @@ def test_bad_arguments_invalid_input_without_echo(args):
 def test_main_routes_deny():
     destination = StringIO()
     assert cli.main(["deny", "--grant"], StringIO(), destination) == 5
+
+
+async def test_expired_allow_is_superseded_by_deny_with_one_email(review, mailer):
+    ledger, allow = review
+    assert (await cli.execute(allow, True, ledger.maker))["verdict"] == "recorded"
+    async with ledger.maker.begin() as db:
+        await db.execute(text("ALTER TABLE reward_eligibility_decisions DISABLE TRIGGER USER"))
+        await db.execute(
+            text("UPDATE reward_eligibility_decisions SET issued_at=issued_at - interval '2 days',"
+                 " expires_at=expires_at - interval '2 days'")
+        )  # fmt: skip
+        await db.execute(text("ALTER TABLE reward_eligibility_decisions ENABLE TRIGGER USER"))
+    mailer.reset_mock()
+    grant = await grant_of(ledger.maker, ledger.owner)
+    code, out = await deny(ledger.maker, grant[:8], apply=True)
+    assert (code, out["verdict"], out["revision"]) == (0, "recorded", 2)
+    assert mailer.call_count == 1 and mailer.call_args.args[1] is False
