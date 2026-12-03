@@ -91,7 +91,7 @@ export default function TasksPage() {
       <div className="mt-2"><ShowingLine page={page} split={split} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>
       <div className={`mt-4 ${detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_460px] lg:items-start lg:gap-6' : ''}`}>
         <div ref={listRef} onKeyDown={onKeyDown} aria-busy={read.status === 'loading'} className="pb-24 sm:pb-8">
-          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} />
+          <TasksFeed read={read} visible={visible} now={now} selected={detail} onOpen={open} idByTitle={idByTitle} scope={`${filter}|${project}|${type}`} />
         </div>
         {detail && <TaskPanel read={task} now={now} onClose={close} onOpen={open} idByTitle={idByTitle} panelRef={panelRef} modal={narrow} />}
       </div>

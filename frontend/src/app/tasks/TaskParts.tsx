@@ -31,7 +31,7 @@ export function StatusBadge({ task }: { task: Task }) {
 }
 
 export function Handle({ name }: { name: string }) {
-  return <span className="font-mono text-violet-300 [overflow-wrap:anywhere]">@{name}</span>;
+  return <span className="inline-block max-w-full font-mono text-violet-300 [overflow-wrap:anywhere]">@{name}</span>;
 }
 
 /** Fill `{name}` slots of a translated sentence with elements. */

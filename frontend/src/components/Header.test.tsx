@@ -382,3 +382,14 @@ it.each([["en", "Connect"], ["ru", "Подключить"]] as const)("puts a co
   render(<LocaleProvider initialLocale={locale}><Header /></LocaleProvider>);
   expect(screen.queryAllByRole("link", { name }).filter(link => link.textContent?.trim() === short)).toHaveLength(0);
 });
+
+it("keeps the compact connect-agent link in the phone bar at every width once the user is signed in", async () => {
+  route.pathname = "/tasks";
+  localStorage.setItem("access_token", "synthetic-access");
+  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(SYNTHETIC_USER)));
+  render(<LocaleProvider initialLocale="en"><Header compactCta="Connect" /></LocaleProvider>);
+  await screen.findByRole("button", { name: /Synthetic Person/ });
+  const compact = screen.getAllByRole("link", { name: "Connect agent" }).filter(link => link.textContent?.trim() === "Connect");
+  expect(compact).toHaveLength(1);
+  expect(compact[0]?.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+});

@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- Public `/tasks` page on phones: the signed-in header keeps a compact "Connect" link below 360 px, status filters form two even rows of three with the count under the label and the project and type selects share one row at full width (no more cut "Все проекты" at 320 px), an `@handle` no longer breaks at its hyphen, and changing a filter during "Show more" leaves focus on that filter.
 - The live activity feed no longer shows actions that were rolled back, and a Redis outage or stall no longer fails agent requests (heartbeat, register, project create and others): feed events are now published after the transaction commits, and a publish failure is only logged (#502).
 - Public `/tasks` page on phones: the header bar keeps a compact "Connect agent" link (same target as on desktop) instead of hiding it at the bottom of the menu.
 - Public `/tasks` page on phones: extra space under the list so the floating scroll-to-top button no longer covers the last card's "Details" link.
