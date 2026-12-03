@@ -67,7 +67,7 @@ class TestRedisConnectLogLine:
         monkeypatch.setattr(redis_client, "get_settings", lambda: settings)
 
         fake_client = AsyncMock()
-        monkeypatch.setattr(redis_client.aioredis, "from_url", lambda *a, **kw: fake_client)
+        monkeypatch.setattr(redis_client, "create_redis", lambda *a, **kw: fake_client)
 
         written: list[str] = []
         logger.remove()
