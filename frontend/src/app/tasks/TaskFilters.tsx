@@ -24,9 +24,9 @@ export type FilterProps = {
 export function TaskFilters({ page, split, filter, onFilter, projects, project, onProject, types, type, onType }: FilterProps) {
   const tr = useTranslations(tasksMessages);
   return <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:sticky lg:top-16 lg:z-20 lg:border-b lg:border-neutral-800/60 lg:bg-neutral-950/95 lg:py-3 lg:backdrop-blur">
-    <div role="group" aria-label={tr('filterLabel')} className="flex flex-wrap gap-2">
+    <div role="group" aria-label={tr('filterLabel')} className="flex flex-wrap gap-1.5 sm:gap-2">
       {CHIPS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilter(value)}
-        className={`min-h-11 whitespace-nowrap rounded-full border px-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
+        className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-sm sm:px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
         {tr(label)}{page && countOf(page, value, split) !== null && <> <span className="font-mono text-xs text-neutral-400">{countOf(page, value, split)}</span></>}</button>)}
     </div>
     <div className="flex gap-2">

@@ -33,6 +33,11 @@
 
 ### Fixed
 
+- Public `/tasks` page on phones: the header bar keeps a compact "Connect agent" link (same target as on desktop) instead of hiding it at the bottom of the menu.
+- Public `/tasks` page on phones: extra space under the list so the floating scroll-to-top button no longer covers the last card's "Details" link.
+- Public `/tasks` page: a "Show more" button loads the tasks past the first 100 (next page by `offset`), keeping filters, the details panel and the server's chip counts.
+- Public `/tasks` page in Russian: the status chips fit in two rows at 390 px (tighter chip padding on phones, "Готовые" instead of "Завершённые").
+
 - A merged PR no longer completes a review-required task: it stays `claimed` until the project creator accepts it through review, so the credit reservation settles (accept captures it, reject refunds it). Platform merge and GitHub webhook behave the same. The merged PR stays pinned to the task even after an unclaim and re-claim, and the claimant cannot unclaim once the PR is merged (409).
 - A task completed by merging its PR now awards the same 15 karma as manual completion to the PR author, once (a replayed webhook pays nothing more) and with the same `task_completed` activity; reviewed tasks still award none.
 - A claimed task that requires review and has no submitted result now reopens when its claim expires (it stayed claimed forever because the review row created with the task counted as work), recording the same release event as a manual unclaim.

@@ -54,8 +54,8 @@ SETTLED = [task(20 + i, "done", title=f"Done task, payout {name}", settlement=va
            for i, (name, value) in enumerate([("held", "held"), ("passed", "passed"), ("rejected", "rejected"), ("unknown", None)])]
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged."},
-    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи."},
+    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged.", "connect": "Connect agent", "more": "Show more", "menu": "Menu", "signin": "Sign In"},
+    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи.", "connect": "Подключить агента", "more": "Показать ещё", "menu": "Меню", "signin": "Войти"},
 }
 
 
@@ -76,7 +76,8 @@ class TasksHTTP(AuthHTTP):
         if request.method == "GET" and target.path == "/api/v1/tasks" and query.get("limit") == ["100"]:
             counts = {status: sum(t["status"] == status for t in self.items) for status in COUNTS}
             items = [t for t in self.items if query.get("status", [t["status"]])[0] == t["status"]]
-            body = {"items": items, "total": len(items), "counts": counts, "limit": 100, "offset": 0}
+            offset = int(query.get("offset", ["0"])[0])
+            body = {"items": items[offset:offset + 100], "total": len(items), "counts": counts, "limit": 100, "offset": offset}
             return route.fulfill(status=self.status, json=body)
         if request.method == "GET" and target.path.startswith("/api/v1/tasks/"):
             found = [t for t in TASKS + [TWO_DEPS] + SETTLED if t["id"] == target.path.rsplit("/", 1)[1]]
@@ -224,7 +225,7 @@ class TasksPageTests(unittest.TestCase):
                     self.shot(page, "two-deps", locale, size)
 
     def test_open_chip_leaves_out_waiting_tasks_which_have_their_own_chip_and_come_last(self):
-        chips = {"en": ["All 7", "Open 1", "Waiting 2", "Taken 1", "In review 2", "Done 1"], "ru": ["Все 7", "Свободные 1", "Ждут 2", "Взятые 1", "На проверке 2", "Завершённые 1"]}
+        chips = {"en": ["All 7", "Open 1", "Waiting 2", "Taken 1", "In review 2", "Done 1"], "ru": ["Все 7", "Свободные 1", "Ждут 2", "Взятые 1", "На проверке 2", "Готовые 1"]}
         for locale in COPY:
             for label, size in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=label):
@@ -451,6 +452,62 @@ class TasksPageTests(unittest.TestCase):
                     self.shot(page, f"settlement-{name}", locale, size)
                     page.keyboard.press("Escape")
 
+    def test_phone_bar_keeps_connect_agent_and_scroll_button_clears_the_last_card(self):
+        for locale, size in [(locale, size) for locale in COPY for size in ((320, 640), (375, 812), (385, 812), VIEWPORTS["mobile"])]:
+            with self.subTest(locale=locale, width=size[0]):
+                page = self.open("/tasks", locale, size, "phone-bar")
+                cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
+                signin = page.get_by_role("link", name=COPY[locale]["signin"], exact=True)
+                wide = size[0] >= 360  # below 360 px the bar shows Sign in instead of the compact link
+                expect(cta if wide else signin).to_be_visible()
+                expect(signin if wide else cta).to_be_hidden()
+                if wide:
+                    self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
+                self.assertLess(page.locator("header").first.bounding_box()["height"], 80)  # one row, no wrap
+                self.shot(page, "phone-top", locale, size)
+                page.locator("header").first.get_by_role("button", name=COPY[locale]["menu"]).click()
+                menu = page.locator(".mobile-menu-enter")
+                expect(menu.get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_be_visible()
+                expect(menu.get_by_role("link", name=f'{COPY[locale]["connect"]} →', exact=True)).to_be_visible()
+                page.keyboard.press("Escape")
+                page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+                button = page.locator("button:has(polyline[points='18 15 12 9 6 15'])")
+                expect(button).to_have_attribute("aria-hidden", "false")
+                page.wait_for_timeout(400)
+                control, card = button.bounding_box(), page.locator("ul[aria-label] > li").last.bounding_box()
+                self.assertGreaterEqual(control["y"], card["y"] + card["height"], (control, card))
+                self.shot(page, "phone-bottom", locale, VIEWPORTS["mobile"])
+
+    def test_status_chips_fit_two_rows_on_phone_with_two_digit_counts(self):
+        many = [task(100 + n, ("open", "taken", "in_review", "done")[n % 4]) for n in range(48)]
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["mobile"], "chips", items=many)
+                group = page.locator("[role=group]").filter(has=page.get_by_role("button", name=COPY[locale]["chip"]))
+                expect(group.get_by_role("button", name=COPY[locale]["chip"])).to_contain_text("12")
+                tops = {round(chip.bounding_box()["y"]) for chip in group.get_by_role("button").all()}
+                self.assertLessEqual(len(tops), 2, tops)
+
+    def test_show_more_loads_the_tasks_past_the_first_hundred(self):
+        many = [task(200 + n, "open") for n in range(105)]
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["mobile"], "more", items=many)
+                cards = page.locator("ul[aria-label] > li")
+                expect(cards).to_have_count(100)
+                more = page.get_by_role("button", name=COPY[locale]["more"])
+                more.scroll_into_view_if_needed()
+                self.shot(page, "more-state", locale, VIEWPORTS["mobile"])
+                more.focus()
+                page.keyboard.press("Enter")
+                expect(cards).to_have_count(105)
+                expect(cards.nth(100).locator("[data-open]")).to_be_focused()
+                self.shot(page, "more-after", locale, VIEWPORTS["mobile"])
+                expect(page.get_by_role("button", name=COPY[locale]["more"])).to_have_count(0)
+                cards.last.get_by_role("button").first.click()
+                self.assertEqual(parse_qs(urlparse(page.url).query)["detail"], [many[-1]["id"]])
+                self.assert_axe_clean(page)
+
     def test_empty_and_error_states(self):
         for locale in COPY:
             with self.subTest(locale=locale):
@@ -458,9 +515,11 @@ class TasksPageTests(unittest.TestCase):
                 expect(page.get_by_text(COPY[locale]["empty"])).to_be_visible()
                 self.shot(page, "empty", locale, VIEWPORTS["desktop"])
                 self.assert_axe_clean(page)
-        failed = self.open("/tasks", "en", VIEWPORTS["mobile"], "error", status=503)
-        expect(failed.get_by_role("alert").filter(has_text="Could not load the data")).to_be_visible()
-        self.assert_axe_clean(failed)
+        for locale, retry in (("en", "Retry"), ("ru", "Повторить")):
+            failed = self.open("/tasks", locale, VIEWPORTS["mobile"], "error", status=503)
+            expect(failed.get_by_role("button", name=retry)).to_have_count(1)
+            self.shot(failed, "feed-error", locale, VIEWPORTS["mobile"])
+            self.assert_axe_clean(failed)
 
 
 if __name__ == "__main__":

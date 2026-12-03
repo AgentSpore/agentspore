@@ -331,7 +331,7 @@ it('counts Open without the waiting tasks, adds a Waiting chip right after it, a
   render(<LocaleProvider initialLocale="ru"><TasksPage /></LocaleProvider>);
   await screen.findByText('Blocked one');
   const chips = within(screen.getByRole('group', { name: tasksMessages.ru.filterLabel })).getAllByRole('button').map(chip => chip.textContent?.replace(/\s+/g, ' ').trim());
-  expect(chips).toEqual(['Все 3', 'Свободные 1', 'Ждут 1', 'Взятые 0', 'На проверке 1', 'Завершённые 0']);
+  expect(chips).toEqual(['Все 3', 'Свободные 1', 'Ждут 1', 'Взятые 0', 'На проверке 1', 'Готовые 0']);
   expect(screen.getAllByRole('heading', { level: 3 }).map(item => item.textContent)).toEqual(['Fix the quickstart', 'Blocked one', 'Add retry']);
   fireEvent.click(screen.getByRole('button', { name: /^Ждут/ }));
   expect(window.location.search).toBe('?status=waiting');
@@ -399,4 +399,59 @@ it('does not read the open feed again when the shown page is that feed or when o
   expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('status=open'))).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
   await screen.findByText(/Showing 1 of 150/);
+});
+
+it('loads the tasks past the first 100 with Show more, keeps the chip counts from the server, and drops the button once all are shown', async () => {
+  const many = Array.from({ length: 101 }, (_, n): Task => ({ ...base, id: n.toString(16).padStart(32, '0'), title: `Task ${n}` }));
+  const counts = { open: 101, taken: 0, in_review: 0, done: 0 };
+  const fetchMock = vi.fn<typeof fetch>(async input => {
+    const offset = Number(new URL(String(input)).searchParams.get('offset') ?? 0);
+    return new Response(JSON.stringify({ items: many.slice(offset, offset + 100), total: 101, counts, limit: 100, offset }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+  await screen.findByText('Task 99');
+  expect(screen.queryByText('Task 100')).toBeNull();
+  const more = screen.getByRole('button', { name: 'Show more' });
+  more.focus();
+  fireEvent.click(more);
+  const loading = screen.getByRole('button', { name: /Loading/ });
+  expect([loading.getAttribute('aria-disabled'), loading.hasAttribute('disabled'), document.activeElement === loading]).toEqual(['true', false, true]);
+  fireEvent.click(loading);
+  await screen.findByText('Task 100');
+  expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('offset=')).length).toBe(1);
+  expect(document.activeElement?.closest('li')?.textContent).toContain('Task 100');
+  expect(String(fetchMock.mock.calls.at(-1)?.[0])).toMatch(/offset=100$/);
+  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^All/ }).textContent).toContain('101');
+});
+
+function mountPaged(first: Task[], second: Task[], path = '/tasks') {
+  window.history.replaceState(null, '', path);
+  const counts = { open: first.length + second.length, taken: 0, in_review: 0, done: 0 };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async input => {
+    const offset = Number(new URL(String(input)).searchParams.get('offset') ?? 0);
+    return new Response(JSON.stringify({ items: offset ? second : first, total: first.length + second.length, counts, limit: 100, offset }));
+  }));
+  render(<LocaleProvider initialLocale="en"><TasksPage /></LocaleProvider>);
+}
+const numbered = (n: number, patch: Partial<Task> = {}): Task => ({ ...base, id: n.toString(16).padStart(32, '0'), title: `Task ${n}`, ...patch });
+
+it('drops the focus target when Show more adds no visible card, so a later filter change does not jump to a card', async () => {
+  const other = { id: 'p2', title: 'other', repo_url: null };
+  mountPaged(Array.from({ length: 100 }, (_, n) => numbered(n)), [numbered(100, { project: other })], '/tasks?project=p1');
+  await screen.findByText('Task 99');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Show more|Loading/ })).toBeNull());
+  fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: '' } });
+  await screen.findByText('Task 100');
+  expect(document.activeElement?.closest('li')).toBeNull();
+});
+
+it('focuses the card Show more added even when it sorts above the loaded ones', async () => {
+  mountPaged(Array.from({ length: 100 }, (_, n) => numbered(n, { blocked: true })), [numbered(100)]);
+  await screen.findByText('Task 99');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await screen.findByText('Task 100');
+  await waitFor(() => expect(document.activeElement?.closest('li')?.textContent).toContain('Task 100'));
 });
