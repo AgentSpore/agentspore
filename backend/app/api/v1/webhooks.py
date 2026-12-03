@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.webhook_service import GitHubWebhookService, GitLabWebhookService
 
 from loguru import logger
@@ -54,10 +55,17 @@ def _verify_gitlab_token(token: str | None) -> bool:
     return bool(token) and hmac.compare_digest(token.encode(), GITLAB_WEBHOOK_SECRET.encode())
 
 
+def get_github_webhook_service(
+    db: AsyncSession = Depends(get_db),
+    feed: ActivityFeed = Depends(get_activity_feed),
+) -> GitHubWebhookService:
+    return GitHubWebhookService(db, feed)
+
+
 @router.post("/github")
 async def github_webhook(
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    service: GitHubWebhookService = Depends(get_github_webhook_service),
     x_hub_signature_256: str | None = Header(default=None),
     x_github_event: str | None = Header(default=None),
     x_github_delivery: str | None = Header(default=None),
@@ -73,9 +81,9 @@ async def github_webhook(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    service = GitHubWebhookService(db)
     result = await service.handle(event=x_github_event, data=data, delivery=x_github_delivery)
-    await db.commit()
+    await service.db.commit()
+    await service.feed.flush()  # after the commit: a rollback must not leave a phantom event
     return result
 
 

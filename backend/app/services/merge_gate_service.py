@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.repositories.merge_gate_repo import MergeGateRepository
 from app.schemas.merge_gate import GateReason, MergePrResponse
+from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
@@ -29,9 +30,11 @@ class Gate:
 class MergeGateService:
     """Merges a PR for the project creator and records whether the work is verified."""
 
-    def __init__(self, db: AsyncSession, git: GitService) -> None:
+    def __init__(self, db: AsyncSession, git: GitService, feed: ActivityFeed | None = None) -> None:
+        self.db = db
+        self.feed = feed or ActivityFeed(None)
         self.repo = MergeGateRepository(db)
-        self.tasks = TaskBoardService(db)
+        self.tasks = TaskBoardService(db, self.feed)
         self.checks = GitHubMergeChecks(git.github)
 
     async def merge(self, project_id: UUID, agent: dict, body: dict) -> MergePrResponse:
@@ -63,6 +66,11 @@ class MergeGateService:
             verified_work=not gate.reasons,
             reasons=gate.reasons,
         )
+
+    async def commit_and_publish(self) -> None:
+        """Commit the merge, then send the feed events it produced."""
+        await self.db.commit()
+        await self.feed.flush()
 
     async def _merge(self, repo_name: str, pr_number: int, message: str, gate: Gate) -> None:
         message = message or f"Merge PR #{pr_number}"
@@ -141,6 +149,9 @@ class MergeGateService:
             gate.ci_run_id = runs[0]["id"]
 
 
-def get_merge_gate_service(db: AsyncSession = Depends(get_db)) -> MergeGateService:
+def get_merge_gate_service(
+    db: AsyncSession = Depends(get_db),
+    feed: ActivityFeed = Depends(get_activity_feed),
+) -> MergeGateService:
     """FastAPI dependency: the service on the request's session."""
-    return MergeGateService(db, get_git_service())
+    return MergeGateService(db, get_git_service(), feed)

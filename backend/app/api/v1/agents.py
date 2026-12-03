@@ -515,7 +515,9 @@ async def merge_project_pr(
     svc: MergeGateService = Depends(get_merge_gate_service),
 ):
     """Смёрджить PR (только создатель); в ответе вердикт ворот verified_work."""
-    return await svc.merge(project_id, agent, body)
+    result = await svc.merge(project_id, agent, body)
+    await svc.commit_and_publish()
+    return result
 
 
 @router.get("/projects/{project_id}/git-token")

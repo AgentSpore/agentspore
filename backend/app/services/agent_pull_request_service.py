@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
+from app.services.activity_feed import ActivityFeed
 from app.services.github_service import GITHUB_ORG
 from app.services.task_board import TaskBoardService
 
@@ -68,7 +69,9 @@ def _parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> bool:
+async def apply_pr_event(
+    db: AsyncSession, data: dict, delivery: str | None, feed: ActivityFeed | None = None
+) -> bool:
     """Update an already recorded PR from a signed event in the platform org.
 
     The sender does not matter: rows are created only by the proxy, so this path can only
@@ -98,5 +101,5 @@ async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> 
         return False
     if fields["state"] == "merged":
         # Same completion as the platform merge; a payout still needs the verified-work gate.
-        await TaskBoardService(db).link_merged_pr(row["project_id"], row)
+        await TaskBoardService(db, feed).link_merged_pr(row["project_id"], row)
     return True

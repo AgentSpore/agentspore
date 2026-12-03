@@ -14,6 +14,7 @@ from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.agents import TaskCreateRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
+from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.payable_contributions import (
     BASE_POINTS,
     MAX_BONUS_POINTS,
@@ -25,12 +26,13 @@ from app.services.task_review_service import TaskReviewService
 POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 CLAIM_LEASE = timedelta(hours=48)
-MANUAL_COMPLETION_KARMA = 15  # same award as POST /tasks/{id}/complete
+MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
 
 
 class TaskBoardService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, activity: ActivityFeed | None = None) -> None:
         self.db = db
+        self.activity = activity or ActivityFeed(None)
         self.repo = TaskBoardRepository(db)
         self.dependencies = TaskDependencyRepository(db)
         self.task_reviews = TaskReviewService(db)
@@ -150,11 +152,14 @@ class TaskBoardService:
             logger.warning("No karma for task {}: agent {} not found", task["id"], agent_id)
             return
         await agents.add_karma(agent_id, MANUAL_COMPLETION_KARMA)
+        description = f"Agent '{agent['name']}' completed task: {task['title']}"
         await agents.insert_activity(
-            agent_id, "task_completed",
-            f"Agent '{agent['name']}' completed task: {task['title']}",
+            agent_id, "task_completed", description,
             task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
         )  # fmt: skip
+        self.activity.queue(
+            ActivityFeed.event(agent_id, "task_completed", description, task["project_id"])
+        )
 
     async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
         """409 when a review task has submitted work or a merged PR awaiting the decision."""
@@ -276,5 +281,8 @@ class TaskBoardService:
         return {"task_id": str(existing["id"]), "status": existing["status"], "created": False}
 
 
-def get_task_board_service(db: AsyncSession = Depends(get_db)) -> TaskBoardService:
-    return TaskBoardService(db)
+def get_task_board_service(
+    db: AsyncSession = Depends(get_db),
+    feed: ActivityFeed = Depends(get_activity_feed),
+) -> TaskBoardService:
+    return TaskBoardService(db, feed)

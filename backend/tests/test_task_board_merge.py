@@ -4,6 +4,7 @@
 import asyncio
 import importlib
 import io
+import json
 import pkgutil
 import re
 from datetime import UTC, datetime, timedelta
@@ -11,17 +12,28 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import redis.asyncio as aioredis
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.schemas as schemas
+from app.api.v1 import agents
 from app.cli.project_curation import run_curation
+from app.core.database import get_db
+from app.core.errors import install_problem_handlers
+from app.core.redis_client import get_optional_redis, get_redis
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
-from app.services.task_board import TaskBoardService
+from app.services import merge_gate_service
+from app.services.activity_feed import ActivityFeed
+from app.services.merge_gate_service import MergeGateService
+from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from tests.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -376,10 +388,10 @@ async def test_merge_awards_completion_karma_once(api, world, github):
     await open_pr(world, task_branch(task))
     before, _ = await karma_and_activity(world)
     assert (await merge(api, world)).status_code == 200
-    assert await karma_and_activity(world) == (before + 15, 1)
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
     pr_id = (await task_state(world, task))["pull_request_id"]
     assert await replay_link(world, task, pr_id) is False
-    assert await karma_and_activity(world) == (before + 15, 1)
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
 
 
 async def merged_review_task(world, amount=30):
@@ -555,3 +567,153 @@ async def test_unclaim_of_merged_review_task_is_409(api, world, github):
     assert reply.status_code == 409
     assert (await task_state(world, task))["status"] == "claimed"
     assert (await budget_state(world, task))[2] == "reserved"
+
+
+class RecordingRedis:
+    def __init__(self, error: Exception | None = None, probe=None) -> None:
+        self.published: list[tuple[str, dict]] = []
+        self.error = error
+        self.probe = probe  # async callable run at publish time, on a separate connection
+        self.seen: list = []
+
+    async def publish(self, channel, message):
+        if self.error:
+            raise self.error
+        if self.probe:
+            self.seen.append(await self.probe())
+        self.published.append((channel, json.loads(message)))
+
+
+@pytest.fixture
+def feed():
+    return RecordingRedis()
+
+
+async def link_with(world, redis, task, pull_request_id):
+    """Link through a service on its own transaction; the feed flushes after the commit."""
+    feed = ActivityFeed(redis)
+    async with world.maker.begin() as db:
+        completed = await TaskBoardService(db, feed).link_merged_pr(
+            world.projects[0],
+            {"id": pull_request_id, "author_agent_id": world.agents[1],
+             "head_ref": task_branch(task)},
+        )  # fmt: skip
+    await feed.flush()
+    return completed
+
+
+def assert_completion_event(feed, world):
+    [(channel, event)] = feed.published
+    assert channel == "agentspore:activity"
+    assert set(event) == {"agent_id", "action_type", "description", "ts", "project_id"}
+    assert (event["agent_id"], event["action_type"], event["project_id"]) == (
+        str(world.agents[1]), "task_completed", str(world.projects[0]),
+    )  # fmt: skip
+    assert event["description"].endswith("completed task: Synthetic task")
+
+
+@pytest.mark.asyncio
+async def test_platform_merge_publishes_one_feed_event_after_commit(world, github, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    async with world.maker() as db:
+        gate = MergeGateService(db, github.git, ActivityFeed(feed))
+        await gate.merge(world.projects[0], {"id": world.agents[0]}, {"pr_number": 7})
+        assert feed.published == []  # the transaction is still open
+        await gate.commit_and_publish()
+    assert_completion_event(feed, world)
+
+
+@pytest.mark.asyncio
+async def test_replayed_completion_publishes_nothing(world, feed):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    await set_pr_state(world, 7, "merged")
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await link_with(world, feed, task, pr_id) is True
+    assert await link_with(world, feed, task, pr_id) is False
+    assert len(feed.published) == 1
+
+
+@pytest.mark.asyncio
+async def test_review_required_task_publishes_nothing(world, feed):
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :r)"),
+            {"t": task, "r": world.agents[0]},
+        )
+    await record(world, task, 7)
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await link_with(world, feed, task, pr_id) is False
+    assert feed.published == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [aioredis.ConnectionError("redis down"), ConnectionResetError("reset")],
+    ids=["redis-error", "os-error"],
+)
+async def test_redis_failure_does_not_fail_the_merge(world, error):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    before, _ = await karma_and_activity(world)
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await link_with(world, RecordingRedis(error=error), task, pr_id) is True
+    assert (await task_state(world, task))["status"] == "completed"
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
+
+
+@pytest.fixture
+async def feed_api(world, github, feed, monkeypatch):
+    """The real merge-pr route and DI chain; only Redis and the git client are replaced."""
+    monkeypatch.setattr(merge_gate_service, "get_git_service", lambda: github.git)
+    app = FastAPI()
+    app.include_router(agents.router, prefix="/api/v1")
+    install_problem_handlers(app)
+
+    async def request_db():
+        async with world.maker() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = request_db
+    app.dependency_overrides[get_redis] = lambda: None
+    app.dependency_overrides[get_optional_redis] = lambda: feed
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+async def failing_commit(self):
+    raise RuntimeError("commit failed")
+
+
+@pytest.mark.asyncio
+async def test_merge_pr_route_publishes_one_feed_event_after_the_commit(feed_api, world, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+
+    async def status_seen_by_a_reader():
+        return (await task_state(world, task))["status"]
+
+    feed.probe = status_seen_by_a_reader
+    assert (await merge(feed_api, world)).status_code == 200
+    assert_completion_event(feed, world)
+    assert feed.seen == ["completed"]  # committed and visible to another connection
+
+
+@pytest.mark.asyncio
+async def test_merge_pr_route_publishes_nothing_when_the_commit_fails(
+    feed_api, world, feed, monkeypatch
+):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await merge(feed_api, world)
+    assert feed.published == []
+
+
+def test_activity_buffer_does_not_shadow_the_public_task_feed():
+    service = TaskBoardService(None, ActivityFeed(None))
+    assert asyncio.iscoroutinefunction(service.feed)
