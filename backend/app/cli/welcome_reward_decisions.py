@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import re
 import sys
 from collections.abc import Awaitable, Callable
 from typing import TextIO
@@ -26,6 +27,9 @@ STORAGE_ERRORS = (
 )
 LOCK_TIMEOUT_SQLSTATE = "55P03"
 DEFAULT_MAX = 20
+GRANT_REF = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?", re.ASCII
+)
 # Model imports initialize database settings, and a settings ValidationError echoes env input.
 # Only configuration failures (settings, default secret, malformed or unknown database URL)
 # are masked; ImportError/TypeError from a code defect propagate as an ordinary traceback
@@ -35,7 +39,10 @@ try:
     from app.repositories.welcome_auto_decision_repo import WelcomeAutoDecisionRepository
     from app.repositories.welcome_review_repo import WelcomeReviewRepository
     from app.repositories.welcome_reward_repo import WelcomeRewardRepository
-    from app.schemas.welcome_reward_decisions import WelcomeRewardDecision
+    from app.schemas.welcome_reward_decisions import (
+        WelcomeRewardDecision,
+        WelcomeRewardDecisionResult,
+    )
     from app.services.welcome_auto_decision_service import WelcomeAutoDecisionService
     from app.services.welcome_beneficiary_service import WelcomeBeneficiaryService
     from app.services.welcome_review_service import WelcomeReviewService
@@ -61,6 +68,7 @@ EXIT_CODES = {
     "auto_decided": 0,
     "disabled": 13,
     "approved_clean": 0,
+    "ambiguous": 14,
 }
 
 
@@ -119,20 +127,27 @@ async def execute(
 
     async def record(db: AsyncSession) -> dict:
         service = WelcomeRewardDecisionService(WelcomeRewardRepository(db))
-        result = await service.record(intent)
-        if apply and result.verdict in {"recorded", "replayed"}:
-            await db.commit()
-            await WelcomeRewardDecisionService.deliver(service.notices)
-        else:
-            await db.rollback()
-        output = result.model_dump(exclude_none=True) | {
-            "applied": apply and result.verdict in {"recorded", "replayed"}
-        }
-        if not apply and result.verdict == "recorded":
-            output = {"verdict": "validated", "applied": False}
-        return output
+        return await conclude(db, await service.record(intent), service, apply)
 
     return await in_session(session_factory, record)
+
+
+async def conclude(
+    db: AsyncSession,
+    result: WelcomeRewardDecisionResult,
+    service: WelcomeRewardDecisionService,
+    apply: bool,
+) -> dict:
+    """Commit and notify only an applied success; otherwise roll back. Return the fixed output."""
+    written = apply and result.verdict in {"recorded", "replayed"}
+    if written:
+        await db.commit()
+        await WelcomeRewardDecisionService.deliver(service.notices)
+    else:
+        await db.rollback()
+    if not apply and result.verdict == "recorded":
+        return {"verdict": "validated", "applied": False}
+    return result.model_dump(exclude_none=True) | {"applied": written}
 
 
 async def run_assess(
@@ -402,6 +417,26 @@ async def run_approve_clean(
     return finish(output, destination)
 
 
+async def deny_one(db: AsyncSession, prefix: str, apply: bool) -> dict:
+    """One denial in one transaction; the intent is built and recorded before any rollback."""
+    service = review_service(db)
+    result = await service.deny(prefix)
+    return await conclude(db, result, service.decisions, apply)
+
+
+async def run_deny(
+    destination: TextIO,
+    grant: str,
+    apply: bool = False,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+) -> int:
+    """Deny the one waiting application matching `grant`; dry run unless `apply`."""
+    if not IMPORT_READY:
+        return finish({"verdict": "configuration_error"}, destination)
+    step = functools.partial(deny_one, prefix=grant, apply=apply)
+    return finish(await in_session(session_factory, step), destination)
+
+
 async def run(
     source: TextIO,
     destination: TextIO,
@@ -438,6 +473,15 @@ def main_approve_clean(arguments: list[str], destination: TextIO) -> int:
     return asyncio.run(run_approve_clean(destination, apply, limit))
 
 
+def main_deny(arguments: list[str], destination: TextIO) -> int:
+    """Parse `--grant <uuid or 8-hex prefix> [--apply]`; anything else is `invalid_input`."""
+    rest = [a for a in arguments if a != "--apply"]
+    valid = len(rest) == 2 and rest[0] == "--grant" and GRANT_REF.fullmatch(rest[1])
+    if not valid or arguments.count("--apply") > 1:
+        return finish({"verdict": "invalid_input"}, destination)
+    return asyncio.run(run_deny(destination, rest[1], "--apply" in arguments))
+
+
 def main_assess(arguments: list[str], destination: TextIO) -> int:
     """Parse `--user-id <uuid>` for `assess`."""
     if len(arguments) != 2 or arguments[0] != "--user-id":
@@ -461,9 +505,10 @@ def main_readonly(arguments: list[str], destination: TextIO, runner) -> int:
 
 def main(arguments: list[str], source: TextIO, destination: TextIO) -> int:
     """Accept `--apply`, `assess --user-id`, `auto-decide [--apply]`, `review`, `pending-signal`
-    or `approve-clean [--max N] [--apply]`; never echo others."""
+    `approve-clean [--max N] [--apply]` or `deny --grant <id> [--apply]`; never echo others."""
     command, rest = arguments[:1], arguments[1:]
     routes = {
+        "deny": lambda: main_deny(rest, destination),
         "assess": lambda: main_assess(rest, destination),
         "auto-decide": lambda: main_auto_decide(rest, destination),
         "approve-clean": lambda: main_approve_clean(rest, destination),

@@ -49,7 +49,14 @@ class WelcomeRewardDecisionResult(BaseModel):
     """Expose only a fixed verdict and technical receipt identifiers."""
 
     verdict: Literal[
-        "recorded", "replayed", "conflict", "stale", "not_found", "invalid_input", "ineligible"
+        "recorded",
+        "replayed",
+        "conflict",
+        "stale",
+        "not_found",
+        "invalid_input",
+        "ineligible",
+        "ambiguous",
     ]
     decision_id: int | None = None
     revision: int | None = None
