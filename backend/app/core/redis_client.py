@@ -35,7 +35,7 @@ class _Redis(aioredis.Redis):
         raise NotImplementedError("_Redis needs a separate pub/sub pool: use create_redis(url)")
 
     @classmethod
-    def from_pool(cls, connection_pool):
+    def from_pool(cls, connection_pool: aioredis.ConnectionPool):
         raise NotImplementedError("_Redis needs a separate pub/sub pool: use create_redis(url)")
 
     def client(self) -> aioredis.Redis:
