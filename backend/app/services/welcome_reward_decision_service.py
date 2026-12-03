@@ -80,6 +80,27 @@ class WelcomeRewardDecisionService:
             expires_at=now + DECISION_TTL,
         )
 
+    @staticmethod
+    def deny_intent(
+        user: User, program: dict, grant: dict, authority_ref: str, now: datetime
+    ) -> WelcomeRewardDecision:
+        """Deny decision for one application, keyed like `allow_intent`, with no beneficiary."""
+        revision = grant.get("revision", 0)
+        return WelcomeRewardDecision(
+            grant_id=grant["id"],
+            owner_user_id=grant["owner_user_id"],
+            source_event=grant["source_event"],
+            policy_version=grant["tariff_version"] or program["tariff_version"],
+            outcome="deny",
+            beneficiary_key=None,
+            authority_ref=authority_ref,
+            evidence_ref=f"{authority_ref}:{grant['id']}:r{revision}",
+            expected_revision=revision,
+            email_proof_at=user.email_proof_at,
+            issued_at=now,
+            expires_at=now + DECISION_TTL,
+        )
+
     async def record(self, intent: WelcomeRewardDecision) -> WelcomeRewardDecisionResult:
         """Append one reviewed decision or return its exact historical receipt."""
         await self.repo.decision_clock()

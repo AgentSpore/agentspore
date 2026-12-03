@@ -38,6 +38,20 @@ class WelcomeReviewRepository:
         )
         return [dict(row) for row in rows.mappings()]
 
+    async def matching(self, prefix: str) -> list[dict]:
+        """Up to two waiting grants whose id starts with `prefix` (the caller validates it)."""
+        rows = await self.db.execute(
+            text(f"""
+            SELECT g.id AS grant_id, g.owner_user_id,
+                   COALESCE((SELECT max(revision) FROM reward_eligibility_decisions d
+                             WHERE d.grant_id=g.id), 0) AS revision
+            FROM welcome_reward_grants g
+            WHERE {WAITING} AND starts_with(g.id::text, :prefix)
+            ORDER BY g.id LIMIT 2"""),
+            {"prefix": prefix},
+        )
+        return [dict(row) for row in rows.mappings()]
+
     async def count(self) -> int:
         """All applications waiting for a decision, expired allows included."""
         return int(

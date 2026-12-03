@@ -8,6 +8,7 @@ from uuid import UUID
 from app.repositories.welcome_auto_decision_repo import WelcomeAutoDecisionRepository
 from app.repositories.welcome_review_repo import WelcomeReviewRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
+from app.schemas.welcome_reward_decisions import WelcomeRewardDecisionResult
 from app.schemas.welcome_rewards import WelcomeReviewRow
 from app.services.disposable_email import mx_holds
 from app.services.welcome_beneficiary_service import WelcomeBeneficiaryService
@@ -16,6 +17,7 @@ from app.services.welcome_reward_decision_service import WelcomeRewardDecisionSe
 
 SCAN_LIMIT = 200
 AUTHORITY_REF = "operator:clean-v1"
+DENY_AUTHORITY_REF = "operator:deny-v1"
 YOUNG_ACCOUNT = "account_too_young"
 
 
@@ -101,3 +103,24 @@ class WelcomeReviewService:
         intent = WelcomeRewardDecisionService.allow_intent(user, program, grant, AUTHORITY_REF, now)
         result = await self.decisions.record(intent)
         return "approved" if result.verdict in {"recorded", "replayed"} else "left"
+
+    async def deny(self, prefix: str) -> WelcomeRewardDecisionResult:
+        """Deny the one waiting application whose grant id starts with `prefix`.
+
+        Same lock order as `approve`; zero or several matches write nothing.
+        """
+        await self.repo.decision_clock()
+        await self.repo.limit_lock_wait()
+        await self.auto_repo.lock()
+        now = await self.repo.decision_clock()
+        found = await self.review_repo.matching(prefix)
+        if len(found) != 1:
+            return WelcomeRewardDecisionResult(verdict="ambiguous" if found else "not_found")
+        user, program, grant = await self.repo.context(found[0]["owner_user_id"])
+        if user is None or grant is None:
+            return WelcomeRewardDecisionResult(verdict="not_found")
+        grant = grant | {"revision": found[0]["revision"]}
+        intent = WelcomeRewardDecisionService.deny_intent(
+            user, program, grant, DENY_AUTHORITY_REF, now
+        )
+        return await self.decisions.record(intent)
