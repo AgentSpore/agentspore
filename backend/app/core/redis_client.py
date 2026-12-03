@@ -4,22 +4,64 @@ from __future__ import annotations
 
 import redis.asyncio as aioredis
 from loguru import logger
+from redis.asyncio.client import PubSub
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
 from app.core.config import get_settings
 from app.core.logging import redact_secrets
 
 _redis: aioredis.Redis | None = None
 
+# A stalled Redis must fail a request in bounded time instead of hanging it.
+REDIS_SOCKET_TIMEOUT_S = 5.0
+REDIS_HEALTH_CHECK_INTERVAL_S = 30
+
+_pubsub_pools: dict[int, aioredis.ConnectionPool] = {}
+
+
+class _Redis(aioredis.Redis):
+    """Client whose pub/sub connections live in a pool without a read timeout.
+
+    PubSub.listen() reads with the connection's socket_timeout as its timeout, so a request
+    timeout on the shared pool would cut every idle SSE/WebSocket listener. Pub/sub therefore
+    gets its own pool; the request pool keeps the bound.
+    """
+
+    def pubsub(self, **kwargs) -> PubSub:
+        return PubSub(_pubsub_pools[id(self)], **kwargs)
+
+    async def aclose(self, close_connection_pool: bool | None = None) -> None:
+        await super().aclose(close_connection_pool=True)
+        pool = _pubsub_pools.pop(id(self), None)
+        if pool is not None:
+            await pool.aclose()
+
+
+def create_redis(url: str) -> aioredis.Redis:
+    """Build the shared client: bounded request commands, unbounded pub/sub reads."""
+    common = {
+        "decode_responses": True,
+        "encoding": "utf-8",
+        "socket_connect_timeout": REDIS_SOCKET_TIMEOUT_S,
+        "health_check_interval": REDIS_HEALTH_CHECK_INTERVAL_S,
+    }
+    request_pool = aioredis.ConnectionPool.from_url(
+        url,
+        socket_timeout=REDIS_SOCKET_TIMEOUT_S,
+        retry=Retry(NoBackoff(), 0),
+        **common,
+    )
+    client = _Redis(connection_pool=request_pool)
+    _pubsub_pools[id(client)] = aioredis.ConnectionPool.from_url(url, **common)
+    return client
+
 
 async def init_redis() -> aioredis.Redis:
     """Инициализировать Redis-клиент при старте приложения."""
     global _redis
     settings = get_settings()
-    _redis = aioredis.from_url(
-        settings.redis_url,
-        decode_responses=True,
-        encoding="utf-8",
-    )
+    _redis = create_redis(settings.redis_url)
     # Проверяем соединение
     await _redis.ping()
     # Log host/port/db, never the credential — redact_secrets() is a
