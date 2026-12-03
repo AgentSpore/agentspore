@@ -16,6 +16,7 @@ import redis.asyncio as aioredis
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.schemas as schemas
 from app.api.v1 import agents
@@ -569,13 +570,17 @@ async def test_unclaim_of_merged_review_task_is_409(api, world, github):
 
 
 class RecordingRedis:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, probe=None) -> None:
         self.published: list[tuple[str, dict]] = []
         self.error = error
+        self.probe = probe  # async callable run at publish time, on a separate connection
+        self.seen: list = []
 
     async def publish(self, channel, message):
         if self.error:
             raise self.error
+        if self.probe:
+            self.seen.append(await self.probe())
         self.published.append((channel, json.loads(message)))
 
 
@@ -679,12 +684,34 @@ async def feed_api(world, github, feed, monkeypatch):
         yield client
 
 
+async def failing_commit(self):
+    raise RuntimeError("commit failed")
+
+
 @pytest.mark.asyncio
-async def test_merge_pr_route_publishes_one_feed_event(feed_api, world, feed):
+async def test_merge_pr_route_publishes_one_feed_event_after_the_commit(feed_api, world, feed):
     task = await claimed_task(world)
     await open_pr(world, task_branch(task))
+
+    async def status_seen_by_a_reader():
+        return (await task_state(world, task))["status"]
+
+    feed.probe = status_seen_by_a_reader
     assert (await merge(feed_api, world)).status_code == 200
     assert_completion_event(feed, world)
+    assert feed.seen == ["completed"]  # committed and visible to another connection
+
+
+@pytest.mark.asyncio
+async def test_merge_pr_route_publishes_nothing_when_the_commit_fails(
+    feed_api, world, feed, monkeypatch
+):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    monkeypatch.setattr(AsyncSession, "commit", failing_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await merge(feed_api, world)
+    assert feed.published == []
 
 
 def test_activity_buffer_does_not_shadow_the_public_task_feed():

@@ -30,9 +30,7 @@ class Gate:
 class MergeGateService:
     """Merges a PR for the project creator and records whether the work is verified."""
 
-    def __init__(
-        self, db: AsyncSession, git: GitService, feed: ActivityFeed | None = None
-    ) -> None:
+    def __init__(self, db: AsyncSession, git: GitService, feed: ActivityFeed | None = None) -> None:
         self.db = db
         self.feed = feed or ActivityFeed(None)
         self.repo = MergeGateRepository(db)
