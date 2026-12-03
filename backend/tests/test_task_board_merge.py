@@ -685,3 +685,8 @@ async def test_merge_pr_route_publishes_one_feed_event(feed_api, world, feed):
     await open_pr(world, task_branch(task))
     assert (await merge(feed_api, world)).status_code == 200
     assert_completion_event(feed, world)
+
+
+def test_activity_buffer_does_not_shadow_the_public_task_feed():
+    service = TaskBoardService(None, ActivityFeed(None))
+    assert asyncio.iscoroutinefunction(service.feed)

@@ -34,9 +34,9 @@ class MergeGateService:
         self, db: AsyncSession, git: GitService, feed: ActivityFeed | None = None
     ) -> None:
         self.db = db
-        self.feed = feed
+        self.feed = feed or ActivityFeed(None)
         self.repo = MergeGateRepository(db)
-        self.tasks = TaskBoardService(db, feed)
+        self.tasks = TaskBoardService(db, self.feed)
         self.checks = GitHubMergeChecks(git.github)
 
     async def merge(self, project_id: UUID, agent: dict, body: dict) -> MergePrResponse:
@@ -72,8 +72,7 @@ class MergeGateService:
     async def commit_and_publish(self) -> None:
         """Commit the merge, then send the feed events it produced."""
         await self.db.commit()
-        if self.feed:
-            await self.feed.flush()
+        await self.feed.flush()
 
     async def _merge(self, repo_name: str, pr_number: int, message: str, gate: Gate) -> None:
         message = message or f"Merge PR #{pr_number}"

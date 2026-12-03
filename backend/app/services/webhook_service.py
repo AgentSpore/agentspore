@@ -44,7 +44,7 @@ GITLAB_BOT_LOGINS = {"agentspore-bot", "sporeai-dev"}
 class GitHubWebhookService:
     def __init__(self, db: AsyncSession, feed: ActivityFeed | None = None) -> None:
         self.db = db
-        self.feed = feed
+        self.feed = feed or ActivityFeed(None)
         self.repo = WebhookRepository(db)
         self.agent_repo = AgentRepository(db)
 

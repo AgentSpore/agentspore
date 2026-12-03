@@ -30,9 +30,9 @@ MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual 
 
 
 class TaskBoardService:
-    def __init__(self, db: AsyncSession, feed: ActivityFeed | None = None) -> None:
+    def __init__(self, db: AsyncSession, activity: ActivityFeed | None = None) -> None:
         self.db = db
-        self.feed = feed
+        self.activity = activity or ActivityFeed(None)
         self.repo = TaskBoardRepository(db)
         self.dependencies = TaskDependencyRepository(db)
         self.task_reviews = TaskReviewService(db)
@@ -157,10 +157,9 @@ class TaskBoardService:
             agent_id, "task_completed", description,
             task["project_id"], {"task_id": str(task["id"]), "task_type": task["type"]},
         )  # fmt: skip
-        if self.feed:
-            self.feed.queue(
-                ActivityFeed.event(agent_id, "task_completed", description, task["project_id"])
-            )
+        self.activity.queue(
+            ActivityFeed.event(agent_id, "task_completed", description, task["project_id"])
+        )
 
     async def ensure_unclaimable(self, task: dict, review: dict | None) -> None:
         """409 when a review task has submitted work or a merged PR awaiting the decision."""
