@@ -100,3 +100,43 @@ async def test_pubsub_still_usable_after_aclose(redis_url, client_for):
     async with client.pubsub() as pubsub:
         await pubsub.subscribe("chan")
         assert pubsub.subscribed
+
+
+@pytest.mark.skipif(not _HAS_TC, reason="testcontainers not installed")
+async def test_derived_client_pubsub_uses_no_timeout_pool(redis_url, client_for):
+    parent = client_for(redis_url)
+    derived = parent.client()
+    try:
+        assert derived.single_connection_client
+        assert await derived.ping()
+        async with derived.pubsub() as pubsub:
+            await pubsub.subscribe("chan")
+            assert pubsub.connection_pool is parent._pubsub_pool
+            assert pubsub.connection.socket_timeout is None
+    finally:
+        await derived.aclose()
+
+
+@pytest.mark.skipif(not _HAS_TC, reason="testcontainers not installed")
+async def test_closing_derived_client_keeps_parent_listener_alive(redis_url, client_for):
+    parent = client_for(redis_url)
+    async with parent.pubsub() as pubsub:
+        await pubsub.subscribe("chan")
+        derived = parent.client()
+        await derived.aclose()
+        await parent.publish("chan", "still-here")
+        await pubsub.get_message(timeout=5)  # subscribe confirmation
+        message = await pubsub.get_message(timeout=5)
+        assert message["data"] == "still-here"
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: redis_client._Redis.from_url("redis://localhost:6379/0"),
+        lambda: redis_client._Redis.from_pool(object()),
+    ],
+)
+def test_alternate_constructors_are_rejected_with_pointer_to_create_redis(build):
+    with pytest.raises(NotImplementedError, match="create_redis"):
+        build()

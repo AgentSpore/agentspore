@@ -28,6 +28,29 @@ class _Redis(aioredis.Redis):
     def __init__(self, *, pubsub_pool: aioredis.ConnectionPool, **kwargs) -> None:
         super().__init__(**kwargs)
         self._pubsub_pool = pubsub_pool
+        self._owns_pubsub_pool = True
+
+    @classmethod
+    def from_url(cls, url: str, *args, **kwargs):
+        raise NotImplementedError("_Redis needs a separate pub/sub pool: use create_redis(url)")
+
+    @classmethod
+    def from_pool(cls, connection_pool: aioredis.ConnectionPool):
+        raise NotImplementedError("_Redis needs a separate pub/sub pool: use create_redis(url)")
+
+    def client(self) -> aioredis.Redis:
+        # INVARIANT(redis-pubsub-pool): redis-py builds the derived client via self.__class__(...)
+        # without pubsub_pool. Without this override that raises TypeError, and passing nothing
+        # would silently give the derived client a timeout-bound pub/sub pool.
+        derived = type(self)(
+            connection_pool=self.connection_pool,
+            single_connection_client=True,
+            pubsub_pool=self._pubsub_pool,
+        )
+        derived._owns_pubsub_pool = (
+            False  # the parent closes the shared pool, not the derived client
+        )
+        return derived
 
     def pubsub(self, **kwargs) -> PubSub:
         # redis-py annotates EventDispatcher but its Redis.pubsub passes the interface.
@@ -40,7 +63,8 @@ class _Redis(aioredis.Redis):
     async def aclose(self, close_connection_pool: bool | None = None) -> None:
         await super().aclose(close_connection_pool)
         # Disconnect, keep the reference: pubsub() after aclose() reconnects on demand.
-        await self._pubsub_pool.disconnect()
+        if self._owns_pubsub_pool:
+            await self._pubsub_pool.disconnect()
 
 
 def create_redis(url: str) -> aioredis.Redis:
