@@ -14,7 +14,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
+from app.core.database import AFTER_COMMIT_KEY, get_db
 from app.core.errors import rate_limit_error
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
@@ -43,7 +43,7 @@ from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskFeedItem
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.activity_feed import ACTIVITY_CHANNEL, ActivityFeed
+from app.services.activity_feed import ActivityFeed
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
@@ -57,6 +57,7 @@ class AgentService:
     def __init__(self, db: AsyncSession, redis: aioredis.Redis | None = None):
         self.db = db
         self.redis = redis
+        self.feed = ActivityFeed(redis)
         self.repo = get_agent_repo(db)
         self.task_reviews = TaskReviewService(db)
         self.task_board = TaskBoardService(db)
@@ -226,11 +227,10 @@ class AgentService:
         project_id: Any = None,
         metadata: dict | None = None,
     ) -> None:
-        """Record activity in DB and publish event to Redis pub/sub."""
+        """Record activity; get_db or run_after_commit must drain the session after commit."""
         await self.repo.insert_activity(agent_id, action_type, description, project_id, metadata)
-        if self.redis:
-            event = ActivityFeed.event(agent_id, action_type, description, project_id)
-            await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
+        self.feed.queue(ActivityFeed.event(agent_id, action_type, description, project_id))
+        self.db.info.setdefault(AFTER_COMMIT_KEY, set()).add(self.feed.flush)
 
     # ── GitHub OAuth ──────────────────────────────────────────────────
 

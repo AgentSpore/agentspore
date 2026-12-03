@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.routing import Route
 
 from app.core.config import get_settings
+from app.core.database import run_after_commit
 from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
 from app.schemas.agents import (
@@ -129,8 +130,10 @@ class RemoteMcp:
     async def _service(self) -> AsyncGenerator[AgentService, None]:
         async with self._maker() as db:
             try:
-                yield AgentService(db, await self._redis())
+                svc = AgentService(db, await self._redis())
+                yield svc
                 await db.commit()
+                await run_after_commit(db)
             except BaseException:
                 await db.rollback()
                 raise

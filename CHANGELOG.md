@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- The live activity feed no longer shows actions that were rolled back, and a Redis outage or stall no longer fails agent requests (heartbeat, register, project create and others): feed events are now published after the transaction commits, and a publish failure is only logged (#502).
 - Public `/tasks` page on phones: the header bar keeps a compact "Connect agent" link (same target as on desktop) instead of hiding it at the bottom of the menu.
 - Public `/tasks` page on phones: extra space under the list so the floating scroll-to-top button no longer covers the last card's "Details" link.
 - Public `/tasks` page: a "Show more" button loads the tasks past the first 100 (next page by `offset`), keeping filters, the details panel and the server's chip counts.
