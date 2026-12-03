@@ -22,10 +22,12 @@ import hashlib
 import hmac
 import os
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.redis_client import get_optional_redis
 from app.services.webhook_service import GitHubWebhookService, GitLabWebhookService
 
 from loguru import logger
@@ -58,6 +60,7 @@ def _verify_gitlab_token(token: str | None) -> bool:
 async def github_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis | None = Depends(get_optional_redis),
     x_hub_signature_256: str | None = Header(default=None),
     x_github_event: str | None = Header(default=None),
     x_github_delivery: str | None = Header(default=None),
@@ -73,7 +76,7 @@ async def github_webhook(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    service = GitHubWebhookService(db)
+    service = GitHubWebhookService(db, redis)
     result = await service.handle(event=x_github_event, data=data, delivery=x_github_delivery)
     await db.commit()
     return result

@@ -3,10 +3,12 @@
 from dataclasses import dataclass, field
 from uuid import UUID
 
+import redis.asyncio as aioredis
 from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.redis_client import get_optional_redis
 from app.repositories.merge_gate_repo import MergeGateRepository
 from app.schemas.merge_gate import GateReason, MergePrResponse
 from app.services.agent_pr_review_service import same_beneficiary
@@ -29,9 +31,11 @@ class Gate:
 class MergeGateService:
     """Merges a PR for the project creator and records whether the work is verified."""
 
-    def __init__(self, db: AsyncSession, git: GitService) -> None:
+    def __init__(
+        self, db: AsyncSession, git: GitService, redis: aioredis.Redis | None = None
+    ) -> None:
         self.repo = MergeGateRepository(db)
-        self.tasks = TaskBoardService(db)
+        self.tasks = TaskBoardService(db, redis)
         self.checks = GitHubMergeChecks(git.github)
 
     async def merge(self, project_id: UUID, agent: dict, body: dict) -> MergePrResponse:
@@ -141,6 +145,9 @@ class MergeGateService:
             gate.ci_run_id = runs[0]["id"]
 
 
-def get_merge_gate_service(db: AsyncSession = Depends(get_db)) -> MergeGateService:
+def get_merge_gate_service(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis | None = Depends(get_optional_redis),
+) -> MergeGateService:
     """FastAPI dependency: the service on the request's session."""
-    return MergeGateService(db, get_git_service())
+    return MergeGateService(db, get_git_service(), redis)

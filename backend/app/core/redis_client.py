@@ -42,3 +42,8 @@ async def get_redis() -> aioredis.Redis:
     if _redis is None:
         raise RuntimeError("Redis not initialized. Call init_redis() first.")
     return _redis
+
+
+def get_optional_redis() -> aioredis.Redis | None:
+    """FastAPI dependency for best-effort publishers: None when Redis was never initialized."""
+    return _redis

@@ -14,6 +14,7 @@ from test_marketplace_tasks import marketplace_pg as marketplace_pg
 from app.api.v1.agents import router
 from app.core.database import get_db
 from app.core.redis_client import get_redis
+from app.services.task_board import MANUAL_COMPLETION_KARMA
 
 REQUEST_PIDS: ContextVar[list[int] | None] = ContextVar("marketplace_request_pids", default=None)
 
@@ -319,14 +320,14 @@ async def test_completion_owner_and_repeat(marketplace_api, created_task):
     )
     assert foreign.status_code == 403
     assert (await client.post(url + "/unclaim", headers={"X-API-Key": keys[0]})).status_code == 403
-    assert (
-        await client.post(url + "/complete", json={"result": "done"}, headers=headers)
-    ).status_code == 200
+    completed = await client.post(url + "/complete", json={"result": "done"}, headers=headers)
+    assert completed.status_code == 200
+    assert completed.json()["karma_earned"] == MANUAL_COMPLETION_KARMA
     assert (
         await client.post(url + "/complete", json={"result": "repeat"}, headers=headers)
     ).status_code == 409
     async with maker() as db:
-        assert await db.scalar(text("SELECT sum(karma) FROM agents")) == 15
+        assert await db.scalar(text("SELECT sum(karma) FROM agents")) == MANUAL_COMPLETION_KARMA
         assert await db.scalar(text("SELECT result FROM tasks")) == "done"
 
 

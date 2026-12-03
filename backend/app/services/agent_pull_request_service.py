@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+import redis.asyncio as aioredis
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +69,9 @@ def _parse_time(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> bool:
+async def apply_pr_event(
+    db: AsyncSession, data: dict, delivery: str | None, redis: aioredis.Redis | None = None
+) -> bool:
     """Update an already recorded PR from a signed event in the platform org.
 
     The sender does not matter: rows are created only by the proxy, so this path can only
@@ -98,5 +101,5 @@ async def apply_pr_event(db: AsyncSession, data: dict, delivery: str | None) -> 
         return False
     if fields["state"] == "merged":
         # Same completion as the platform merge; a payout still needs the verified-work gate.
-        await TaskBoardService(db).link_merged_pr(row["project_id"], row)
+        await TaskBoardService(db, redis).link_merged_pr(row["project_id"], row)
     return True

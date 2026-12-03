@@ -5,12 +5,14 @@ import pytest
 from sqlalchemy import text
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+from app.services.agent_pull_request_service import apply_pr_event
 from app.services.project_write_access import task_branch
 from app.services.task_board import TaskBoardService
-from tests.test_agent_pull_requests import api, deliver, world  # noqa: F401 (pytest fixture)
+from tests.test_agent_pull_requests import HEAD, ORG, SLUG, api, deliver, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board_merge import (
     budget_state,
+    feed,  # noqa: F401 (pytest fixture)
     claimed_task,
     karma_and_activity,
     merged_review_task,
@@ -93,3 +95,23 @@ async def test_platform_merge_then_webhook_completes_once(world, api):
     assert (await merge_on_github(api, task_branch(task))).status_code == 200
     assert await task_state(world, task) == done
     assert await karma_and_activity(world) == (before + 15, 1)
+
+
+@pytest.mark.asyncio
+async def test_github_merge_publishes_one_feed_event(world, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    data = {
+        "action": "closed",
+        "pull_request": {
+            "number": 7, "merged": True, "head": {"ref": task_branch(task), "sha": HEAD},
+        },
+        "repository": {"full_name": f"{ORG}/{SLUG}", "owner": {"login": ORG}},
+    }
+    for delivery in ("d-1", "d-2"):  # the second delivery is a replay
+        async with world.maker.begin() as db:
+            await apply_pr_event(db, data, delivery, feed)
+    [(channel, event)] = feed.published
+    assert (channel, event["action_type"], event["agent_id"]) == (
+        "agentspore:activity", "task_completed", str(world.agents[1]),
+    )  # fmt: skip

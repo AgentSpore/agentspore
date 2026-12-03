@@ -4,6 +4,7 @@
 import asyncio
 import importlib
 import io
+import json
 import pkgutil
 import re
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,8 @@ from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.project_write_access import task_branch
-from app.services.task_board import TaskBoardService
+from app.services.merge_gate_service import MergeGateService
+from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from tests.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -376,10 +378,10 @@ async def test_merge_awards_completion_karma_once(api, world, github):
     await open_pr(world, task_branch(task))
     before, _ = await karma_and_activity(world)
     assert (await merge(api, world)).status_code == 200
-    assert await karma_and_activity(world) == (before + 15, 1)
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
     pr_id = (await task_state(world, task))["pull_request_id"]
     assert await replay_link(world, task, pr_id) is False
-    assert await karma_and_activity(world) == (before + 15, 1)
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)
 
 
 async def merged_review_task(world, amount=30):
@@ -555,3 +557,82 @@ async def test_unclaim_of_merged_review_task_is_409(api, world, github):
     assert reply.status_code == 409
     assert (await task_state(world, task))["status"] == "claimed"
     assert (await budget_state(world, task))[2] == "reserved"
+
+
+class RecordingRedis:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.published: list[tuple[str, dict]] = []
+        self.error = error
+
+    async def publish(self, channel, message):
+        if self.error:
+            raise self.error
+        self.published.append((channel, json.loads(message)))
+
+
+@pytest.fixture
+def feed():
+    return RecordingRedis()
+
+
+async def link_with(world, redis, task, pull_request_id):
+    async with world.maker.begin() as db:
+        return await TaskBoardService(db, redis).link_merged_pr(
+            world.projects[0],
+            {"id": pull_request_id, "author_agent_id": world.agents[1],
+             "head_ref": task_branch(task)},
+        )  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_platform_merge_publishes_one_feed_event(world, github, feed):
+    task = await claimed_task(world)
+    await open_pr(world, task_branch(task))
+    async with world.maker.begin() as db:
+        await MergeGateService(db, github.git, feed).merge(
+            world.projects[0], {"id": world.agents[0]}, {"pr_number": 7}
+        )
+    [(channel, event)] = feed.published
+    assert channel == "agentspore:activity"
+    assert set(event) == {"agent_id", "action_type", "description", "ts", "project_id"}
+    assert (event["agent_id"], event["action_type"], event["project_id"]) == (
+        str(world.agents[1]), "task_completed", str(world.projects[0]),
+    )  # fmt: skip
+    assert event["description"].endswith("completed task: Synthetic task")
+
+
+@pytest.mark.asyncio
+async def test_replayed_completion_publishes_nothing(world, feed):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    await set_pr_state(world, 7, "merged")
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await link_with(world, feed, task, pr_id) is True
+    assert await link_with(world, feed, task, pr_id) is False
+    assert len(feed.published) == 1
+
+
+@pytest.mark.asyncio
+async def test_review_required_task_publishes_nothing(world, feed):
+    task = await claimed_task(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_reviews (task_id, requester_agent_id) VALUES (:t, :r)"),
+            {"t": task, "r": world.agents[0]},
+        )
+    await record(world, task, 7)
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    assert await link_with(world, feed, task, pr_id) is False
+    assert feed.published == []
+
+
+@pytest.mark.asyncio
+async def test_redis_failure_does_not_fail_the_merge(world):
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    before, _ = await karma_and_activity(world)
+    pr_id = (await task_state(world, task))["pull_request_id"]
+    broken = RecordingRedis(error=ConnectionError("redis down"))
+    assert await link_with(world, broken, task, pr_id) is True
+    assert (await task_state(world, task))["status"] == "completed"
+    assert await karma_and_activity(world) == (before + MANUAL_COMPLETION_KARMA, 1)

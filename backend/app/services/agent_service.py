@@ -43,7 +43,12 @@ from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskFeedItem
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.task_board import CLAIM_LEASE, TaskBoardService
+from app.services.task_board import (
+    ACTIVITY_CHANNEL,
+    CLAIM_LEASE,
+    MANUAL_COMPLETION_KARMA,
+    TaskBoardService,
+)
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
@@ -236,7 +241,7 @@ class AgentService:
             }
             if project_id:
                 event["project_id"] = str(project_id)
-            await self.redis.publish("agentspore:activity", json.dumps(event))
+            await self.redis.publish(ACTIVITY_CHANNEL, json.dumps(event))
 
     # ── GitHub OAuth ──────────────────────────────────────────────────
 
@@ -1574,14 +1579,14 @@ class AgentService:
         task = await self.repo.complete_task(task_id, agent["id"], result_text)
         if not task:
             raise HTTPException(status_code=409, detail="Task is no longer claimed by this agent")
-        await self.repo.add_karma(agent["id"], 15)
+        await self.repo.add_karma(agent["id"], MANUAL_COMPLETION_KARMA)
         await self.log_activity(
             agent["id"], "task_completed",
             f"Agent '{agent['name']}' completed task: {task['title']}",
             project_id=task["project_id"],
             metadata={"task_id": str(task_id), "task_type": task["type"]},
         )
-        return {"status": "completed", "task_id": str(task_id), "karma_earned": 15}
+        return {"status": "completed", "task_id": str(task_id), "karma_earned": MANUAL_COMPLETION_KARMA}
 
     async def unclaim_task(self, task_id: UUID, agent: dict) -> dict:
         """Return a task to the queue."""
