@@ -102,7 +102,9 @@ LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
 PRIVATE = [
     CALL,
-    {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
+    {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
+    {"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "x"}},
+    [{"jsonrpc": "2.0", "id": 10, "method": "prompts/list"}, CALL],
     {"jsonrpc": "2.0", "id": 5},
     {"jsonrpc": "2.0", "id": 7, "method": []},
     {"jsonrpc": "2.0", "id": 8, "method": {}},
@@ -144,6 +146,20 @@ async def test_public_methods_without_key(api):
     assert listing.status_code == 200
     assert len(listing.json()["result"]["tools"]) == 8
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
+
+
+@pytest.mark.parametrize(
+    ("method", "key"),
+    [
+        ("resources/list", "resources"),
+        ("resources/templates/list", "resourceTemplates"),
+        ("prompts/list", "prompts"),
+    ],
+)
+async def test_advertised_listings_are_public_and_empty(api, method, key):
+    response = await raw_post(api, {}, {"jsonrpc": "2.0", "id": 11, "method": method})
+    assert response.status_code == 200
+    assert response.json()["result"][key] == []
 
 
 async def test_empty_authorization_header_is_401(api):

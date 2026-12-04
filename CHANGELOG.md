@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- Remote MCP: `resources/list`, `resources/templates/list` and `prompts/list` work without an API key (they return empty lists), so catalog health checks no longer get 401 on the capabilities `initialize` advertises; `resources/read`, `prompts/get` and `tools/call` still need a key.
 - `welcome_reward_decisions` writes one diagnostic line to stderr when it reports `storage_error` or `busy`: the exception class, its cause class and, for validation errors, field locations and error types (never messages, input values, SQL or URLs), so a code defect can be told from a database outage. stdout verdicts and exit codes are unchanged.
 
 - Redis client: `client()` on the shared client no longer raises `TypeError` and keeps pub/sub on the pool without a read timeout; closing a derived client no longer drops the parent's pub/sub connections; `from_url` and `from_pool` on the internal client class now fail with a message pointing to `create_redis`.
