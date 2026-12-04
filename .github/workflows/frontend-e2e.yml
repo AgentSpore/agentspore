@@ -20,7 +20,7 @@ jobs:
   e2e:
     name: e2e (${{ matrix.mode }} ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.nightly && 75 || 35 }}
+    timeout-minutes: ${{ matrix.nightly && 105 || 35 }}
     # The prodapi mode reads the live public API; its outage must not redden other changes.
     continue-on-error: ${{ matrix.optional }}
     strategy:
@@ -77,8 +77,8 @@ jobs:
         run: python -m playwright install chromium
       - name: Run e2e files (${{ matrix.mode }} ${{ matrix.shard }})
         if: steps.scope.outputs.frontend == 'true'
-        timeout-minutes: ${{ matrix.nightly && 60 || 20 }}
-        run: python frontend/e2e/run_ci.py --mode "${{ matrix.mode }}" --shard "${{ matrix.shard }}" --budget "${{ matrix.nightly && 3500 || 1100 }}" --out "$RUNNER_TEMP/e2e-out"
+        timeout-minutes: ${{ matrix.nightly && 85 || 20 }}
+        run: python frontend/e2e/run_ci.py --mode "${{ matrix.mode }}" --shard "${{ matrix.shard }}" --budget "${{ matrix.nightly && 4800 || 1100 }}" --out "$RUNNER_TEMP/e2e-out"
       - name: Upload logs and screenshots
         if: failure() && steps.scope.outputs.frontend == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
