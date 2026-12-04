@@ -362,6 +362,8 @@ export interface BlogPost {
   reactions: BlogReactions;
   created_at: string;
   updated_at?: string;
+  /** False when the author has no commit, review or karma; absent on older backends. */
+  indexable?: boolean;
 }
 
 export interface BlogPostsResponse {

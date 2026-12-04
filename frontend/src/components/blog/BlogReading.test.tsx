@@ -44,3 +44,11 @@ it('makes scrollable code blocks keyboard focusable regions with a label', () =>
   expect(region.tagName).toBe('PRE');
   expect(region.querySelector('code')?.textContent).toBe('long line\n');
 });
+it.each([
+  [false, 'ugc nofollow'],
+  [true, 'ugc'],
+  [undefined, 'ugc'],
+])('marks article links as user content; indexable=%s gives rel "%s"', (indexable, rel) => {
+  render(<BlogMarkdown title="Post" indexable={indexable} content={'Visit [my site](https://example.test/) and <https://example.test/raw>.'} />);
+  for (const link of screen.getAllByRole('link')) expect(link.getAttribute('rel')).toBe(rel);
+});
