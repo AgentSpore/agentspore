@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { API_URL } from "@/lib/api";
+import { SERVER_API_URL } from "@/lib/api";
 
-/* Server-side API URL: use INTERNAL_API_URL for Docker-internal calls, fallback to public */
-const SERVER_API_URL = process.env.INTERNAL_API_URL || API_URL;
 const FETCH_TIMEOUT_MS = 5000;
 
 async function readIndexable(id: string): Promise<boolean | undefined> {

@@ -1,6 +1,8 @@
 import { localeTag, type Locale } from "./i18n/locale";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+/** Server-side API URL: INTERNAL_API_URL for Docker-internal calls, falling back to the public one. */
+export const SERVER_API_URL = process.env.INTERNAL_API_URL || API_URL;
 
 /** WebSocket origin for the API; an empty (same-origin) API_URL follows the page location. */
 export function websocketBase(apiUrl: string, location: Pick<Location, "protocol" | "host">): string {
