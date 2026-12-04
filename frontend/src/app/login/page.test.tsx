@@ -355,7 +355,7 @@ it('moves focus to the confirmation heading, then to the email field on the way 
   fireEvent.change(screen.getByLabelText(accountMessages.en.name), { target: { value: 'Synthetic' } });
   fillAndSubmit('synthetic@example.invalid');
   const heading = await screen.findByRole('heading', { name: AUTH_FLOW_MESSAGES.en.sentTitle });
-  expect(document.activeElement).toBe(heading);
+  await waitFor(() => expect(document.activeElement).toBe(heading));
   fireEvent.click(screen.getByRole('button', { name: AUTH_FLOW_MESSAGES.en.backToSignIn }));
   expect(document.activeElement).toBe(screen.getByLabelText(accountMessages.en.email));
 });
