@@ -84,18 +84,30 @@ def is_lock_timeout(error: BaseException | None) -> bool:
     return False
 
 
-def report_storage_error(error: BaseException) -> None:
+def root_cause(error: BaseException) -> BaseException:
+    """Follow driver wrappers (orig, then __cause__) to the innermost exception."""
+    seen: set[int] = set()
+    while id(error) not in seen:
+        seen.add(id(error))
+        inner = getattr(error, "orig", None) or error.__cause__
+        if inner is None:
+            break
+        error = inner
+    return error
+
+
+def report_storage_error(error: BaseException, verdict: str) -> None:
     """Write one stderr line naming the failure; never its message, input, SQL or URL."""
     parts = [type(error).__name__]
-    if error.__cause__ is not None:
-        parts.append(f"cause={type(error.__cause__).__name__}")
+    root = root_cause(error)
+    if root is not error:
+        parts.append(f"cause={type(root).__name__}")
     if isinstance(error, ValidationError):
         details = error.errors(include_input=False, include_url=False)
         parts.extend(
-            f"{'.'.join(str(item) for item in detail['loc'])}:{detail['type']}"
-            for detail in details
+            f"{'.'.join(map(str, detail['loc'])) or 'model'}:{detail['type']}" for detail in details
         )
-    print("storage_error:", *parts, file=sys.stderr)
+    print(f"{verdict}:", *parts, file=sys.stderr)
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -123,13 +135,15 @@ async def in_session(
         async with session_factory() as db:
             output = await work(db)
     except STORAGE_ERRORS as error:
-        report_storage_error(error)
-        output = {"verdict": "busy" if is_lock_timeout(error) else "storage_error"}
+        verdict = "busy" if is_lock_timeout(error) else "storage_error"
+        report_storage_error(error, verdict)
+        output = {"verdict": verdict}
     finally:
         if engine is not None:
             try:
                 await engine.dispose()
-            except STORAGE_ERRORS:
+            except STORAGE_ERRORS as error:
+                report_storage_error(error, "storage_error")
                 output = {"verdict": "storage_error"}
     return output
 
@@ -235,13 +249,14 @@ async def shared_engine(
             session_factory = async_sessionmaker(engine, expire_on_commit=False)
         output = await work(session_factory)
     except STORAGE_ERRORS as error:
-        report_storage_error(error)
+        report_storage_error(error, failed["verdict"])
         output = failed
     finally:
         if engine is not None:
             try:
                 await engine.dispose()
-            except STORAGE_ERRORS:
+            except STORAGE_ERRORS as error:
+                report_storage_error(error, "storage_error")
                 output = output | {"verdict": "storage_error"}
     return output
 
