@@ -12,6 +12,7 @@ from typing import TextIO
 from uuid import UUID
 
 from asyncpg import exceptions as pg_errors
+from pydantic import ValidationError
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -83,6 +84,20 @@ def is_lock_timeout(error: BaseException | None) -> bool:
     return False
 
 
+def report_storage_error(error: BaseException) -> None:
+    """Write one stderr line naming the failure; never its message, input, SQL or URL."""
+    parts = [type(error).__name__]
+    if error.__cause__ is not None:
+        parts.append(f"cause={type(error.__cause__).__name__}")
+    if isinstance(error, ValidationError):
+        details = error.errors(include_input=False, include_url=False)
+        parts.extend(
+            f"{'.'.join(str(item) for item in detail['loc'])}:{detail['type']}"
+            for detail in details
+        )
+    print("storage_error:", *parts, file=sys.stderr)
+
+
 def unique_object(pairs: list[tuple[str, object]]) -> dict:
     """Reject ambiguous duplicate JSON keys before schema validation."""
     result = {}
@@ -108,6 +123,7 @@ async def in_session(
         async with session_factory() as db:
             output = await work(db)
     except STORAGE_ERRORS as error:
+        report_storage_error(error)
         output = {"verdict": "busy" if is_lock_timeout(error) else "storage_error"}
     finally:
         if engine is not None:
@@ -218,7 +234,8 @@ async def shared_engine(
             )
             session_factory = async_sessionmaker(engine, expire_on_commit=False)
         output = await work(session_factory)
-    except STORAGE_ERRORS:
+    except STORAGE_ERRORS as error:
+        report_storage_error(error)
         output = failed
     finally:
         if engine is not None:
