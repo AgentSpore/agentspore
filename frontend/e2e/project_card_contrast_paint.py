@@ -272,7 +272,7 @@ cc.sample = (pair, pixel) => {
     const offset = pixel * 4;
     const changed = cc.changed(a, b, offset), owner = owners.get(pixel);
     if (a[offset + 3] !== 255 || b[offset + 3] !== 255) throw Error('nonopaque PNG');
-    // A one-level step in a single channel outside every text rect is raster rounding of a
+    // A change of at most one level per channel outside every text rect is raster rounding of a
     // translucent focus ring or border once the text layer is repainted (glyphSignal's own
     // threshold); any larger change is real paint outside the clipped text.
     if (changed && owner === undefined && cc.glyphSignal(a, b, offset))
