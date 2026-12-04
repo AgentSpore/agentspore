@@ -177,11 +177,12 @@ cc.rasterControls = () => {
         const b = a.slice(); b[index] += b[index] === 255 ? -1 : 1;
         try { cc.exact(a, b); return false; } catch { return true; }
     });
-    let outside = false;
-    const changed = a.slice(); changed[1]++;
-    try { cc.sample({a, b: changed, width: 2, owners: new Map(), nodes: []}, 0); }
-    catch (error) { outside = error.message === 'unexplained paint outside clipped text'; }
-    return {allowed: 0, rejected, outside};
+    const probe = delta => {
+        const changed = a.slice(); changed[1] += delta;
+        try { cc.sample({a, b: changed, width: 2, owners: new Map(), nodes: []}, 0); return false; }
+        catch (error) { return error.message === 'unexplained paint outside clipped text'; }
+    };
+    return {allowed: 0, rejected, outside: probe(2), rounding: !probe(1)};
 };
 cc.focusable = el => el.tabIndex >= 0 ||
     el.matches('a,button,input,textarea,select,summary,[tabindex],[contenteditable]');
@@ -271,7 +272,11 @@ cc.sample = (pair, pixel) => {
     const offset = pixel * 4;
     const changed = cc.changed(a, b, offset), owner = owners.get(pixel);
     if (a[offset + 3] !== 255 || b[offset + 3] !== 255) throw Error('nonopaque PNG');
-    if (changed && owner === undefined) throw Error('unexplained paint outside clipped text');
+    // A change of at most one level per channel outside every text rect is raster rounding of a
+    // translucent focus ring or border once the text layer is repainted (glyphSignal's own
+    // threshold); any larger change is real paint outside the clipped text.
+    if (changed && owner === undefined && cc.glyphSignal(a, b, offset))
+        throw Error('unexplained paint outside clipped text');
     if (owner === undefined || !nodes[owner].rgba) return;
     const n = nodes[owner], background = [...b.slice(offset, offset + 3)];
     const ratio = cc.ratio(n.rgba, background);

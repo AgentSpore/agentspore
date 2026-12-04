@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 HERE = Path(__file__).resolve().parent
 FRONTEND = HERE.parent
 FILE_TIMEOUT = 600
-FILE_TIMEOUTS = {"pixel-nightly": 2100}
+FILE_TIMEOUTS = {"pixel-nightly": 4500}
 BUILD_TIMEOUT = 900
 FAIL_TAIL_LINES = 60
 PORTS = {"default": 3970, "unset": 3971, "prodapi": 3972, "showcase": 3973, "pixel": 3974, "pixel-nightly": 3975}

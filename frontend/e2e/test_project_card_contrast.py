@@ -101,7 +101,7 @@ class ProjectCardContrastTests(BrowserFixture, unittest.TestCase):
         try:
             self.assertEqual(
                 page.evaluate("cardContrast.rasterControls()"),
-                {"allowed": 0, "rejected": [True] * 6, "outside": True},
+                {"allowed": 0, "rejected": [True] * 6, "outside": True, "rounding": True},
             )
             nodes = self.paint.capture(page, root, "calibration:solid-alpha")
             self.assertEqual([n["status"] for n in nodes], ["pass", "pass", "fail"])
