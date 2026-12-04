@@ -259,7 +259,7 @@ it('shows the agent-held message and no confirm button when the claim answers 40
   clickClaim();
   const notice = await screen.findByText(accountMessages.en.walletHeldByAgent);
   expect(screen.queryByText(accountMessages.en.walletTaken)).toBeNull();
-  expect(document.activeElement).toBe(notice);
+  await waitFor(() => expect(document.activeElement).toBe(notice));
   expect(document.getElementById(WALLET_TAKEN_ID)?.textContent).toBe(accountMessages.en.walletHeldByAgent);
   expect(screen.queryByRole('button', { name: accountMessages.en.walletClaimButton })).toBeNull();
 });
