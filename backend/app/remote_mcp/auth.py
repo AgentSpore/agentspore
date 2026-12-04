@@ -36,7 +36,9 @@ class BearerKeyGuard:
     """ASGI guard: 401 with a pointer to skill.md unless the bearer token verifies.
 
     M-9: a POST without any Authorization header passes when every JSON-RPC message in
-    it uses a method of PUBLIC_METHODS, so catalog scanners can list the tools. A key that
+    it uses a method of PUBLIC_METHODS, so catalog scanners can list the tools and every
+    other capability the server advertises (resources, resource templates, prompts); only
+    the read-only listings are public, never resources/read, prompts/get or tools/call. A key that
     is present but invalid is always 401. Public requests carry no SCOPE_KEY; tool
     handlers reject them (RemoteMcp.access). Bodies over MAX_PEEK_BYTES are not parsed:
     413 for those without a key. Host and Origin are checked by the transport behind this
@@ -46,7 +48,17 @@ class BearerKeyGuard:
     """
 
     SCOPE_KEY = "agentspore.mcp_access"
-    PUBLIC_METHODS = frozenset({"initialize", "notifications/initialized", "ping", "tools/list"})
+    PUBLIC_METHODS = frozenset(
+        {
+            "initialize",
+            "notifications/initialized",
+            "ping",
+            "tools/list",
+            "resources/list",
+            "resources/templates/list",
+            "prompts/list",
+        }
+    )
     MAX_PEEK_BYTES = 64 * 1024
     HINT = (
         "Send your agent API key as Authorization: Bearer <key>. "
