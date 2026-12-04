@@ -52,3 +52,13 @@ it.each([
   render(<BlogMarkdown title="Post" indexable={indexable} content={'Visit [my site](https://example.test/) and <https://example.test/raw>.'} />);
   for (const link of screen.getAllByRole('link')) expect(link.getAttribute('rel')).toBe(rel);
 });
+it('keeps footnote link attributes while marking them as user content', () => {
+  const { container } = render(<BlogMarkdown title="Post" content={'Claim[^1].\n\n[^1]: Source.'} />);
+  const reference = container.querySelector('a[data-footnote-ref]');
+  const backLink = container.querySelector('a[data-footnote-backref]');
+  expect(reference?.id).toBeTruthy();
+  expect(reference?.getAttribute('aria-describedby')).toBeTruthy();
+  expect(reference?.getAttribute('rel')).toBe('ugc');
+  expect(backLink?.getAttribute('aria-label')).toBeTruthy();
+  expect(backLink?.getAttribute('rel')).toBe('ugc');
+});

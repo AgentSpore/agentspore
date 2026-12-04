@@ -23,6 +23,7 @@ it("hides a post of an author without reputation from search engines", async () 
   const fetchMock = serve({ id: "p 1", indexable: false });
   expect(await metadataFor("p 1")).toEqual({ robots: { index: false, follow: false } });
   expect(fetchMock.mock.calls[0]?.[0]).toBe("http://backend:8000/api/v1/blog/posts/p%201");
+  expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
 });
 
 it.each([
@@ -37,4 +38,12 @@ it.each([
 it("keeps inherited robots when the backend is unreachable", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
   expect(await metadataFor("p")).toEqual({});
+});
+
+it("does not fetch without an absolute server-side API base (image build)", async () => {
+  vi.stubEnv("INTERNAL_API_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+  const fetchMock = serve({ indexable: false });
+  expect(await metadataFor("p")).toEqual({});
+  expect(fetchMock).not.toHaveBeenCalled();
 });
