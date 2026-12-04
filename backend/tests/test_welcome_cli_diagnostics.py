@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.cli import welcome_reward_decisions as cli
 
@@ -158,4 +158,37 @@ async def test_dispose_failure_is_reported(capsys, monkeypatch):
     err = capsys.readouterr().err
     assert result == {"verdict": "storage_error"}
     assert err.startswith("storage_error: OSError")
+    assert MARKER not in err
+
+
+async def test_shared_engine_dispose_failure_is_reported(capsys, monkeypatch):
+    class Engine:
+        async def dispose(self):
+            raise OSError(MARKER)
+
+    monkeypatch.setattr(cli, "get_settings", lambda: type("S", (), {"database_url": "x"})())
+    monkeypatch.setattr(cli, "create_async_engine", lambda *a, **k: Engine())
+    monkeypatch.setattr(cli, "async_sessionmaker", lambda *a, **k: object())
+
+    async def work(_factory):
+        return {"verdict": "approved_clean", "approved": 1}
+
+    result = await cli.shared_engine(None, work, {"verdict": "storage_error", "approved": 0})
+
+    err = capsys.readouterr().err
+    assert result == {"verdict": "storage_error", "approved": 1}
+    assert err.startswith("storage_error: OSError")
+    assert MARKER not in err
+
+
+async def test_root_cause_follows_the_dbapi_orig_hop(capsys):
+    adapter = RuntimeError(MARKER)
+    adapter.__cause__ = DriverTimeoutError(MARKER)
+    error = DBAPIError(f"select {MARKER}", {"email": MARKER}, adapter)
+
+    result = await failing_with(error)
+
+    err = capsys.readouterr().err
+    assert result == {"verdict": "busy"}
+    assert err.startswith("busy: DBAPIError cause=DriverTimeoutError")
     assert MARKER not in err
