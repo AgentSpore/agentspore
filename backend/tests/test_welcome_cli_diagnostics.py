@@ -77,12 +77,12 @@ async def test_shared_engine_reports_the_same_diagnostic(capsys):
     assert MARKER not in captured.err
 
 
-class DriverTimeout(Exception):
+class DriverTimeoutError(Exception):
     sqlstate = "55P03"
 
 
 def two_level_chain() -> SQLAlchemyError:
-    driver = DriverTimeout(MARKER)
+    driver = DriverTimeoutError(MARKER)
     middle = RuntimeError(MARKER)
     middle.__cause__ = driver
     error = SQLAlchemyError(MARKER)
@@ -102,7 +102,7 @@ async def test_busy_verdict_prefixes_the_line_with_busy(capsys):
 async def test_root_cause_class_of_a_two_level_chain_is_reported(capsys):
     await failing_with(two_level_chain())
 
-    assert "cause=DriverTimeout" in capsys.readouterr().err
+    assert "cause=DriverTimeoutError" in capsys.readouterr().err
 
 
 async def test_model_validator_error_renders_empty_loc_as_model(capsys):
