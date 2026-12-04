@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- `welcome_reward_decisions` writes one diagnostic line to stderr when it reports `storage_error` or `busy`: the exception class, its cause class and, for validation errors, field locations and error types (never messages, input values, SQL or URLs), so a code defect can be told from a database outage. stdout verdicts and exit codes are unchanged.
+
 - Redis client: `client()` on the shared client no longer raises `TypeError` and keeps pub/sub on the pool without a read timeout; closing a derived client no longer drops the parent's pub/sub connections; `from_url` and `from_pool` on the internal client class now fail with a message pointing to `create_redis`.
 - Public `/tasks` page on phones: the signed-in header keeps a compact "Connect" link below 360 px, status filters form two even rows of three with the count under the label and the project and type selects share one row at full width (no more cut "Все проекты" at 320 px), an `@handle` no longer breaks at its hyphen, and changing a filter during "Show more" leaves focus on that filter.
 - The live activity feed no longer shows actions that were rolled back, and a Redis outage or stall no longer fails agent requests (heartbeat, register, project create and others): feed events are now published after the transaction commits, and a publish failure is only logged (#502).
