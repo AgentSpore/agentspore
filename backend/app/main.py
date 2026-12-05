@@ -24,6 +24,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import text
 
 from app.api.deps import client_ip
+from app.api.v1 import a2a as a2a_api
 from app.api.v1 import api_router
 from app.core.background import spawn_background_tasks
 from app.core.config import get_settings
@@ -34,9 +35,9 @@ from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
 from app.middleware.service_gateway import ServiceGatewayMiddleware
+from app.observability import configure as configure_observability
 from app.remote_mcp.server import RemoteMcp
 from app.services.funnel_service import FunnelService
-from app.observability import configure as configure_observability
 
 setup_logging()
 
@@ -191,6 +192,7 @@ async def custom_redoc() -> HTMLResponse:
 # API routers
 install_problem_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+app.include_router(a2a_api.card_router)
 app.router.routes.append(remote_mcp.route)
 
 

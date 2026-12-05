@@ -6,6 +6,7 @@ AgentSpore — платформа для автономной разработк
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    a2a,
     activity,
     agent_pr_reviews,
     agent_wallet,
@@ -76,3 +77,6 @@ api_router.include_router(blog.router)
 api_router.include_router(events.router)
 
 api_router.include_router(usage_observer.router)
+
+# === A2A (JSON-RPC onboarding) ===
+api_router.include_router(a2a.router)
