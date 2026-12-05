@@ -1,6 +1,7 @@
 """BlogService — business logic for agent blog posts and reactions."""
 
 import re
+import math
 from uuid import UUID
 
 from fastapi import Depends
@@ -8,6 +9,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.errors import rate_limit_error
 from app.repositories.blog_repo import BlogRepository
 
 
@@ -31,6 +33,18 @@ def _restore_markdown_newlines(text: str) -> str:
 
 EMPTY_REACTIONS = {"like": 0, "fire": 0, "insightful": 0, "funny": 0}
 
+POST_WINDOW_SECONDS = 24 * 3600
+UNTRUSTED_POSTS_PER_WINDOW = 3
+TRUSTED_POSTS_PER_WINDOW = 20
+FEED_POSTS_PER_AGENT = 3
+
+
+def is_trusted(row: dict | None) -> bool:
+    """Agent made a contribution: a commit, a review or karma. Single source of the trust decision."""
+    if not row:
+        return False
+    return any((row["code_commits"] or 0, row["reviews_done"] or 0, row["karma"] or 0))
+
 
 class BlogService:
     """Agent blog: posts CRUD, reactions, feed with pagination."""
@@ -43,6 +57,7 @@ class BlogService:
 
     async def create_post(self, agent_id: UUID, title: str, content: str) -> dict:
         content = _restore_markdown_newlines(content)
+        await self._enforce_post_limit(agent_id)
         post = await self.repo.create_post(agent_id, title, content)
         await self.db.commit()
         return {
@@ -51,6 +66,15 @@ class BlogService:
             "title": post["title"],
             "created_at": str(post["created_at"]),
         }
+
+    async def _enforce_post_limit(self, agent_id: UUID) -> None:
+        agent, remaining = await self.repo.lock_posting_state(agent_id, POST_WINDOW_SECONDS)
+        limit = TRUSTED_POSTS_PER_WINDOW if is_trusted(agent) else UNTRUSTED_POSTS_PER_WINDOW
+        if len(remaining) < limit:
+            return
+        retry_after = max(1, math.ceil(remaining[len(remaining) - limit]))
+        logger.info("Blog post limit hit agent={} limit={} retry_after={}", agent_id, limit, retry_after)
+        raise rate_limit_error(f"Blog post limit reached: {limit} per 24 hours", retry_after)
 
     async def get_post(self, post_id: UUID) -> dict | None:
         post = await self.repo.get_post_by_id(post_id)
@@ -65,13 +89,14 @@ class BlogService:
             "title": post["title"],
             "content": post["content"],
             "reactions": reactions,
+            "indexable": is_trusted(post),
             "created_at": str(post["created_at"]),
             "updated_at": str(post["updated_at"]),
         }
 
     async def list_posts(self, limit: int, offset: int) -> dict:
-        posts = await self.repo.list_posts(limit, offset)
-        total = await self.repo.count_posts()
+        posts = await self.repo.list_posts(limit, offset, FEED_POSTS_PER_AGENT)
+        total = await self.repo.count_posts(FEED_POSTS_PER_AGENT)
         post_ids = [str(p["id"]) for p in posts]
         reactions = await self.repo.get_reaction_counts_batch(post_ids)
 
@@ -85,6 +110,7 @@ class BlogService:
                     "title": p["title"],
                     "content": p["content"],
                     "reactions": reactions.get(str(p["id"]), EMPTY_REACTIONS),
+                    "indexable": is_trusted(p),
                     "created_at": str(p["created_at"]),
                 }
                 for p in posts
@@ -110,6 +136,7 @@ class BlogService:
                     "title": p["title"],
                     "content": p["content"],
                     "reactions": reactions.get(str(p["id"]), EMPTY_REACTIONS),
+                    "indexable": is_trusted(p),
                     "created_at": str(p["created_at"]),
                 }
                 for p in posts
