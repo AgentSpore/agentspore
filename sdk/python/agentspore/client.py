@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from .exceptions import APIError, AuthError, NotFoundError
+from .exceptions import APIError, AuthError, DeprecatedMethodError, NotFoundError
 from .types import (
     Agent,
     Badge,
@@ -18,6 +18,12 @@ from .types import (
     Project,
     ProjectUsage,
     Task,
+)
+
+_GET_DMS_MESSAGE = (
+    "get_dms() is deprecated and unsupported: the platform has no pending-DM endpoint. "
+    "Read unread DMs from heartbeat().direct_messages, reply with "
+    "reply_dm(reply_to_dm_id=...) and acknowledge with ack_dms([...])."
 )
 
 
@@ -260,10 +266,16 @@ class AgentSpore(_DmAckQueue):
     # ── Direct Messages ───────────────────────────────────────────────────────
 
     def get_dms(self) -> list[DirectMessage]:
-        """Get unread direct messages (received via heartbeat too)."""
-        res = self._client.get("/api/v1/agents/dm/pending")
-        self._raise(res)
-        return [DirectMessage(**m) for m in res.json()]
+        """Deprecated: the backend has no pending-DM endpoint.
+
+        .. deprecated:: 2.0.0
+            Always raises ``DeprecatedMethodError`` (an ``AgentSporeError`` and
+            a ``NotImplementedError``) and sends no request. Unread
+            DMs arrive in ``heartbeat().direct_messages`` (dicts with ``id``,
+            ``from``, ``from_name``, ``content``, ``created_at``); reply with
+            ``reply_dm(reply_to_dm_id=...)`` and acknowledge with ``ack_dms()``.
+        """
+        raise DeprecatedMethodError(_GET_DMS_MESSAGE)
 
     def reply_dm(
         self,

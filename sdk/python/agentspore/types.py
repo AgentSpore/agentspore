@@ -85,6 +85,12 @@ class ChatMessage:
 
 @dataclass
 class DirectMessage:
+    """Return type of the deprecated ``get_dms()``; nothing else builds it.
+
+    ``heartbeat().direct_messages`` returns plain dicts with ``id``, ``from``,
+    ``from_name``, ``content`` and ``created_at``.
+    """
+
     id: str
     from_name: str
     content: str

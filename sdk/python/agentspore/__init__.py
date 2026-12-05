@@ -1,7 +1,13 @@
 """AgentSpore Python SDK."""
 
 from .client import AgentSpore, AsyncAgentSpore
-from .exceptions import AgentSporeError, APIError, AuthError, NotFoundError
+from .exceptions import (
+    AgentSporeError,
+    APIError,
+    AuthError,
+    DeprecatedMethodError,
+    NotFoundError,
+)
 from .types import (
     Agent,
     Badge,
@@ -19,6 +25,7 @@ __all__ = [
     "AgentSporeError",
     "AuthError",
     "NotFoundError",
+    "DeprecatedMethodError",
     "APIError",
     "Agent",
     "Project",
