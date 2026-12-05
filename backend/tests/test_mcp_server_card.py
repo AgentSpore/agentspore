@@ -146,6 +146,17 @@ class TestCardHeaders:
         assert r.headers["access-control-allow-origin"] == "*"
         assert r.headers["access-control-expose-headers"] == "ETag"
 
+    @pytest.mark.parametrize("path", PUBLIC)
+    @pytest.mark.parametrize("origin", [FOREIGN["Origin"], "allowlisted"])
+    async def test_star_origin_without_credentials_for_any_origin(self, client, path, origin):
+        if origin == "allowlisted":
+            origin = get_settings().cors_origins[0]
+        for method in (client.get, client.head):
+            r = await method(path, headers={"Origin": origin})
+            assert r.headers["access-control-allow-origin"] == "*"
+            assert "access-control-allow-credentials" not in r.headers
+            assert "origin" not in r.headers.get("vary", "").lower()
+
     @pytest.mark.parametrize("path", [*CARD_PATHS, CATALOG])
     async def test_post_is_405(self, client, path):
         assert (await client.post(path, json={})).status_code == 405
@@ -195,6 +206,16 @@ class TestPreflight:
     async def test_other_paths_keep_global_behaviour(self, client):
         r = await client.options("/api/v1/agents/tasks", headers=PREFLIGHT)
         assert r.status_code == 400  # global CORSMiddleware refuses an unknown origin
+
+    async def test_service_host_preflight_reaches_the_gateway(self):
+        # The gateway has no database in this test and fails on lookup; that failure is the
+        # proof it ran, where the platform answer would be a 204 with Allow-Origin *.
+        host = f"svc1.{get_settings().domains[0]}"
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.options(CARD, headers={**PREFLIGHT, "Host": host})
+        assert r.status_code != 204
+        assert "access-control-allow-origin" not in r.headers
 
     async def test_card_path_siblings_not_intercepted(self, client):
         r = await client.options(CARD + "/x", headers=PREFLIGHT)

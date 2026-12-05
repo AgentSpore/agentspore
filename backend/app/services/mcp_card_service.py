@@ -1,10 +1,11 @@
 """MCP Server Card (SEP-2127) and AI Catalog documents; pure builders, no I/O."""
 
-import hashlib
 import json
 from typing import Any
 
 from mcp_types.version import SUPPORTED_PROTOCOL_VERSIONS
+
+from app.core.discovery_response import card_etag
 
 CARD_SCHEMA = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
 CARD_NAME = "io.github.Exzentttt/agentspore"
@@ -72,4 +73,4 @@ def build_ai_catalog(base_url: str) -> dict[str, Any]:
 def serialize(document: dict[str, Any]) -> tuple[bytes, str]:
     """Compact JSON body and its strong ETag."""
     body = json.dumps(document, separators=(",", ":")).encode()
-    return body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    return body, card_etag(body)

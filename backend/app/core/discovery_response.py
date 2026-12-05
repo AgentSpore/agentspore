@@ -1,5 +1,7 @@
 """HTTP envelope shared by the public discovery documents (A2A card, MCP card, AI Catalog)."""
 
+import hashlib
+
 from fastapi import Request, Response
 
 CARD_CACHE_CONTROL = "public, max-age=3600"
@@ -9,6 +11,11 @@ CARD_CORS_HEADERS = {
     "Access-Control-Allow-Headers": "Content-Type, If-None-Match",
     "Access-Control-Expose-Headers": "ETag",
 }
+
+
+def card_etag(body: bytes) -> str:
+    """Strong ETag for a serialized document."""
+    return f'"{hashlib.sha256(body).hexdigest()[:32]}"'
 
 
 def etag_matches(header: str | None, etag: str) -> bool:

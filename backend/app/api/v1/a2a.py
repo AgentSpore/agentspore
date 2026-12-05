@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
-from app.core.discovery_response import discovery_response
+from app.core.discovery_response import card_etag, discovery_response
 from app.services import a2a_service
 
 router = APIRouter(tags=["a2a"])
@@ -23,7 +23,7 @@ async def agent_card(request: Request) -> Response:
     """Serve the Agent Card with ETag revalidation; HEAD returns the same status and headers."""
     card = a2a_service.build_agent_card(_base_url())
     body = json.dumps(card.model_dump(by_alias=True, exclude_none=True)).encode()
-    return discovery_response(request, body, a2a_service.card_etag(body), "application/json")
+    return discovery_response(request, body, card_etag(body), "application/json")
 
 
 async def _read_limited(request: Request) -> bytes | None:

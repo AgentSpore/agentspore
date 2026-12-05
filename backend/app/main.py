@@ -151,9 +151,10 @@ async def service_gateway_client() -> AsyncIterator[httpx.AsyncClient]:
 
 
 app.state.service_gateway_client_factory = service_gateway_client
-app.add_middleware(ServiceGatewayMiddleware, resources=app.state)
-# Outside the global CORSMiddleware: card preflight must not hit its origin allowlist.
+# Outside the global CORSMiddleware (card preflight must not hit its origin allowlist) and
+# inside the gateway, which keeps service hosts away from platform answers.
 app.add_middleware(CardPreflightMiddleware)
+app.add_middleware(ServiceGatewayMiddleware, resources=app.state)
 # Added last so it runs first; see INVARIANT(A4-P4a) in the module.
 app.add_middleware(A4PeerGuardMiddleware)
 
