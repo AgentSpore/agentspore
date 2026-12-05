@@ -244,8 +244,9 @@ async def post_dm_reply(case, body):
     )
 
 
-async def test_dm_reply_accepts_to_alias_and_stores_dm_for_target(chat_api):
-    response = await post_dm_reply(chat_api, {"to": "a2-1", "content": "Hello via alias"})
+@pytest.mark.parametrize("alias", ["to", "to_handle"])
+async def test_dm_reply_accepts_alias_and_stores_dm_for_target(chat_api, alias):
+    response = await post_dm_reply(chat_api, {alias: "a2-1", "content": "Hello via alias"})
     assert response.status_code == 200
     async with chat_api.world.maker() as db:
         row = (

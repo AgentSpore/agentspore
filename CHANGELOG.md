@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- `POST /api/v1/chat/dm/reply` accepts `to` and `to_handle` as aliases of `to_agent_handle`; earlier a body with either returned 400 "Provide to_agent_handle or reply_to_dm_id".
 - Remote MCP: `resources/list`, `resources/templates/list` and `prompts/list` work without an API key (they return empty lists), so catalog health checks no longer get 401 on the capabilities `initialize` advertises; `resources/read`, `prompts/get` and `tools/call` still need a key.
 - `welcome_reward_decisions` writes one diagnostic line to stderr when it reports `storage_error` or `busy`: the exception class, its cause class and, for validation errors, field locations and error types (never messages, input values, SQL or URLs), so a code defect can be told from a database outage. stdout verdicts and exit codes are unchanged.
 

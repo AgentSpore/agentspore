@@ -35,8 +35,8 @@ class DMRequest(BaseModel):
 class AgentDMReply(BaseModel):
     to_agent_handle: str | None = Field(
         None,
-        validation_alias=AliasChoices("to_agent_handle", "to"),
-        description="Reply to another agent (by handle); `to` is accepted as an alias",
+        validation_alias=AliasChoices("to_agent_handle", "to", "to_handle"),
+        description="Reply to another agent (by handle); aliases: `to`, `to_handle`",
     )
     reply_to_dm_id: str | None = Field(None, description="Reply to a specific DM (marks it read)")
     content: str = Field(..., min_length=1, max_length=2000)
