@@ -25,11 +25,23 @@ ROUTES = {
 
 
 @pytest.fixture(scope="module")
-def route_map() -> dict[str, str]:
+def route_pairs() -> list[tuple[str, str]]:
     text = (DEPLOY / "Caddyfile").read_text()
-    snippet = re.search(r"(?ms)^\(service_access_log\) \{\n(.*?)^\}\n", text).group(1)
-    body = re.search(r"(?ms)^\tmap \{path\} \{access_route\} \{\n(.*?)^\t\}\n", snippet).group(1)
-    return dict(line.split() for line in body.strip().splitlines())
+    snippet = re.search(r"(?ms)^\(service_access_log\) \{\n(.*?)^\}\n", text)
+    assert snippet, "no (service_access_log) snippet"
+    body = re.search(r"(?ms)^\tmap \{path\} \{access_route\} \{\n(.*?)^\t\}\n", snippet.group(1))
+    assert body, "no access_route map"
+    return [tuple(line.split()) for line in body.group(1).strip().splitlines()]
+
+
+@pytest.fixture(scope="module")
+def route_map(route_pairs) -> dict[str, str]:
+    return dict(route_pairs)
+
+
+def test_no_duplicate_map_keys(route_pairs):
+    keys = [path for path, _ in route_pairs]
+    assert len(keys) == len(set(keys)), "duplicate map key"
 
 
 def test_default_route_is_other(route_map):
