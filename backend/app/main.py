@@ -26,6 +26,7 @@ from sqlalchemy import text
 from app.api.deps import client_ip
 from app.api.v1 import a2a as a2a_api
 from app.api.v1 import api_router
+from app.api.v1 import mcp_card as mcp_card_api
 from app.core.background import spawn_background_tasks
 from app.core.config import get_settings
 from app.core.database import async_session_maker
@@ -34,6 +35,7 @@ from app.core.errors import install_problem_handlers
 from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
+from app.middleware.card_preflight import CardPreflightMiddleware
 from app.middleware.service_gateway import ServiceGatewayMiddleware
 from app.observability import configure as configure_observability
 from app.remote_mcp.server import RemoteMcp
@@ -150,6 +152,8 @@ async def service_gateway_client() -> AsyncIterator[httpx.AsyncClient]:
 
 app.state.service_gateway_client_factory = service_gateway_client
 app.add_middleware(ServiceGatewayMiddleware, resources=app.state)
+# Outside the global CORSMiddleware: card preflight must not hit its origin allowlist.
+app.add_middleware(CardPreflightMiddleware)
 # Added last so it runs first; see INVARIANT(A4-P4a) in the module.
 app.add_middleware(A4PeerGuardMiddleware)
 
@@ -193,6 +197,7 @@ async def custom_redoc() -> HTMLResponse:
 install_problem_handlers(app)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 app.include_router(a2a_api.card_router)
+app.include_router(mcp_card_api.card_router)
 app.router.routes.append(remote_mcp.route)
 
 

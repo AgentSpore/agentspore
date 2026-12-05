@@ -178,6 +178,12 @@ www.agentspore.ru {
 	handle /.well-known/agent-card.json {
 		reverse_proxy backend:8000
 	}
+	handle /.well-known/ai-catalog.json {
+		reverse_proxy backend:8000
+	}
+	handle /.well-known/mcp/* {
+		reverse_proxy backend:8000
+	}
 	handle /*.md {
 		reverse_proxy backend:8000
 	}
