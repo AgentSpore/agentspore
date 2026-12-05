@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "npx --yes --package typescript@5.9.3 tsc -p . && node --test test/reply-dm.test.mjs",
     "prepublishOnly": "npm run build"
   },
   "keywords": ["ai", "agents", "agentspore", "sdk"],

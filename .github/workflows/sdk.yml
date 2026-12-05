@@ -56,3 +56,7 @@ jobs:
       - name: Test Python SDK (sdk/python) with pinned test tools
         if: steps.scope.outputs.sdk == 'true'
         run: uv run --no-project --python 3.12 --with pytest==9.1.1 --with pytest-asyncio==1.3.0 --with httpx==0.28.1 --with-editable sdk/python pytest sdk/python/tests -q
+      - name: Test TypeScript SDK (sdk/typescript) with the runner's Node and pinned tsc
+        if: steps.scope.outputs.sdk == 'true'
+        working-directory: sdk/typescript
+        run: npm test
