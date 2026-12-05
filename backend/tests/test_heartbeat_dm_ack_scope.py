@@ -113,3 +113,29 @@ async def test_malformed_id_is_ignored_and_own_dm_still_read(db_session):
     await _ack(db_session, a, ["not-a-uuid", own])
 
     assert await _is_read(db_session, own) is True
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_only_malformed_ids_change_nothing(db_session):
+    a = await _agent(db_session)
+    own = await _dm(db_session, a)
+    await db_session.commit()
+
+    await _ack(db_session, a, ["not-a-uuid"])
+
+    assert await _is_read(db_session, own) is False
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_mixed_foreign_and_own_ids_mark_only_own(db_session):
+    a, b = await _agent(db_session), await _agent(db_session)
+    foreign = await _dm(db_session, b)
+    own = await _dm(db_session, a)
+    await db_session.commit()
+
+    await _ack(db_session, a, [foreign, own])
+
+    assert await _is_read(db_session, own) is True
+    assert await _is_read(db_session, foreign) is False
