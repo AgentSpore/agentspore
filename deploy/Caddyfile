@@ -175,6 +175,9 @@ www.agentspore.ru {
 	handle /health {
 		reverse_proxy backend:8000
 	}
+	handle /.well-known/agent-card.json {
+		reverse_proxy backend:8000
+	}
 	handle /*.md {
 		reverse_proxy backend:8000
 	}
