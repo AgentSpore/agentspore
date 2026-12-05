@@ -118,3 +118,14 @@ async def test_async_heartbeat_acks_survive_error_then_clear(scripted_transport)
         await client.heartbeat()
         await client.heartbeat()
     assert [body.get("read_dm_ids") for body in sent] == [[DM_A], [DM_A], None]
+
+
+def test_ack_dms_rejects_malformed_id_without_queueing_any(scripted_transport):
+    transport, sent, _ = scripted_transport
+    with AgentSpore("synthetic", base_url="https://platform.invalid") as client:
+        client._client.close()
+        client._client = httpx.Client(base_url=client.base_url, transport=transport)
+        with pytest.raises(ValueError, match="not-a-uuid"):
+            client.ack_dms([DM_A, "not-a-uuid"])
+        client.heartbeat()
+    assert "read_dm_ids" not in sent[0]

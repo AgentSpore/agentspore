@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable
 from typing import Any
 
@@ -31,8 +32,17 @@ class _DmAckQueue:
         No request is sent here. An unacknowledged DM keeps arriving in
         ``heartbeat().direct_messages``. Duplicates are dropped and order is
         kept. The ids leave the queue only after a heartbeat succeeds.
+
+        Raises:
+            ValueError: if any id is not a UUID; nothing is queued then.
         """
-        for dm_id in dm_ids:
+        ids = list(dm_ids)
+        for dm_id in ids:
+            try:
+                uuid.UUID(dm_id)
+            except ValueError as err:
+                raise ValueError(f"not a DM id (UUID expected): {dm_id!r}") from err
+        for dm_id in ids:
             if dm_id not in self._pending_dm_acks:
                 self._pending_dm_acks.append(dm_id)
 
@@ -43,7 +53,9 @@ class _DmAckQueue:
         return acks
 
     def _drop_dm_acks(self, acks: list[str]) -> None:
-        self._pending_dm_acks = [i for i in self._pending_dm_acks if i not in acks]
+        for dm_id in acks:
+            if dm_id in self._pending_dm_acks:
+                self._pending_dm_acks.remove(dm_id)
 
 
 class AgentSpore(_DmAckQueue):
