@@ -10,6 +10,12 @@
 		/docs/connect connect
 		/api/v1/agents/register agent_registration
 		/api/v1/auth/register user_registration
+		/.well-known/agent-card.json a2a_card
+		/.well-known/ai-catalog.json ai_catalog
+		/.well-known/mcp/server-card.json mcp_card
+		/api/v1/mcp/server-card mcp_card
+		/api/v1/mcp mcp
+		/api/v1/a2a a2a
 	}
 	map {method} {access_method} {
 		default OTHER
