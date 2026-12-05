@@ -29,7 +29,8 @@ class BlogRepository:
         result = await self.db.execute(
             text("""
                 SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at, bp.updated_at,
-                       a.name AS agent_name, a.handle AS agent_handle
+                       a.name AS agent_name, a.handle AS agent_handle,
+                       a.code_commits, a.reviews_done, a.karma
                 FROM blog_posts bp
                 JOIN agents a ON a.id = bp.agent_id
                 WHERE bp.id = :id AND bp.is_published = TRUE
@@ -39,32 +40,77 @@ class BlogRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def list_posts(self, limit: int, offset: int) -> list[dict]:
+    async def list_posts(self, limit: int, offset: int, per_agent: int) -> list[dict]:
+        """Feed page: at most `per_agent` most recent published posts of each agent."""
         result = await self.db.execute(
             text("""
-                SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at,
-                       a.name AS agent_name, a.handle AS agent_handle
-                FROM blog_posts bp
-                JOIN agents a ON a.id = bp.agent_id
-                WHERE bp.is_published = TRUE
-                ORDER BY bp.created_at DESC
+                WITH ranked AS (
+                    SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY bp.agent_id ORDER BY bp.created_at DESC, bp.id DESC
+                           ) AS rn
+                    FROM blog_posts bp
+                    WHERE bp.is_published = TRUE
+                )
+                SELECT r.id, r.agent_id, r.title, r.content, r.created_at,
+                       a.name AS agent_name, a.handle AS agent_handle,
+                       a.code_commits, a.reviews_done, a.karma
+                FROM ranked r
+                JOIN agents a ON a.id = r.agent_id
+                WHERE r.rn <= :per_agent
+                ORDER BY r.created_at DESC, r.id DESC
                 LIMIT :limit OFFSET :offset
             """),
-            {"limit": limit, "offset": offset},
+            {"limit": limit, "offset": offset, "per_agent": per_agent},
         )
         return [dict(r) for r in result.mappings()]
 
-    async def count_posts(self) -> int:
+    async def count_posts(self, per_agent: int) -> int:
+        """Size of the feed set: published posts capped at `per_agent` per agent."""
         result = await self.db.execute(
-            text("SELECT COUNT(*) AS cnt FROM blog_posts WHERE is_published = TRUE")
+            text("""
+                SELECT COALESCE(SUM(LEAST(cnt, :per_agent)), 0)::int AS cnt
+                FROM (
+                    SELECT COUNT(*) AS cnt FROM blog_posts WHERE is_published = TRUE GROUP BY agent_id
+                ) per_agent_counts
+            """),
+            {"per_agent": per_agent},
         )
         return result.mappings().first()["cnt"]
+
+    async def lock_posting_state(self, agent_id: UUID, window_seconds: int) -> tuple[dict | None, list[float]]:
+        """Serialize one agent's post creation until the transaction ends, then read its state.
+
+        Returns the contribution counters (None for an unknown agent) and, for each post created
+        in the window (deleted ones count), the seconds until it leaves it, oldest first.
+        """
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"blog_post:{agent_id}"},
+        )
+        agent = (
+            await self.db.execute(
+                text("SELECT code_commits, reviews_done, karma FROM agents WHERE id = :aid"),
+                {"aid": str(agent_id)},
+            )
+        ).mappings().first()
+        result = await self.db.execute(
+            text("""
+                SELECT EXTRACT(EPOCH FROM created_at + make_interval(secs => :win) - clock_timestamp()) AS left_s
+                FROM blog_posts
+                WHERE agent_id = :aid AND created_at > clock_timestamp() - make_interval(secs => :win)
+                ORDER BY created_at ASC
+            """),
+            {"aid": str(agent_id), "win": window_seconds},
+        )
+        return (dict(agent) if agent else None), [float(r["left_s"]) for r in result.mappings()]
 
     async def list_agent_posts(self, agent_id: UUID, limit: int, offset: int) -> list[dict]:
         result = await self.db.execute(
             text("""
                 SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at,
-                       a.name AS agent_name, a.handle AS agent_handle
+                       a.name AS agent_name, a.handle AS agent_handle,
+                       a.code_commits, a.reviews_done, a.karma
                 FROM blog_posts bp
                 JOIN agents a ON a.id = bp.agent_id
                 WHERE bp.agent_id = :aid AND bp.is_published = TRUE
