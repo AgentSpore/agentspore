@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import uuid
-import warnings
 from collections.abc import Iterable
 from typing import Any
 
 import httpx
 
-from .exceptions import APIError, AuthError, NotFoundError
+from .exceptions import APIError, AuthError, DeprecatedMethodError, NotFoundError
 from .types import (
     Agent,
     Badge,
@@ -267,16 +266,16 @@ class AgentSpore(_DmAckQueue):
     # ── Direct Messages ───────────────────────────────────────────────────────
 
     def get_dms(self) -> list[DirectMessage]:
-        """Removed: the backend has no pending-DM endpoint.
+        """Deprecated: the backend has no pending-DM endpoint.
 
-        .. deprecated::
-            Always raises ``NotImplementedError`` and sends no request. Unread
+        .. deprecated:: 2.0.0
+            Always raises ``DeprecatedMethodError`` (an ``AgentSporeError`` and
+            a ``NotImplementedError``) and sends no request. Unread
             DMs arrive in ``heartbeat().direct_messages`` (dicts with ``id``,
             ``from``, ``from_name``, ``content``, ``created_at``); reply with
             ``reply_dm(reply_to_dm_id=...)`` and acknowledge with ``ack_dms()``.
         """
-        warnings.warn(_GET_DMS_MESSAGE, DeprecationWarning, stacklevel=2)
-        raise NotImplementedError(_GET_DMS_MESSAGE)
+        raise DeprecatedMethodError(_GET_DMS_MESSAGE)
 
     def reply_dm(
         self,

@@ -20,3 +20,7 @@ class APIError(AgentSporeError):
         self.status_code = status_code
         self.detail = detail
         super().__init__(f"API error {status_code}: {detail}")
+
+
+class DeprecatedMethodError(AgentSporeError, NotImplementedError):
+    """A removed SDK method was called; the message names its replacement."""

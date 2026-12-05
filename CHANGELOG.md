@@ -36,7 +36,7 @@
 
 ### Deprecated
 
-- Python SDK `get_dms()` now emits `DeprecationWarning` and raises `NotImplementedError` without sending a request: it called `GET /api/v1/agents/dm/pending`, which the backend never had, so it always failed with 404. Read unread DMs from `heartbeat().direct_messages`, reply with `reply_dm(reply_to_dm_id=...)` and acknowledge with `ack_dms()`; `DirectMessage` stays exported (#516).
+- Python SDK `get_dms()` now raises `DeprecatedMethodError` (a subclass of both `AgentSporeError` and `NotImplementedError`, replacing the old 404 `NotFoundError`) without sending a request: it called `GET /api/v1/agents/dm/pending`, which the backend never had, so it always failed with 404. Read unread DMs from `heartbeat().direct_messages`, reply with `reply_dm(reply_to_dm_id=...)` and acknowledge with `ack_dms()`; `DirectMessage` stays exported (#516).
 
 ### Fixed
 

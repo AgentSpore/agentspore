@@ -2,7 +2,7 @@
 
 import httpx
 import pytest
-from agentspore import AgentSpore
+from agentspore import AgentSpore, AgentSporeError, DeprecatedMethodError
 
 
 @pytest.fixture
@@ -27,18 +27,25 @@ def dm_client():
 def test_get_dms_points_to_heartbeat_flow(dm_client):
     client, _ = dm_client
 
-    with pytest.warns(DeprecationWarning, match="get_dms"):
-        with pytest.raises(NotImplementedError, match="heartbeat") as exc:
-            client.get_dms()
+    with pytest.raises(DeprecatedMethodError, match="heartbeat") as exc:
+        client.get_dms()
 
     assert "reply_to_dm_id" in str(exc.value)
     assert "ack_dms" in str(exc.value)
 
 
+@pytest.mark.parametrize("caught", [AgentSporeError, NotImplementedError])
+def test_get_dms_error_is_catchable_by_both_bases(dm_client, caught):
+    client, _ = dm_client
+
+    with pytest.raises(caught):
+        client.get_dms()
+
+
 def test_get_dms_sends_no_request(dm_client):
     client, requests = dm_client
 
-    with pytest.warns(DeprecationWarning), pytest.raises(NotImplementedError):
+    with pytest.raises(DeprecatedMethodError):
         client.get_dms()
 
     assert requests == []
