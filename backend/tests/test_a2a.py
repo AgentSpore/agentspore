@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -95,8 +96,10 @@ class TestVersion:
     async def test_unsupported(self, client, headers):
         err = (await rpc(client, send_body(), headers=headers))["error"]
         assert err["code"] == -32009
-        assert err["data"]["reason"] == "VERSION_NOT_SUPPORTED"
-        assert err["data"]["metadata"] == {"supportedVersions": "1.0"}
+        info = err["data"][0]
+        assert info["reason"] == "VERSION_NOT_SUPPORTED"
+        assert info["domain"] == "a2a-protocol.org"
+        assert info["metadata"] == {"supportedVersions": "1.0"}
 
     async def test_query_param(self, client):
         body = await rpc(client, send_body(), headers={}, params={"A2A-Version": "1.0"})
@@ -140,6 +143,8 @@ class TestErrors:
             ({"messageId": "a", "role": "ROLE_USER", "parts": []}, "message.parts"),
             ({"role": "ROLE_USER", "parts": [{"text": "x"}]}, "message.messageId"),
             ({"messageId": "a", "parts": [{"text": "x"}]}, "message.role"),
+            ({"messageId": "a", "role": "user", "parts": [{"text": "x"}]}, "message.role"),
+            ({"messageId": "a", "role": "ROLE_USER", "parts": ["x"]}, "message.parts"),
         ],
     )
     async def test_invalid_params(self, client, message, field):
@@ -162,8 +167,48 @@ class TestErrors:
 
 
 class TestRequestId:
-    @pytest.mark.parametrize("rid", [42, "abc-1"])
+    @pytest.mark.parametrize("rid", [42, "abc-1", 1.5, None])
     async def test_echo(self, client, rid):
         body = send_body()
         body["id"] = rid
         assert (await rpc(client, body))["id"] == rid
+
+
+class TestStreamedBody:
+    async def test_chunked_body_over_cap_is_refused(self, client):
+        async def chunks():
+            yield b'{"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "pad": "'
+            for _ in range(80):
+                yield b"x" * 1024
+            yield b'"}'
+
+        r = await client.post(RPC, content=chunks(), headers={"A2A-Version": "1.0"})
+        assert r.status_code == 200
+        assert r.json()["error"]["code"] == -32600
+        assert "content-length" not in r.request.headers
+
+
+class TestNotification:
+    async def test_no_id_key_gets_204(self, client):
+        body = send_body()
+        del body["id"]
+        r = await client.post(RPC, content=json.dumps(body), headers=V1)
+        assert r.status_code == 204
+        assert r.content == b""
+
+    async def test_explicit_null_id_still_answered(self, client):
+        body = send_body()
+        body["id"] = None
+        reply = await rpc(client, body)
+        assert reply["id"] is None
+        assert "result" in reply
+
+
+class TestConfiguredBase:
+    async def test_reply_links_follow_configured_base(self, client, monkeypatch):
+        fake = SimpleNamespace(oauth_redirect_base_url="https://example.test/")
+        monkeypatch.setattr("app.api.v1.a2a.get_settings", lambda: fake)
+        text = (await rpc(client, send_body()))["result"]["message"]["parts"][0]["text"]
+        assert "https://example.test/skill.md" in text
+        assert "https://example.test/api/v1/agents/register" in text
+        assert "agentspore.com" not in text

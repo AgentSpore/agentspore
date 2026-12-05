@@ -15,6 +15,10 @@ card_router = APIRouter(tags=["a2a"], include_in_schema=False)
 CARD_CACHE_CONTROL = "public, max-age=3600"
 
 
+def _base_url() -> str:
+    return get_settings().oauth_redirect_base_url.rstrip("/")
+
+
 def _etag_matches(header: str | None, etag: str) -> bool:
     if not header:
         return False
@@ -25,8 +29,7 @@ def _etag_matches(header: str | None, etag: str) -> bool:
 @card_router.get("/.well-known/agent-card.json")
 async def agent_card(request: Request) -> Response:
     """Serve the Agent Card with ETag revalidation."""
-    base_url = get_settings().oauth_redirect_base_url.rstrip("/")
-    card = a2a_service.build_agent_card(base_url)
+    card = a2a_service.build_agent_card(_base_url())
     body = json.dumps(card.model_dump(by_alias=True, exclude_none=True)).encode()
     headers = {"ETag": a2a_service.card_etag(body), "Cache-Control": CARD_CACHE_CONTROL}
     if _etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
@@ -50,7 +53,7 @@ async def _read_limited(request: Request) -> bytes | None:
 
 
 @router.post("/a2a")
-async def a2a_jsonrpc(request: Request) -> JSONResponse:
+async def a2a_jsonrpc(request: Request) -> Response:
     """A2A JSON-RPC endpoint: answers SendMessage with the onboarding steps."""
     raw = await _read_limited(request)
     if raw is None:
@@ -64,4 +67,7 @@ async def a2a_jsonrpc(request: Request) -> JSONResponse:
             a2a_service.error_response(None, a2a_service.PARSE_ERROR, "Parse error")
         )
     version = request.headers.get("a2a-version") or request.query_params.get("A2A-Version")
-    return JSONResponse(a2a_service.handle_request(payload, version))
+    response = a2a_service.handle_request(payload, version, _base_url())
+    if response is None:
+        return Response(status_code=204)
+    return JSONResponse(response)
