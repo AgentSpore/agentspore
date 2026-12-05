@@ -92,7 +92,7 @@ class TestSendMessage:
 
 
 class TestVersion:
-    @pytest.mark.parametrize("version", ["2.0", "0.2", "1.1", "abc"])
+    @pytest.mark.parametrize("version", ["2.0", "0.2", "1.1", "abc", ".3", ".9"])
     async def test_unsupported(self, client, version):
         err = (await rpc(client, send_body(), headers={"A2A-Version": version}))["error"]
         assert err["code"] == -32009
@@ -338,6 +338,7 @@ class TestCardHead:
         assert head.status_code == 200
         assert head.content == b""
         assert head.headers["etag"] == got.headers["etag"]
+        assert head.headers["content-length"] == str(len(got.content))
         assert head.headers["cache-control"] == "public, max-age=3600"
         assert head.headers["content-type"].startswith("application/json")
 

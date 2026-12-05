@@ -57,7 +57,10 @@ async def _read_limited(request: Request) -> bytes | None:
 
 @router.post("/a2a")
 async def a2a_jsonrpc(request: Request) -> Response:
-    """A2A JSON-RPC endpoint: answers SendMessage with the onboarding steps."""
+    """A2A JSON-RPC endpoint.
+
+    Answers SendMessage (1.0) or message/send (0.3) with the onboarding steps.
+    """
     raw = await _read_limited(request)
     if raw is None:
         return JSONResponse(

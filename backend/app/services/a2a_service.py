@@ -152,9 +152,10 @@ def _is_valid_id(value: Any) -> bool:
 
 def _mode(version: str | None) -> str | None:
     """Protocol mode for a version header: 1.0, 0.3 (also when empty), else None."""
-    major_minor = (version or "").strip().split(".")[:2]
-    if not major_minor[0]:
+    stripped = (version or "").strip()
+    if not stripped:
         return LEGACY_VERSION
+    major_minor = stripped.split(".")[:2]
     for mode in (PROTOCOL_VERSION, LEGACY_VERSION):
         if major_minor == mode.split("."):
             return mode
