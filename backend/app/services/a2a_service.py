@@ -5,6 +5,7 @@ method is ``SendMessage``; every other A2A 1.0 method is declared unsupported.
 """
 
 import hashlib
+import math
 import uuid
 from typing import Any
 
@@ -117,7 +118,9 @@ def error_response(rpc_id: Any, code: int, message: str, data: Any = None) -> di
 def _is_valid_id(value: Any) -> bool:
     if isinstance(value, bool):
         return False
-    return value is None or isinstance(value, str | int | float)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is None or isinstance(value, str | int)
 
 
 def _version_supported(version: str | None) -> bool:

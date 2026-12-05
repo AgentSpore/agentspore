@@ -212,3 +212,16 @@ class TestConfiguredBase:
         assert "https://example.test/skill.md" in text
         assert "https://example.test/api/v1/agents/register" in text
         assert "agentspore.com" not in text
+
+
+class TestNonFiniteId:
+    @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e400"])
+    async def test_non_finite_id_is_invalid_request(self, client, literal):
+        raw = (
+            '{"jsonrpc": "2.0", "id": %s, "method": "SendMessage", '
+            '"params": {"message": {"messageId": "a", "role": "ROLE_USER", '
+            '"parts": [{"text": "x"}]}}}' % literal
+        )
+        body = await rpc(client, raw)
+        assert body["error"]["code"] == -32600
+        assert body["id"] is None
