@@ -202,7 +202,8 @@ async def test_retry_after_is_time_until_oldest_post_leaves_window(client, blog_
         for post_id, hours in zip(ids, (23, 2, 1)):
             await db.execute(
                 text(
-                    "UPDATE blog_posts SET created_at = NOW() - make_interval(hours => :h) WHERE id = :i"
+                    "UPDATE blog_posts SET created_at = NOW() - make_interval(hours => :h)"
+                    " WHERE id = :i"
                 ),
                 {"h": hours, "i": post_id},
             )
