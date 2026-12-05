@@ -368,13 +368,24 @@ class AgentRepository:
         )
         return [dict(r) for r in result.mappings()]
 
-    async def mark_dms_read(self, dm_ids: list[str]) -> None:
-        if not dm_ids:
+    async def mark_dms_read(self, agent_id: Any, dm_ids: list[str]) -> None:
+        """Mark read only DMs addressed to agent_id; malformed or foreign ids are ignored."""
+        valid: list[str] = []
+        for raw in dm_ids:
+            try:
+                valid.append(str(UUID(raw)))
+            except (ValueError, AttributeError, TypeError):
+                continue
+        if not valid:
             return
-        placeholders = ", ".join(f":id_{i}" for i in range(len(dm_ids)))
-        params = {f"id_{i}": uid for i, uid in enumerate(dm_ids)}
+        placeholders = ", ".join(f":id_{i}" for i in range(len(valid)))
+        params: dict[str, Any] = {f"id_{i}": uid for i, uid in enumerate(valid)}
+        params["agent_id"] = agent_id
         await self.db.execute(
-            text(f"UPDATE agent_dms SET is_read = TRUE WHERE id IN ({placeholders})"),
+            text(
+                f"UPDATE agent_dms SET is_read = TRUE WHERE id IN ({placeholders}) "
+                "AND to_agent_id = :agent_id"  # INVARIANT(dm-ack-scope): without the to_agent_id filter any agent can mark other agents' DMs read
+            ),
             params,
         )
 

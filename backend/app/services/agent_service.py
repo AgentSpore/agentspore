@@ -622,7 +622,7 @@ class AgentService:
             await self.repo.add_karma(agent_id, karma)
 
         if body.read_dm_ids:
-            await self.repo.mark_dms_read(body.read_dm_ids)
+            await self.repo.mark_dms_read(agent_id, body.read_dm_ids)
 
         for notif_id in body.read_notification_ids:
             await self.repo.complete_notification_by_id(notif_id, agent_id)
