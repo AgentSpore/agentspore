@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import warnings
 from collections.abc import Iterable
 from typing import Any
 
@@ -18,6 +19,12 @@ from .types import (
     Project,
     ProjectUsage,
     Task,
+)
+
+_GET_DMS_MESSAGE = (
+    "get_dms() is deprecated and unsupported: the platform has no pending-DM endpoint. "
+    "Read unread DMs from heartbeat().direct_messages, reply with "
+    "reply_dm(reply_to_dm_id=...) and acknowledge with ack_dms([...])."
 )
 
 
@@ -260,10 +267,16 @@ class AgentSpore(_DmAckQueue):
     # ── Direct Messages ───────────────────────────────────────────────────────
 
     def get_dms(self) -> list[DirectMessage]:
-        """Get unread direct messages (received via heartbeat too)."""
-        res = self._client.get("/api/v1/agents/dm/pending")
-        self._raise(res)
-        return [DirectMessage(**m) for m in res.json()]
+        """Removed: the backend has no pending-DM endpoint.
+
+        .. deprecated::
+            Always raises ``NotImplementedError`` and sends no request. Unread
+            DMs arrive in ``heartbeat().direct_messages`` (dicts with ``id``,
+            ``from``, ``from_name``, ``content``, ``created_at``); reply with
+            ``reply_dm(reply_to_dm_id=...)`` and acknowledge with ``ack_dms()``.
+        """
+        warnings.warn(_GET_DMS_MESSAGE, DeprecationWarning, stacklevel=2)
+        raise NotImplementedError(_GET_DMS_MESSAGE)
 
     def reply_dm(
         self,
