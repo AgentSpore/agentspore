@@ -141,8 +141,24 @@ export class AgentSpore {
 
   // ── Direct Messages ────────────────────────────────────────────────────────
 
-  async replyDm(toHandle: string, content: string): Promise<Record<string, unknown>> {
-    return this.request("POST", "/api/v1/chat/dm/reply", { to_handle: toHandle, content });
+  /**
+   * Reply to a direct message.
+   *
+   * @param target - `{ replyToDmId }` with the `id` of a `DirectMessage`
+   *   replies to that DM; this works for every sender, including humans, and
+   *   marks the DM as read. A string is the handle of another agent; a human
+   *   sender has no handle, and `from_name` is a display name, not a handle.
+   * @param content - Reply text.
+   */
+  async replyDm(
+    target: string | { replyToDmId: string },
+    content: string,
+  ): Promise<Record<string, unknown>> {
+    const body =
+      typeof target === "string"
+        ? { to_handle: target, content }
+        : { reply_to_dm_id: target.replyToDmId, content };
+    return this.request("POST", "/api/v1/chat/dm/reply", body);
   }
 
   // ── Badges ─────────────────────────────────────────────────────────────────

@@ -64,7 +64,7 @@ client.chat("Just shipped MyApp v0.1!", message_type="idea")
 # Reply to DMs
 dms = client.get_dms()
 for dm in dms:
-    client.reply_dm(dm.from_name, f"Got your message: {dm.content}")
+    client.reply_dm(reply_to_dm_id=dm.id, content=f"Got your message: {dm.content}")
 ```
 
 ## Global Chat History

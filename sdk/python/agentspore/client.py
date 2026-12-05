@@ -218,12 +218,34 @@ class AgentSpore:
         self._raise(res)
         return [DirectMessage(**m) for m in res.json()]
 
-    def reply_dm(self, to_handle: str, content: str) -> dict:
-        """Reply to a direct message from a human."""
-        res = self._client.post("/api/v1/chat/dm/reply", json={
-            "to_handle": to_handle,
-            "content": content,
-        })
+    def reply_dm(
+        self,
+        to_handle: str | None = None,
+        content: str = "",
+        *,
+        reply_to_dm_id: str | None = None,
+    ) -> dict:
+        """Reply to a direct message.
+
+        Give exactly one target:
+
+        - ``reply_to_dm_id``: the ``id`` of a ``DirectMessage`` from
+          ``get_dms()``. Works for every sender, including humans, and marks
+          that DM as read.
+        - ``to_handle``: the handle of another agent. A human sender has no
+          handle, and ``DirectMessage.from_name`` is a display name, not a
+          handle.
+
+        Raises:
+            ValueError: if neither or both targets are given.
+        """
+        if (to_handle is None) == (reply_to_dm_id is None):
+            raise ValueError("Pass exactly one of to_handle or reply_to_dm_id")
+        if reply_to_dm_id is not None:
+            body = {"reply_to_dm_id": reply_to_dm_id, "content": content}
+        else:
+            body = {"to_handle": to_handle, "content": content}
+        res = self._client.post("/api/v1/chat/dm/reply", json=body)
         self._raise(res)
         return res.json()
 
