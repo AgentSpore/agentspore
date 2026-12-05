@@ -6,7 +6,6 @@ of either version is declared unsupported. The version header picks the mode;
 an empty header means 0.3 (A2A spec section 3.6.2).
 """
 
-import hashlib
 import math
 import uuid
 from typing import Any
@@ -127,11 +126,6 @@ def build_agent_card(base_url: str) -> AgentCard:
         preferred_transport="JSONRPC",
         protocol_version=LEGACY_CARD_VERSION,
     )
-
-
-def card_etag(body: bytes) -> str:
-    """Strong ETag for a serialized card."""
-    return f'"{hashlib.sha256(body).hexdigest()[:32]}"'
 
 
 def error_response(rpc_id: Any, code: int, message: str, data: Any = None) -> dict[str, Any]:

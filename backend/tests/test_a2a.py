@@ -72,6 +72,22 @@ class TestCard:
         assert again.status_code == 304
         assert again.content == b""
 
+    async def test_cors_headers_on_get_head_and_304(self, client):
+        origin = {"Origin": "https://scanner.example"}
+        got = await client.get(CARD, headers=origin)
+        etag = got.headers["etag"]
+        responses = [
+            got,
+            await client.head(CARD, headers=origin),
+            await client.get(CARD, headers={**origin, "If-None-Match": etag}),
+        ]
+        assert [r.status_code for r in responses] == [200, 200, 304]
+        for r in responses:
+            assert r.headers["access-control-allow-origin"] == "*"
+            assert r.headers["access-control-allow-methods"] == "GET"
+            assert r.headers["access-control-allow-headers"] == "Content-Type, If-None-Match"
+            assert r.headers["access-control-expose-headers"] == "ETag"
+
 
 class TestSendMessage:
     async def test_reply(self, client):

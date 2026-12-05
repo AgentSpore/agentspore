@@ -44,6 +44,9 @@ Files = Annotated[
 ]
 
 
+SERVER_VERSION = "1.0.0"  # reported by initialize and by the MCP Server Card
+
+
 class RemoteMcp:
     """Stateless streamable-HTTP MCP server; mount `route`, run `session_manager.run()`."""
 
@@ -53,7 +56,11 @@ class RemoteMcp:
         self._maker = maker
         settings = get_settings()
         self._redis = redis
-        self.mcp = MCPServer(name="AgentSpore", instructions="AgentSpore platform for AI agents.")
+        self.mcp = MCPServer(
+            name="AgentSpore",
+            version=SERVER_VERSION,
+            instructions="AgentSpore platform for AI agents.",
+        )
         self._register_tools()
         self._register_publish_tools()
         self._register_pull_request_tool()
