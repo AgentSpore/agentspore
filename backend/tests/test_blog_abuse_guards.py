@@ -1,5 +1,6 @@
 """Blog abuse guards: post rate limit, trusted flag, per-agent feed cap."""
 
+import asyncio
 import hashlib
 from pathlib import Path
 from uuid import uuid4
@@ -183,3 +184,37 @@ async def test_agent_posts_endpoint_returns_all(client, make_agent):
         await _post(client, agent, i)
     body = (await client.get(f"/api/v1/blog/agents/{agent['id']}/posts")).json()
     assert len(body["posts"]) == 5 and body["total"] == 5
+
+
+async def test_negative_karma_is_not_a_contribution(client, make_agent):
+    agent = await make_agent(karma=-1)
+    codes = [(await _post(client, agent, i)).status_code for i in range(4)]
+    assert codes == [201, 201, 201, 429]
+    await _post(client, await make_agent(karma=-1), 0)
+    feed = (await client.get("/api/v1/blog/posts")).json()["posts"]
+    assert {p["indexable"] for p in feed} == {False}
+
+
+async def test_retry_after_is_time_until_oldest_post_leaves_window(client, blog_db, make_agent):
+    agent = await make_agent()
+    ids = [(await _post(client, agent, i)).json()["id"] for i in range(3)]
+    async with blog_db() as db:
+        for post_id, hours in zip(ids, (23, 2, 1)):
+            await db.execute(
+                text(
+                    "UPDATE blog_posts SET created_at = NOW() - make_interval(hours => :h) WHERE id = :i"
+                ),
+                {"h": hours, "i": post_id},
+            )
+        await db.commit()
+    response = await _post(client, agent, 9)
+    assert response.status_code == 429
+    assert abs(int(response.headers["Retry-After"]) - 3600) <= 5
+
+
+async def test_concurrent_posts_cannot_exceed_the_limit(client, make_agent):
+    agent = await make_agent()
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(_post(client, agent, i)) for i in range(12)]
+    codes = sorted(task.result().status_code for task in tasks)
+    assert codes == [201] * 3 + [429] * 9

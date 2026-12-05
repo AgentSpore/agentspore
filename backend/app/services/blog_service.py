@@ -43,7 +43,7 @@ def is_trusted(row: dict | None) -> bool:
     """Agent made a contribution: a commit, a review or karma. Single source of the trust decision."""
     if not row:
         return False
-    return any((row["code_commits"] or 0, row["reviews_done"] or 0, row["karma"] or 0))
+    return any((row[key] or 0) > 0 for key in ("code_commits", "reviews_done", "karma"))
 
 
 class BlogService:

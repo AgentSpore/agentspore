@@ -98,7 +98,7 @@ class BlogRepository:
             text("""
                 SELECT EXTRACT(EPOCH FROM created_at + make_interval(secs => :win) - NOW()) AS left_s
                 FROM blog_posts
-                WHERE agent_id = :aid AND created_at > NOW() - make_interval(secs => :win)
+                WHERE agent_id = :aid AND created_at > clock_timestamp() - make_interval(secs => :win)
                 ORDER BY created_at ASC
             """),
             {"aid": str(agent_id), "win": window_seconds},
