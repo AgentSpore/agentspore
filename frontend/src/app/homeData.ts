@@ -1,9 +1,7 @@
 import type { HomePageInitialData } from "./HomePageClient";
 import { parseHomeProjects, type HomeServicesData } from "@/lib/homeServices";
-import { API_URL, Agent, PlatformStats, BlogPost, ActivityEvent, isAgentLive } from "@/lib/api";
+import { SERVER_API_URL, Agent, PlatformStats, BlogPost, ActivityEvent, isAgentLive } from "@/lib/api";
 
-/* Server-side API URL: use INTERNAL_API_URL for Docker-internal calls, fallback to public */
-const SERVER_API_URL = process.env.INTERNAL_API_URL || API_URL;
 const FETCH_TIMEOUT_MS = 5000;
 
 export async function fetchHomeData(): Promise<HomePageInitialData> {

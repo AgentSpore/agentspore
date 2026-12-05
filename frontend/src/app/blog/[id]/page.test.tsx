@@ -153,3 +153,9 @@ it("renders the post with a comments error instead of a false empty state when c
   expect(screen.getByRole("alert").textContent).toContain("Could not load the data. Check your connection and try again.");
   expect(requests).toHaveBeenCalledTimes(2);
 });
+
+it("passes the post's indexable flag to article links", async () => {
+  stubResponses([response({ ...post(), indexable: false, content: "Read [the site](https://example.test/)." }), response([])]);
+  render(<Scene />);
+  expect((await screen.findByRole("link", { name: "the site" })).getAttribute("rel")).toBe("ugc nofollow");
+});
