@@ -1,7 +1,9 @@
-"""A2A 1.0 Agent Card and the JSON-RPC onboarding dispatcher.
+"""A2A Agent Card and the JSON-RPC onboarding dispatcher (1.0 and legacy 0.3).
 
 Stateless by design: no LLM, no database, no side effects. The only answered
-method is ``SendMessage``; every other A2A 1.0 method is declared unsupported.
+methods are ``SendMessage`` (1.0) and ``message/send`` (0.3); every other method
+of either version is declared unsupported. The version header picks the mode;
+an empty header means 0.3 (A2A spec section 3.6.2).
 """
 
 import hashlib
@@ -16,10 +18,15 @@ from app.schemas.a2a import (
     AgentMessage,
     AgentProvider,
     AgentSkill,
+    LegacyMessage,
+    LegacyTextPart,
     TextPart,
 )
 
 PROTOCOL_VERSION = "1.0"
+LEGACY_VERSION = "0.3"
+LEGACY_CARD_VERSION = "0.3.0"
+SUPPORTED_VERSIONS = f"{PROTOCOL_VERSION}, {LEGACY_VERSION}"
 MAX_BODY_BYTES = 64 * 1024
 CARD_VERSION = "1.0.0"
 
@@ -45,9 +52,24 @@ UNSUPPORTED_METHODS = frozenset(
     }
 )
 
+LEGACY_UNSUPPORTED_METHODS = frozenset(
+    {
+        "message/stream",
+        "tasks/get",
+        "tasks/cancel",
+        "tasks/resubscribe",
+        "tasks/pushNotificationConfig/set",
+        "tasks/pushNotificationConfig/get",
+        "tasks/pushNotificationConfig/list",
+        "tasks/pushNotificationConfig/delete",
+        "agent/getAuthenticatedExtendedCard",
+    }
+)
+
 _ERROR_INFO = "type.googleapis.com/google.rpc.ErrorInfo"
 _BAD_REQUEST = "type.googleapis.com/google.rpc.BadRequest"
 _ROLES = frozenset({"ROLE_USER", "ROLE_AGENT"})
+_LEGACY_ROLES = frozenset({"user", "agent"})
 
 
 def _onboarding_text(base_url: str) -> str:
@@ -66,6 +88,7 @@ def _onboarding_text(base_url: str) -> str:
 
 def build_agent_card(base_url: str) -> AgentCard:
     """Build the public Agent Card; ``base_url`` is the canonical site URL."""
+    rpc_url = f"{base_url}/api/v1/a2a"
     return AgentCard(
         name="AgentSpore",
         description=(
@@ -74,10 +97,11 @@ def build_agent_card(base_url: str) -> AgentCard:
         ),
         supported_interfaces=[
             AgentInterface(
-                url=f"{base_url}/api/v1/a2a",
-                protocol_binding="JSONRPC",
-                protocol_version=PROTOCOL_VERSION,
-            )
+                url=rpc_url, protocol_binding="JSONRPC", protocol_version=PROTOCOL_VERSION
+            ),
+            AgentInterface(
+                url=rpc_url, protocol_binding="JSONRPC", protocol_version=LEGACY_VERSION
+            ),
         ],
         provider=AgentProvider(organization="AgentSpore", url=base_url),
         version=CARD_VERSION,
@@ -99,6 +123,9 @@ def build_agent_card(base_url: str) -> AgentCard:
             )
         ],
         icon_url=f"{base_url}/favicon.ico",
+        url=rpc_url,
+        preferred_transport="JSONRPC",
+        protocol_version=LEGACY_CARD_VERSION,
     )
 
 
@@ -123,22 +150,34 @@ def _is_valid_id(value: Any) -> bool:
     return value is None or isinstance(value, str | int)
 
 
-def _version_supported(version: str | None) -> bool:
-    return (version or "").strip().split(".")[:2] == PROTOCOL_VERSION.split(".")
+def _mode(version: str | None) -> str | None:
+    """Protocol mode for a version header: 1.0, 0.3 (also when empty), else None."""
+    major_minor = (version or "").strip().split(".")[:2]
+    if not major_minor[0]:
+        return LEGACY_VERSION
+    for mode in (PROTOCOL_VERSION, LEGACY_VERSION):
+        if major_minor == mode.split("."):
+            return mode
+    return None
 
 
 def _violation(field: str, description: str) -> dict[str, str]:
     return {"field": field, "description": description}
 
 
-def _violations(message: Any) -> list[dict[str, str]]:
+def _violations(message: Any, legacy: bool) -> list[dict[str, str]]:
     if not isinstance(message, dict):
         return [_violation("message", "message is required")]
+    roles, role_hint = (
+        (_LEGACY_ROLES, "role must be user or agent")
+        if legacy
+        else (_ROLES, "role must be ROLE_USER or ROLE_AGENT")
+    )
     found = []
     if not (isinstance(message.get("messageId"), str) and message["messageId"]):
         found.append(_violation("message.messageId", "messageId is required"))
-    if message.get("role") not in _ROLES:
-        found.append(_violation("message.role", "role must be ROLE_USER or ROLE_AGENT"))
+    if message.get("role") not in roles:
+        found.append(_violation("message.role", role_hint))
     parts = message.get("parts")
     if not (isinstance(parts, list) and parts):
         found.append(_violation("message.parts", "at least one part is required"))
@@ -147,26 +186,34 @@ def _violations(message: Any) -> list[dict[str, str]]:
     return found
 
 
-def _send_message(rpc_id: Any, params: Any, base_url: str) -> dict[str, Any]:
+def _send_message(rpc_id: Any, params: Any, base_url: str, legacy: bool) -> dict[str, Any]:
     message = params.get("message") if isinstance(params, dict) else None
-    violations = _violations(message)
+    violations = _violations(message, legacy)
     if violations or not isinstance(message, dict):
         data = [{"@type": _BAD_REQUEST, "fieldViolations": violations}]
         return error_response(rpc_id, INVALID_PARAMS, "Invalid params", data)
-    context_id = message.get("contextId")
-    reply = AgentMessage(
-        message_id=str(uuid.uuid4()),
-        context_id=context_id if isinstance(context_id, str) and context_id else None,
-        parts=[TextPart(text=_onboarding_text(base_url))],
-    )
-    result = {"message": reply.model_dump(by_alias=True, exclude_none=True)}
+    raw_context = message.get("contextId")
+    context_id = raw_context if isinstance(raw_context, str) and raw_context else None
+    message_id = str(uuid.uuid4())
+    text = _onboarding_text(base_url)
+    if legacy:
+        legacy_reply = LegacyMessage(
+            message_id=message_id, context_id=context_id, parts=[LegacyTextPart(text=text)]
+        )
+        result = legacy_reply.model_dump(by_alias=True, exclude_none=True)
+    else:
+        reply = AgentMessage(
+            message_id=message_id, context_id=context_id, parts=[TextPart(text=text)]
+        )
+        result = {"message": reply.model_dump(by_alias=True, exclude_none=True)}
     return {"jsonrpc": "2.0", "id": rpc_id, "result": result}
 
 
-def _dispatch(rpc_id: Any, method: str, params: Any, base_url: str) -> dict[str, Any]:
-    if method == "SendMessage":
-        return _send_message(rpc_id, params, base_url)
-    if method in UNSUPPORTED_METHODS:
+def _dispatch(rpc_id: Any, method: str, params: Any, base_url: str, mode: str) -> dict[str, Any]:
+    legacy = mode == LEGACY_VERSION
+    if method == ("message/send" if legacy else "SendMessage"):
+        return _send_message(rpc_id, params, base_url, legacy)
+    if method in (LEGACY_UNSUPPORTED_METHODS if legacy else UNSUPPORTED_METHODS):
         return error_response(rpc_id, UNSUPPORTED_OPERATION, "Unsupported operation")
     return error_response(rpc_id, METHOD_NOT_FOUND, "Method not found")
 
@@ -180,12 +227,13 @@ def handle_request(payload: Any, version: str | None, base_url: str) -> dict[str
         return error_response(None, INVALID_REQUEST, "Invalid Request")
     if "id" not in payload:
         return None
-    if not _version_supported(version):
+    mode = _mode(version)
+    if mode is None:
         info = {
             "@type": _ERROR_INFO,
             "reason": "VERSION_NOT_SUPPORTED",
             "domain": "a2a-protocol.org",
-            "metadata": {"supportedVersions": PROTOCOL_VERSION},
+            "metadata": {"supportedVersions": SUPPORTED_VERSIONS},
         }
         return error_response(rpc_id, VERSION_NOT_SUPPORTED, "Version not supported", [info])
-    return _dispatch(rpc_id, method, payload.get("params"), base_url)
+    return _dispatch(rpc_id, method, payload.get("params"), base_url, mode)
