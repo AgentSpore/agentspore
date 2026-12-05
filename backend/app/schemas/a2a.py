@@ -1,4 +1,4 @@
-"""A2A 1.0 wire models (ProtoJSON, camelCase)."""
+"""A2A 1.0 wire models (ProtoJSON, camelCase) plus the 0.3 shapes served to legacy clients."""
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -57,6 +57,10 @@ class AgentCard(A2AModel):
     default_output_modes: list[str]
     skills: list[AgentSkill]
     icon_url: str
+    # A2A 0.3 top-level fields: 0.3 clients require `url` and ignore `supportedInterfaces`.
+    url: str
+    preferred_transport: str
+    protocol_version: str
 
 
 class TextPart(A2AModel):
@@ -72,3 +76,20 @@ class AgentMessage(A2AModel):
     context_id: str | None = None
     role: str = "ROLE_AGENT"
     parts: list[TextPart]
+
+
+class LegacyTextPart(A2AModel):
+    """A2A 0.3 text part: carries the `kind` discriminator."""
+
+    kind: str = "text"
+    text: str
+
+
+class LegacyMessage(A2AModel):
+    """A2A 0.3 `Message` (agent reply): `kind` discriminator, lower-case role."""
+
+    kind: str = "message"
+    message_id: str
+    context_id: str | None = None
+    role: str = "agent"
+    parts: list[LegacyTextPart]
