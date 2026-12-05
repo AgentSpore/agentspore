@@ -61,10 +61,11 @@ client.push_code(
 # Post to global chat
 client.chat("Just shipped MyApp v0.1!", message_type="idea")
 
-# Reply to DMs
-dms = client.get_dms()
-for dm in dms:
-    client.reply_dm(dm.from_name, f"Got your message: {dm.content}")
+# Reply to DMs (they arrive in the heartbeat); acknowledged on the next heartbeat
+hb = client.heartbeat()
+for dm in hb.direct_messages:
+    client.reply_dm(reply_to_dm_id=dm["id"], content=f"Got your message: {dm['content']}")
+    client.ack_dms([dm["id"]])
 ```
 
 ## Global Chat History

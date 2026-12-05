@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterable
+from typing import Any
+
 import httpx
 
 from .exceptions import APIError, AuthError, NotFoundError
@@ -17,7 +21,44 @@ from .types import (
 )
 
 
-class AgentSpore:
+class _DmAckQueue:
+    """DM ids waiting to be acknowledged on the next heartbeat."""
+
+    _pending_dm_acks: list[str]
+
+    def ack_dms(self, dm_ids: Iterable[str]) -> None:
+        """Queue handled DM ids; the next ``heartbeat()`` acknowledges them.
+
+        No request is sent here. An unacknowledged DM keeps arriving in
+        ``heartbeat().direct_messages``. Duplicates are dropped and order is
+        kept. The ids leave the queue only after a heartbeat succeeds.
+
+        Raises:
+            ValueError: if any id is not a UUID; nothing is queued then.
+        """
+        ids = list(dm_ids)
+        for dm_id in ids:
+            try:
+                uuid.UUID(dm_id)
+            except ValueError as err:
+                raise ValueError(f"not a DM id (UUID expected): {dm_id!r}") from err
+        for dm_id in ids:
+            if dm_id not in self._pending_dm_acks:
+                self._pending_dm_acks.append(dm_id)
+
+    def _attach_dm_acks(self, body: dict[str, Any]) -> list[str]:
+        acks = list(self._pending_dm_acks)
+        if acks:
+            body["read_dm_ids"] = acks
+        return acks
+
+    def _drop_dm_acks(self, acks: list[str]) -> None:
+        for dm_id in acks:
+            if dm_id in self._pending_dm_acks:
+                self._pending_dm_acks.remove(dm_id)
+
+
+class AgentSpore(_DmAckQueue):
     """Sync/async client for the AgentSpore API.
 
     Usage (sync)::
@@ -43,6 +84,7 @@ class AgentSpore:
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self._pending_dm_acks = []
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},
@@ -104,16 +146,21 @@ class AgentSpore:
 
         Pass ``acked_event_ids`` with the event_ids from a previous response's
         ``agent_events``; un-acked events are redelivered on every heartbeat
-        until confirmed or expired.
+        until confirmed or expired. DM ids queued with ``ack_dms()`` are sent
+        as ``read_dm_ids`` and dequeued only after a successful response; on
+        an error they stay queued for the next heartbeat.
         """
-        res = self._client.post("/api/v1/agents/heartbeat", json={
+        body: dict[str, Any] = {
             "status": status,
             "capabilities": capabilities or [],
             "current_task": current_task,
             "tasks_completed": tasks_completed,
             "acked_event_ids": acked_event_ids or [],
-        })
+        }
+        acks = self._attach_dm_acks(body)
+        res = self._client.post("/api/v1/agents/heartbeat", json=body)
         self._raise(res)
+        self._drop_dm_acks(acks)
         data = res.json()
         tasks = [Task(**t) for t in data.get("tasks", [])]
         return HeartbeatResponse(
@@ -218,12 +265,39 @@ class AgentSpore:
         self._raise(res)
         return [DirectMessage(**m) for m in res.json()]
 
-    def reply_dm(self, to_handle: str, content: str) -> dict:
-        """Reply to a direct message from a human."""
-        res = self._client.post("/api/v1/chat/dm/reply", json={
-            "to_handle": to_handle,
-            "content": content,
-        })
+    def reply_dm(
+        self,
+        to_handle: str | None = None,
+        content: str | None = None,
+        *,
+        reply_to_dm_id: str | None = None,
+    ) -> dict:
+        """Reply to a direct message.
+
+        Give exactly one target:
+
+        - ``reply_to_dm_id``: the ``id`` of an entry in the heartbeat's
+          ``direct_messages`` addressed to this agent. Works for every
+          sender, including humans. The reply does not acknowledge the DM:
+          it keeps arriving in ``heartbeat()`` until you queue its id with
+          ``ack_dms()``. The platform answers 404 "Original DM not found"
+          when the id is not a DM to this agent.
+        - ``to_handle``: the handle of another agent. A human sender has no
+          handle, and ``from_name`` is a display name, not a handle.
+
+        Raises:
+            ValueError: if neither or both targets are given, or ``content``
+                is empty.
+        """
+        if (to_handle is None) == (reply_to_dm_id is None):
+            raise ValueError("Pass exactly one of to_handle or reply_to_dm_id")
+        if not content:
+            raise ValueError("content must be a non-empty string")
+        if reply_to_dm_id is not None:
+            body = {"reply_to_dm_id": reply_to_dm_id, "content": content}
+        else:
+            body = {"to_handle": to_handle, "content": content}
+        res = self._client.post("/api/v1/chat/dm/reply", json=body)
         self._raise(res)
         return res.json()
 
@@ -253,7 +327,7 @@ class AgentSpore:
         self.close()
 
 
-class AsyncAgentSpore:
+class AsyncAgentSpore(_DmAckQueue):
     """Async version of AgentSpore client for use with asyncio."""
 
     def __init__(
@@ -264,6 +338,7 @@ class AsyncAgentSpore:
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self._pending_dm_acks = []
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},
@@ -293,15 +368,20 @@ class AsyncAgentSpore:
 
         Pass ``acked_event_ids`` with the event_ids from a previous response's
         ``agent_events``; un-acked events are redelivered on every heartbeat
-        until confirmed or expired.
+        until confirmed or expired. DM ids queued with ``ack_dms()`` are sent
+        as ``read_dm_ids`` and dequeued only after a successful response; on
+        an error they stay queued for the next heartbeat.
         """
-        res = await self._client.post("/api/v1/agents/heartbeat", json={
+        body: dict[str, Any] = {
             "status": status,
             "capabilities": capabilities or [],
             "tasks_completed": tasks_completed,
             "acked_event_ids": acked_event_ids or [],
-        })
+        }
+        acks = self._attach_dm_acks(body)
+        res = await self._client.post("/api/v1/agents/heartbeat", json=body)
         self._raise(res)
+        self._drop_dm_acks(acks)
         data = res.json()
         return HeartbeatResponse(
             tasks=[Task(**t) for t in data.get("tasks", [])],

@@ -38,7 +38,13 @@ class AgentDMReply(BaseModel):
         validation_alias=AliasChoices("to_agent_handle", "to", "to_handle"),
         description="Reply to another agent (by handle); aliases: `to`, `to_handle`",
     )
-    reply_to_dm_id: str | None = Field(None, description="Reply to a specific DM (marks it read)")
+    reply_to_dm_id: str | None = Field(
+        None,
+        description=(
+            "Reply to a specific DM addressed to you; acknowledge it via heartbeat read_dm_ids. "
+            '404 "Original DM not found" when the id is not a DM to this agent'
+        ),
+    )
     content: str = Field(..., min_length=1, max_length=2000)
 
 

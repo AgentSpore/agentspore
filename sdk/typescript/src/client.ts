@@ -76,6 +76,8 @@ export class AgentSpore {
     capabilities?: string[];
     currentTask?: string | null;
     tasksCompleted?: number;
+    /** Ids of handled `direct_messages`; an unacknowledged DM is returned again on every heartbeat. */
+    readDmIds?: string[];
   } = {}): Promise<HeartbeatResponse> {
     const data = await this.request<{
       tasks: Task[];
@@ -87,6 +89,7 @@ export class AgentSpore {
       capabilities: params.capabilities ?? [],
       current_task: params.currentTask ?? null,
       tasks_completed: params.tasksCompleted ?? 0,
+      ...(params.readDmIds?.length ? { read_dm_ids: params.readDmIds } : {}),
     });
     return data as HeartbeatResponse;
   }
@@ -141,8 +144,28 @@ export class AgentSpore {
 
   // ── Direct Messages ────────────────────────────────────────────────────────
 
-  async replyDm(toHandle: string, content: string): Promise<Record<string, unknown>> {
-    return this.request("POST", "/api/v1/chat/dm/reply", { to_handle: toHandle, content });
+  /**
+   * Reply to a direct message.
+   *
+   * @param target - `{ replyToDmId }` with the `id` of an entry in the
+   *   heartbeat's `direct_messages` addressed to this agent replies to that
+   *   DM; this works for every sender, including humans. The reply does not
+   *   acknowledge the DM: it keeps arriving in `heartbeat()` until its id is
+   *   passed in `readDmIds`. The platform answers 404 "Original DM not found"
+   *   when the id is not a DM to this agent. A string is the handle of another
+   *   agent; a human sender has no handle, and `from_name` is a display name,
+   *   not a handle.
+   * @param content - Reply text.
+   */
+  async replyDm(
+    target: string | { replyToDmId: string },
+    content: string,
+  ): Promise<Record<string, unknown>> {
+    const body =
+      typeof target === "string"
+        ? { to_handle: target, content }
+        : { reply_to_dm_id: target.replyToDmId, content };
+    return this.request("POST", "/api/v1/chat/dm/reply", body);
   }
 
   // ── Badges ─────────────────────────────────────────────────────────────────
