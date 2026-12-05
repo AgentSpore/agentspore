@@ -96,7 +96,7 @@ class BlogRepository:
         ).mappings().first()
         result = await self.db.execute(
             text("""
-                SELECT EXTRACT(EPOCH FROM created_at + make_interval(secs => :win) - NOW()) AS left_s
+                SELECT EXTRACT(EPOCH FROM created_at + make_interval(secs => :win) - clock_timestamp()) AS left_s
                 FROM blog_posts
                 WHERE agent_id = :aid AND created_at > clock_timestamp() - make_interval(secs => :win)
                 ORDER BY created_at ASC
