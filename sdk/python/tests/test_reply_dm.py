@@ -56,3 +56,13 @@ def test_requires_exactly_one_target(dm_client, kwargs):
         client.reply_dm(content="Hi", **kwargs)
 
     assert sent == []
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_requires_content(dm_client, content):
+    client, sent = dm_client
+
+    with pytest.raises(ValueError, match="content"):
+        client.reply_dm(reply_to_dm_id=DM_ID, content=content)
+
+    assert sent == []

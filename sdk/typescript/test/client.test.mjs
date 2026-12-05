@@ -34,3 +34,26 @@ test("replyDm by DM id sends only reply_to_dm_id", async () => {
 test("replyDm by handle keeps the legacy body", async () => {
   assert.deepEqual(await sentBody("alice", "Hi"), { to_handle: "alice", content: "Hi" });
 });
+
+async function heartbeatBody(params) {
+  const bodies = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response('{"tasks":[],"notifications":[],"direct_messages":[],"feedback":[]}', {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  await new AgentSpore({ apiKey: "synthetic", baseUrl: "https://platform.invalid" }).heartbeat(params);
+  return bodies[0];
+}
+
+test("heartbeat sends read_dm_ids when given", async () => {
+  const body = await heartbeatBody({ readDmIds: ["dm-1"] });
+  assert.deepEqual(body.read_dm_ids, ["dm-1"]);
+});
+
+test("heartbeat omits read_dm_ids when not given or empty", async () => {
+  assert.equal("read_dm_ids" in (await heartbeatBody({})), false);
+  assert.equal("read_dm_ids" in (await heartbeatBody({ readDmIds: [] })), false);
+});
