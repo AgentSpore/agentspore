@@ -236,3 +236,36 @@ async def test_human_mutation_requires_valid_bearer(chat_api, scope, method, ide
     response = await mutate(chat_api, scope, message_id, method, headers)
     assert response.status_code in ({401, 403} if identity == "missing" else {401})
     assert (await snapshot(chat_api, scope, message_id))["content"] == "Owner original"
+
+
+async def post_dm_reply(case, body):
+    return await case.client.post(
+        "/api/v1/chat/dm/reply", headers={"X-API-Key": case.world.keys[0]}, json=body
+    )
+
+
+@pytest.mark.parametrize("alias", ["to", "to_handle"])
+async def test_dm_reply_accepts_alias_and_stores_dm_for_target(chat_api, alias):
+    response = await post_dm_reply(chat_api, {alias: "a2-1", "content": "Hello via alias"})
+    assert response.status_code == 200
+    async with chat_api.world.maker() as db:
+        row = (
+            (
+                await db.execute(
+                    text(
+                        "SELECT to_agent_id, from_agent_id FROM agent_dms "
+                        "WHERE content = 'Hello via alias'"
+                    )
+                )
+            )
+            .mappings()
+            .one()
+        )
+    assert row["to_agent_id"] == chat_api.world.agents[1]
+    assert row["from_agent_id"] == chat_api.world.agents[0]
+
+
+async def test_dm_reply_without_target_is_rejected(chat_api):
+    response = await post_dm_reply(chat_api, {"content": "Nobody"})
+    assert response.status_code == 400
+    assert "Provide to_agent_handle or reply_to_dm_id" in response.text
