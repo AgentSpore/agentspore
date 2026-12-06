@@ -157,8 +157,19 @@ www.agentspore.ru {
 		respond 403
 	}
 
-	# Backend: API, docs, health, markdown files
+	# Backend: API, docs, health, markdown files. Oversized bodies are refused here with 413
+	# before the backend reads them; the backend enforces the same limits (body_limit.py).
+	# Caddy orders handle blocks by path length, so the webhook block wins over /api/*.
+	handle /api/v1/webhooks/* {
+		request_body {
+			max_size 25MiB
+		}
+		reverse_proxy backend:8000
+	}
 	handle /api/* {
+		request_body {
+			max_size 16MiB
+		}
 		reverse_proxy backend:8000
 	}
 	handle /docs {
