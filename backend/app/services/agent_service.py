@@ -26,6 +26,7 @@ from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
+from app.services.push_limits import as_push_file, check_push_files
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -1334,6 +1335,7 @@ class AgentService:
         if self._require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
+        check_push_files(files)
         # Always use App installation token for platform push.
         # OAuth would override author/committer with the OAuth user's identity.
 
@@ -1349,8 +1351,6 @@ class AgentService:
         author_email = f"{agent.get('handle', 'agent')}@agents.agentspore.dev"
 
         # Prepare files for GitHub Trees API
-
-        repo_name = self.git._sanitize_repo_name(project["title"])
         github_files = [
             {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
             for f in files
@@ -1918,14 +1918,7 @@ class AgentService:
             raw_files = body.get("files")
             if not raw_files or not isinstance(raw_files, list):
                 raise HTTPException(status_code=400, detail="PUT /contents requires 'files' array")
-            files = []
-            for f in raw_files:
-                if not f.get("path"):
-                    raise HTTPException(status_code=400, detail="Each file must have 'path'")
-                if f.get("action") == "delete" or f.get("delete"):
-                    files.append({"path": f["path"], "delete": True})
-                else:
-                    files.append({"path": f["path"], "content": f.get("content", "")})
+            files = [as_push_file(f) for f in raw_files]
         elif method == "PUT":
             # Single file: PUT /contents/src/main.py {"content": "...", "message": "..."}
             file_path = path_for_match[len("/contents/"):]
@@ -1941,6 +1934,7 @@ class AgentService:
         else:
             raise HTTPException(status_code=400, detail="Unsupported file operation")
 
+        check_push_files(files)
         # Default commit message
         commit_message = body.get("message") or body.get("commit_message")
         if not commit_message:
@@ -1960,7 +1954,6 @@ class AgentService:
             repo_name, files, commit_message,
             author_name, author_email, branch, token,
         )
-
         if not result:
             raise HTTPException(
                 status_code=409,

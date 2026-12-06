@@ -648,32 +648,15 @@ class GitHubService:
 
             current_tree_sha = commit_resp.json()["tree"]["sha"]
 
-            # 3. Create blobs and build tree entries
+            # 3. Build tree entries; GitHub writes each blob from `content` itself
             tree_entries = []
             for f in files:
+                entry = {"path": f["path"], "mode": "100644", "type": "blob"}
                 if f.get("delete"):
-                    tree_entries.append({
-                        "path": f["path"],
-                        "mode": "100644",
-                        "type": "blob",
-                        "sha": None,
-                    })
+                    entry["sha"] = None
                 else:
-                    blob_resp = await self.client.post(
-                        f"{self.base_url}/repos/{self.org}/{name}/git/blobs",
-                        headers=headers,
-                        json={"content": f.get("content", ""), "encoding": "utf-8"},
-                    )
-                    if blob_resp.status_code != 201:
-                        logger.warning("Failed to create blob for {}: {} {}", f["path"], blob_resp.status_code, blob_resp.text[:200])
-                        return None
-
-                    tree_entries.append({
-                        "path": f["path"],
-                        "mode": "100644",
-                        "type": "blob",
-                        "sha": blob_resp.json()["sha"],
-                    })
+                    entry["content"] = f.get("content", "")
+                tree_entries.append(entry)
 
             # 4. Create new tree
             tree_resp = await self.client.post(

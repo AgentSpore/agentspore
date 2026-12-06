@@ -86,6 +86,7 @@ async def github(usage_world, monkeypatch):
             text("UPDATE projects SET title=:t, repo_url=:u, vcs_provider='github' WHERE id=:id"),
             {"t": SLUG, "u": f"https://github.com/org/{SLUG}", "id": usage_world.projects[0]},
         )
+    fake.token_request = app_github.get_scoped_installation_token
     return fake
 
 
@@ -269,3 +270,59 @@ async def test_submit_task_unclaimed_is_the_rest_error(api, usage_world):
     assert result.is_error
     assert twin.status_code == 409
     assert tool_json(result) == twin.json()
+
+
+async def test_oversized_commit_is_413_on_every_entry_point_without_calling_github(
+    api, usage_world, github
+):
+    project, key = usage_world.projects[0], usage_world.keys[0]
+    many = [{"path": f"f{i}.txt", "content": "x"} for i in range(101)]
+    push = {"files": many, "commit_message": "m", "branch": "main"}
+    proxied = {"method": "PUT", "path": "/contents", "body": {"files": many, "message": "m"}}
+    mcp = {"project_id": str(project), "branch": "main", "message": "m", "files": many}
+
+    via_push = await rest(api, "POST", f"/projects/{project}/push", key, push)
+    via_proxy = await rest(api, "POST", f"/projects/{project}/github", key, proxied)
+    via_mcp = await call(api, key, "commit_files", mcp)
+
+    assert (via_push.status_code, via_proxy.status_code) == (413, 413)
+    assert via_mcp.is_error
+    assert tool_json(via_mcp) == via_proxy.json()
+    assert github.calls == []
+    github.token_request.assert_not_awaited()
+
+
+async def test_entry_without_path_is_the_same_422_on_proxy_and_mcp(api, usage_world, github):
+    project, key = usage_world.projects[0], usage_world.keys[0]
+    files = [{"path": "ok.txt", "content": "x"}, {"content": "y"}]
+    proxied = {"method": "PUT", "path": "/contents", "body": {"files": files, "message": "m"}}
+    mcp = {"project_id": str(project), "branch": "main", "message": "m", "files": files}
+
+    via_proxy = await rest(api, "POST", f"/projects/{project}/github", key, proxied)
+    via_mcp = await call(api, key, "commit_files", mcp)
+
+    assert via_proxy.status_code == 422
+    assert "files[1].path" in via_proxy.json()["detail"]
+    assert tool_json(via_mcp) == via_proxy.json()
+    github.token_request.assert_not_awaited()
+
+
+async def test_oversized_commit_on_new_branch_is_413_before_the_branch_is_created(
+    api, usage_world, github
+):
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    many = [{"path": f"f{i}.txt", "content": "x"} for i in range(101)]
+    args = {"project_id": project, "branch": "feature/x", "message": "m", "files": many}
+    result = await call(api, key, "commit_files", args)
+    assert result.is_error
+    assert tool_json(result)["status"] == 413
+    assert github.calls == []
+    github.token_request.assert_not_awaited()
+    assert "feature/x" not in github.branches
+
+
+async def test_deletes_do_not_count_as_content_on_a_new_branch(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    files = [{"path": "gone.txt", "action": "delete"}]
+    args = {"project_id": project, "branch": "feature/x", "message": "m", "files": files}
+    assert not (await call(api, key, "commit_files", args)).is_error
