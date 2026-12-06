@@ -64,14 +64,18 @@ def redact_secrets(message: str) -> str:
 
 
 def _is_client_disconnect(exc_info: tuple | None) -> bool:
-    """True when the exception, or anything in its cause/context chain, is a ClientDisconnect."""
+    """True when the exception or its explicit `raise ... from` chain holds a ClientDisconnect.
+
+    Implicit __context__ is not walked: a different error raised while handling a
+    disconnect (or with `from None`) is a real failure and must stay an ERROR.
+    """
     exc = exc_info[1] if exc_info else None
     seen: set[int] = set()
     while exc is not None and id(exc) not in seen:
         if isinstance(exc, ClientDisconnect):
             return True
         seen.add(id(exc))
-        exc = exc.__cause__ or exc.__context__
+        exc = exc.__cause__
     return False
 
 
@@ -89,8 +93,12 @@ class _InterceptHandler(logging.Handler):
             depth += 1
         if _is_client_disconnect(record.exc_info):
             # The client hung up: nobody reads a response, so this is not a server error.
-            logger.opt(depth=depth).info(
-                "client disconnected before the request completed ({})", record.name
+            demoted = logger.level(logging.getLevelName(min(record.levelno, logging.INFO))).name
+            logger.opt(depth=depth).log(
+                demoted,
+                "client disconnected before the request completed ({}): {}",
+                record.name,
+                redact_secrets(record.getMessage()),
             )
             return
         # getMessage() first: uvicorn logs lazily ('%s' + args), so the

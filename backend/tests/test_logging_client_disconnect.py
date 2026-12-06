@@ -1,12 +1,13 @@
 """A client that hangs up mid-request is not a server error: no ERROR, no traceback."""
 
 import logging
+import sys
 
 import pytest
 from loguru import logger
 from starlette.requests import ClientDisconnect
 
-from app.core.logging import _InterceptHandler
+from app.core.logging import setup_logging
 
 pytest_plugins = ["tests.test_remote_mcp"]  # `api` app + seeded agent keys
 
@@ -14,17 +15,25 @@ MCP_LOGGER = "mcp.server.streamable_http"
 
 
 @pytest.fixture
-def sink(monkeypatch):
-    """Loguru records captured as message objects, fed by the real intercept handler."""
+def isolated_logging(monkeypatch, tmp_path):
+    """Let `setup_logging` run for real, but into tmp_path and with global state restored."""
+    root_handlers, root_level = list(logging.root.handlers), logging.root.level
+    monkeypatch.setattr("app.core.logging.Path", lambda *_: tmp_path / "logs")
+    yield
+    logger.remove()
+    logger.configure(patcher=lambda record: None)
+    logger.add(sys.stderr)
+    logging.root.handlers[:] = root_handlers
+    logging.root.setLevel(root_level)
+
+
+@pytest.fixture
+def sink(isolated_logging):
+    """Loguru records captured behind the production stdlib bridge."""
+    setup_logging()
     records = []
-    handler = _InterceptHandler()
-    stdlib = logging.getLogger(MCP_LOGGER)
-    monkeypatch.setattr(stdlib, "propagate", False)  # app root handler would log twice
-    stdlib.addHandler(handler)
-    sink_id = logger.add(lambda m: records.append(m.record), level="DEBUG")
-    yield records
-    logger.remove(sink_id)
-    stdlib.removeHandler(handler)
+    logger.add(lambda m: records.append(m.record), level="DEBUG")
+    return records
 
 
 def assert_only_info_disconnect(records):
@@ -69,16 +78,48 @@ async def test_client_abort_on_mcp_post_logs_one_info(api, usage_world, sink):
 
 
 def test_client_disconnect_in_cause_chain_logs_info(sink):
-    stdlib = logging.getLogger(MCP_LOGGER)
     try:
         try:
             raise ClientDisconnect()
         except ClientDisconnect as err:
             raise ValueError("wrapped") from err
     except ValueError:
-        stdlib.exception("Error handling POST request")
+        logging.getLogger(MCP_LOGGER).exception("Error handling POST request")
     assert_only_info_disconnect(sink)
     assert MCP_LOGGER in sink[0]["message"]
+
+
+def test_demoted_line_keeps_redacted_original_message(sink):
+    try:
+        raise ClientDisconnect()
+    except ClientDisconnect:
+        logging.getLogger("app.other").exception("fail at /ws?token=hunter2hunter2")
+    assert_only_info_disconnect(sink)
+    assert "app.other" in sink[0]["message"]
+    assert "fail at /ws?token=<redacted>" in sink[0]["message"]
+
+
+def test_debug_record_is_not_promoted_to_info(sink):
+    try:
+        raise ClientDisconnect()
+    except ClientDisconnect:
+        logging.getLogger(MCP_LOGGER).debug("quiet", exc_info=True)
+    assert [r["level"].name for r in sink] == ["DEBUG"]
+
+
+@pytest.mark.parametrize("raiser", ["implicit_context", "from_none"])
+def test_real_error_raised_while_handling_disconnect_stays_error(sink, raiser):
+    try:
+        try:
+            raise ClientDisconnect()
+        except ClientDisconnect:
+            if raiser == "from_none":
+                raise KeyError("real") from None
+            raise KeyError("real")
+    except KeyError:
+        logging.getLogger(MCP_LOGGER).exception("Error handling POST request")
+    assert [r["level"].name for r in sink] == ["ERROR"]
+    assert sink[0]["exception"] is not None
 
 
 def test_other_exception_stays_error_with_traceback(sink):
