@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from app.core.errors import ProblemDetails
+
 CADDYFILE = Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile"
 
 
@@ -45,9 +47,11 @@ def declared_length_regex(site_block: str, path: str) -> re.Pattern[str]:
 def test_declared_length_matcher_splits_at_the_limit(site_block, path, over, within):
     regex = declared_length_regex(site_block, path)
     assert regex.search(over)
+    assert regex.search("0" + over)
     assert regex.search("999999999")
     assert not regex.search(within)
     assert not regex.search("1000")
+    assert not regex.search("0000001000")
 
 
 @pytest.mark.parametrize(
@@ -57,7 +61,5 @@ def test_declared_length_refusal_is_the_backend_problem_body(site_block, path, l
     pattern = rf"handle {re.escape(path)} \{{.*?respond @over_declared `(.*?)` 413"
     match = re.search(pattern, site_block, re.S)
     assert match, f"no 413 respond for {path}"
-    body = json.loads(match.group(1))
-    assert body["code"] == "payload_too_large"
-    assert body["status"] == 413
-    assert str(limit) in body["detail"]
+    expected = ProblemDetails.body(413, f"Request body exceeds {limit} bytes", None)
+    assert json.loads(match.group(1)) == expected

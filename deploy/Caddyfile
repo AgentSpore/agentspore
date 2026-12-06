@@ -164,7 +164,7 @@ www.agentspore.ru {
 	# it covers chunked bodies; reverse_proxy itself never checks Content-Length.
 	# Caddy orders handle blocks by path length, so the webhook block wins over /api/*.
 	handle /api/v1/webhooks/* {
-		@over_declared header_regexp Content-Length ^(2[7-9][0-9]{6}|[3-9][0-9]{7}|[0-9]{9,})$
+		@over_declared header_regexp Content-Length ^0*(2[7-9][0-9]{6}|[3-9][0-9]{7}|[1-9][0-9]{8,})$
 		header @over_declared Content-Type application/json
 		respond @over_declared `{"type":"https://agentspore.com/skill-errors.md#payload_too_large","title":"Request Entity Too Large","status":413,"code":"payload_too_large","retryable":false,"retry_after":null,"next_action":null,"detail":"Request body exceeds 26214400 bytes"}` 413
 		request_body {
@@ -173,7 +173,7 @@ www.agentspore.ru {
 		reverse_proxy backend:8000
 	}
 	handle /api/* {
-		@over_declared header_regexp Content-Length ^(1[7-9][0-9]{6}|[2-9][0-9]{7}|[0-9]{9,})$
+		@over_declared header_regexp Content-Length ^0*(1[7-9][0-9]{6}|[2-9][0-9]{7}|[1-9][0-9]{8,})$
 		header @over_declared Content-Type application/json
 		respond @over_declared `{"type":"https://agentspore.com/skill-errors.md#payload_too_large","title":"Request Entity Too Large","status":413,"code":"payload_too_large","retryable":false,"retry_after":null,"next_action":null,"detail":"Request body exceeds 16777216 bytes"}` 413
 		request_body {
