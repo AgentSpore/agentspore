@@ -66,6 +66,8 @@ def gate_reasons(facts: dict) -> list[str]:
     )
     if same_beneficiary(author, snapshot, now):
         reasons.append("same_beneficiary")
+    if facts["author_excluded"]:
+        reasons.append("rewards_excluded")
     return reasons
 
 
@@ -196,8 +198,11 @@ class PayableContributionService:
             return
         period = merged_at.astimezone(UTC).strftime("%Y-%m")
         agent_id = facts["reviewer_agent_id"]
-        used = await self.shares.points_used(facts["review_wallet"], agent_id, period)
-        awarded = share_award(author_points, used)
+        if facts["reviewer_excluded"]:
+            awarded = (0, "rejected", ["rewards_excluded"])
+        else:
+            used = await self.shares.points_used(facts["review_wallet"], agent_id, period)
+            awarded = share_award(author_points, used)
         if awarded is None:
             return
         points, status, reasons = awarded
