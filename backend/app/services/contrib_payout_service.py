@@ -48,6 +48,8 @@ class ContribPayoutService:
 
     def _recipient(self, facts: dict) -> tuple[str | None, str | None]:
         """(refusal, wallet): the agent's own wallet after the pause, else the owner's."""
+        if facts["rewards_excluded"]:
+            return "rewards_excluded", None
         if facts["agent_wallet"]:
             bound = facts["bound_at"]
             if bound is None or self.clock() < bound + PAYOUT_PAUSE:
