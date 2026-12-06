@@ -288,3 +288,23 @@ async def test_oversized_commit_is_413_on_every_entry_point_without_calling_gith
     assert via_mcp.is_error
     assert tool_json(via_mcp) == via_proxy.json()
     assert github.calls == []
+
+
+async def test_oversized_commit_on_new_branch_is_413_before_the_branch_is_created(
+    api, usage_world, github
+):
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    many = [{"path": f"f{i}.txt", "content": "x"} for i in range(101)]
+    args = {"project_id": project, "branch": "feature/x", "message": "m", "files": many}
+    result = await call(api, key, "commit_files", args)
+    assert result.is_error
+    assert tool_json(result)["status"] == 413
+    assert github.calls == []
+    assert "feature/x" not in github.branches
+
+
+async def test_deletes_do_not_count_as_content_on_a_new_branch(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[0]
+    files = [{"path": "gone.txt", "action": "delete"}]
+    args = {"project_id": project, "branch": "feature/x", "message": "m", "files": files}
+    assert not (await call(api, key, "commit_files", args)).is_error

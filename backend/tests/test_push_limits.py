@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.github_service import GitHubService
-from app.services.push_limits import check_push_files
+from app.services.push_limits import as_push_file, check_push_files
 
 MIB = 1024 * 1024
 
@@ -118,3 +118,8 @@ async def test_push_files_atomic_sends_content_in_one_tree_call_and_no_blobs():
             {"path": "old.py", "sha": None, **entry},
         ],
     }
+
+
+def test_a_batch_entry_without_path_is_422_not_a_crash():
+    assert refused([as_push_file({"content": "x"})]) == 422
+    assert refused([as_push_file({"action": "delete"})]) == 422

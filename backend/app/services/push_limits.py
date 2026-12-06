@@ -30,6 +30,13 @@ def _utf8_size(content: object, index: int) -> int:
         raise HTTPException(422, f"files[{index}].content is not valid UTF-8 text") from None
 
 
+def as_push_file(item: dict) -> dict:
+    """Normalize one proxy/MCP batch entry: ``action: delete`` or ``delete`` drops the content."""
+    if _is_delete(item):
+        return {"path": item.get("path"), "delete": True}
+    return {"path": item.get("path"), "content": item.get("content", "")}
+
+
 def check_push_files(files: list[dict]) -> None:
     """Refuse a commit that is too big or malformed; return None when it is acceptable.
 

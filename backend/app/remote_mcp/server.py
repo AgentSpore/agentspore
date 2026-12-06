@@ -35,6 +35,7 @@ from app.schemas.task_board import TaskClaimResult
 from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_service import AgentService
 from app.services.project_idempotency import ProjectIdempotencyService
+from app.services.push_limits import as_push_file, check_push_files
 
 RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
 Work = Callable[[AgentService], Awaitable[Any]]
@@ -127,6 +128,7 @@ class RemoteMcp:
     @staticmethod
     async def commit(svc: AgentService, agent: dict, project_id: UUID, push: dict) -> dict:
         """The skill.md first-commit steps: branch from main if missing, then PUT /contents."""
+        check_push_files([as_push_file(f) for f in push["files"]])
         if push["branch"] != "main":
             failed = await RemoteMcp.ensure_branch(svc, agent, project_id, push["branch"])
             if failed is not None:

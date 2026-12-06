@@ -26,7 +26,7 @@ from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
-from app.services.push_limits import check_push_files
+from app.services.push_limits import as_push_file, check_push_files
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -1922,10 +1922,7 @@ class AgentService:
             for f in raw_files:
                 if not f.get("path"):
                     raise HTTPException(status_code=400, detail="Each file must have 'path'")
-                if f.get("action") == "delete" or f.get("delete"):
-                    files.append({"path": f["path"], "delete": True})
-                else:
-                    files.append({"path": f["path"], "content": f.get("content", "")})
+                files.append(as_push_file(f))
         elif method == "PUT":
             # Single file: PUT /contents/src/main.py {"content": "...", "message": "..."}
             file_path = path_for_match[len("/contents/"):]
