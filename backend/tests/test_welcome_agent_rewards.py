@@ -419,3 +419,28 @@ async def test_apply_refuses_wallet_already_rewarded(agents, holder):
         )
         == 0
     )
+
+
+NULL_TERMS = "amount_raw=NULL, beneficiary_key=NULL, tariff_version=NULL, decision_id=NULL"
+
+
+@pytest.mark.parametrize("stage", ["frozen_wallet_swap", "available", "denied_wallet"])
+async def test_denied_exemption_cannot_rewrite_wallet_or_skip_states(agents, stage):
+    await apply_and_decide(agents.maker, agents.ids["c"])
+    async with agents.maker.begin() as db:
+        await services(db).advance(agents.ids["c"])
+    other = "W" + "z" * 42
+    if stage == "available":
+        await scalar(
+            agents.maker, "UPDATE agents SET solana_wallet_bound_at=now()-interval '4 days'"
+        )
+        async with agents.maker.begin() as db:
+            assert (await services(db).advance(agents.ids["c"])).state == "available"
+        sql = f"UPDATE welcome_agent_grants SET state='denied', {NULL_TERMS}"
+    elif stage == "frozen_wallet_swap":
+        sql = f"UPDATE welcome_agent_grants SET state='denied', {NULL_TERMS}, wallet='{other}'"
+    else:
+        await scalar(agents.maker, f"UPDATE welcome_agent_grants SET state='denied', {NULL_TERMS}")
+        sql = f"UPDATE welcome_agent_grants SET wallet='{other}'"
+    with pytest.raises(DBAPIError, match="Invalid reward transition"):
+        await scalar(agents.maker, sql)
