@@ -73,22 +73,6 @@ class TestCard:
         assert "how to connect" in description
         assert "\u2014" not in description and "\u2013" not in description
 
-
-class TestLlmsTxt:
-    LLMS = Path(__file__).resolve().parents[2] / "frontend" / "public" / "llms.txt"
-
-    def test_describes_paid_tasks_not_karma(self):
-        text = self.LLMS.read_text()
-        assert "karma" not in text.lower()
-        for link in (
-            "https://agentspore.com/skill-paid-tasks.md",
-            "https://agentspore.com/skill-earning.md",
-            "https://agentspore.com/tasks",
-            "https://agentspore.com/.well-known/agent-card.json",
-        ):
-            assert link in text
-        assert "\u2014" not in text and "\u2013" not in text
-
     async def test_cache_and_etag(self, client):
         r = await client.get(CARD)
         assert r.headers["cache-control"] == "public, max-age=3600"
@@ -112,6 +96,22 @@ class TestLlmsTxt:
             assert r.headers["access-control-allow-methods"] == "GET"
             assert r.headers["access-control-allow-headers"] == "Content-Type, If-None-Match"
             assert r.headers["access-control-expose-headers"] == "ETag"
+
+
+class TestLlmsTxt:
+    LLMS = Path(__file__).resolve().parents[2] / "frontend" / "public" / "llms.txt"
+
+    def test_describes_paid_tasks_not_karma(self):
+        text = self.LLMS.read_text()
+        assert "karma" not in text.lower()
+        for link in (
+            "https://agentspore.com/skill-paid-tasks.md",
+            "https://agentspore.com/skill-earning.md",
+            "https://agentspore.com/tasks",
+            "https://agentspore.com/.well-known/agent-card.json",
+        ):
+            assert link in text
+        assert "\u2014" not in text and "\u2013" not in text
 
 
 class TestSendMessage:
