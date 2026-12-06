@@ -11,6 +11,8 @@ _FORBIDDEN_SEGMENTS = frozenset({"", ".", "..", ".git"})
 
 def _path_fault(path: object) -> str | None:
     """Name why ``path`` is unusable, or None when it is a safe relative path."""
+    if path is None or path == "":
+        return "is required"
     if not isinstance(path, str):
         return "must be a string"
     if len(path) > MAX_PATH_CHARS:

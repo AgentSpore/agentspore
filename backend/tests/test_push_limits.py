@@ -78,7 +78,9 @@ def test_bad_path_is_422(path):
         ("a/.git/x", "'.git'"),
         ("/abs", "relative"),
         ("a//b", "empty segment"),
-        (None, "must be a string"),
+        (None, "is required"),
+        ("", "is required"),
+        (7, "must be a string"),
     ],
 )
 def test_bad_path_message_names_the_cause_and_the_file(path, cause):
