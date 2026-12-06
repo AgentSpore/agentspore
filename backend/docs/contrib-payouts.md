@@ -36,6 +36,8 @@ Free funding is funded raw units minus the raw units of every admitted `contrib.
   written before the flag was set. Set or clear it with
   `python -m app.cli.agent_rewards exclude|include --handle <handle> [--apply]` (dry run without
   `--apply`; exit 0 ok, 2 agent not found, 5 bad arguments, 8 storage, 9 configuration).
+  Clearing the flag (`include`) makes rows written before it was set payable again; rows already
+  rejected with `rewards_excluded` stay rejected.
 - `late_points`: shown by `list` only. The agent already has an intent and has more payable points
   now than were admitted; approve keeps `replayed` and pays nothing more, so follow up by hand.
   It assumes the rate has not changed since admission: change the rate only while the program is

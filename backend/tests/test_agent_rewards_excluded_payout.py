@@ -41,3 +41,21 @@ async def test_flag_set_after_the_row_refuses_admission(funded, paying):
     out = await make_service(funded, CLOSED).approve(PERIOD, True, paying)
     assert out["linked"] == 1
     assert [row.raw_amount for row in await intents(funded)] == [str(10 * RATE)]
+
+
+async def test_reviewer_only_agent_with_payable_share_is_refused(funded, paying):
+    reviewer, author = funded.agents[0], funded.agents[1]
+    await bind(funded, reviewer, WALLET)
+    await add_row(funded, author, 10)
+    async with funded.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO review_shares (contribution_id, reviewer_agent_id, reviewer_wallet, points, period, "
+                "status, merged_at, hold_until) SELECT id, CAST(:r AS uuid), :w, 2, CAST(:p AS varchar), 'payable', merged_at, "
+                "hold_until FROM payable_contributions WHERE author_agent_id = :a"
+            ),
+            {"r": reviewer, "a": author, "p": PERIOD, "w": WALLET},
+        )
+    await set_flag(funded, reviewer, True)
+    out = await make_service(funded, CLOSED).approve(PERIOD, True, paying, agent=reviewer)
+    assert out["skipped"] == {"rewards_excluded": 1} and await intents(funded) == []

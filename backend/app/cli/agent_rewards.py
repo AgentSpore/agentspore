@@ -46,14 +46,14 @@ async def run_exclusion(
                 text("UPDATE agents SET rewards_excluded = :v WHERE handle = :h RETURNING id"),
                 {"v": excluded, "h": handle},
             )
-            exists = found.first() is not None
+            agent_id = found.scalar()
             if not apply:
                 await db.rollback()
     except STORAGE_ERRORS:
         return _emit(destination, "storage_error", EXIT_CODES["storage_error"])
-    if not exists:
+    if agent_id is None:
         return _emit(destination, "agent_not_found", NOT_FOUND_EXIT)
-    logger.info("rewards_excluded={} applied={}", excluded, apply)
+    logger.info("rewards_excluded={} applied={} agent_id={}", excluded, apply, agent_id)
     return _emit(destination, "ok", 0, rewards_excluded=excluded, applied=apply)
 
 
