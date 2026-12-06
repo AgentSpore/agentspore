@@ -12,7 +12,7 @@ class WelcomeAgentView(BaseModel):
 
     state: Literal["not_applied", "not_eligible", "application", "frozen", "available", "denied"]
     reason: str
-    amount_raw: int | None = None
+    amount_raw: int | None = None  # quality-gate: field-read-externally (PR2 agent endpoint)
 
 
 class WelcomeAgentReviewRow(BaseModel):

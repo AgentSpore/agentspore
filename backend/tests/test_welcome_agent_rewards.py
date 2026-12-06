@@ -36,7 +36,8 @@ async def agents(ledger):
         )
         await db.execute(
             text("""INSERT INTO reward_funding_entries(allocation_id,program_id,amount_raw,
-                evidence_ref,authority_ref) VALUES(:id,'welcome',:amount,'agent-funding','test')"""),
+                evidence_ref,authority_ref)
+                VALUES(:id,'welcome',:amount,'agent-funding','test')"""),
             {"id": uuid4(), "amount": 2 * AMOUNT},
         )
         rows = (

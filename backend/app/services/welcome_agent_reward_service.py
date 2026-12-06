@@ -16,7 +16,7 @@ SCAN_LIMIT = 200
 
 
 class WelcomeAgentRewardService:
-    def __init__(self, repo: WelcomeAgentRewardRepository, ledger: WelcomeRewardRepository):
+    def __init__(self, repo: WelcomeAgentRewardRepository, ledger: WelcomeRewardRepository) -> None:
         self.repo = repo
         self.ledger = ledger
 

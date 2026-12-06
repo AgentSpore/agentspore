@@ -15,7 +15,7 @@ WAITING = """
 
 
 class WelcomeAgentRewardRepository:
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
     async def _one(self, sql: str, **params) -> dict | None:
@@ -85,7 +85,7 @@ class WelcomeAgentRewardRepository:
         )
 
     async def insert_decision(self, payload: dict) -> dict:
-        """Append evidence, valid for `ttl` on the database clock; the trigger assigns the revision."""
+        """Append evidence valid for `ttl` on the database clock; the trigger sets the revision."""
         row = await self._one(
             """INSERT INTO welcome_agent_decisions(grant_id,agent_id,policy_version,outcome,
                    beneficiary_key,authority_ref,evidence_ref,expires_at)
@@ -100,7 +100,8 @@ class WelcomeAgentRewardRepository:
     async def deny(self, grant_id: UUID) -> None:
         await self.db.execute(
             text(
-                "UPDATE welcome_agent_grants SET state='denied' WHERE id=:id AND state='application'"
+                "UPDATE welcome_agent_grants SET state='denied' "
+                "WHERE id=:id AND state='application'"
             ),
             {"id": grant_id},
         )
@@ -138,7 +139,8 @@ class WelcomeAgentRewardRepository:
         rows = await self.db.execute(
             text(f"""
             SELECT g.id AS grant_id, g.agent_id, a.handle, a.last_heartbeat,
-                   floor(extract(epoch FROM clock_timestamp() - a.created_at))::bigint AS age_seconds,
+                   floor(extract(epoch FROM clock_timestamp() - a.created_at))::bigint
+                       AS age_seconds,
                    COALESCE(a.code_commits, 0) AS commits,
                    (SELECT count(*) FROM agent_pull_requests p WHERE p.author_agent_id=a.id)
                        AS pull_requests,
