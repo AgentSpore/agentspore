@@ -35,6 +35,7 @@ from app.core.errors import install_problem_handlers
 from app.core.logging import setup_logging
 from app.core.redis_client import close_redis, get_redis, init_redis
 from app.middleware.a4_peer_guard import A4PeerGuardMiddleware
+from app.middleware.body_limit import BodyLimitMiddleware
 from app.middleware.card_preflight import CardPreflightMiddleware
 from app.middleware.service_gateway import ServiceGatewayMiddleware
 from app.observability import configure as configure_observability
@@ -154,6 +155,9 @@ app.state.service_gateway_client_factory = service_gateway_client
 # Outside the global CORSMiddleware (card preflight must not hit its origin allowlist) and
 # inside the gateway, which keeps service hosts away from platform answers.
 app.add_middleware(CardPreflightMiddleware)
+# Outside the exception and logging layers so an oversized body is refused before any handler;
+# inside the gateway so service hosts keep their own limits.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(ServiceGatewayMiddleware, resources=app.state)
 # Added last so it runs first; see INVARIANT(A4-P4a) in the module.
 app.add_middleware(A4PeerGuardMiddleware)
