@@ -50,9 +50,11 @@ async def test_reviewer_only_agent_with_payable_share_is_refused(funded, paying)
     async with funded.maker.begin() as db:
         await db.execute(
             text(
-                "INSERT INTO review_shares (contribution_id, reviewer_agent_id, reviewer_wallet, points, period, "
-                "status, merged_at, hold_until) SELECT id, CAST(:r AS uuid), :w, 2, CAST(:p AS varchar), 'payable', merged_at, "
-                "hold_until FROM payable_contributions WHERE author_agent_id = :a"
+                "INSERT INTO review_shares (contribution_id, reviewer_agent_id, reviewer_wallet, "
+                "points, period, status, merged_at, hold_until) "
+                "SELECT id, CAST(:r AS uuid), :w, 2, "
+                "CAST(:p AS varchar), 'payable', merged_at, hold_until "
+                "FROM payable_contributions WHERE author_agent_id = :a"
             ),
             {"r": reviewer, "a": author, "p": PERIOD, "w": WALLET},
         )
