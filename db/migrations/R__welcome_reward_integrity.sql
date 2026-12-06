@@ -10,6 +10,16 @@ DROP TRIGGER IF EXISTS reward_decision_immutable ON reward_eligibility_decisions
 CREATE TRIGGER reward_decision_immutable BEFORE UPDATE OR DELETE ON reward_eligibility_decisions
 FOR EACH ROW EXECUTE FUNCTION protect_reward_record();
 
+-- INVARIANT: VOLATILE, not STABLE: callers hold the program lock and need a fresh snapshot per read.
+-- Free funding: allocations minus every frozen or available obligation, user and agent paths.
+CREATE OR REPLACE FUNCTION welcome_free_raw(program text) RETURNS numeric LANGUAGE sql VOLATILE AS $$
+    SELECT COALESCE((SELECT sum(amount_raw) FROM reward_funding_entries WHERE program_id=program),0)
+         - COALESCE((SELECT sum(amount_raw) FROM welcome_reward_grants
+                     WHERE program_id=program AND state IN ('frozen','available')),0)
+         - COALESCE((SELECT sum(amount_raw) FROM welcome_agent_grants
+                     WHERE program_id=program AND state IN ('frozen','available')),0)
+$$;
+
 -- Every trusted decision writer uses the same lock order as ledger mutations.
 CREATE OR REPLACE FUNCTION lock_reward_decision() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -89,9 +99,7 @@ BEGIN
         IF NEW.amount_raw<>p.amount_raw OR NEW.tariff_version<>p.tariff_version OR NEW.decision_id<>d.id THEN
             RAISE EXCEPTION 'Reward terms mismatch' USING ERRCODE='23514';
         END IF;
-        SELECT COALESCE((SELECT sum(amount_raw) FROM reward_funding_entries WHERE program_id=p.id),0)
-             - COALESCE((SELECT sum(amount_raw) FROM welcome_reward_grants
-                         WHERE program_id=p.id AND state IN ('frozen','available')),0) INTO free_raw;
+        free_raw := welcome_free_raw(p.id);
         IF free_raw<NEW.amount_raw THEN
             RAISE EXCEPTION 'Reward funding unavailable' USING ERRCODE='23514';
         END IF;

@@ -119,17 +119,8 @@ class WelcomeRewardRepository:
         return dict(row) if row else None
 
     async def free_funding(self) -> int:
-        """Subtract all frozen and available obligations from immutable allocations."""
-        return int(
-            await self.db.scalar(
-                text("""
-            SELECT COALESCE((SELECT sum(amount_raw) FROM reward_funding_entries
-                             WHERE program_id='welcome'),0)
-                 - COALESCE((SELECT sum(amount_raw) FROM welcome_reward_grants
-                             WHERE program_id='welcome' AND state IN ('frozen','available')),0)
-        """)
-            )
-        )
+        """Free funding after every frozen and available obligation, user and agent paths."""
+        return int(await self.db.scalar(text("SELECT welcome_free_raw('welcome')")))
 
     async def beneficiary_used(self, key: str, grant_id: UUID) -> bool:
         """Check canonical beneficiary uniqueness while holding the program lock."""

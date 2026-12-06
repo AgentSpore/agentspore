@@ -1,0 +1,146 @@
+"""Welcome reward for agents without an owner: apply, read, advance and operator decisions."""
+
+from datetime import timedelta
+from typing import Literal
+from uuid import UUID
+
+from app.repositories.welcome_agent_reward_repo import WelcomeAgentRewardRepository
+from app.repositories.welcome_reward_repo import WelcomeRewardRepository
+from app.schemas.welcome_agent_rewards import WelcomeAgentReviewRow, WelcomeAgentView
+from app.schemas.welcome_reward_decisions import WelcomeRewardDecisionResult
+
+AUTHORITY_REF = "operator:agent-v1"
+# Wallet pause (72 h) plus room for the manual link step; user decisions live 1 day.
+DECISION_TTL = timedelta(days=7)
+SCAN_LIMIT = 200
+
+
+class WelcomeAgentRewardService:
+    def __init__(self, repo: WelcomeAgentRewardRepository, ledger: WelcomeRewardRepository):
+        self.repo = repo
+        self.ledger = ledger
+
+    @staticmethod
+    def _eligible(agent: dict | None, program: dict) -> bool:
+        return bool(
+            agent
+            and program.get("enabled")
+            and agent["owner_user_id"] is None
+            and not agent["rewards_excluded"]
+            and agent["solana_wallet"]
+            and program["admission_start"] is not None
+            and agent["created_at"] >= program["admission_start"]
+            and (program["admission_end"] is None or agent["created_at"] < program["admission_end"])
+        )
+
+    @staticmethod
+    def _admitted(decision: dict | None, agent: dict, program: dict) -> bool:
+        """A current allow for the agent's present wallet under today's tariff."""
+        return bool(
+            decision
+            and decision["current"]
+            and decision["outcome"] == "allow"
+            and decision["beneficiary_key"] == f"solana:{agent['solana_wallet']}"
+            and decision["policy_version"] == program["tariff_version"]
+        )
+
+    async def read(self, agent_id: UUID) -> WelcomeAgentView:
+        """Card state; never writes."""
+        agent, program, grant = await self.repo.context(agent_id)
+        return await self._view(agent, program, grant)
+
+    async def _view(
+        self, agent: dict | None, program: dict, grant: dict | None
+    ) -> WelcomeAgentView:
+        amount = grant["amount_raw"] if grant else None
+        if grant is None:
+            ok = self._eligible(agent, program)
+            return WelcomeAgentView(
+                state="not_applied" if ok else "not_eligible",
+                reason="not_applied" if ok else "not_eligible",
+            )
+        if not program["enabled"] or grant["state"] in {"denied", "frozen", "available"}:
+            reason = "program_disabled" if not program["enabled"] else grant["state"]
+            return WelcomeAgentView(state=grant["state"], reason=reason, amount_raw=amount)
+        decision = await self.repo.decision(grant["id"])
+        if agent is None or not self._admitted(decision, agent, program):
+            return WelcomeAgentView(state="application", reason="risk_review")
+        if await self.ledger.free_funding() < program["amount_raw"]:
+            return WelcomeAgentView(state="application", reason="funding_unavailable")
+        return WelcomeAgentView(state="application", reason="awaiting_link")
+
+    async def apply(self, agent_id: UUID) -> WelcomeAgentView:
+        """Record at most one eligible application with a wallet snapshot, never a promise."""
+        agent, program, grant = await self.repo.context(agent_id, lock=True)
+        if grant is None and self._eligible(agent, program):
+            assert agent is not None
+            if await self.repo.wallet_taken(agent["solana_wallet"], None):
+                return WelcomeAgentView(state="not_eligible", reason="wallet_already_rewarded")
+            await self.repo.apply(agent_id, agent["solana_wallet"])
+            grant = (await self.repo.context(agent_id))[2]
+        return await self._view(agent, program, grant)
+
+    async def advance(self, agent_id: UUID) -> WelcomeAgentView:
+        """Link-time step: freeze an admitted application, or unlock after the wallet pause."""
+        agent, program, grant = await self.repo.context(agent_id, lock=True)
+        if grant and self._eligible(agent, program):
+            assert agent is not None
+            if grant["state"] == "application":
+                await self._freeze(agent, program, grant)
+            elif grant["state"] == "frozen":
+                await self.repo.available(grant["id"])
+            grant = (await self.repo.context(agent_id))[2]
+        return await self._view(agent, program, grant)
+
+    async def _freeze(self, agent: dict, program: dict, grant: dict) -> None:
+        decision = await self.repo.decision(grant["id"])
+        if (
+            self._admitted(decision, agent, program)
+            and not await self.repo.wallet_taken(agent["solana_wallet"], grant["id"])
+            and await self.ledger.free_funding() >= program["amount_raw"]
+        ):
+            assert decision is not None
+            await self.repo.freeze(grant, program, decision, agent["solana_wallet"])
+
+    async def review_rows(self, limit: int = SCAN_LIMIT) -> list[WelcomeAgentReviewRow]:
+        """Waiting applications, oldest first; read-only."""
+        return [WelcomeAgentReviewRow(**row) for row in await self.repo.pending(limit)]
+
+    async def decide(
+        self, prefix: str, outcome: Literal["allow", "deny"]
+    ) -> WelcomeRewardDecisionResult:
+        """Record the operator's decision for the one waiting grant starting with `prefix`.
+
+        An allow does not freeze: freezing waits for the link step (wallet may still change).
+        """
+        await self.repo.begin_mutation()
+        found = await self.repo.pending(2, prefix)
+        if len(found) != 1:
+            return WelcomeRewardDecisionResult(verdict="ambiguous" if found else "not_found")
+        agent, program, grant = await self.repo.context(found[0]["agent_id"], lock=True)
+        latest = await self.repo.decision(found[0]["grant_id"])
+        if grant is None or grant["state"] != "application" or agent is None:
+            return WelcomeRewardDecisionResult(verdict="not_found")
+        if (latest["revision"] if latest else 0) != found[0]["revision"]:
+            return WelcomeRewardDecisionResult(verdict="stale")
+        allow = outcome == "allow"
+        if allow and (
+            not self._eligible(agent, program)
+            or await self.repo.wallet_taken(agent["solana_wallet"], grant["id"])
+        ):
+            return WelcomeRewardDecisionResult(verdict="ineligible")
+        row = await self.repo.insert_decision(
+            {
+                "grant_id": grant["id"],
+                "agent_id": agent["id"],
+                "policy_version": program["tariff_version"],
+                "outcome": outcome,
+                "beneficiary_key": f"solana:{agent['solana_wallet']}" if allow else None,
+                "authority_ref": AUTHORITY_REF,
+                "evidence_ref": f"{AUTHORITY_REF}:{grant['id']}:r{found[0]['revision']}",
+                "ttl": DECISION_TTL,
+            }
+        )
+        if not allow:
+            await self.repo.deny(grant["id"])
+        return WelcomeRewardDecisionResult.receipt("recorded", row)

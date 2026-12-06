@@ -46,6 +46,13 @@ async def ledger(marketplace_pg):
             aspore_balance bigint DEFAULT 0, token_balance integer DEFAULT 0);
             CREATE UNIQUE INDEX idx_users_oauth ON users(oauth_provider, oauth_id)
                 WHERE oauth_provider IS NOT NULL;
+            CREATE TABLE agents (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            handle text NOT NULL, owner_user_id uuid REFERENCES users(id),
+            created_at timestamptz DEFAULT clock_timestamp(), solana_wallet varchar(44),
+            solana_wallet_bound_at timestamptz, rewards_excluded boolean NOT NULL DEFAULT false,
+            code_commits integer DEFAULT 0, last_heartbeat timestamptz);
+            CREATE TABLE agent_pull_requests (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            author_agent_id uuid NOT NULL REFERENCES agents(id));
         """)
         for uid, email in ((owner, "synthetic@example.com"), (other, "other@example.com")):
             await conn.execute(
@@ -56,7 +63,9 @@ async def ledger(marketplace_pg):
             "V118__email_change_purposes.sql",
             "V115__welcome_reward_ledger.sql",
             "V116__welcome_beneficiary_identity.sql",
+            "V134__welcome_agent_grants.sql",
             "R__welcome_reward_integrity.sql",
+            "R__welcome_reward_integrity_agent.sql",
             "R__email_ownership_proof.sql",
             "V111__payout_delivery.sql",
             "R__payout_delivery_identity.sql",
@@ -66,6 +75,7 @@ async def ledger(marketplace_pg):
             "R__payout_delivery_attempt_identity.sql",
             "V117__payout_delivery_confirmations.sql",
             "R__payout_delivery_confirmation_identity.sql",
+            "V135__welcome_intent_recipient_unique.sql",
         ):
             await driver.execute(
                 (Path(__file__).resolve().parents[2] / "db/migrations" / name).read_text()
