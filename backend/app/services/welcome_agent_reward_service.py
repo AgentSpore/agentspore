@@ -106,6 +106,24 @@ class WelcomeAgentRewardService:
             grant = (await self.repo.context(agent_id))[2]
         return await self._view(agent, program, grant)
 
+    async def link_refusal(self, agent_id: UUID) -> str | None:
+        """Advance toward `available`; None when it is, else why not.
+
+        Only a wallet equal to the frozen snapshot counts, and `decision_lapsed` marks a frozen
+        grant whose allow expired: an operator must approve it again.
+        """
+        view = await self.advance(agent_id)
+        if view.state == "frozen":
+            view = await self.advance(agent_id)
+        facts = await self.repo.payout_facts(agent_id)
+        if facts is None or facts["wallet"] != facts["snapshot"]:
+            return "not_available"
+        if view.state == "available" and view.reason == "available":
+            return None
+        if view.state == "frozen" and not await self.repo.admitted(facts["grant_id"]):
+            return "decision_lapsed"
+        return "not_available"
+
     async def _freeze(self, agent: dict, program: dict, grant: dict) -> None:
         decision = await self.repo.decision(grant["id"])
         if (
@@ -125,8 +143,9 @@ class WelcomeAgentRewardService:
     ) -> WelcomeRewardDecisionResult:
         """Record the operator's decision for the one grant starting with `prefix`.
 
-        An allow needs a waiting grant and does not freeze (the wallet may change); a deny also
-        reaches an approved or frozen grant and releases its funds.
+        An allow needs a waiting grant (a frozen one whose admission lapsed counts) and does not
+        freeze (the wallet may change); a deny also reaches an approved or frozen grant and
+        releases its funds.
         """
         allow = outcome == "allow"
         await self.repo.begin_mutation()
@@ -135,13 +154,14 @@ class WelcomeAgentRewardService:
             return WelcomeRewardDecisionResult(verdict="ambiguous" if found else "not_found")
         agent, program, grant = await self.repo.context(found[0]["agent_id"], lock=True)
         latest = await self.repo.decision(found[0]["grant_id"])
-        open_states = ("application",) if allow else ("application", "frozen")
+        open_states = ("application", "frozen")
         if grant is None or grant["state"] not in open_states or agent is None:
             return WelcomeRewardDecisionResult(verdict="not_found")
         if (latest["revision"] if latest else 0) != found[0]["revision"]:
             return WelcomeRewardDecisionResult(verdict="stale")
         if allow and (
             not self._eligible(agent, program)
+            or (grant["state"] == "frozen" and agent["solana_wallet"] != grant["wallet"])
             or await self.repo.wallet_taken(agent["solana_wallet"], grant["id"])
         ):
             return WelcomeRewardDecisionResult(verdict="ineligible")
@@ -149,7 +169,7 @@ class WelcomeAgentRewardService:
             {
                 "grant_id": grant["id"],
                 "agent_id": agent["id"],
-                "policy_version": program["tariff_version"],
+                "policy_version": grant["tariff_version"] or program["tariff_version"],
                 "outcome": outcome,
                 "beneficiary_key": f"solana:{agent['solana_wallet']}" if allow else None,
                 "authority_ref": AUTHORITY_REF,

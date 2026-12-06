@@ -246,12 +246,20 @@ class WelcomeRewardRepository:
     async def welcome_intent_wallets(
         self, wallets: Collection[str], exclude_grant: UUID | None = None
     ) -> set[str]:
-        """Wallets that already have a welcome payout intent, ignoring `exclude_grant`'s own."""
+        """Wallets with a welcome payout intent (user or agent path) or an open agent grant.
+
+        `exclude_grant`'s own intent is ignored.
+        """
         rows = await self.db.execute(
             text("""
-            SELECT DISTINCT recipient FROM payout_delivery_intents
-            WHERE producer_namespace = 'welcome' AND recipient = ANY(CAST(:wallets AS text[]))
+            SELECT recipient FROM payout_delivery_intents
+            WHERE producer_namespace IN ('welcome','welcome.agent')
+              AND recipient = ANY(CAST(:wallets AS text[]))
               AND (CAST(:grant AS text) IS NULL OR allocation_id <> CAST(:grant AS text))
+            UNION
+            SELECT wallet FROM welcome_agent_grants
+            WHERE program_id = 'welcome' AND state <> 'denied'
+              AND wallet = ANY(CAST(:wallets AS text[]))
         """),
             {"wallets": list(wallets), "grant": str(exclude_grant) if exclude_grant else None},
         )

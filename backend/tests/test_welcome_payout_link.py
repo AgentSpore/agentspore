@@ -15,6 +15,7 @@ from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_marketplace_tasks import marketplace_pg as marketplace_pg
 from test_welcome_reward_decisions import OTHER_KEY as OTHER_BENEFICIARY
 from test_welcome_reward_decisions import OWNER_KEY
@@ -348,8 +349,8 @@ async def test_mint_changed_between_precheck_and_lock_refuses_row(linker, monkey
     service = linker.service
     precheck = service._precheck
 
-    async def changed_after_check(owner):
-        verdict = await precheck(owner)
+    async def changed_after_check(*args):
+        verdict = await precheck(*args)
         await set_program_mint(linker.ledger.maker, OTHER_KEY)
         return verdict
 
@@ -440,8 +441,8 @@ async def test_denied_or_walletless_grant_is_not_a_candidate(linker):
 async def test_change_between_check_and_admission_is_skipped(linker, monkeypatch, expected, change):
     original = linker.service._precheck
 
-    async def checked_then_changed(owner):
-        verdict = await original(owner)
+    async def checked_then_changed(*args):
+        verdict = await original(*args)
         if change == "hold":
             await hold_decision(linker)
         else:
@@ -768,3 +769,22 @@ async def test_concurrent_links_of_one_wallet_make_one_intent(linker):
     )
     assert sorted(outcome for outcome, _ in results) == ["linked", "wallet_already_rewarded"]
     assert await intents(ledger.maker) == 1
+
+
+async def test_user_refusal_before_admission_never_commits(linker, monkeypatch):
+    """Only the agent path keeps its freeze when the grant cannot be unlocked yet."""
+    commits = []
+    original = AsyncSession.commit
+
+    async def counted(self):
+        commits.append(1)
+        await original(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", counted)
+    async with linker.ledger.maker.begin() as db:
+        await db.execute(text("UPDATE users SET email_proof_at=NULL"))
+    commits.clear()
+    outcome, _ = await linker.service.link_one(linker.ledger.owner, apply=True)
+    assert (outcome, commits) == ("not_available", [])
+    state = await scalar(linker.ledger.maker, "SELECT state FROM welcome_reward_grants")
+    assert state == "application"
