@@ -58,6 +58,25 @@ def test_bad_path_is_422(path):
     assert refused([{"path": path, "content": "x"}]) == 422
 
 
+@pytest.mark.parametrize(
+    ("path", "cause"),
+    [
+        ("x" * 501, "longer than 500"),
+        ("a\\b", "backslash"),
+        ("a/.git/x", "'.git'"),
+        ("/abs", "relative"),
+        ("a//b", "empty segment"),
+        (None, "must be a string"),
+    ],
+)
+def test_bad_path_message_names_the_cause_and_the_file(path, cause):
+    with pytest.raises(HTTPException) as caught:
+        check_push_files([{"path": "ok.txt", "content": "x"}, {"path": path, "content": "x"}])
+    assert caught.value.status_code == 422
+    assert caught.value.detail.startswith("files[1].path ")
+    assert cause in caught.value.detail
+
+
 @pytest.mark.parametrize("path", ["src/main.py", ".github/x.yml", "a.git/x", "x" * 500])
 def test_good_path_passes(path):
     assert refused([{"path": path, "content": "x"}]) is None

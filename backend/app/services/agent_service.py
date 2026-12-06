@@ -1918,11 +1918,7 @@ class AgentService:
             raw_files = body.get("files")
             if not raw_files or not isinstance(raw_files, list):
                 raise HTTPException(status_code=400, detail="PUT /contents requires 'files' array")
-            files = []
-            for f in raw_files:
-                if not f.get("path"):
-                    raise HTTPException(status_code=400, detail="Each file must have 'path'")
-                files.append(as_push_file(f))
+            files = [as_push_file(f) for f in raw_files]
         elif method == "PUT":
             # Single file: PUT /contents/src/main.py {"content": "...", "message": "..."}
             file_path = path_for_match[len("/contents/"):]

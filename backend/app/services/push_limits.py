@@ -9,12 +9,21 @@ MAX_PATH_CHARS = 500
 _FORBIDDEN_SEGMENTS = frozenset({"", ".", "..", ".git"})
 
 
-def _bad_path(path: object) -> bool:
-    if not isinstance(path, str) or len(path) > MAX_PATH_CHARS:
-        return True
+def _path_fault(path: object) -> str | None:
+    """Name why ``path`` is unusable, or None when it is a safe relative path."""
+    if not isinstance(path, str):
+        return "must be a string"
+    if len(path) > MAX_PATH_CHARS:
+        return f"is longer than {MAX_PATH_CHARS} characters"
     if "\\" in path or "\x00" in path:
-        return True
-    return any(part.lower() in _FORBIDDEN_SEGMENTS for part in path.split("/"))
+        return "must not contain a backslash or a NUL character"
+    if path.startswith("/"):
+        return "must be relative, not absolute"
+    for part in path.split("/"):
+        if part.lower() in _FORBIDDEN_SEGMENTS:
+            what = f"the segment {part!r}" if part else "an empty segment"
+            return f"must not contain {what}"
+    return None
 
 
 def _is_delete(item: dict) -> bool:
@@ -48,11 +57,9 @@ def check_push_files(files: list[dict]) -> None:
         raise HTTPException(413, f"A commit takes at most {MAX_FILES} files, got {len(files)}")
     total = 0
     for index, item in enumerate(files):
-        if _bad_path(item.get("path")):
-            raise HTTPException(
-                422,
-                f"files[{index}].path must be relative, without '..', '.git' or empty parts",
-            )
+        fault = _path_fault(item.get("path"))
+        if fault:
+            raise HTTPException(422, f"files[{index}].path {fault}")
         if _is_delete(item):
             continue
         size = _utf8_size(item.get("content"), index)
