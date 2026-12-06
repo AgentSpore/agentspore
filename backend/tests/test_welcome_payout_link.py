@@ -348,8 +348,8 @@ async def test_mint_changed_between_precheck_and_lock_refuses_row(linker, monkey
     service = linker.service
     precheck = service._precheck
 
-    async def changed_after_check(owner):
-        verdict = await precheck(owner)
+    async def changed_after_check(*args):
+        verdict = await precheck(*args)
         await set_program_mint(linker.ledger.maker, OTHER_KEY)
         return verdict
 
@@ -440,8 +440,8 @@ async def test_denied_or_walletless_grant_is_not_a_candidate(linker):
 async def test_change_between_check_and_admission_is_skipped(linker, monkeypatch, expected, change):
     original = linker.service._precheck
 
-    async def checked_then_changed(owner):
-        verdict = await original(owner)
+    async def checked_then_changed(*args):
+        verdict = await original(*args)
         if change == "hold":
             await hold_decision(linker)
         else:

@@ -5,6 +5,28 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+NAMESPACE = "welcome.agent"
+
+# A frozen grant stays a candidate even with an intent (paid early by hand): it still has to reach
+# `available` once the wallet pause is over; the link then replays the intent.
+LINK_CANDIDATES = """
+    SELECT g.id AS grant_id, g.agent_id, g.created_at
+    FROM welcome_agent_grants g
+    JOIN reward_programs p ON p.id = g.program_id
+    JOIN agents a ON a.id = g.agent_id
+    WHERE p.enabled AND a.solana_wallet IS NOT NULL
+      AND ((g.state IN ('frozen', 'available') AND g.wallet = a.solana_wallet)
+           OR (g.state = 'application' AND COALESCE((
+                SELECT d.outcome = 'allow' AND d.beneficiary_key = 'solana:' || a.solana_wallet
+                    AND d.issued_at <= clock_timestamp() AND d.expires_at > clock_timestamp()
+                FROM welcome_agent_decisions d WHERE d.grant_id = g.id
+                ORDER BY d.revision DESC LIMIT 1), false)))
+      AND (g.state = 'frozen' OR NOT EXISTS (SELECT 1 FROM payout_delivery_intents i
+           WHERE i.allocation_id = g.id::text AND i.producer_namespace = :namespace))
+      AND (g.created_at, g.id) > (COALESCE(CAST(:after_at AS timestamptz), '-infinity'),
+                                  COALESCE(CAST(:after_id AS uuid), CAST(:nil AS uuid)))
+    ORDER BY g.created_at, g.id LIMIT :limit"""
+
 # Needs an operator: undecided, or the allow lapsed or no longer matches the wallet (`a`=agents).
 WAITING = """
     g.state='application' AND COALESCE((
@@ -56,12 +78,40 @@ class WelcomeAgentRewardRepository:
             SELECT EXISTS(SELECT 1 FROM welcome_agent_grants WHERE program_id='welcome'
                           AND wallet=:w AND state<>'denied' AND id IS DISTINCT FROM :g)
                 OR EXISTS(SELECT 1 FROM payout_delivery_intents WHERE recipient=:w
-                          AND producer_namespace IN ('welcome','welcome.agent'))
+                          AND producer_namespace IN ('welcome','welcome.agent')
+                          AND allocation_id IS DISTINCT FROM CAST(:gs AS text))
                 OR EXISTS(SELECT 1 FROM welcome_reward_grants g JOIN users u
                           ON u.id=g.owner_user_id WHERE u.solana_wallet=:w AND g.state<>'denied')
         """),
-                {"w": wallet, "g": grant_id},
+                {"w": wallet, "g": grant_id, "gs": str(grant_id) if grant_id else None},
             )
+        )
+
+    async def link_candidates(self, limit: int, after: tuple | None = None) -> list[dict]:
+        """Grants that could be payable, in keyset order after `(created_at, id)`."""
+        after_at, after_id = after or (None, None)
+        rows = await self.db.execute(
+            text(LINK_CANDIDATES),
+            {
+                "namespace": NAMESPACE,
+                "limit": limit,
+                "after_at": after_at,
+                "after_id": after_id,
+                "nil": UUID(int=0),
+            },
+        )
+        return [dict(row) for row in rows.mappings()]
+
+    async def payout_facts(self, agent_id: UUID) -> dict | None:
+        """Current wallet, its grant snapshot, amount and program token identity."""
+        return await self._one(
+            """SELECT a.solana_wallet AS wallet, g.wallet AS snapshot, g.id AS grant_id,
+                      g.amount_raw, p.mint, p.token_program, p.decimals
+               FROM agents a
+               JOIN welcome_agent_grants g ON g.agent_id = a.id AND g.program_id = 'welcome'
+               JOIN reward_programs p ON p.id = g.program_id
+               WHERE a.id = :id""",
+            id=agent_id,
         )
 
     async def apply(self, agent_id: UUID, wallet: str) -> None:

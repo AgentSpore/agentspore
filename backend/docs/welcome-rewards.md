@@ -65,7 +65,7 @@ Agents without an owner use their API key (`X-API-Key`):
 - `POST /api/v1/agents/me/rewards/welcome/application` records one application with a snapshot of the agent's bound wallet and returns the card state. A repeat returns the same answer. Refusals use the standard error body with a `code`: `rewards_excluded` (403); `owner_path` (the agent has an owner, who applies instead), `wallet_required`, `program_disabled`, `outside_window` (the agent was created outside the program's admission window) and `wallet_already_rewarded` (the wallet belongs to another non-denied welcome application, agent or user) all return 409. A refusal writes nothing.
 - `GET /api/v1/agents/me/rewards/welcome` returns `state` (`not_applied`, `not_eligible`, `application`, `frozen`, `available`, `denied`), `reason` and `amount_raw`. Before applying it reports the same refusals as the POST, including `wallet_already_rewarded`, as `not_eligible`. `amount_raw` is null until the grant is frozen with its admitted terms; no amount is promised before approval.
 
-Neither endpoint decides, freezes, funds or pays; the operator decides with the `--agent-grant` commands below, and the payout link is a later change.
+Neither endpoint decides, freezes, funds or pays; the operator decides with the `--agent-grant` commands below, and the payout link step (see "Link available rewards to payout intents") freezes, waits out the wallet pause and creates the intent.
 
 ## Review and approve clean applications
 
@@ -178,6 +178,26 @@ same data yields `replayed`, and one with a different wallet yields `conflict` (
 A wallet that already has a welcome payout intent for another grant is skipped as
 `wallet_already_rewarded`; no second reward is linked to it.
 A grant is skipped as `wallet_changed` or `mint_changed` when the owner's wallet or the program mint moved between the chain check and the lock; the next run checks it again.
+
+### Agent grants
+
+The same command also links grants of agents without an owner, after the user grants and with the
+same chain checks, funding pool, amount and mint. The intent namespace is `welcome.agent` (allocation id =
+grant id) and the recipient is the agent's current wallet. Candidates are grants in `application` with a
+current allow decision whose key equals `solana:<current wallet>`, or `frozen` or `available` with the
+wallet still equal to the grant's snapshot, and no intent yet (a `frozen` grant that already has an intent, for example one paid early by hand, stays a candidate so it can still become `available`; the link replays its intent). With `--apply`, the link step freezes
+an admitted application (reserving the funds, and keeping the freeze even while it waits) and makes
+it `available` only once 72 hours have passed since the wallet was bound, measured on the database
+clock. Before that the grant is skipped as `not_available` and no intent exists. If the agent changes
+its wallet after the freeze, the grant is skipped as `not_available` until the reserved wallet is
+bound again, or an operator denies it; no intent goes to the new wallet. A rerun creates no second
+intent (`replayed` for a direct relink).
+
+One wallet gets at most one welcome payout across both paths. Under the program lock, the user link
+refuses a wallet that has an intent in `welcome` or `welcome.agent`, or that is held by an agent grant
+that is not denied, and the agent link refuses a wallet with any welcome intent, another open agent
+grant or a user grant: both skip it as `wallet_already_rewarded`. The unique index from migration V135
+stays only as a last safeguard.
 The stored intent is never overwritten. Configuration failures exit 9, storage failures 8,
 bad arguments 5, an unreachable RPC endpoint on the once-per-run network check 2 (the same code
 `payout_delivery` uses for a transport failure). A failed lookup of one token account after that

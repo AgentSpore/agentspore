@@ -106,6 +106,19 @@ class WelcomeAgentRewardService:
             grant = (await self.repo.context(agent_id))[2]
         return await self._view(agent, program, grant)
 
+    async def link_ready(self, agent_id: UUID) -> bool:
+        """Advance to `available`; true only while the wallet still equals the frozen snapshot."""
+        view = await self.advance(agent_id)
+        if view.state == "frozen":
+            view = await self.advance(agent_id)
+        facts = await self.repo.payout_facts(agent_id)
+        return (
+            view.state == "available"
+            and view.reason == "available"
+            and facts is not None
+            and facts["wallet"] == facts["snapshot"]
+        )
+
     async def _freeze(self, agent: dict, program: dict, grant: dict) -> None:
         decision = await self.repo.decision(grant["id"])
         if (
