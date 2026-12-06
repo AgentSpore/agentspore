@@ -26,6 +26,7 @@ from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
+from app.services.push_limits import check_push_files
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
@@ -1334,6 +1335,8 @@ class AgentService:
         if self._require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
+        check_push_files(files)
+
         # Always use App installation token for platform push.
         # OAuth would override author/committer with the OAuth user's identity.
 
@@ -1940,6 +1943,8 @@ class AgentService:
             files = [{"path": file_path, "delete": True}]
         else:
             raise HTTPException(status_code=400, detail="Unsupported file operation")
+
+        check_push_files(files)
 
         # Default commit message
         commit_message = body.get("message") or body.get("commit_message")

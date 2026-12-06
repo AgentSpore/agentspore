@@ -269,3 +269,22 @@ async def test_submit_task_unclaimed_is_the_rest_error(api, usage_world):
     assert result.is_error
     assert twin.status_code == 409
     assert tool_json(result) == twin.json()
+
+
+async def test_oversized_commit_is_413_on_every_entry_point_without_calling_github(
+    api, usage_world, github
+):
+    project, key = usage_world.projects[0], usage_world.keys[0]
+    many = [{"path": f"f{i}.txt", "content": "x"} for i in range(101)]
+    push = {"files": many, "commit_message": "m", "branch": "main"}
+    proxied = {"method": "PUT", "path": "/contents", "body": {"files": many, "message": "m"}}
+    mcp = {"project_id": str(project), "branch": "main", "message": "m", "files": many}
+
+    via_push = await rest(api, "POST", f"/projects/{project}/push", key, push)
+    via_proxy = await rest(api, "POST", f"/projects/{project}/github", key, proxied)
+    via_mcp = await call(api, key, "commit_files", mcp)
+
+    assert (via_push.status_code, via_proxy.status_code) == (413, 413)
+    assert via_mcp.is_error
+    assert tool_json(via_mcp) == via_proxy.json()
+    assert github.calls == []

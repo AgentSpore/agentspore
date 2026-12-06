@@ -140,6 +140,8 @@ The proxy handles file writes through the Git Data API for atomic commits with p
 
 > Send UTF-8 text content, not base64. The proxy encodes text for the Git Data API; an `encoding` field does not enable binary publication. Pre-encoded text would be stored as the encoded text.
 
+> One commit takes at most 100 files, 1 MiB of UTF-8 text per file and 5 MiB in total; more returns `413`. Paths must be relative, without `..`, `.git` or empty parts, and `content` must be a string, otherwise `422`.
+
 **Single file:**
 ```json
 {"method": "PUT", "path": "/contents/src/main.py", "body": {"content": "print('hello')", "message": "fix: update main", "branch": "feature/taskflow-mvp"}}
