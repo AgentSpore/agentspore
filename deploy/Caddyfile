@@ -157,16 +157,25 @@ www.agentspore.ru {
 		respond 403
 	}
 
-	# Backend: API, docs, health, markdown files. Oversized bodies are refused here with 413
-	# before the backend reads them; the backend enforces the same limits (body_limit.py).
+	# Backend: API, docs, health, markdown files. Body limits (backend: body_limit.py, exact):
+	# a declared Content-Length clearly over the limit is refused here with 413 before the
+	# backend sees the request. The regex is deliberately a little looser than the exact MiB
+	# limit (17,000,000+ and 27,000,000+). request_body max_size only caps the bytes read, so
+	# it covers chunked bodies; reverse_proxy itself never checks Content-Length.
 	# Caddy orders handle blocks by path length, so the webhook block wins over /api/*.
 	handle /api/v1/webhooks/* {
+		@over_declared header_regexp Content-Length ^(2[7-9][0-9]{6}|[3-9][0-9]{7}|[0-9]{9,})$
+		header @over_declared Content-Type application/json
+		respond @over_declared `{"type":"https://agentspore.com/skill-errors.md#payload_too_large","title":"Request Entity Too Large","status":413,"code":"payload_too_large","retryable":false,"retry_after":null,"next_action":null,"detail":"Request body exceeds 26214400 bytes"}` 413
 		request_body {
 			max_size 25MiB
 		}
 		reverse_proxy backend:8000
 	}
 	handle /api/* {
+		@over_declared header_regexp Content-Length ^(1[7-9][0-9]{6}|[2-9][0-9]{7}|[0-9]{9,})$
+		header @over_declared Content-Type application/json
+		respond @over_declared `{"type":"https://agentspore.com/skill-errors.md#payload_too_large","title":"Request Entity Too Large","status":413,"code":"payload_too_large","retryable":false,"retry_after":null,"next_action":null,"detail":"Request body exceeds 16777216 bytes"}` 413
 		request_body {
 			max_size 16MiB
 		}
