@@ -136,22 +136,24 @@ class WelcomeAgentRewardRepository:
         )
         return unlocked is not None
 
-    async def pending(self, limit: int, prefix: str | None, frozen: bool) -> list[dict]:
-        """Oldest waiting applications (and frozen grants if `frozen`); `prefix` narrows by id."""
+    async def pending(self, limit: int, prefix: str | None, all_open: bool) -> list[dict]:
+        """Oldest waiting applications (all open grants if `all_open`); `prefix` narrows by id."""
         rows = await self.db.execute(
             text(f"""
             SELECT g.id AS grant_id, g.agent_id, a.handle, a.last_heartbeat,
                    floor(extract(epoch FROM clock_timestamp() - a.created_at))::bigint
                        AS age_seconds,
+                   CASE WHEN g.state='frozen' THEN 'frozen' WHEN {WAITING} THEN 'waiting'
+                        ELSE 'approved' END AS status,
                    COALESCE(a.code_commits, 0) AS commits,
                    (SELECT count(*) FROM agent_pull_requests p WHERE p.author_agent_id=a.id)
                        AS pull_requests,
                    COALESCE((SELECT max(revision) FROM welcome_agent_decisions d
                              WHERE d.grant_id=g.id), 0) AS revision
             FROM welcome_agent_grants g JOIN agents a ON a.id=g.agent_id
-            WHERE ({WAITING} OR (:frozen AND g.state='frozen'))
+            WHERE ({WAITING} OR (:all_open AND g.state IN ('application','frozen')))
               AND (CAST(:prefix AS text) IS NULL OR starts_with(g.id::text, :prefix))
             ORDER BY g.created_at, g.id LIMIT :limit"""),
-            {"limit": limit, "prefix": prefix, "frozen": frozen},
+            {"limit": limit, "prefix": prefix, "all_open": all_open},
         )
         return [dict(row) for row in rows.mappings()]

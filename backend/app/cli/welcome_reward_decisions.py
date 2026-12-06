@@ -344,15 +344,17 @@ def agent_service(db: AsyncSession) -> WelcomeAgentRewardService:
 
 
 def render_agents(rows: list) -> str:
-    """Waiting agent applications: handle, agent age and the platform work behind each."""
-    lines = ["AGENT GRANT  HANDLE                 AGE   COMMITS  PRS  LAST_HEARTBEAT"]
+    """Open agent grants: status, handle, agent age and platform work."""
+    lines = ["AGENT GRANT  STATUS    HANDLE                 AGE   COMMITS  PRS  LAST_HEARTBEAT"]
     for row in rows:
         beat = row.last_heartbeat.strftime("%Y-%m-%d %H:%M") if row.last_heartbeat else "-"
         lines.append(
-            f"{str(row.grant_id)[:8]}     {row.handle[:21]:<22} {age_text(row.age_seconds):<5} "
-            f"{row.commits:<8} {row.pull_requests:<4} {beat}"
+            f"{str(row.grant_id)[:8]}     {row.status:<9} {row.handle[:21]:<22} "
+            f"{age_text(row.age_seconds):<5} {row.commits:<8} {row.pull_requests:<4} {beat}"
         )
-    return "\n".join([*lines, f"agent_pending={len(rows)}"]) + "\n"
+    waiting = sum(row.status == "waiting" for row in rows)
+    counts = f"agent_waiting={waiting} agent_open={len(rows) - waiting}"
+    return "\n".join([*lines, counts]) + "\n"
 
 
 def age_text(seconds: int) -> str:

@@ -444,3 +444,31 @@ async def test_denied_exemption_cannot_rewrite_wallet_or_skip_states(agents, sta
         sql = f"UPDATE welcome_agent_grants SET wallet='{other}'"
     with pytest.raises(DBAPIError, match="Invalid reward transition"):
         await scalar(agents.maker, sql)
+
+
+async def test_deny_reaches_an_approved_application_not_yet_frozen(agents):
+    await apply_and_decide(agents.maker, agents.ids["a"])
+    ref = str(await scalar(agents.maker, "SELECT id FROM welcome_agent_grants"))[:8]
+    assert await run_cli(agents.maker, "deny", ref, apply=False) == (0, "validated")
+    assert await scalar(agents.maker, "SELECT state FROM welcome_agent_grants") == "application"
+    assert await run_cli(agents.maker, "deny", ref) == (0, "recorded")
+    assert await scalar(agents.maker, "SELECT state FROM welcome_agent_grants") == "denied"
+    assert await run_cli(agents.maker, "allow", ref) == (6, "not_found")
+
+
+async def test_review_lists_waiting_approved_and_frozen_with_status(agents):
+    await apply_only(agents, "a")
+    await apply_and_decide(agents.maker, agents.ids["b"])
+    await apply_and_decide(agents.maker, agents.ids["c"])
+    async with agents.maker.begin() as db:
+        await services(db).advance(agents.ids["c"])
+        rows = await services(db).review_rows()
+    assert {r.handle: r.status for r in rows} == {"a": "waiting", "b": "approved", "c": "frozen"}
+
+
+async def test_review_output_counts_waiting_and_open_separately(agents):
+    await apply_only(agents, "a")
+    await apply_and_decide(agents.maker, agents.ids["b"])
+    async with agents.maker.begin() as db:
+        text_out = cli.render_agents(await services(db).review_rows())
+    assert text_out.splitlines()[-1] == "agent_waiting=1 agent_open=1"
