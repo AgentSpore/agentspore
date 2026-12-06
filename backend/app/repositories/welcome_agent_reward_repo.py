@@ -27,14 +27,25 @@ LINK_CANDIDATES = """
                                   COALESCE(CAST(:after_id AS uuid), CAST(:nil AS uuid)))
     ORDER BY g.created_at, g.id LIMIT :limit"""
 
-# Needs an operator: undecided, or the allow lapsed or no longer matches the wallet (`a`=agents).
-WAITING = """
-    g.state='application' AND COALESCE((
+# The admission the frozen->available trigger demands: the latest decision is a current allow for
+# the frozen key and tariff (`g`=grants).
+ADMITTED = """COALESCE((
+        SELECT d.outcome='allow' AND d.issued_at<=clock_timestamp()
+            AND d.expires_at>clock_timestamp() AND d.beneficiary_key=g.beneficiary_key
+            AND d.policy_version=g.tariff_version
+        FROM welcome_agent_decisions d WHERE d.grant_id=g.id ORDER BY d.revision DESC LIMIT 1
+    ), false)"""
+
+# Needs an operator: undecided, or the allow lapsed or no longer matches the wallet (`a`=agents);
+# a frozen grant waits once its admission lapsed.
+WAITING = f"""(
+    (g.state='application' AND COALESCE((
         SELECT d.outcome='allow' AND (d.expires_at<=clock_timestamp()
             OR d.beneficiary_key IS DISTINCT FROM 'solana:'||a.solana_wallet)
         FROM welcome_agent_decisions d WHERE d.grant_id=g.id ORDER BY d.revision DESC LIMIT 1
-    ), true)
-"""
+    ), true))
+    OR (g.state='frozen' AND NOT {ADMITTED})
+)"""
 
 
 class WelcomeAgentRewardRepository:
@@ -175,16 +186,26 @@ class WelcomeAgentRewardRepository:
         )
 
     async def available(self, grant_id: UUID) -> bool:
-        """Unlock once the wallet pause is over on the database clock; False while it runs."""
+        """Unlock once the pause is over (database clock) and the admission is current."""
         unlocked = await self.db.scalar(
-            text("""UPDATE welcome_agent_grants g SET state='available'
+            text(f"""UPDATE welcome_agent_grants g SET state='available'
                     FROM agents a WHERE g.id=:id AND g.state='frozen' AND a.id=g.agent_id
                     AND a.solana_wallet=g.wallet
                     AND a.solana_wallet_bound_at + interval '72 hours' <= clock_timestamp()
+                    AND {ADMITTED}
                     RETURNING g.id"""),
             {"id": grant_id},
         )
         return unlocked is not None
+
+    async def admitted(self, grant_id: UUID) -> bool:
+        """The frozen grant still has the current allow the unlock trigger requires."""
+        return bool(
+            await self.db.scalar(
+                text(f"SELECT {ADMITTED} FROM welcome_agent_grants g WHERE g.id=:id"),
+                {"id": grant_id},
+            )
+        )
 
     async def pending(self, limit: int, prefix: str | None, all_open: bool) -> list[dict]:
         """Oldest waiting applications (all open grants if `all_open`); `prefix` narrows by id."""
@@ -193,7 +214,7 @@ class WelcomeAgentRewardRepository:
             SELECT g.id AS grant_id, g.agent_id, a.handle, a.last_heartbeat,
                    floor(extract(epoch FROM clock_timestamp() - a.created_at))::bigint
                        AS age_seconds,
-                   CASE WHEN g.state='frozen' THEN 'frozen' WHEN {WAITING} THEN 'waiting'
+                   CASE WHEN {WAITING} THEN 'waiting' WHEN g.state='frozen' THEN 'frozen'
                         ELSE 'approved' END AS status,
                    COALESCE(a.code_commits, 0) AS commits,
                    (SELECT count(*) FROM agent_pull_requests p WHERE p.author_agent_id=a.id)

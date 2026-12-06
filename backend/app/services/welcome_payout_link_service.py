@@ -58,18 +58,20 @@ class WelcomePayoutLinkService:
                 await db.rollback()
 
     @staticmethod
-    async def _available(db: AsyncSession, subject: UUID, path: Path) -> bool:
-        """Advance reservation until available; the subject row stays locked in this transaction."""
+    async def _refusal(db: AsyncSession, subject: UUID, path: Path) -> str | None:
+        """Advance reservation until available; None when it is, else the skip reason.
+
+        The subject row stays locked in this transaction.
+        """
         if path == "agent":
             agents = WelcomeAgentRewardRepository(db)
-            return await WelcomeAgentRewardService(agents, WelcomeRewardRepository(db)).link_ready(
-                subject
-            )
+            service = WelcomeAgentRewardService(agents, WelcomeRewardRepository(db))
+            return await service.link_refusal(subject)
         service = WelcomeRewardService(WelcomeRewardRepository(db))
         view = await service.advance(subject)
         if view.state == "frozen" and view.reason == "reserved":
             view = await service.advance(subject)
-        return view.state == "available" and view.reason == "available"
+        return None if view.state == "available" and view.reason == "available" else "not_available"
 
     @staticmethod
     async def _facts(db: AsyncSession, subject: UUID, path: Path) -> dict | None:
@@ -97,10 +99,10 @@ class WelcomePayoutLinkService:
         """
         async with self.session_factory() as db:
             try:
-                if not await self._available(db, subject, path):
+                if reason := await self._refusal(db, subject, path):
                     if apply and path == "agent":
                         await db.commit()
-                    return "not_available", {}
+                    return reason, {}
                 facts = await self._facts(db, subject, path) or {}
             finally:
                 await db.rollback()
@@ -115,8 +117,8 @@ class WelcomePayoutLinkService:
         self, db: AsyncSession, subject: UUID, checked: dict, path: Path
     ) -> tuple[str | None, dict]:
         """Re-read under the lock and refuse a row whose checked facts moved since the precheck."""
-        if not await self._available(db, subject, path):
-            return "not_available", {}
+        if reason := await self._refusal(db, subject, path):
+            return reason, {}
         facts = await self._facts(db, subject, path)
         if not facts or facts["wallet"] != checked["wallet"]:
             return "wallet_changed", {}

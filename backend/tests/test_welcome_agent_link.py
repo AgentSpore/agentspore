@@ -251,3 +251,47 @@ async def test_frozen_grant_with_a_prepaid_intent_is_replayed_and_still_advances
     assert await agent_intents(maker) == 1
     again = await alink.service.link(10, apply=True)
     assert (again["replayed"], again["conflict"]) == (0, 0)
+
+
+async def lapse_decision(maker, ids, name):
+    """A newer allow whose window is already over; decisions are append-only."""
+    await scalar(
+        maker,
+        """INSERT INTO welcome_agent_decisions(grant_id,agent_id,policy_version,outcome,
+               beneficiary_key,authority_ref,evidence_ref,issued_at,expires_at)
+           SELECT id,agent_id,tariff_version,'allow',beneficiary_key,'test','lapsed',
+                  now()-interval '3 days',now()-interval '2 days'
+           FROM welcome_agent_grants WHERE agent_id=:a""",
+        a=ids[name],
+    )
+
+
+async def test_lapsed_decision_on_a_frozen_grant_is_reported_and_recoverable(alink):
+    maker, ids = alink.ledger.maker, alink.ledger.ids
+    await apply_and_decide(maker, ids["a"])
+    async with maker.begin() as db:
+        assert (await services(db).advance(ids["a"])).state == "frozen"
+    await lapse_decision(maker, ids, "a")
+    out = await alink.service.link(10, apply=True)
+    assert out["skipped"].get("decision_lapsed") == 1
+    assert await link_agent(alink, "a") == ("decision_lapsed", None)
+    assert await grant_state(maker, "a", ids) == "frozen"
+    async with maker.begin() as db:
+        rows = await services(db).review_rows()
+    assert [(r.status, r.handle) for r in rows] == [("waiting", "a")]
+    prefix = str(await scalar(maker, "SELECT id FROM welcome_agent_grants"))[:8]
+    async with maker.begin() as db:
+        assert (await services(db).decide(prefix, "allow")).verdict == "recorded"
+    assert await grant_state(maker, "a", ids) == "frozen"
+    assert (await link_agent(alink, "a"))[0] == "linked"
+    assert await grant_state(maker, "a", ids) == "available"
+
+
+async def test_an_admitted_frozen_grant_is_not_open_to_a_new_allow(alink):
+    maker, ids = alink.ledger.maker, alink.ledger.ids
+    await apply_and_decide(maker, ids["a"])
+    async with maker.begin() as db:
+        await services(db).advance(ids["a"])
+    prefix = str(await scalar(maker, "SELECT id FROM welcome_agent_grants"))[:8]
+    async with maker.begin() as db:
+        assert (await services(db).decide(prefix, "allow")).verdict == "not_found"

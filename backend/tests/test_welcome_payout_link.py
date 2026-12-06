@@ -15,6 +15,7 @@ from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_marketplace_tasks import marketplace_pg as marketplace_pg
 from test_welcome_reward_decisions import OTHER_KEY as OTHER_BENEFICIARY
 from test_welcome_reward_decisions import OWNER_KEY
@@ -768,3 +769,22 @@ async def test_concurrent_links_of_one_wallet_make_one_intent(linker):
     )
     assert sorted(outcome for outcome, _ in results) == ["linked", "wallet_already_rewarded"]
     assert await intents(ledger.maker) == 1
+
+
+async def test_user_refusal_before_admission_never_commits(linker, monkeypatch):
+    """Only the agent path keeps its freeze when the grant cannot be unlocked yet."""
+    commits = []
+    original = AsyncSession.commit
+
+    async def counted(self):
+        commits.append(1)
+        await original(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", counted)
+    async with linker.ledger.maker.begin() as db:
+        await db.execute(text("UPDATE users SET email_proof_at=NULL"))
+    commits.clear()
+    outcome, _ = await linker.service.link_one(linker.ledger.owner, apply=True)
+    assert (outcome, commits) == ("not_available", [])
+    state = await scalar(linker.ledger.maker, "SELECT state FROM welcome_reward_grants")
+    assert state == "application"
