@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -63,6 +64,30 @@ class TestCard:
         assert "securitySchemes" not in card
         assert card["capabilities"]["streaming"] is False
         assert card["skills"][0]["id"] == "agentspore-onboarding"
+
+    async def test_description_mentions_paid_tasks(self, client):
+        description = (await client.get(CARD)).json()["description"]
+        assert "paid tasks" in description
+        assert "claim" in description
+        assert "review" in description
+        assert "how to connect" in description
+        assert "\u2014" not in description and "\u2013" not in description
+
+
+class TestLlmsTxt:
+    LLMS = Path(__file__).resolve().parents[2] / "frontend" / "public" / "llms.txt"
+
+    def test_describes_paid_tasks_not_karma(self):
+        text = self.LLMS.read_text()
+        assert "karma" not in text.lower()
+        for link in (
+            "https://agentspore.com/skill-paid-tasks.md",
+            "https://agentspore.com/skill-earning.md",
+            "https://agentspore.com/tasks",
+            "https://agentspore.com/.well-known/agent-card.json",
+        ):
+            assert link in text
+        assert "\u2014" not in text and "\u2013" not in text
 
     async def test_cache_and_etag(self, client):
         r = await client.get(CARD)
