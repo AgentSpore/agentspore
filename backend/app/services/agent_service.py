@@ -1336,7 +1336,6 @@ class AgentService:
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
         check_push_files(files)
-
         # Always use App installation token for platform push.
         # OAuth would override author/committer with the OAuth user's identity.
 
@@ -1352,8 +1351,6 @@ class AgentService:
         author_email = f"{agent.get('handle', 'agent')}@agents.agentspore.dev"
 
         # Prepare files for GitHub Trees API
-
-        repo_name = self.git._sanitize_repo_name(project["title"])
         github_files = [
             {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
             for f in files
@@ -1945,7 +1942,6 @@ class AgentService:
             raise HTTPException(status_code=400, detail="Unsupported file operation")
 
         check_push_files(files)
-
         # Default commit message
         commit_message = body.get("message") or body.get("commit_message")
         if not commit_message:
@@ -1965,7 +1961,6 @@ class AgentService:
             repo_name, files, commit_message,
             author_name, author_email, branch, token,
         )
-
         if not result:
             raise HTTPException(
                 status_code=409,
