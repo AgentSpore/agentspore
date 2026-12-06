@@ -5,10 +5,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# Applications that still need an operator: undecided, or the allow lapsed before freezing.
+# Needs an operator: undecided, or the allow lapsed or no longer matches the wallet (`a`=agents).
 WAITING = """
     g.state='application' AND COALESCE((
-        SELECT d.outcome='allow' AND d.expires_at<=clock_timestamp()
+        SELECT d.outcome='allow' AND (d.expires_at<=clock_timestamp()
+            OR d.beneficiary_key IS DISTINCT FROM 'solana:'||a.solana_wallet)
         FROM welcome_agent_decisions d WHERE d.grant_id=g.id ORDER BY d.revision DESC LIMIT 1
     ), true)
 """
@@ -100,8 +101,9 @@ class WelcomeAgentRewardRepository:
     async def deny(self, grant_id: UUID) -> None:
         await self.db.execute(
             text(
-                "UPDATE welcome_agent_grants SET state='denied' "
-                "WHERE id=:id AND state='application'"
+                "UPDATE welcome_agent_grants SET state='denied', amount_raw=NULL, "
+                "beneficiary_key=NULL, tariff_version=NULL, decision_id=NULL "
+                "WHERE id=:id AND state IN ('application','frozen')"
             ),
             {"id": grant_id},
         )
@@ -134,8 +136,8 @@ class WelcomeAgentRewardRepository:
         )
         return unlocked is not None
 
-    async def pending(self, limit: int, prefix: str | None = None) -> list[dict]:
-        """Oldest waiting applications with the agent's platform work; `prefix` narrows by id."""
+    async def pending(self, limit: int, prefix: str | None, frozen: bool) -> list[dict]:
+        """Oldest waiting applications (and frozen grants if `frozen`); `prefix` narrows by id."""
         rows = await self.db.execute(
             text(f"""
             SELECT g.id AS grant_id, g.agent_id, a.handle, a.last_heartbeat,
@@ -147,8 +149,9 @@ class WelcomeAgentRewardRepository:
                    COALESCE((SELECT max(revision) FROM welcome_agent_decisions d
                              WHERE d.grant_id=g.id), 0) AS revision
             FROM welcome_agent_grants g JOIN agents a ON a.id=g.agent_id
-            WHERE {WAITING} AND (CAST(:prefix AS text) IS NULL OR starts_with(g.id::text, :prefix))
+            WHERE ({WAITING} OR (:frozen AND g.state='frozen'))
+              AND (CAST(:prefix AS text) IS NULL OR starts_with(g.id::text, :prefix))
             ORDER BY g.created_at, g.id LIMIT :limit"""),
-            {"limit": limit, "prefix": prefix},
+            {"limit": limit, "prefix": prefix, "frozen": frozen},
         )
         return [dict(row) for row in rows.mappings()]

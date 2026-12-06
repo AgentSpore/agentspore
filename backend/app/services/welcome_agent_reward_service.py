@@ -104,26 +104,27 @@ class WelcomeAgentRewardService:
 
     async def review_rows(self, limit: int = SCAN_LIMIT) -> list[WelcomeAgentReviewRow]:
         """Waiting applications, oldest first; read-only."""
-        return [WelcomeAgentReviewRow(**row) for row in await self.repo.pending(limit)]
+        return [WelcomeAgentReviewRow(**row) for row in await self.repo.pending(limit, None, False)]
 
     async def decide(
         self, prefix: str, outcome: Literal["allow", "deny"]
     ) -> WelcomeRewardDecisionResult:
         """Record the operator's decision for the one waiting grant starting with `prefix`.
 
-        An allow does not freeze: freezing waits for the link step (wallet may still change).
+        An allow does not freeze (the wallet may change); a deny also releases a frozen grant.
         """
+        allow = outcome == "allow"
         await self.repo.begin_mutation()
-        found = await self.repo.pending(2, prefix)
+        found = await self.repo.pending(2, prefix, not allow)
         if len(found) != 1:
             return WelcomeRewardDecisionResult(verdict="ambiguous" if found else "not_found")
         agent, program, grant = await self.repo.context(found[0]["agent_id"], lock=True)
         latest = await self.repo.decision(found[0]["grant_id"])
-        if grant is None or grant["state"] != "application" or agent is None:
+        open_states = ("application",) if allow else ("application", "frozen")
+        if grant is None or grant["state"] not in open_states or agent is None:
             return WelcomeRewardDecisionResult(verdict="not_found")
         if (latest["revision"] if latest else 0) != found[0]["revision"]:
             return WelcomeRewardDecisionResult(verdict="stale")
-        allow = outcome == "allow"
         if allow and (
             not self._eligible(agent, program)
             or await self.repo.wallet_taken(agent["solana_wallet"], grant["id"])

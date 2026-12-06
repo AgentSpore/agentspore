@@ -36,12 +36,14 @@ BEGIN
     END IF;
     IF ROW(NEW.id,NEW.program_id,NEW.agent_id,NEW.created_at)
         IS DISTINCT FROM ROW(OLD.id,OLD.program_id,OLD.agent_id,OLD.created_at)
-        OR (OLD.state IN ('frozen','available') AND
-            ROW(NEW.wallet,NEW.amount_raw,NEW.beneficiary_key,NEW.tariff_version,NEW.decision_id)
-            IS DISTINCT FROM ROW(OLD.wallet,OLD.amount_raw,OLD.beneficiary_key,OLD.tariff_version,OLD.decision_id))
+        OR (OLD.state IN ('frozen','available') AND (NEW.wallet IS DISTINCT FROM OLD.wallet OR
+            (NEW.state<>'denied' AND
+             ROW(NEW.amount_raw,NEW.beneficiary_key,NEW.tariff_version,NEW.decision_id)
+             IS DISTINCT FROM
+             ROW(OLD.amount_raw,OLD.beneficiary_key,OLD.tariff_version,OLD.decision_id))))
         OR NOT (NEW.state=OLD.state OR
                 (OLD.state='application' AND NEW.state IN ('frozen','denied')) OR
-                (OLD.state='frozen' AND NEW.state='available')) THEN
+                (OLD.state='frozen' AND NEW.state IN ('available','denied'))) THEN
         RAISE EXCEPTION 'Invalid reward transition' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
