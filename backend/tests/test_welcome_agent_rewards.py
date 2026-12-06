@@ -464,3 +464,11 @@ async def test_review_lists_waiting_approved_and_frozen_with_status(agents):
         await services(db).advance(agents.ids["c"])
         rows = await services(db).review_rows()
     assert {r.handle: r.status for r in rows} == {"a": "waiting", "b": "approved", "c": "frozen"}
+
+
+async def test_review_output_counts_waiting_and_open_separately(agents):
+    await apply_only(agents, "a")
+    await apply_and_decide(agents.maker, agents.ids["b"])
+    async with agents.maker.begin() as db:
+        text_out = cli.render_agents(await services(db).review_rows())
+    assert text_out.splitlines()[-1] == "agent_waiting=1 agent_open=1"

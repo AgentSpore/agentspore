@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from test_problem_errors import ERRORS_DOC
 from test_welcome_agent_rewards import (
     WALLET_A,
     apply_only,
@@ -22,7 +23,7 @@ from test_welcome_agent_rewards import (
 )
 
 from app.api import deps
-from app.api.v1.agent_welcome import router
+from app.api.v1.agent_welcome import REFUSALS, router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.services.agent_keys import hash_api_key
@@ -155,3 +156,29 @@ async def test_wallet_in_another_welcome_is_refused(api, holder):
         )
         == 0
     )
+
+
+def test_every_refusal_code_is_in_the_errors_reference():
+    doc = ERRORS_DOC.read_text(encoding="utf-8")
+    assert [code for code in REFUSALS if f"`{code}`" not in doc] == []
+
+
+@pytest.mark.parametrize("cause", ["inactive", "unknown_key"])
+@pytest.mark.parametrize("method", ["get", "post"])
+async def test_inactive_or_unknown_agent_is_unauthorized_and_writes_nothing(api, cause, method):
+    key = "key-nobody"
+    if cause == "inactive":
+        await scalar(api.ledger.maker, "UPDATE agents SET is_active=false WHERE handle='a'")
+        key = "key-a"
+    url = ROUTE + ("/application" if method == "post" else "")
+    reply = await getattr(api.client, method)(url, headers={"X-API-Key": key})
+    assert reply.status_code == 401
+    assert await grant_count(api) == 0
+
+
+async def test_read_matches_apply_when_the_wallet_is_already_rewarded(api):
+    await apply_only(api.ledger, "b")
+    await swap_wallets(api.ledger.maker, "b", "a")
+    body = (await api.client.get(ROUTE, headers=as_agent("a"))).json()
+    assert (body["state"], body["reason"]) == ("not_eligible", "wallet_already_rewarded")
+    assert await grant_count(api) == 1

@@ -63,7 +63,7 @@ class WelcomeAgentRewardService:
     ) -> WelcomeAgentView:
         amount = grant["amount_raw"] if grant else None
         if grant is None:
-            refusal = self._refusal(agent, program)
+            refusal = await self._new_refusal(agent, program)
             return WelcomeAgentView(
                 state="not_eligible" if refusal else "not_applied",
                 reason=refusal or "not_applied",
@@ -78,13 +78,18 @@ class WelcomeAgentRewardService:
             return WelcomeAgentView(state="application", reason="funding_unavailable")
         return WelcomeAgentView(state="application", reason="awaiting_link")
 
+    async def _new_refusal(self, agent: dict | None, program: dict) -> str | None:
+        """Why an agent without a grant cannot apply, including a wallet that is already taken."""
+        refusal = self._refusal(agent, program)
+        if agent and refusal is None and await self.repo.wallet_taken(agent["solana_wallet"], None):
+            return "wallet_already_rewarded"
+        return refusal
+
     async def apply(self, agent_id: UUID) -> WelcomeAgentView:
         """Record at most one eligible application with a wallet snapshot, never a promise."""
         agent, program, grant = await self.repo.context(agent_id, lock=True)
-        if grant is None and self._eligible(agent, program):
+        if grant is None and await self._new_refusal(agent, program) is None:
             assert agent is not None
-            if await self.repo.wallet_taken(agent["solana_wallet"], None):
-                return WelcomeAgentView(state="not_eligible", reason="wallet_already_rewarded")
             await self.repo.apply(agent_id, agent["solana_wallet"])
             grant = (await self.repo.context(agent_id))[2]
         return await self._view(agent, program, grant)

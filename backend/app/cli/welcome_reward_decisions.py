@@ -352,7 +352,9 @@ def render_agents(rows: list) -> str:
             f"{str(row.grant_id)[:8]}     {row.status:<9} {row.handle[:21]:<22} "
             f"{age_text(row.age_seconds):<5} {row.commits:<8} {row.pull_requests:<4} {beat}"
         )
-    return "\n".join([*lines, f"agent_pending={len(rows)}"]) + "\n"
+    waiting = sum(row.status == "waiting" for row in rows)
+    counts = f"agent_waiting={waiting} agent_open={len(rows) - waiting}"
+    return "\n".join([*lines, counts]) + "\n"
 
 
 def age_text(seconds: int) -> str:
