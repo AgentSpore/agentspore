@@ -8,7 +8,7 @@ import json
 import re
 import sys
 from collections.abc import Awaitable, Callable
-from typing import TextIO
+from typing import Literal, TextIO
 from uuid import UUID
 
 from asyncpg import exceptions as pg_errors
@@ -37,6 +37,7 @@ GRANT_REF = re.compile(
 # (code frames and symbol names, no environment values).
 try:
     from app.core.config import Settings, get_settings
+    from app.repositories.welcome_agent_reward_repo import WelcomeAgentRewardRepository
     from app.repositories.welcome_auto_decision_repo import WelcomeAutoDecisionRepository
     from app.repositories.welcome_review_repo import WelcomeReviewRepository
     from app.repositories.welcome_reward_repo import WelcomeRewardRepository
@@ -44,6 +45,7 @@ try:
         WelcomeRewardDecision,
         WelcomeRewardDecisionResult,
     )
+    from app.services.welcome_agent_reward_service import WelcomeAgentRewardService
     from app.services.welcome_auto_decision_service import WelcomeAutoDecisionService
     from app.services.welcome_beneficiary_service import WelcomeBeneficiaryService
     from app.services.welcome_review_service import WelcomeReviewService
@@ -336,6 +338,23 @@ def review_service(db: AsyncSession) -> WelcomeReviewService:
     )
 
 
+def agent_service(db: AsyncSession) -> WelcomeAgentRewardService:
+    """Agent welcome reads and the operator decision writer on one session."""
+    return WelcomeAgentRewardService(WelcomeAgentRewardRepository(db), WelcomeRewardRepository(db))
+
+
+def render_agents(rows: list) -> str:
+    """Waiting agent applications: handle, agent age and the platform work behind each."""
+    lines = ["AGENT GRANT  HANDLE                 AGE   COMMITS  PRS  LAST_HEARTBEAT"]
+    for row in rows:
+        beat = row.last_heartbeat.strftime("%Y-%m-%d %H:%M") if row.last_heartbeat else "-"
+        lines.append(
+            f"{str(row.grant_id)[:8]}     {row.handle[:21]:<22} {age_text(row.age_seconds):<5} "
+            f"{row.commits:<8} {row.pull_requests:<4} {beat}"
+        )
+    return "\n".join([*lines, f"agent_pending={len(rows)}"]) + "\n"
+
+
 def age_text(seconds: int) -> str:
     """Compact age: minutes under two hours, hours under two days, else days."""
     if seconds < 7200:
@@ -362,6 +381,7 @@ async def read_pending(session_factory: async_sessionmaker[AsyncSession] | None)
     async def listing(db: AsyncSession) -> dict:
         service = review_service(db)
         found = {"rows": await service.rows(), "total": await service.total()}
+        found["agents"] = await agent_service(db).review_rows()
         await db.rollback()
         return found
 
@@ -384,6 +404,8 @@ async def run_review(
     if "rows" not in found:
         return finish(found, destination)
     destination.write(render_review(found["rows"], found["total"]))
+    if found["agents"]:
+        destination.write(render_agents(found["agents"]))
     return 0
 
 
@@ -469,6 +491,32 @@ async def run_deny(
     return finish(await in_session(session_factory, step), destination)
 
 
+async def agent_decide_one(
+    db: AsyncSession, outcome: Literal["allow", "deny"], prefix: str, apply: bool
+) -> dict:
+    """One agent decision in one transaction; a dry run rolls it back."""
+    result = await agent_service(db).decide(prefix, outcome)
+    written = apply and result.verdict == "recorded"
+    await (db.commit() if written else db.rollback())
+    if not apply and result.verdict == "recorded":
+        return {"verdict": "validated", "applied": False}
+    return result.model_dump(exclude_none=True) | {"applied": written}
+
+
+async def run_agent_decision(
+    destination: TextIO,
+    outcome: Literal["allow", "deny"],
+    prefix: str,
+    apply: bool = False,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
+) -> int:
+    """Allow or deny the one waiting agent application matching `prefix`; dry run unless `apply`."""
+    if not IMPORT_READY:
+        return finish({"verdict": "configuration_error"}, destination)
+    step = functools.partial(agent_decide_one, outcome=outcome, prefix=prefix, apply=apply)
+    return finish(await in_session(session_factory, step), destination)
+
+
 async def run(
     source: TextIO,
     destination: TextIO,
@@ -514,6 +562,17 @@ def main_deny(arguments: list[str], destination: TextIO) -> int:
     return asyncio.run(run_deny(destination, rest[1], "--apply" in arguments))
 
 
+def main_agent_decision(
+    arguments: list[str], destination: TextIO, outcome: Literal["allow", "deny"]
+) -> int:
+    """Parse `--agent-grant <uuid or 8-hex prefix> [--apply]` for `approve` and `deny`."""
+    rest = [a for a in arguments if a != "--apply"]
+    valid = len(rest) == 2 and rest[0] == "--agent-grant" and GRANT_REF.fullmatch(rest[1])
+    if not valid or arguments.count("--apply") > 1:
+        return finish({"verdict": "invalid_input"}, destination)
+    return asyncio.run(run_agent_decision(destination, outcome, rest[1], "--apply" in arguments))
+
+
 def main_assess(arguments: list[str], destination: TextIO) -> int:
     """Parse `--user-id <uuid>` for `assess`."""
     if len(arguments) != 2 or arguments[0] != "--user-id":
@@ -537,10 +596,16 @@ def main_readonly(arguments: list[str], destination: TextIO, runner) -> int:
 
 def main(arguments: list[str], source: TextIO, destination: TextIO) -> int:
     """Accept `--apply`, `assess --user-id`, `auto-decide [--apply]`, `review`, `pending-signal`
-    `approve-clean [--max N] [--apply]` or `deny --grant <id> [--apply]`; never echo others."""
+    `approve-clean [--max N] [--apply]`, `deny --grant <id> [--apply]` or
+    `approve|deny --agent-grant <id> [--apply]`; never echo others."""
     command, rest = arguments[:1], arguments[1:]
     routes = {
-        "deny": lambda: main_deny(rest, destination),
+        "deny": lambda: (
+            main_agent_decision(rest, destination, "deny")
+            if rest[:1] == ["--agent-grant"]
+            else main_deny(rest, destination)
+        ),
+        "approve": lambda: main_agent_decision(rest, destination, "allow"),
         "assess": lambda: main_assess(rest, destination),
         "auto-decide": lambda: main_auto_decide(rest, destination),
         "approve-clean": lambda: main_approve_clean(rest, destination),
