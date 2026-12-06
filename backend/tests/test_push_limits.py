@@ -51,8 +51,20 @@ def test_deleted_file_content_is_not_counted():
 
 @pytest.mark.parametrize(
     "path",
-    ["../x", "/abs", "a/../b", "a\\b", ".git/config", ".GIT/hooks/x", "a//b", "a\x00b", "", "./a",
-     "a/", "x" * 501],
+    [
+        "../x",
+        "/abs",
+        "a/../b",
+        "a\\b",
+        ".git/config",
+        ".GIT/hooks/x",
+        "a//b",
+        "a\x00b",
+        "",
+        "./a",
+        "a/",
+        "x" * 501,
+    ],
 )
 def test_bad_path_is_422(path):
     assert refused([{"path": path, "content": "x"}]) == 422
