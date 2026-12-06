@@ -4,6 +4,8 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.repositories.welcome_agent_reward_repo import WelcomeAgentRewardRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.welcome_agent_rewards import WelcomeAgentReviewRow, WelcomeAgentView
@@ -21,17 +23,24 @@ class WelcomeAgentRewardService:
         self.ledger = ledger
 
     @staticmethod
-    def _eligible(agent: dict | None, program: dict) -> bool:
-        return bool(
-            agent
-            and program.get("enabled")
-            and agent["owner_user_id"] is None
-            and not agent["rewards_excluded"]
-            and agent["solana_wallet"]
-            and program["admission_start"] is not None
-            and agent["created_at"] >= program["admission_start"]
-            and (program["admission_end"] is None or agent["created_at"] < program["admission_end"])
+    def _refusal(agent: dict | None, program: dict) -> str | None:
+        """Why the agent cannot apply (a stable reason code), or None when it can."""
+        if agent is None:
+            return "not_eligible"
+        start, end = program.get("admission_start"), program.get("admission_end")
+        created = agent["created_at"]
+        checks = (
+            (agent["rewards_excluded"], "rewards_excluded"),
+            (agent["owner_user_id"] is not None, "owner_path"),
+            (not agent["solana_wallet"], "wallet_required"),
+            (not program.get("enabled"), "program_disabled"),
+            (start is None or created < start or bool(end and created >= end), "outside_window"),
         )
+        return next((code for failed, code in checks if failed), None)
+
+    @classmethod
+    def _eligible(cls, agent: dict | None, program: dict) -> bool:
+        return cls._refusal(agent, program) is None
 
     @staticmethod
     def _admitted(decision: dict | None, agent: dict, program: dict) -> bool:
@@ -54,10 +63,10 @@ class WelcomeAgentRewardService:
     ) -> WelcomeAgentView:
         amount = grant["amount_raw"] if grant else None
         if grant is None:
-            ok = self._eligible(agent, program)
+            refusal = self._refusal(agent, program)
             return WelcomeAgentView(
-                state="not_applied" if ok else "not_eligible",
-                reason="not_applied" if ok else "not_eligible",
+                state="not_eligible" if refusal else "not_applied",
+                reason=refusal or "not_applied",
             )
         if not program["enabled"] or grant["state"] in {"denied", "frozen", "available"}:
             reason = "program_disabled" if not program["enabled"] else grant["state"]
@@ -103,15 +112,16 @@ class WelcomeAgentRewardService:
             await self.repo.freeze(grant, program, decision, agent["solana_wallet"])
 
     async def review_rows(self, limit: int = SCAN_LIMIT) -> list[WelcomeAgentReviewRow]:
-        """Waiting applications, oldest first; read-only."""
-        return [WelcomeAgentReviewRow(**row) for row in await self.repo.pending(limit, None, False)]
+        """Open grants (waiting, approved, frozen), oldest first; read-only."""
+        return [WelcomeAgentReviewRow(**row) for row in await self.repo.pending(limit, None, True)]
 
     async def decide(
         self, prefix: str, outcome: Literal["allow", "deny"]
     ) -> WelcomeRewardDecisionResult:
-        """Record the operator's decision for the one waiting grant starting with `prefix`.
+        """Record the operator's decision for the one grant starting with `prefix`.
 
-        An allow does not freeze (the wallet may change); a deny also releases a frozen grant.
+        An allow needs a waiting grant and does not freeze (the wallet may change); a deny also
+        reaches an approved or frozen grant and releases its funds.
         """
         allow = outcome == "allow"
         await self.repo.begin_mutation()
@@ -145,3 +155,8 @@ class WelcomeAgentRewardService:
         if not allow:
             await self.repo.deny(grant["id"])
         return WelcomeRewardDecisionResult.receipt("recorded", row)
+
+
+def get_welcome_agent_reward_service(db: AsyncSession) -> WelcomeAgentRewardService:
+    """Bind the agent welcome policy to the request transaction."""
+    return WelcomeAgentRewardService(WelcomeAgentRewardRepository(db), WelcomeRewardRepository(db))

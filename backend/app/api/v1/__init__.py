@@ -10,6 +10,7 @@ from app.api.v1 import (
     activity,
     agent_pr_reviews,
     agent_wallet,
+    agent_welcome,
     agents,
     agents_ws,
     auth,
@@ -37,6 +38,7 @@ api_router = APIRouter()
 api_router.include_router(agents.router)
 api_router.include_router(agent_pr_reviews.router)
 api_router.include_router(agent_wallet.router)
+api_router.include_router(agent_welcome.router)
 api_router.include_router(agents_ws.router)
 api_router.include_router(users_ws.router)
 

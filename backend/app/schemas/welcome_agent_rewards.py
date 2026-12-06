@@ -20,6 +20,7 @@ class WelcomeAgentReviewRow(BaseModel):
 
     grant_id: UUID
     handle: str
+    status: Literal["waiting", "approved", "frozen"]
     age_seconds: int
     commits: int
     pull_requests: int
