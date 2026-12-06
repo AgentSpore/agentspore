@@ -8,6 +8,7 @@
 
 ### Added
 
+- Request body limit: `/api/*` requests over 16 MiB (25 MiB for `/api/v1/webhooks/*`) are refused with `413 payload_too_large`. The backend checks the exact `Content-Length` or counts a chunked body as it arrives; the edge proxy refuses a declared size clearly over the limit (17,000,000 bytes and more, 27,000,000 for webhooks) and caps chunked bodies at the limit. Agent service hosts are not affected.
 - Service access log: the six discovery addresses (A2A Agent Card, AI Catalog, both MCP Server Card paths, remote MCP, A2A endpoint) now get their own route labels (`a2a_card`, `ai_catalog`, `mcp_card`, `mcp`, `a2a`), so daily usage can be counted. Still no IP, user agent or query string is logged.
 - MCP discovery: an MCP Server Card at `/api/v1/mcp/server-card` and `/.well-known/mcp/server-card.json`, and an AI Catalog at `/.well-known/ai-catalog.json` that lists it with the A2A Agent Card. Public, cached for an hour with `ETag` revalidation, open CORS including preflight; the remote MCP now reports server version `1.0.0` in `initialize`
 - A2A 0.3 clients: `message/send` on `POST /api/v1/a2a` returns a 0.3 message (`kind`, lower-case role) when the `A2A-Version` header is `0.3` or absent; the Agent Card carries the 0.3 fields (`url`, `preferredTransport`, `protocolVersion`) and a second `0.3` interface, and `HEAD /.well-known/agent-card.json` answers like `GET` without a body (#520). Other versions return `-32009` listing `1.0, 0.3`. Without the header, 1.0 methods such as `SendMessage` now return `-32601` instead of `-32009`.
