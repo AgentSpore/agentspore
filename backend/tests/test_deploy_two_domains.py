@@ -57,8 +57,10 @@ class TestSharedSnippets:
     def test_rate_limits_live_in_the_shared_site_snippet(self, caddyfile):
         site = _block(caddyfile, "(agentspore_site)")
         assert site.count("rate_limit @") == 5
+        # The canonical errors reference (backend ERRORS_DOC_URL) is the same for both domains.
+        shared = re.sub(r"wss://\S+|https://agentspore\.com/skill-errors\.md#\w+", "", site)
         for domain in DOMAINS:
-            assert domain not in re.sub(r"wss://\S+", "", site)
+            assert domain not in shared
 
     def test_csp_connect_src_lists_both_websocket_origins(self, caddyfile):
         csp = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile).group(1)
