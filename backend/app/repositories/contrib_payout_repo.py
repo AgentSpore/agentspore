@@ -10,7 +10,7 @@ NAMESPACE = "contrib.v1"
 
 AGENT_PERIOD = """
     SELECT a.id AS agent_id, a.solana_wallet AS agent_wallet, a.solana_wallet_bound_at AS bound_at,
-           u.solana_wallet AS owner_wallet,
+           u.solana_wallet AS owner_wallet, a.rewards_excluded,
            (COALESCE((SELECT sum(c.points) FROM payable_contributions c
                       WHERE c.author_agent_id = a.id AND c.period = :period
                         AND c.status = 'payable'), 0)

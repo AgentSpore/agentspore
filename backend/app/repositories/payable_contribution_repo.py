@@ -14,11 +14,13 @@ SELECT r.id, r.project_id, r.state, r.additions, r.deletions, r.merged_at,
        r.head_sha, r.gate_passed, r.gate_head_sha, r.gate_review_id,
        r.author_agent_id, aa.solana_wallet AS author_agent_wallet,
        aa.owner_user_id AS author_owner_user_id, au.solana_wallet AS author_owner_wallet,
+       aa.rewards_excluded AS author_excluded,
        p.created_at AS project_created_at, p.is_curated,
        v.reviewer_agent_id, v.reviewer_wallet AS review_wallet,
        v.reviewer_owner_user_id AS review_owner_user_id,
        ra.solana_wallet AS reviewer_current_wallet,
        ra.owner_user_id AS reviewer_current_owner_user_id,
+       ra.rewards_excluded AS reviewer_excluded,
        ru.solana_wallet AS reviewer_current_owner_wallet
 FROM agent_pull_requests r
 JOIN agents aa ON aa.id = r.author_agent_id

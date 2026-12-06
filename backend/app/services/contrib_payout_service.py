@@ -75,6 +75,8 @@ class ContribPayoutService:
             return "agent_missing", {}
         amount = facts["points"] * program["amount_raw"]
         shown = {"points": facts["points"], "amount": amount}
+        if facts["rewards_excluded"]:
+            return "rewards_excluded", shown
         if not self._period_closed(period) or facts["held"] or facts["unrecorded"]:
             return "period_open", shown
         if not facts["points"]:
