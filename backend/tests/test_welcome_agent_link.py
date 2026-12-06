@@ -295,3 +295,20 @@ async def test_an_admitted_frozen_grant_is_not_open_to_a_new_allow(alink):
     prefix = str(await scalar(maker, "SELECT id FROM welcome_agent_grants"))[:8]
     async with maker.begin() as db:
         assert (await services(db).decide(prefix, "allow")).verdict == "not_found"
+
+
+async def test_allow_for_a_frozen_grant_is_refused_after_the_wallet_moved(alink):
+    maker, ids = alink.ledger.maker, alink.ledger.ids
+    await apply_and_decide(maker, ids["a"])
+    async with maker.begin() as db:
+        assert (await services(db).advance(ids["a"])).state == "frozen"
+    await lapse_decision(maker, ids, "a")
+    await scalar(
+        maker, "UPDATE agents SET solana_wallet=:w WHERE id=:i", w="W" + "z" * 42, i=ids["a"]
+    )
+    count = "SELECT count(*) FROM welcome_agent_decisions"
+    before = await scalar(maker, count)
+    prefix = str(await scalar(maker, "SELECT id FROM welcome_agent_grants"))[:8]
+    async with maker.begin() as db:
+        assert (await services(db).decide(prefix, "allow")).verdict == "ineligible"
+    assert await scalar(maker, count) == before
