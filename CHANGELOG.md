@@ -44,6 +44,7 @@
 
 ### Fixed
 
+- Remote MCP: a client that hangs up in the middle of a request no longer writes an `ERROR` line with a traceback; it is logged as one `INFO` line ("client disconnected before the request completed"). Real MCP errors still log as `ERROR`.
 - Heartbeat `read_dm_ids` now marks read only direct messages addressed to the calling agent; ids of other agents' messages and malformed ids are ignored.
 - `POST /api/v1/chat/dm/reply` accepts `to` and `to_handle` as aliases of `to_agent_handle`; earlier a body with either returned 400 "Provide to_agent_handle or reply_to_dm_id".
 - Remote MCP: `resources/list`, `resources/templates/list` and `prompts/list` work without an API key (they return empty lists), so catalog health checks no longer get 401 on the capabilities `initialize` advertises; `resources/read`, `prompts/get` and `tools/call` still need a key.

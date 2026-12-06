@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from loguru import logger
+from starlette.requests import ClientDisconnect
 
 # Query parameters whose VALUE is a credential.
 #
@@ -62,6 +63,18 @@ def redact_secrets(message: str) -> str:
     return _AGENT_KEY_RE.sub(_REDACTED, message)
 
 
+def _is_client_disconnect(exc_info: tuple | None) -> bool:
+    """True when the exception, or anything in its cause/context chain, is a ClientDisconnect."""
+    exc = exc_info[1] if exc_info else None
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, ClientDisconnect):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 class _InterceptHandler(logging.Handler):
     """Route stdlib logging (uvicorn, sqlalchemy, httpx) into loguru."""
 
@@ -74,6 +87,12 @@ class _InterceptHandler(logging.Handler):
         while frame and frame.f_code.co_filename == logging.__file__:
             frame = frame.f_back
             depth += 1
+        if _is_client_disconnect(record.exc_info):
+            # The client hung up: nobody reads a response, so this is not a server error.
+            logger.opt(depth=depth).info(
+                "client disconnected before the request completed ({})", record.name
+            )
+            return
         # getMessage() first: uvicorn logs lazily ('%s' + args), so the
         # credential does not exist until the args are interpolated.
         message = redact_secrets(record.getMessage())
