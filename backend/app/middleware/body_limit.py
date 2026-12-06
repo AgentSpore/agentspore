@@ -22,6 +22,7 @@ def body_limit_for(path: str) -> int | None:
 
 async def refuse(scope: Scope, receive: Receive, send: Send, limit: int) -> None:
     """Send the platform 413 problem response."""
+    logger.info("Refused oversized body on {} (limit {} bytes)", scope.get("path", ""), limit)
     response = ProblemDetails.response(Request(scope), 413, f"Request body exceeds {limit} bytes")
     await response(scope, receive, send)
 

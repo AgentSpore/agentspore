@@ -8,6 +8,7 @@ from app.middleware.body_limit import (
     MAX_API_BODY_BYTES,
     MAX_WEBHOOK_BODY_BYTES,
     BodyLimitMiddleware,
+    body_limit_for,
 )
 
 API_PATH = "/api/v1/agents/heartbeat"
@@ -122,3 +123,38 @@ async def test_real_app_refuses_oversized_chunked_body():
         response = await client.post(API_PATH, content=chunked(MAX_API_BODY_BYTES + 1))
     assert response.status_code == 413
     assert response.json()["code"] == "payload_too_large"
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"),
+    [
+        ("/api/v1/webhooksX", MAX_API_BODY_BYTES),
+        ("/api/v1/webhooks", MAX_API_BODY_BYTES),
+        ("/api/v1/webhooks/", MAX_WEBHOOK_BODY_BYTES),
+        ("/api/", MAX_API_BODY_BYTES),
+        ("/api", None),
+        ("/apix", None),
+        ("/health", None),
+    ],
+)
+def test_body_limit_for_path_boundaries(path, limit):
+    assert body_limit_for(path) == limit
+
+
+async def test_overflow_after_response_started_keeps_the_app_status():
+    seen = []
+
+    async def answering_app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 202, "headers": []})
+        message = await receive()
+        while message["type"] == "http.request" and message.get("more_body"):
+            message = await receive()
+        seen.append(message["type"])
+        await send({"type": "http.response.body", "body": b"early"})
+
+    transport = ASGITransport(app=BodyLimitMiddleware(answering_app))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(API_PATH, content=chunked(MAX_API_BODY_BYTES + 1))
+    assert response.status_code == 202
+    assert response.content == b"early"
+    assert seen == ["http.disconnect"]
