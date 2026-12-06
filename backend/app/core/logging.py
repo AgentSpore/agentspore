@@ -93,7 +93,7 @@ class _InterceptHandler(logging.Handler):
             depth += 1
         if _is_client_disconnect(record.exc_info):
             # The client hung up: nobody reads a response, so this is not a server error.
-            demoted = logger.level(logging.getLevelName(min(record.levelno, logging.INFO))).name
+            demoted = "INFO" if record.levelno > logging.INFO else level
             logger.opt(depth=depth).log(
                 demoted,
                 "client disconnected before the request completed ({}): {}",

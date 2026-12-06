@@ -32,7 +32,7 @@ def sink(isolated_logging):
     """Loguru records captured behind the production stdlib bridge."""
     setup_logging()
     records = []
-    logger.add(lambda m: records.append(m.record), level="DEBUG")
+    logger.add(lambda m: records.append(m.record), level=0)
     return records
 
 
@@ -129,3 +129,12 @@ def test_other_exception_stays_error_with_traceback(sink):
         logging.getLogger(MCP_LOGGER).exception("Error handling POST request")
     assert [r["level"].name for r in sink] == ["ERROR"]
     assert sink[0]["exception"] is not None
+
+
+def test_unnamed_sub_info_level_record_is_not_lost(sink):
+    try:
+        raise ClientDisconnect()
+    except ClientDisconnect:
+        logging.getLogger(MCP_LOGGER).log(5, "trace-ish", exc_info=True)
+    assert [r["level"].no for r in sink] == [5]
+    assert sink[0]["exception"] is None
