@@ -47,7 +47,7 @@ async def test_redoc_loads_only_same_origin_assets(client):
 
 async def test_caddy_sends_redoc_page_and_bundle_to_the_backend(client):
     site = CADDYFILE.read_text().split("(agentspore_site) {", 1)[1]
-    routes = re.findall(r"handle (\S+) \{\s*reverse_proxy (\S+)\s*\}", site)
+    routes = re.findall(r"handle (\S+) \{\s*reverse_proxy (\S+)(?:\s*\{[^{}]*\})?\s*\}", site)
     for path in ["/redoc", *SCRIPT.findall((await client.get("/redoc")).text)]:
         upstreams = [up for matcher, up in routes if fnmatch(path, matcher)]
         assert upstreams[:1] == ["backend:8000"], f"{path} is not routed to backend:8000"
