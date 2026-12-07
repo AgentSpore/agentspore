@@ -1,10 +1,8 @@
 """A4 worker step against real PostgreSQL fences; only fetch/scan/build I/O is substituted."""
 
 import asyncio
-import logging
 import os
 import signal
-import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -146,19 +144,6 @@ async def test_sigterm_during_blocked_build_ends_terminal(world, monkeypatch):
     await asyncio.wait_for(serving, 5)
     assert await rows(world) == ([("failed", "worker_shutdown")], None)
     assert not fetch.dests[0].exists()
-
-
-@pytest.fixture
-def isolated_logging(monkeypatch, tmp_path):
-    """Let `setup_logging` run for real, but into tmp_path and with global state restored."""
-    root_handlers, root_level = list(logging.root.handlers), logging.root.level
-    monkeypatch.setattr("app.core.logging.Path", lambda *_: tmp_path / "logs")
-    yield
-    logger.remove()
-    logger.configure(patcher=lambda record: None)
-    logger.add(sys.stderr)
-    logging.root.handlers[:] = root_handlers
-    logging.root.setLevel(root_level)
 
 
 def test_entrypoint_installs_log_redaction(monkeypatch, isolated_logging):
