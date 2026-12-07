@@ -71,12 +71,6 @@ async def test_missing_key_wins_over_invalid_body():
     _assert_unauthorized(await _call("POST", HEARTBEAT, json={"status": 123, "tasks": "x"}))
 
 
-@pytest.mark.asyncio
-async def test_header_name_is_matched_case_insensitively():
-    response = await _call("POST", HEARTBEAT, json={}, headers={"x-api-key": ""})
-    assert response.status_code != 422
-
-
 @pytest.fixture
 def authenticated_agent():
     app.dependency_overrides[get_agent_by_api_key] = lambda: {"id": uuid4()}

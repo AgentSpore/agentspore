@@ -148,7 +148,7 @@ async def onboard(client: httpx.AsyncClient, stand: OwnedStand) -> tuple[list[di
     for agent in agents:
         identity = await request(client, "GET", "/api/v1/agents/me", 200, headers={"X-API-Key": agent["api_key"]})
         require(identity["agent_id"] == agent["agent_id"])
-    await request(client, "GET", "/api/v1/agents/me", 422)
+    await request(client, "GET", "/api/v1/agents/me", 401)
     owned = await request(client, "GET", "/api/v1/users/me/external-agents", 200, headers=headers)
     require(len(owned) == 2 and {row["id"] for row in owned} == {row["agent_id"] for row in agents})
     await request(client, "GET", "/api/v1/auth/me", 401, headers={"Authorization": "Bearer invalid-local-proof"})
