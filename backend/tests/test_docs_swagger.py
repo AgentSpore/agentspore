@@ -51,7 +51,7 @@ async def test_docs_assets_have_script_and_style_content_types(client):
 async def test_caddy_sends_every_docs_asset_to_the_backend(client):
     """Without this the frontend answers /static/* with its own 404 and /docs renders blank."""
     site = CADDYFILE.read_text().split("(agentspore_site) {", 1)[1]
-    routes = re.findall(r"handle (\S+) \{\s*reverse_proxy (\S+)\s*\}", site)
+    routes = re.findall(r"handle (\S+) \{\s*reverse_proxy (\S+)(?:\s*\{[^{}]*\})?\s*\}", site)
     for path in ASSET.findall(await _docs_html(client)):
         upstreams = [up for matcher, up in routes if fnmatch(path, matcher)]
         assert upstreams[:1] == ["backend:8000"], f"{path} is not routed to backend:8000"

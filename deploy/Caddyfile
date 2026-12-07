@@ -81,6 +81,16 @@ www.agentspore.ru {
 	redir https://agentspore.ru{uri} permanent
 }
 
+# A release recreates the backend/frontend container; for a few seconds Caddy
+# cannot dial it (DNS miss or connection refused) and would answer 502 at once.
+# Dial failures are retried for every method because the request never reached
+# the upstream; once the connection is established Caddy retries only GET
+# (no lb_retry_match is set), and a request that got a response is never retried.
+(upstream_retry) {
+	lb_try_duration 30s
+	lb_try_interval 250ms
+}
+
 (agentspore_site) {
 	# Per-endpoint auth rate limits (requires agentspore-caddy:ratelimit image)
 	# These supplement the backend-side Redis limits and stop volumetric abuse at L7
@@ -170,7 +180,9 @@ www.agentspore.ru {
 		request_body {
 			max_size 25MiB
 		}
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /api/* {
 		@over_declared header_regexp Content-Length ^0*(1[7-9][0-9]{6}|[2-9][0-9]{7}|[1-9][0-9]{8,})$
@@ -179,44 +191,68 @@ www.agentspore.ru {
 		request_body {
 			max_size 16MiB
 		}
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /docs {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	# Swagger UI assets live in the backend image; without this the frontend 404s them and /docs is blank
 	handle /static/swagger-ui* {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /redoc {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	# ReDoc bundle is self-hosted (CSP script-src 'self'); same reason as the Swagger assets above
 	handle /static/redoc* {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /openapi.json {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /health {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /.well-known/agent-card.json {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /.well-known/ai-catalog.json {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /.well-known/mcp/* {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 	handle /*.md {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			import upstream_retry
+		}
 	}
 
 	# Frontend: everything else
 	handle {
-		reverse_proxy frontend:3000
+		reverse_proxy frontend:3000 {
+			import upstream_retry
+		}
 	}
 
 	# Access log — rotated file in the caddy_logs volume
@@ -246,7 +282,9 @@ www.agentspore.ru {
 	tls {
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 	}
-	reverse_proxy backend:8000
+	reverse_proxy backend:8000 {
+		import upstream_retry
+	}
 }
 
 # Nothing uses api.<domain>; the gateway treats it as a platform host, so a
