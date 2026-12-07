@@ -1,7 +1,6 @@
 """A client that hangs up mid-request is not a server error: no ERROR, no traceback."""
 
 import logging
-import sys
 
 import pytest
 from loguru import logger
@@ -12,19 +11,6 @@ from app.core.logging import setup_logging
 pytest_plugins = ["tests.test_remote_mcp"]  # `api` app + seeded agent keys
 
 MCP_LOGGER = "mcp.server.streamable_http"
-
-
-@pytest.fixture
-def isolated_logging(monkeypatch, tmp_path):
-    """Let `setup_logging` run for real, but into tmp_path and with global state restored."""
-    root_handlers, root_level = list(logging.root.handlers), logging.root.level
-    monkeypatch.setattr("app.core.logging.Path", lambda *_: tmp_path / "logs")
-    yield
-    logger.remove()
-    logger.configure(patcher=lambda record: None)
-    logger.add(sys.stderr)
-    logging.root.handlers[:] = root_handlers
-    logging.root.setLevel(root_level)
 
 
 @pytest.fixture
