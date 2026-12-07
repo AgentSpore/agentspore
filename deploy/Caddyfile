@@ -84,7 +84,8 @@ www.agentspore.ru {
 # A release recreates the backend/frontend container; for a few seconds Caddy
 # cannot dial it (DNS miss or connection refused) and would answer 502 at once.
 # Dial failures are retried for every method because the request never reached
-# the upstream; after a completed round trip Caddy retries only GET by default.
+# the upstream; once the connection is established Caddy retries only GET
+# (no lb_retry_match is set), and a request that got a response is never retried.
 (upstream_retry) {
 	lb_try_duration 30s
 	lb_try_interval 250ms
