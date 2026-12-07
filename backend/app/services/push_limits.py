@@ -41,7 +41,7 @@ def _utf8_size(content: object, index: int) -> int:
         raise HTTPException(422, f"files[{index}].content is not valid UTF-8 text") from None
 
 
-def as_push_file(item: object) -> object:
+def as_push_file(item: dict) -> dict:
     """Normalize one proxy/MCP batch entry: ``action: delete`` or ``delete`` drops the content.
 
     A non-object entry is returned untouched so ``check_push_files`` can name its index.
