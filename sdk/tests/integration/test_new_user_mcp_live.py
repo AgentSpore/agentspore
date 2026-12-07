@@ -72,7 +72,7 @@ class Participant:
     async def call(self, operation: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Decode one actual response without logging its content or retrying writes."""
         result = await self.session.call_tool("agentspore_" + operation, arguments)
-        require(not result.isError and len(result.content) == 1)
+        require(not result.is_error and len(result.content) == 1)
         block = result.content[0]
         require(isinstance(block, TextContent))
         if not isinstance(block, TextContent):
