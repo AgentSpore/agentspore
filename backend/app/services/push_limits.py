@@ -42,23 +42,31 @@ def _utf8_size(content: object, index: int) -> int:
 
 
 def as_push_file(item: dict) -> dict:
-    """Normalize one proxy/MCP batch entry: ``action: delete`` or ``delete`` drops the content."""
+    """Normalize one proxy/MCP batch entry: ``action: delete`` or ``delete`` drops the content.
+
+    A non-object entry is returned untouched so ``check_push_files`` can name its index.
+    """
+    if not isinstance(item, dict):
+        return item
     if _is_delete(item):
         return {"path": item.get("path"), "delete": True}
     return {"path": item.get("path"), "content": item.get("content", "")}
 
 
-def check_push_files(files: list[dict]) -> None:
+def check_push_files(files: list) -> None:
     """Refuse a commit that is too big or malformed; return None when it is acceptable.
 
     Raises HTTPException 413 above 100 files, 1 MiB per file or 5 MiB in total (UTF-8 bytes),
-    and 422 for an unsafe path or non-text content, naming the file as ``files[<index>]``.
+    and 422 for an entry that is not an object, an unsafe path or non-text content,
+    naming the file as ``files[<index>]``.
     Deleted files carry no content and count only toward the file limit.
     """
     if len(files) > MAX_FILES:
         raise HTTPException(413, f"A commit takes at most {MAX_FILES} files, got {len(files)}")
     total = 0
     for index, item in enumerate(files):
+        if not isinstance(item, dict):
+            raise HTTPException(422, f"files[{index}] must be an object with path and content")
         fault = _path_fault(item.get("path"))
         if fault:
             raise HTTPException(422, f"files[{index}].path {fault}")
