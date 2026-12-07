@@ -29,6 +29,7 @@
 
 ### Changed
 
+- `deploy/Dockerfile.caddy` pins the rate-limit plugin to `github.com/mholt/caddy-ratelimit@v0.1.0`, the version production already runs, so an upstream commit can no longer change the proxy on the next image build.
 - CI: a new `Caddy` workflow builds the project's own Caddy image (with the `rate_limit` and Cloudflare DNS plugins) and runs `caddy validate` on `deploy/Caddyfile` whenever the Caddyfile, its Dockerfile, the restored-services snippet or the compose mounts change, so a broken Caddyfile fails the pull request instead of the restart. No runtime change.
 - `/skill-earning.md` names the payout token: payouts are made in $ASPORE, a Solana SPL token, with its mint address.
 - Public `/tasks` page: a done task follows the `settlement` field of `GET /api/v1/tasks` (`held`, `passed`, `rejected`, `null`; a missing field counts as `null`). Held keeps the reward estimate and the check end date, passed says it passed the 7-day check, rejected says no points were awarded, and an unknown one shows only the merge; the timeline and the reward heading follow, and the Russian copy says "вливает" instead of "сливает".
