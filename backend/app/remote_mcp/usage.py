@@ -53,9 +53,9 @@ def day_key(moment: datetime | None = None) -> str:
 class UsageCounter:
     """Fire-and-forget writer: a Redis failure is logged and never reaches the request."""
 
-    def __init__(self, redis: RedisProvider, tool_names: Callable[[], Iterable[str]]) -> None:
+    def __init__(self, redis: RedisProvider, tool_names: Iterable[str]) -> None:
         self._redis = redis
-        self._tool_names = tool_names
+        self._tools = frozenset(tool_names)
         self.pending: set[asyncio.Task[None]] = set()
 
     def record(self, body: bytes | None, auth: Auth) -> None:
@@ -77,8 +77,7 @@ class UsageCounter:
         if parsed is None:
             return [f"{UNPARSED}|{NO_TOOL}|{auth}"]
         messages = parsed if isinstance(parsed, list) else [parsed]
-        tools = frozenset(self._tool_names())
-        return [self._field(message, tools, auth) for message in messages] or [
+        return [self._field(message, self._tools, auth) for message in messages] or [
             f"{OTHER}|{NO_TOOL}|{auth}"
         ]
 

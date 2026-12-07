@@ -14,7 +14,9 @@ from testcontainers.redis import RedisContainer
 
 from app.cli import mcp_usage
 from app.core.config import get_settings
+from app.remote_mcp.auth import BearerKeyGuard
 from app.remote_mcp.server import RemoteMcp
+from app.remote_mcp.usage import UsageCounter
 from tests.test_remote_mcp import CALL, INIT, JSON_HEADERS, LIST, raw_post
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
@@ -189,3 +191,63 @@ class BrokenReadRedis:
 
 async def test_t8_cli_rejects_bad_days():
     assert mcp_usage.main(["--days", "0"], io.StringIO()) == 5
+
+
+async def test_oversized_keyless_body_is_413_and_counted_unparsed(world, redis):
+    async with AsyncClient(
+        transport=ASGITransport(app=world.app), base_url="http://agentspore.com"
+    ) as c:
+        response = await c.post(
+            "/api/v1/mcp", content=b" " * (BearerKeyGuard.MAX_PEEK_BYTES + 1), headers=JSON_HEADERS
+        )
+    await asyncio.gather(*world.remote.usage.pending)
+    assert response.status_code == 413
+    assert await counts(redis) == {"unparsed|-|none": "1"}
+
+
+class AcceptingVerifier:
+    async def verify_token(self, token):
+        return SimpleNamespace(token=token)
+
+
+async def test_valid_key_body_over_peek_limit_reaches_the_app_intact(redis):
+    padding = "a" * (BearerKeyGuard.MAX_PEEK_BYTES + 60000)
+    body = (
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks",'
+        b'"arguments":{"x":"' + padding.encode() + b'"}}}'
+    )
+    chunks = [body[i : i + 20000] for i in range(0, len(body), 20000)]
+    incoming = iter(
+        {"type": "http.request", "body": c, "more_body": i < len(chunks) - 1}
+        for i, c in enumerate(chunks)
+    )
+    received = bytearray()
+
+    async def inner(scope, receive, send):
+        more = True
+        while more:
+            message = await receive()
+            received.extend(message["body"])
+            more = message["more_body"]
+
+    async def provider():
+        return redis
+
+    async def receive():
+        return next(incoming)
+
+    async def send(message):
+        raise AssertionError("the guard must not answer a valid key")
+
+    usage = UsageCounter(provider, ["list_tasks"])
+    guard = BearerKeyGuard(inner, AcceptingVerifier(), usage)
+    scope = {"type": "http", "method": "POST", "headers": [(b"authorization", b"Bearer k")]}
+    await guard(scope, receive, send)
+    await asyncio.gather(*usage.pending)
+    assert bytes(received) == body
+    assert await counts(redis) == {"unparsed|-|valid": "1"}
+
+
+@pytest.mark.parametrize("days", ["91", "800000", "0"])
+async def test_t8_cli_caps_days_at_retention(days):
+    assert mcp_usage.main(["--days", days], io.StringIO()) == 5

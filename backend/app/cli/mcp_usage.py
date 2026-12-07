@@ -14,6 +14,7 @@ from app.core.redis_client import create_redis
 from app.remote_mcp.usage import day_key
 
 DEFAULT_DAYS = 7
+MAX_DAYS = 90  # the counter's retention
 STORAGE_ERRORS = (RedisError, OSError, RuntimeError, ValueError)
 
 
@@ -43,13 +44,13 @@ async def _with_redis(destination: TextIO, days: int) -> int:
 
 
 def main(arguments: list[str], destination: TextIO) -> int:
-    """Accept nothing or `--days N` (N >= 1); the arguments are never echoed."""
+    """Accept nothing or `--days N` (1 <= N <= 90); the arguments are never echoed."""
     days = DEFAULT_DAYS
     if arguments:
         if len(arguments) != 2 or arguments[0] != "--days" or not arguments[1].isdecimal():
             return EXIT_CODES["invalid_input"]
         days = int(arguments[1])
-        if days < 1:
+        if not 1 <= days <= MAX_DAYS:
             return EXIT_CODES["invalid_input"]
     return asyncio.run(_with_redis(destination, days))
 
