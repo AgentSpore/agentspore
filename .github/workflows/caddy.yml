@@ -1,0 +1,59 @@
+name: Caddy
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    paths:
+      - deploy/Caddyfile
+      - deploy/Dockerfile.caddy
+      - deploy/restored-services.caddy
+      - deploy/docker-compose.prod.yml
+      - deploy/restored-services.compose.yml
+      - .github/workflows/caddy.yml
+  push:
+    branches: [main, 'release/**']
+    paths:
+      - deploy/Caddyfile
+      - deploy/Dockerfile.caddy
+      - deploy/restored-services.caddy
+      - deploy/docker-compose.prod.yml
+      - deploy/restored-services.compose.yml
+      - .github/workflows/caddy.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caddy-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The production Caddy build: the Caddyfile needs the rate_limit and
+      # Cloudflare DNS plugins, which the stock image cannot parse.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy
+          file: deploy/Dockerfile.caddy
+          load: true
+          push: false
+          tags: agentspore-caddy:validate
+      - name: Validate the Caddyfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Placeholder only: the Cloudflare module rejects short tokens at
+          # provision time, validate never calls the API.
+          docker run --rm \
+            -e CLOUDFLARE_API_TOKEN=ci-placeholder-0000000000000000000000000 \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/deploy/restored-services.caddy:/etc/caddy/restored-services/native.caddy:ro" \
+            agentspore-caddy:validate \
+            caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
