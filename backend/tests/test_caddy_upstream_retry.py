@@ -7,7 +7,9 @@ import pytest
 
 CADDYFILE = Path(__file__).resolve().parents[2] / "deploy" / "Caddyfile"
 PROXY = re.compile(
-    r"^([ \t]*)reverse_proxy\s+(?:@\S+\s+|/\S*\s+)?(?:https?://)?(?:backend:8000|frontend:3000)(.*)$", re.M
+    r"^([ \t]*)reverse_proxy\s+(?:@\S+\s+|/\S*\s+)?(?:https?://)?"
+    r"(?:backend:8000|frontend:3000)(.*)$",
+    re.M,
 )
 UNITS = {"ms": 0.001, "s": 1, "m": 60}
 
@@ -37,7 +39,7 @@ def directive_seconds(snippet: str, directive: str) -> float:
 
 
 def proxy_blocks(text: str) -> list[tuple[str, str]]:
-    """(proxy line, body of its block; empty for a one-line proxy) for each backend/frontend proxy."""
+    """Per backend/frontend proxy: its line and its block body (empty for a one-line proxy)."""
     blocks = []
     for m in PROXY.finditer(text):
         body = ""
@@ -63,7 +65,11 @@ def test_every_backend_and_frontend_proxy_imports_the_snippet(text):
 
 
 def test_no_proxy_overrides_the_snippet(text):
-    overriding = [line for line, body in proxy_blocks(text) if re.search(r"\blb_try_(duration|interval)\b", body)]
+    overriding = [
+        line
+        for line, body in proxy_blocks(text)
+        if re.search(r"\blb_try_(duration|interval)\b", body)
+    ]
     assert not overriding, f"proxies overriding the retry window: {overriding}"
 
 
