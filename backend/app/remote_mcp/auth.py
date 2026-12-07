@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import get_settings
+from app.remote_mcp.usage import Auth, UsageCounter
 from app.repositories.agent_repo import AgentRepository
 from app.services.agent_service import AgentService
 
@@ -67,9 +68,12 @@ class BearerKeyGuard:
 
     CHALLENGE = f'error_description="{HINT}"'
 
-    def __init__(self, app: ASGIApp, verifier: TokenVerifier) -> None:
+    def __init__(
+        self, app: ASGIApp, verifier: TokenVerifier, usage: UsageCounter | None = None
+    ) -> None:
         self.app = app
         self.verifier = verifier
+        self.usage = usage
 
     @classmethod
     def is_public(cls, body: bytes) -> bool:
@@ -110,33 +114,47 @@ class BearerKeyGuard:
         )
         await response(scope, receive, send)
 
+    @staticmethod
+    def _replayer(buffered: list[Message], receive: Receive) -> Receive:
+        replay = iter(buffered)
+
+        async def replayed() -> Message:
+            return next(replay, None) or await receive()
+
+        return replayed
+
+    def _count(self, body: bytes | None, auth: Auth) -> None:
+        if self.usage is not None:
+            self.usage.record(body, auth)
+
     async def _serve_public(self, scope: Scope, receive: Receive, send: Send) -> None:
         body, buffered = await self._peek_body(receive)
+        self._count(body, "none")
         if body is None:
             await self._reject(scope, receive, send, status=413)
             return
         if not self.is_public(body):
             await self._reject(scope, receive, send)
             return
-        replay = iter(buffered)
-
-        async def replayed() -> Message:
-            return next(replay, None) or await receive()
-
-        await self.app(scope, replayed, send)
+        await self.app(scope, self._replayer(buffered, receive), send)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         headers = Headers(scope=scope)
         header = headers.get("authorization", "")
-        if "authorization" not in headers and scope["method"] == "POST":
+        is_post = scope["method"] == "POST"
+        if "authorization" not in headers and is_post:
             await self._serve_public(scope, receive, send)
             return
         scheme, _, token = header.partition(" ")
         access = None
         if scheme.lower() == "bearer" and token.strip():
             access = await self.verifier.verify_token(token.strip())
+        buffered: list[Message] = []
+        if is_post and self.usage is not None:
+            body, buffered = await self._peek_body(receive)
+            self._count(body, "invalid" if access is None else "valid")
         if access is None:
             await self._reject(scope, receive, send)
             return
         scope[self.SCOPE_KEY] = access
-        await self.app(scope, receive, send)
+        await self.app(scope, self._replayer(buffered, receive), send)
