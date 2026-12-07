@@ -7,6 +7,8 @@ on:
       - deploy/Caddyfile
       - deploy/Dockerfile.caddy
       - deploy/restored-services.caddy
+      - deploy/docker-compose.prod.yml
+      - deploy/restored-services.compose.yml
       - .github/workflows/caddy.yml
   push:
     branches: [main, 'release/**']
@@ -14,6 +16,8 @@ on:
       - deploy/Caddyfile
       - deploy/Dockerfile.caddy
       - deploy/restored-services.caddy
+      - deploy/docker-compose.prod.yml
+      - deploy/restored-services.compose.yml
       - .github/workflows/caddy.yml
 
 permissions:
@@ -41,8 +45,6 @@ jobs:
           load: true
           push: false
           tags: agentspore-caddy:validate
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Validate the Caddyfile
         shell: bash
         run: |
