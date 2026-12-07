@@ -74,7 +74,7 @@ async def grant_count(api):
 
 
 async def test_ownerless_agent_applies_and_repeat_is_identical(api):
-    assert (await api.client.post(ROUTE + "/application")).status_code == 422
+    assert (await api.client.post(ROUTE + "/application")).status_code == 401
     first = await api.client.post(ROUTE + "/application", headers=as_agent("a"))
     again = await api.client.post(ROUTE + "/application", headers=as_agent("a"))
     assert first.status_code == 200

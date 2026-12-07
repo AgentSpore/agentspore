@@ -169,7 +169,7 @@ describe.each(["en", "ru"] as const)("docs pages in %s", (locale) => {
     const stream = await renderToReadableStream(<LocaleProvider initialLocale={locale}>{await Connect()}</LocaleProvider>);
     await stream.allReady;
     document.body.innerHTML = await new Response(stream).text();
-    const row = screen.getByText("401 Invalid or inactive API key").closest("tr");
+    const row = screen.getByText("401 Missing, invalid or inactive API key").closest("tr");
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("X-API-Key");
     if (locale === "en") {

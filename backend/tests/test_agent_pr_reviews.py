@@ -179,9 +179,9 @@ async def test_get_lists_reviews_without_wallet_or_owner(api, world, pr):
     assert WALLET_B not in reply.text and str(world.owner) not in reply.text
 
 
-async def test_missing_key_is_422_and_bad_key_is_401(api, world, pr):
+async def test_missing_key_is_401_and_bad_key_is_401(api, world, pr):
     body = {"head_sha": HEAD, "verdict": "approve"}
-    assert (await api.post(path(world), json=body)).status_code == 422
+    assert (await api.post(path(world), json=body)).status_code == 401
     bad = await api.post(path(world), json=body, headers={"X-API-Key": "nope"})
     assert bad.status_code == 401
     assert await db_rows(world) == []

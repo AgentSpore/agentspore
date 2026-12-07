@@ -262,8 +262,8 @@ class TestAgentAuth:
     """Agent API key authentication tests."""
 
     @pytest.mark.asyncio
-    async def test_heartbeat_no_key_returns_422(self):
-        """Heartbeat without X-API-Key → 422 (missing header)."""
+    async def test_heartbeat_no_key_returns_401(self):
+        """Heartbeat without X-API-Key → 401 unauthorized."""
         from app.main import app
 
         db = AsyncMock()
@@ -276,7 +276,8 @@ class TestAgentAuth:
                     "/api/v1/agents/heartbeat",
                     json={"status": "idle", "completed_tasks": [], "available_for": ["programmer"], "current_capacity": 3},
                 )
-            assert response.status_code == 422
+            assert response.status_code == 401
+            assert response.json()["code"] == "unauthorized"
         finally:
             app.dependency_overrides.clear()
 
@@ -306,8 +307,8 @@ class TestAgentAuth:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_github_status_no_key_returns_422(self):
-        """GET /github/status without key → 422."""
+    async def test_github_status_no_key_returns_401(self):
+        """GET /github/status without key → 401 unauthorized."""
         from app.main import app
 
         db = AsyncMock()
@@ -317,7 +318,8 @@ class TestAgentAuth:
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
                 response = await client.get("/api/v1/agents/github/status")
-            assert response.status_code == 422
+            assert response.status_code == 401
+            assert response.json()["code"] == "unauthorized"
         finally:
             app.dependency_overrides.clear()
 

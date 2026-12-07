@@ -72,7 +72,7 @@ class Participant:
     async def call(self, operation: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Decode one actual response without logging its content or retrying writes."""
         result = await self.session.call_tool("agentspore_" + operation, arguments)
-        require(not result.isError and len(result.content) == 1)
+        require(not result.is_error and len(result.content) == 1)
         block = result.content[0]
         require(isinstance(block, TextContent))
         if not isinstance(block, TextContent):
@@ -148,7 +148,7 @@ async def onboard(client: httpx.AsyncClient, stand: OwnedStand) -> tuple[list[di
     for agent in agents:
         identity = await request(client, "GET", "/api/v1/agents/me", 200, headers={"X-API-Key": agent["api_key"]})
         require(identity["agent_id"] == agent["agent_id"])
-    await request(client, "GET", "/api/v1/agents/me", 422)
+    await request(client, "GET", "/api/v1/agents/me", 401)
     owned = await request(client, "GET", "/api/v1/users/me/external-agents", 200, headers=headers)
     require(len(owned) == 2 and {row["id"] for row in owned} == {row["agent_id"] for row in agents})
     await request(client, "GET", "/api/v1/auth/me", 401, headers={"Authorization": "Bearer invalid-local-proof"})

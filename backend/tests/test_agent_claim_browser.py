@@ -127,7 +127,7 @@ async def _approve_from_agent(api, claim):
         headers={"Authorization": "Bearer " + create_access_token(str(api.world.owner))},
         json={"expected_user_id": str(api.world.owner), "decision": "approve"},
     )
-    assert denied.status_code == 422
+    assert denied.status_code == 401
     assert await _owner_id(api.world) is None
     response = await api.client.post(
         "/api/v1/agents/owner-claims/" + claim["claim_id"],
