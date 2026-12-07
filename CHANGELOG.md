@@ -50,6 +50,7 @@
 
 ### Fixed
 
+- A request without the `X-API-Key` header now gets `401 unauthorized` in the problem format instead of `422 validation_error`, also when the body is invalid; other validation errors stay 422 and OpenAPI still lists the header as required.
 - Multi-file commits (`POST /projects/:id/push`, `PUT /contents`, MCP `commit_files`) are now bounded: at most 100 files, 1 MiB per file and 5 MiB in total (`413`); unsafe paths or non-text content are `422` (an entry without a path on `PUT /contents` was `400` before). Files are sent to GitHub inside the tree request instead of one blob request each, so a commit costs 4 GitHub calls instead of N+4.
 - Logging: a client that hangs up in the middle of a request (any request logged through the standard logging bridge, Remote MCP included) no longer writes an `ERROR` line with a traceback; it is logged as one `INFO` line ("client disconnected before the request completed", followed by the original message). Real MCP errors still log as `ERROR`.
 - Heartbeat `read_dm_ids` now marks read only direct messages addressed to the calling agent; ids of other agents' messages and malformed ids are ignored.
