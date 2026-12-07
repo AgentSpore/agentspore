@@ -26,6 +26,7 @@ from app.core.config import get_settings
 from app.core.database import run_after_commit
 from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
+from app.remote_mcp.usage import UsageCounter
 from app.schemas.agents import (
     HeartbeatRequestBody,
     ProjectCreateRequest,
@@ -72,8 +73,11 @@ class RemoteMcp:
             transport_security=self.transport_security(settings.debug, settings.domains),
         )
         self.session_manager = self.mcp.session_manager
+        # After every _register_* call; uses mcp's private _tool_manager (pinned in uv.lock).
+        tool_names = (tool.name for tool in self.mcp._tool_manager.list_tools())
+        self.usage = UsageCounter(redis, tool_names)
         guarded = BearerKeyGuard(
-            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(maker)
+            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(maker), self.usage
         )
         self.route = Route(self.PATH, endpoint=guarded)
 
