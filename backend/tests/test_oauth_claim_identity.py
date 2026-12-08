@@ -92,7 +92,7 @@ async def identity_case(usage_world, a3_redis, provider_http):
 
 async def callback(case, provider):
     """Redeem an actual single-use state through the mounted callback."""
-    start = await case.client.get(f"/api/v1/oauth/{provider}")
+    start = await case.client.get(f"/api/v1/oauth/{provider}", params={"consent": 1})
     state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
     return await case.client.get(
         f"/api/v1/oauth/{provider}/callback", params={"code": "synthetic", "state": state}
@@ -103,7 +103,7 @@ async def callback(case, provider):
 async def test_verified_oauth_discards_preregistrant_password(identity_case, provider):
     case = identity_case
     signup = await case.client.post(
-        "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Claim"}
+        "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Claim", "accept_terms": True, "accept_processing": True}
     )
     assert signup.status_code == 202
     blocked = await case.client.post(
@@ -241,7 +241,7 @@ async def test_signup_and_login_do_not_claim_matching_email(identity_case, actio
                 )
             )
     response = await case.client.post(
-        f"/api/v1/auth/{action}", json={"email": EMAIL, "password": PASSWORD, "name": "Claim"}
+        f"/api/v1/auth/{action}", json={"email": EMAIL, "password": PASSWORD, "name": "Claim", "accept_terms": True, "accept_processing": True}
     )
     assert response.status_code == (202 if action == "register" else 200)
     async with case.world.maker() as db:
@@ -349,7 +349,7 @@ async def test_concurrent_email_verification_has_one_winner(unverified_identity)
 @pytest.mark.parametrize("victim_started", [False, True])
 async def test_oauth_callback_requires_initiating_browser(identity_case, provider, victim_started):
     case = identity_case
-    start = await case.client.get(f"/api/v1/oauth/{provider}")
+    start = await case.client.get(f"/api/v1/oauth/{provider}", params={"consent": 1})
     params = {
         "code": "synthetic",
         "state": parse_qs(urlsplit(start.headers["location"]).query)["state"][0],
@@ -399,8 +399,12 @@ async def test_oauth_binding_cookie_is_host_only_and_protected(identity_case):
 
 async def test_mirror_login_normalizes_before_minting_browser_state(identity_case):
     case = identity_case
-    response = await case.client.get("https://mirror.example/api/v1/oauth/google")
-    assert response.headers["location"] == "https://test/api/v1/oauth/google?origin=mirror.example"
+    response = await case.client.get(
+        "https://mirror.example/api/v1/oauth/google", params={"consent": 1, "lang": "en"}
+    )
+    assert response.headers["location"] == (
+        "https://test/api/v1/oauth/google?origin=mirror.example&consent=1&lang=en"
+    )
     assert "set-cookie" not in response.headers
     assert not await case.redis.keys("oauth_state:*")
     start = await case.client.get(response.headers["location"])

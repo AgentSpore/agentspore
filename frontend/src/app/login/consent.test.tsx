@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import LoginPage from './page';
+import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
+import { accountMessages } from '@/lib/i18n/account';
+import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
+
+const navigation = vi.hoisted(() => ({ query: '' }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(navigation.query), useRouter: () => ({ refresh: vi.fn() }), usePathname: () => '/login' }));
+vi.mock('@/components/Toast', () => ({ useToast: () => ({ error: vi.fn(), info: vi.fn() }) }));
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => ({ ok: true, status: 200, json: async () => ({ github: true, google: true }) }) as Response));
+});
+afterEach(() => { cleanup(); navigation.query = ''; vi.unstubAllGlobals(); });
+
+const boxes = () => screen.getAllByRole('checkbox') as HTMLInputElement[];
+
+it.each(['en', 'ru'] as const)('register submit stays disabled until both boxes are ticked in %s', locale => {
+  navigation.query = 'tab=register';
+  render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
+  const submit = screen.getAllByRole('button', { name: accountMessages[locale].createAccount }).find(b => b.getAttribute('type') === 'submit') as HTMLButtonElement;
+  expect(boxes().map(b => b.checked)).toEqual([false, false]);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(boxes()[0]);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(boxes()[1]);
+  expect(submit.disabled).toBe(false);
+  const links = screen.getAllByRole('link').map(a => a.getAttribute('href'));
+  expect(links).toContain('/terms');
+  expect(links).toContain('/consent/processing');
+});
+
+it('register request carries both flags and the language', async () => {
+  navigation.query = 'tab=register';
+  render(<LocaleProvider initialLocale="ru"><LoginPage /></LocaleProvider>);
+  fireEvent.change(screen.getByLabelText(accountMessages.ru.name), { target: { value: 'Ann' } });
+  fireEvent.change(screen.getByLabelText(accountMessages.ru.email), { target: { value: 'ann@example.com' } });
+  fireEvent.change(screen.getByLabelText(accountMessages.ru.password), { target: { value: 'passw0rd!' } });
+  boxes().forEach(b => fireEvent.click(b));
+  const submit = screen.getAllByRole('button', { name: accountMessages.ru.createAccount }).find(b => b.getAttribute('type') === 'submit')!;
+  fireEvent.click(submit);
+  const call = await vi.waitFor(() => {
+    const found = vi.mocked(fetch).mock.calls.find(([u]) => String(u).endsWith('/api/v1/auth/register'));
+    if (!found) throw new Error('not yet');
+    return found;
+  });
+  expect(JSON.parse(String(call[1]?.body))).toMatchObject({ accept_terms: true, accept_processing: true, lang: 'ru' });
+});
+
+it.each(['en', 'ru'] as const)('OAuth buttons are disabled until both boxes are ticked in %s', async locale => {
+  render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
+  const label = accountMessages[locale].continueWithGoogle;
+  const off = await screen.findByRole('button', { name: new RegExp(label) });
+  expect((off as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('link', { name: new RegExp(label) })).toBeNull();
+  boxes().forEach(b => fireEvent.click(b));
+  const link = screen.getByRole('link', { name: new RegExp(label) });
+  expect(link.getAttribute('href')).toContain(`/api/v1/oauth/google?consent=1&lang=${locale}`);
+});
+
+it('shows the consent error returned by the OAuth callback', () => {
+  navigation.query = 'error=consent_required';
+  render(<LocaleProvider initialLocale="en"><LoginPage /></LocaleProvider>);
+  expect(screen.getByRole('alert').textContent).toContain(AUTH_FLOW_MESSAGES.en.consentRequiredError);
+});

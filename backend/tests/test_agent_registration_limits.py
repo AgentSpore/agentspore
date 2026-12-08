@@ -42,6 +42,7 @@ MIGRATIONS = (
     "V61__email_verification.sql",
     "V81__commit_sha_dedup.sql",
     "V93__agent_code_karma_limits.sql",
+    "V138__legal_consents.sql",
 )
 
 

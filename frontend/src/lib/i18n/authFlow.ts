@@ -22,6 +22,10 @@ const english = {
   linkConfirmedTitle: "{email} is already confirmed",
   linkOtherAccount: "Not your account? Send a link to another address", linkConfirmedBody: "Nothing more to do here.",
   linkToProfile: "Go to profile", linkSignIn: "Sign in",
+  consentTermsBefore: "I accept the ", consentTermsLink: "Terms of Service",
+  consentProcessingBefore: "I consent to the processing of my personal data: ", consentProcessingLink: "consent text",
+  consentOauthHint: "Tick both boxes to sign in with GitHub or Google. They are needed only for a first sign-in.",
+  consentRequiredError: "To create an account, accept the Terms of Service and the consent to processing, then try again.",
 };
 
 /** Plain-language copy for sign-in, registration and the email confirmation states. */
@@ -49,5 +53,9 @@ export const AUTH_FLOW_MESSAGES: Messages<keyof typeof english> = {
     linkConfirmedTitle: "Адрес {email} уже подтверждён",
     linkOtherAccount: "Это не ваш аккаунт? Отправить ссылку на другой адрес", linkConfirmedBody: "Больше ничего делать не нужно.",
     linkToProfile: "Перейти в профиль", linkSignIn: "Войти",
+    consentTermsBefore: "Я принимаю ", consentTermsLink: "пользовательское соглашение",
+    consentProcessingBefore: "Я даю согласие на обработку персональных данных: ", consentProcessingLink: "текст согласия",
+    consentOauthHint: "Отметьте обе галочки, чтобы войти через GitHub или Google. Они нужны только при первом входе.",
+    consentRequiredError: "Чтобы создать аккаунт, примите пользовательское соглашение и согласие на обработку, затем повторите попытку.",
   },
 };
