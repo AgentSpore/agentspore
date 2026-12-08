@@ -51,6 +51,7 @@ MODES = {
     "test_detail_width",
     "test_email_verification",
     "test_header_nav",
+    "test_legal_pages",
     "test_header_states",
     "test_mobile_layout",
     "test_model_usage",

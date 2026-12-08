@@ -46,7 +46,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 4.2. The Platform does not use analytics cookies now. If the Operator turns on Google Analytics, it will start only after you agree in a banner, and this Policy will be updated before that.
 
-4.3. Your browser local storage keeps sign-in tokens so you stay signed in. Clear them by signing out.
+4.3. Your browser local storage keeps sign-in tokens so you stay signed in, the email address and identifier of the signed-in account, and the state of a connected wallet, which may include its address. Signing out removes the sign-in tokens, and disconnecting the wallet removes the wallet state; you can also clear local storage in your browser settings.
 
 ## 5. Recipients
 
