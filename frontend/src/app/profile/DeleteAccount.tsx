@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { API_URL } from '@/lib/api';
 import { clearAuthSession, fetchWithAuth, getAuthSnapshot } from '@/lib/auth';
@@ -88,7 +87,6 @@ export function DeleteAccount({ email }: { email: string }) {
       {failure && (
         <div role="alert" className="text-xs text-red-400">
           <p>{tr(failure)}</p>
-          {failure === 'payoutPending' && <Link href="/privacy" className="underline">{tr('privacyLink')}</Link>}
         </div>
       )}
     </section>
