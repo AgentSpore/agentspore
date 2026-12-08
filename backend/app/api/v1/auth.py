@@ -30,18 +30,18 @@ from app.schemas.auth import (
     EmailProofConfirm,
     EmailProofResponse,
     ForgotPasswordRequest,
+    MeResponse,
     RegisterResponse,
     ResetPasswordRequest,
     TokenRefresh,
     TokenResponse,
     UserCreate,
     UserLogin,
-    UserResponse,
 )
-from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang
+from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
-from app.services.legal_consents import SIGNUP_DOCS, LegalConsentService
+from app.services.legal_consents import LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -76,12 +76,16 @@ async def _check_ip_rate_limit(
 # === Endpoints ===
 
 
-async def _persist_new_user(db: DatabaseSession, user: User, lang: LegalLang, request: Request) -> None:
+async def _persist_new_user(db: DatabaseSession, user: User, data: UserCreate, request: Request) -> None:
     """Insert the user and its sign-up consent rows in the caller's transaction."""
     db.add(user)
     await db.flush()
-    ctx = ConsentContext("form", lang, _client_ip(request), request.headers.get("user-agent"))
-    await LegalConsentService(db).record(ConsentSubject("user", user.id), SIGNUP_DOCS, ctx)
+    ctx = ConsentContext(
+        "form", data.lang, _client_ip(request), request.headers.get("user-agent"),
+        data.accept_publication,
+    )
+    svc = LegalConsentService(db)
+    await svc.record(ConsentSubject("user", user.id), svc.signup_docs(ctx), ctx)
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -135,7 +139,7 @@ async def register(
         verification_email=data.email, verification_purpose="registration",
         verification_expires_at=expires_at,
     )
-    await _persist_new_user(db, user, data.lang, request)
+    await _persist_new_user(db, user, data, request)
 
     # Persist token in Redis (authoritative TTL)
     await _store_verification_token(
@@ -436,11 +440,15 @@ async def refresh_token(
     )
 
 
-@router.get("/me", response_model=UserResponse)
-async def get_me(current_user: CurrentUser):
-    """Получить текущего пользователя; хеш пароля наружу не отдаётся, только факт его наличия."""
-    return UserResponse.model_validate(current_user).model_copy(
-        update={"has_password": bool(current_user.hashed_password)}
+@router.get("/me", response_model=MeResponse)
+async def get_me(current_user: CurrentUser, db: DatabaseSession):
+    """Текущий пользователь; наружу не хеш пароля, а факт его наличия.
+
+    `consents_required` — документы регистрации без действующего согласия текущей версии.
+    """
+    required = await LegalConsentService(db).required(ConsentSubject("user", current_user.id))
+    return MeResponse.model_validate(current_user).model_copy(
+        update={"has_password": bool(current_user.hashed_password), "consents_required": required}
     )
 
 

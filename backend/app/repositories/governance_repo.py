@@ -6,6 +6,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.legal_consent_repo import publication_granted_sql
+
+_PUBLISHED = publication_granted_sql("u.id")
+
 
 async def get_project(db: AsyncSession, project_id: UUID) -> dict | None:
     row = await db.execute(
@@ -151,11 +155,12 @@ async def resolve_governance_item(db: AsyncSession, item_id: UUID, status: str) 
 
 async def list_contributors(db: AsyncSession, project_id: UUID) -> list[dict]:
     rows = await db.execute(
-        text("""
+        text(f"""
             SELECT
                 pc.id, pc.role, pc.contribution_points, pc.joined_at,
-                u.id as user_id, u.name as user_name,
-                u.wallet_address
+                u.id as user_id,
+                CASE WHEN {_PUBLISHED} THEN u.name END AS user_name,
+                CASE WHEN {_PUBLISHED} THEN u.wallet_address END AS wallet_address
             FROM project_members pc
             JOIN users u ON u.id = pc.user_id
             WHERE pc.project_id = :pid

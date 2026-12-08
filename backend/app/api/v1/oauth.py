@@ -7,7 +7,7 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
@@ -19,7 +19,7 @@ from app.core.security import create_access_token, create_refresh_token
 from app.models import User
 from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang, legal_lang
 from app.services.email_proof_service import EmailProofService
-from app.services.legal_consents import SIGNUP_DOCS, LegalConsentService
+from app.services.legal_consents import LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
 router = APIRouter(prefix="/oauth", tags=["oauth"])
@@ -72,31 +72,55 @@ def _oauth_cookie_name(provider: str) -> str:
     return f"{'' if settings.debug else '__Host-'}oauth_state_{provider}"
 
 
+@dataclass(frozen=True)
+class LoginStart:
+    """Query of a login start: the mirror origin and the sign-up boxes ticked on the login page."""
+
+    origin: str | None
+    consent: ConsentContext | None
+
+
+def _login_start(
+    origin: str | None = Query(default=None),
+    consent: str | None = Query(default=None),
+    lang: LegalLang = Query(default="en"),
+    publication: str | None = Query(default=None),
+) -> LoginStart:
+    """`consent=1` means both required boxes are ticked; `publication=1` the optional one."""
+    ticked = ConsentContext("oauth", lang, publication=publication == "1") if consent == "1" else None
+    return LoginStart(origin, ticked)
+
+
 async def _start_oauth_login(
     request: Request,
     redis: aioredis.Redis,
     provider: str,
-    origin: str | None,
+    start: LoginStart,
     authorization_url: str,
 ) -> RedirectResponse:
     """Mint browser-bound state only on the configured canonical callback host."""
-    origin = match_domain(origin, settings.domains) or request_domain(request, settings.domains)
-    consent_lang = _ticked_consent_lang(request)
+    origin = match_domain(start.origin, settings.domains) or request_domain(
+        request, settings.domains
+    )
+    ticked = start.consent
     canonical = settings.oauth_redirect_base_url.rstrip("/")
     incoming, target = urlsplit(str(request.url)), urlsplit(canonical)
     # TLS can terminate at the reverse proxy; the original Host is preserved.
     if incoming.netloc.lower() != target.netloc.lower():
         location = f"{canonical}/api/v1/oauth/{provider}"
         query = {"origin": origin} if origin else {}
-        if consent_lang:
-            query.update(consent="1", lang=consent_lang)
+        if ticked:
+            query.update(consent="1", lang=ticked.lang)
+            if ticked.publication:
+                query["publication"] = "1"
         if query:
             location += "?" + urlencode(query)
         return RedirectResponse(location, status_code=302)
     state = secrets.token_urlsafe(32)
     await _store_oauth_state(redis, state, provider, origin)
-    if consent_lang:
-        await redis.setex(f"oauth_consent:{provider}:{state}", _OAUTH_STATE_TTL, consent_lang)
+    if ticked:
+        stored = f"{ticked.lang}:publication" if ticked.publication else ticked.lang
+        await redis.setex(f"oauth_consent:{provider}:{state}", _OAUTH_STATE_TTL, stored)
     response = RedirectResponse(f"{authorization_url}&state={state}", status_code=302)
     response.set_cookie(
         _oauth_cookie_name(provider),
@@ -108,13 +132,6 @@ async def _start_oauth_login(
         samesite="lax",
     )
     return response
-
-
-def _ticked_consent_lang(request: Request) -> LegalLang | None:
-    """Language of the sign-up texts when the login page ticked both boxes (consent=1)."""
-    if request.query_params.get("consent") != "1":
-        return None
-    return legal_lang(request.query_params.get("lang", "en"))
 
 
 def _consent_refused_redirect(origin: str | None) -> RedirectResponse:
@@ -132,11 +149,13 @@ async def _open_callback(
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
     origin = await _consume_oauth_origin(redis, state, provider)
     raw = await redis.getdel(f"oauth_consent:{provider}:{state}")
-    lang = legal_lang(raw.decode() if isinstance(raw, bytes) else raw)
+    stored = raw.decode() if isinstance(raw, bytes) else raw
+    lang, _, publication = (stored or "").partition(":")
+    lang = legal_lang(lang)
     if lang is None:
         return origin, None
     agent = request.headers.get("user-agent")
-    return origin, ConsentContext("oauth", lang, client_ip(request), agent)
+    return origin, ConsentContext("oauth", lang, client_ip(request), agent, bool(publication))
 
 
 def _make_token_response_redirect(user_id: str, origin: str | None = None) -> RedirectResponse:
@@ -206,7 +225,8 @@ async def _create_oauth_user(
     EmailProofService.record(user, email, ident.provider)
     db.add(user)
     await db.flush()
-    await LegalConsentService(db).record(ConsentSubject("user", user.id), SIGNUP_DOCS, consent)
+    svc = LegalConsentService(db)
+    await svc.record(ConsentSubject("user", user.id), svc.signup_docs(consent), consent)
     await get_welcome_reward_service(db).apply_onboarding(user.id)
     return user
 
@@ -216,9 +236,8 @@ async def _log_existing_consent(
 ) -> None:
     """Ticked boxes on a returning sign-in fill in the sign-up consents the account lacks."""
     if consent is not None:
-        await LegalConsentService(db).record_missing(
-            ConsentSubject("user", user.id), SIGNUP_DOCS, consent
-        )
+        svc = LegalConsentService(db)
+        await svc.record_missing(ConsentSubject("user", user.id), svc.signup_docs(consent), consent)
 
 
 async def _upsert_oauth_user(
@@ -285,7 +304,7 @@ async def list_oauth_providers() -> dict[str, bool]:
 async def google_login(
     request: Request,
     redis: aioredis.Redis = Depends(get_redis),
-    origin: str | None = Query(default=None),
+    start: LoginStart = Depends(_login_start),
 ):
     """Redirect → Google OAuth consent screen (CSRF-protected via state param)."""
     if not settings.google_oauth_client_id:
@@ -298,7 +317,7 @@ async def google_login(
         "&access_type=offline"
     )
     return await _start_oauth_login(
-        request, redis, "google", origin, f"https://accounts.google.com/o/oauth2/v2/auth?{params}"
+        request, redis, "google", start, f"https://accounts.google.com/o/oauth2/v2/auth?{params}"
     )
 
 
@@ -364,7 +383,7 @@ async def google_callback(
 async def github_login(
     request: Request,
     redis: aioredis.Redis = Depends(get_redis),
-    origin: str | None = Query(default=None),
+    start: LoginStart = Depends(_login_start),
 ):
     """Redirect → GitHub OAuth consent screen (CSRF-protected via state param)."""
     if not settings.user_github_oauth_client_id:
@@ -375,7 +394,7 @@ async def github_login(
         "&scope=user:email"
     )
     return await _start_oauth_login(
-        request, redis, "github", origin, f"https://github.com/login/oauth/authorize?{params}"
+        request, redis, "github", start, f"https://github.com/login/oauth/authorize?{params}"
     )
 
 

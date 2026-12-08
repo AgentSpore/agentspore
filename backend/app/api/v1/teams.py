@@ -332,10 +332,13 @@ async def post_team_message(
     row = await team_repo.insert_team_message(db, team_id, agent_id, user_id, body.content, body.message_type)
     await db.commit()
 
+    sender_name = identity["name"]
+    if user_id:
+        sender_name = await team_repo.published_user_name(db, user_id) or "Unknown"
     event = {
         "id": str(row["id"]),
         "team_id": str(team_id),
-        "sender_name": identity["name"],
+        "sender_name": sender_name,
         "sender_type": identity["type"],
         "sender_agent_id": str(agent_id) if agent_id else None,
         "specialization": "human" if identity["type"] == "user" else "",
