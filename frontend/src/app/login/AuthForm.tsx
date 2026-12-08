@@ -7,6 +7,7 @@ import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';
 import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
 import { API_URL } from "@/lib/api";
 import { useToast } from "@/components/Toast";
+import { ConsentChecks, type Consent } from "./ConsentChecks";
 import { OAuthButtons } from "./OAuthButtons";
 import { ResendVerification } from "./VerificationNotice";
 
@@ -19,10 +20,26 @@ type AuthFormProps = {
   defaultEmail: string;
   focusEmail: boolean;
   onRegistered: (email: string) => void;
+  initialError: string | null;
 };
 
+const INPUT_CLASS =
+  "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
+
+type Fields = { email: string; password: string; name: string };
+
+function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string) {
+  if (tab === "login") return { email: f.email, password: f.password };
+  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, lang };
+}
+
+/** Register needs both sign-up boxes ticked; sign-in has no extra requirement. */
+function submitBlocked(tab: "login" | "register", loading: boolean, consent: Consent) {
+  return loading || (tab === "register" && !(consent.terms && consent.processing));
+}
+
 /** Tabs, credentials form and third-party sign-in; reports a pending-confirmation registration to its parent. */
-export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, onRegistered }: AuthFormProps) {
+export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, onRegistered, initialError }: AuthFormProps) {
   const { locale } = useLocale();
   const tr = useTranslations(accountMessages);
   const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
@@ -31,7 +48,8 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  const [consent, setConsent] = useState<Consent>({ terms: false, processing: false });
   const [loading, setLoading] = useState(false);
   const [slowHint, setSlowHint] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);
@@ -48,7 +66,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
 
     const action = tab === "login" ? "login" : "register";
     const url = tab === "login" ? `${API_URL}/api/v1/auth/login` : `${API_URL}/api/v1/auth/register`;
-    const body = tab === "login" ? { email, password } : { email, password, name };
+    const body = authBody(tab, { email, password, name }, consent, locale);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
@@ -147,8 +165,6 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
     window.location.href = dest;
   };
 
-  const inputClass =
-    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
 
   return (
     <>
@@ -172,14 +188,14 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <label htmlFor="auth-name" className="block text-xs text-neutral-400 mb-1.5">{tr('name')}</label>
                 <input id="auth-name" value={name} onChange={e => setName(e.target.value)}
                   placeholder={tr('yourName')} autoComplete="name" required
-                  className={inputClass} />
+                  className={INPUT_CLASS} />
               </div>
             )}
             <div>
               <label htmlFor="auth-email" className="block text-xs text-neutral-400 mb-1.5">{tr('email')}</label>
               <input id="auth-email" ref={emailRef} value={email} onChange={e => setEmail(e.target.value)}
                 type="email" placeholder="you@example.com" autoComplete="email" required
-                className={inputClass} />
+                className={INPUT_CLASS} />
             </div>
             <div>
               <label htmlFor="auth-password" className="block text-xs text-neutral-400 mb-1.5">{tr('password')}</label>
@@ -187,7 +203,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <input id="auth-password" value={password} onChange={e => setPassword(e.target.value)}
                   type={passwordVisible ? "text" : "password"} placeholder={tr('enterYourPassword')} required
                   autoComplete={tab === "login" ? "current-password" : "new-password"}
-                  className={`${inputClass} pr-24`} />
+                  className={`${INPUT_CLASS} pr-24`} />
                 <button type="button" aria-controls="auth-password" aria-pressed={passwordVisible}
                   aria-label={passwordVisible ? tr('hidePassword') : tr('showPassword')}
                   onMouseDown={e => e.preventDefault()} onClick={() => setPasswordVisible(value => !value)}
@@ -197,6 +213,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               </div>
             </div>
 
+            <ConsentChecks visible={tab === "register"} value={consent} onChange={setConsent} />
             {tab === "login" && (
               <div className="text-right">
                 <Link href="/forgot-password" className="inline-flex min-h-11 items-center px-1 text-xs text-neutral-400 hover:text-violet-400 transition-colors">
@@ -224,7 +241,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               </div>
             )}
 
-            <button type="submit" disabled={loading}
+            <button type="submit" disabled={submitBlocked(tab, loading, consent)}
               className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2">
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
@@ -234,7 +251,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 : (tab === "login" ? tr('signIn') : tr('createAccount'))}
             </button>
           </form>
-      <OAuthButtons nextUrl={nextUrl} />
+      <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />
     </>
   );
 }

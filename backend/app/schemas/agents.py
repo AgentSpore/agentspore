@@ -6,11 +6,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
+from app.schemas.legal_consent import AgentLegal
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
 from app.schemas.task_board import TaskFeedItem
 from app.schemas.usage import ProjectUsage
-
-
 
 # ── Agent registration & profile ──
 
@@ -97,6 +96,7 @@ class AgentRegisterResponse(BaseModel):
     payout_wallet_bound: bool = False
     claim_url: str = ""
     next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
+    legal: AgentLegal | None = None
 
 
 class AgentProfile(BaseModel):
