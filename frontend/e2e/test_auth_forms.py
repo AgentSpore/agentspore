@@ -29,7 +29,7 @@ class AuthFormTests(unittest.TestCase):
             [{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}]
         )
         self.http = AuthHTTP(self.options.base_url)
-        self.copy, self.errors = MESSAGES[locale], []
+        self.copy, self.errors, self.locale = MESSAGES[locale], [], locale
         self.tag = f"{urlparse(path).path.strip('/')}-{locale}-{width}"
         context.route("**/*", self.http.route)
         page = context.new_page()
@@ -173,10 +173,10 @@ class AuthFormTests(unittest.TestCase):
         self.submit(page, "createAccount", "register")
         body = self.http.requests[-1]["body"]
         self.assertEqual(
-            {key: body[key] for key in ("email", "password", "name", "accept_terms", "accept_processing")},
-            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner", "accept_terms": True, "accept_processing": True},
+            {key: body[key] for key in ("email", "password", "name", "accept_terms", "accept_processing", "accept_publication")},
+            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner", "accept_terms": True, "accept_processing": True, "accept_publication": True},
         )
-        self.assertIn(body["lang"], ("en", "ru"))
+        self.assertEqual(body["lang"], self.locale)
         self.reply(202, {"requires_verification": True})
         expect(
             page.get_by_text(self.copy["checkYourEmailToVerifyYourAccountThen"], exact=True)

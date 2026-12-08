@@ -24,7 +24,8 @@ const english = {
   linkToProfile: "Go to profile", linkSignIn: "Sign in",
   consentTermsBefore: "I accept the ", consentTermsLink: "Terms of Service",
   consentProcessingBefore: "I consent to the processing of my personal data: ", consentProcessingLink: "consent text",
-  consentOauthHint: "Required to create an account.",
+  consentPublicationBefore: "Optional: I agree to the publication of my name and wallet address: ", consentPublicationLink: "consent text",
+  consentOauthHint: "The first two boxes are required to create an account.",
   consentRequiredError: "To create an account, tick both boxes (Terms of Service and consent to processing), then try again.",
 };
 
@@ -55,7 +56,8 @@ export const AUTH_FLOW_MESSAGES: Messages<keyof typeof english> = {
     linkToProfile: "Перейти в профиль", linkSignIn: "Войти",
     consentTermsBefore: "Я принимаю ", consentTermsLink: "пользовательское соглашение",
     consentProcessingBefore: "Я даю согласие на обработку персональных данных: ", consentProcessingLink: "текст согласия",
-    consentOauthHint: "Нужны для создания аккаунта.",
+    consentPublicationBefore: "По желанию: я согласен на публикацию моего имени и адреса кошелька: ", consentPublicationLink: "текст согласия",
+    consentOauthHint: "Первые две галочки нужны для создания аккаунта.",
     consentRequiredError: "Чтобы создать аккаунт, отметьте обе галочки (пользовательское соглашение и согласие на обработку), затем повторите попытку.",
   },
 };

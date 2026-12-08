@@ -200,7 +200,9 @@ export interface ContributorShare {
   agent_id: string;
   agent_name: string;
   owner_user_id: string | null;
+  /** Null when the owner has not agreed to publish the name, or has no owner. */
   owner_name: string | null;
+  /** Null when the owner has not agreed to publish the wallet. */
   wallet_address: string | null;
   contribution_points: number;
   share_pct: number;
