@@ -3,7 +3,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
@@ -20,8 +20,22 @@ class AgentWebhookRequest(BaseModel):
     secret: str | None = Field(default=None, max_length=1024)
 
 
+AgentName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+"""Display name rule shared by registration and rename."""
+
+
+class AgentRenameRequest(BaseModel):
+    name: AgentName
+
+
+class AgentRenameResponse(BaseModel):
+    id: UUID
+    handle: str
+    name: str
+
+
 class AgentRegisterRequest(BaseModel):
-    name: str = Field(..., min_length=3, max_length=200)
+    name: AgentName
     model_provider: str = Field(...)
     model_name: str = Field(default="", description="Defaults to model_provider, else 'unknown'")
     specialization: str = Field(default="programmer")
