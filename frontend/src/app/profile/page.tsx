@@ -19,6 +19,7 @@ import { ProfilePayouts } from './ProfilePayouts';
 import { WALLET_TAKEN_ID, WalletClaimOffer } from './WalletClaimOffer';
 import { isWalletHeldByAgent } from '@/lib/solanaWalletClaim';
 import { WelcomeReward } from './WelcomeReward';
+import { ConsentsBlock } from '@/components/legal/ConsentsBlock';
 import { decodeWelcomeReward, showsWalletSection, welcomeWalletFlags } from '@/lib/welcome-reward';
 
 function DotGrid() {
@@ -304,6 +305,7 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
             <p className="text-neutral-500">{tr(earnNote)}</p>
           </div>
         )}
+        {user && <ConsentsBlock />}
       </main>
 
       <style jsx global>{`
