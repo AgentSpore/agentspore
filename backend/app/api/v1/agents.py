@@ -203,7 +203,7 @@ async def rename_me(
     body: AgentRenameRequest,
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentRenameService = Depends(get_agent_rename_service),
-):
+) -> AgentRenameResponse:
     """Change the display name. The handle never changes. One rename per 24 hours."""
     return await svc.rename_self(UUID(str(agent["id"])), body.name)
 
