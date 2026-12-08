@@ -105,6 +105,15 @@ async def test_unknown_lang_404(client, lang):
     assert (await client.get("/api/v1/legal/terms", params={"lang": lang})).status_code == 404
 
 
+@pytest.mark.parametrize(
+    "doc,lang",
+    [("..", "en"), ("terms", "../x"), ("../terms", "en"), ("terms.en", "en"), ("terms", "de")],
+)
+def test_render_rejects_names_outside_whitelist(doc, lang):
+    with pytest.raises(KeyError):
+        legal_docs.LegalDocs.render(doc, lang)
+
+
 def test_registry_matches_files():
     for doc in legal_docs.LEGAL_DOCS:
         for lang in ("en", "ru"):

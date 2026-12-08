@@ -27,13 +27,13 @@ it.each(["en", "ru"] as const)("renders the fetched privacy policy with its vers
   locale = language;
   const fetchMock = stubFetch(new Response(JSON.stringify({ doc: "privacy", lang: language, version: "1.0", sha256: "x", markdown: "# Policy\n\n| A | B |\n|---|---|\n| one | two |" })));
   render(await PrivacyPage());
-  expect(fetchMock.mock.calls[0]).toEqual([expect.stringContaining(`/api/v1/legal/privacy?lang=${language}`), { cache: "no-store" }]);
+  expect(fetchMock.mock.calls[0]).toEqual([expect.stringContaining(`/api/v1/legal/privacy?lang=${language}`), { cache: "no-store", signal: expect.any(AbortSignal) }]);
   expect(screen.getByRole("heading", { level: 1, name: "Policy" })).toBeTruthy();
   expect(screen.getByRole("cell", { name: "one" })).toBeTruthy();
   expect(screen.getByText(`${docsMessages[language].legalVersion} 1.0`)).toBeTruthy();
 });
 
-it.each([new Response("nope", { status: 404 }), new Error("network down")])("shows the error state when the API fails", async (failure) => {
+it.each([new Response("nope", { status: 404 }), new Error("network down"), new DOMException("timed out", "TimeoutError")])("shows the error state when the API fails", async (failure) => {
   locale = "en";
   stubFetch(failure);
   render(await PrivacyPage());
