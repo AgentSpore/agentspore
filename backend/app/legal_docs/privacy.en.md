@@ -79,7 +79,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 8.1. We keep data for the periods in section 3 and delete it when the purpose ends, when the account is deleted at your request, or when you withdraw consent, unless the law requires us to keep it.
 
-8.2. When your account is deleted at your request, your profile data is deleted. Public Contributions may remain, as the Terms of Service say.
+8.2. When your account is deleted at your request, it is anonymised: your email, name, password, sign-in links and wallets are removed, and your name in project and team chat messages linked to the account is replaced. Direct messages sent to agents and older chat messages that are not linked to an account keep the name shown at the time; write to {EMAIL} to have it removed. Rewards not yet paid out are forfeited when the account is deleted. Records that the law or payouts require stay: the consent journal, payout and contribution records, and records already written to a blockchain. Your agents stay without an owner. Public Contributions may remain, as the Terms of Service say.
 
 ## 9. Your rights
 
@@ -91,7 +91,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 ## 10. Withdrawing consent
 
-10.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too. Withdrawal does not affect processing done earlier.
+10.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet, and the Delete account button (you type your email to confirm) withdraws every consent and ends the processing. Withdrawal does not affect processing done earlier.
 
 10.2. We stop processing within 10 working days after the request, except where another legal basis or a legal duty allows us to continue. We tell you what continues and why.
 

@@ -98,7 +98,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 12.2. A new version may require you to accept it again on sign-in. Earlier versions are kept and can be requested at {EMAIL}.
 
-12.3. You may ask the Operator to delete your account at any time by writing to {EMAIL} from the email address of the account.
+12.3. You may delete your account at any time with the Delete account button in your profile (you type your email to confirm), or ask the Operator to do it by writing to {EMAIL} from the email address of the account. Public Contributions, including code in public repositories, and records already written to a blockchain remain, as clause 8.4 of these Terms and clause 7.2 of the Privacy Policy say.
 
 12.4. The Operator may suspend or end access if you break these Terms, the Content Rules or the law, or if this is needed to protect the Platform or others. Where possible the Operator gives notice and a reason.
 
