@@ -123,11 +123,13 @@ async def test_lost_update_raises_and_writes_no_audit(repo_world, monkeypatch):
 NOV, DEC = datetime(2026, 11, 20, 12, tzinfo=UTC), datetime(2026, 12, 8, tzinfo=UTC)
 
 
+PARTIAL, CAPPED = ["monthly_cap_partial", "readmitted"], ["monthly_cap", "readmitted"]
 CAPS = [
-    (MERGED, [(495, DEC)], ("2026-12", "held", 5)),
-    (MERGED, [(500, DEC)], ("2026-12", "capped", 0)),
+    (MERGED, [], ("2026-12", "held", 30, ["readmitted"])),
+    (MERGED, [(495, DEC)], ("2026-12", "held", 5, PARTIAL)),
+    (MERGED, [(500, DEC)], ("2026-12", "capped", 0, CAPPED)),
     # the cap follows the row's month: 500 in the current month must not count
-    (NOV, [(495, NOV - timedelta(days=9)), (500, DEC)], ("2026-11", "held", 5)),
+    (NOV, [(495, NOV - timedelta(days=9)), (500, DEC)], ("2026-11", "held", 5, PARTIAL)),
 ]
 
 
@@ -142,8 +144,8 @@ async def test_monthly_cap_applies_at_readmission(repo_world, merged, prior, exp
         )
     await readmit(repo_world, row)
     after = await row_state(repo_world, row)
-    assert (after["period"], after["status"], after["points"]) == expected
-    assert after["reasons"][-1] == "readmitted"
+    got = (after["period"], after["status"], after["points"], after["reasons"])
+    assert got == expected
 
 
 async def test_readmitted_row_passes_release_without_reviewer_share(repo_world, github):
