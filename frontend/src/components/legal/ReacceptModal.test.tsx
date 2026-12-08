@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
+import { ReacceptModal } from './ReacceptModal';
+
+const nav = vi.hoisted(() => ({ path: '/' }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.path, useRouter: () => ({ refresh: vi.fn() }) }));
+
+function stubStorage() {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); }, clear: () => store.clear(),
+  });
+}
+
+type Call = { url: string; method: string; body: unknown };
+let calls: Call[];
+let required: string[];
+
+beforeEach(() => {
+  calls = []; required = ['terms', 'consent-processing']; nav.path = '/';
+  stubStorage();
+  localStorage.setItem('access_token', 'tok'); localStorage.setItem('refresh_token', 'ref');
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url.endsWith('/api/v1/auth/me')) return new Response(JSON.stringify({ consents_required: required }), { status: 200 });
+    return new Response('[]', { status: 200 });
+  }));
+});
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
+
+const mount = (locale: 'en' | 'ru' = 'en') => render(<LocaleProvider initialLocale={locale}><ReacceptModal /></LocaleProvider>);
+
+it('blocks with an accessible modal until every required box is ticked, then posts and closes', async () => {
+  mount();
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
+  const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+  expect(boxes).toHaveLength(2);
+  const accept = screen.getByRole('button') as HTMLButtonElement;
+  expect(accept.disabled).toBe(true);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+  boxes.forEach(b => fireEvent.click(b));
+  expect(accept.disabled).toBe(false);
+  fireEvent.click(accept);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const post = calls.find(c => c.method === 'POST')!;
+  expect(post.url).toMatch(/\/api\/v1\/users\/me\/consents$/);
+  expect(post.body).toEqual({ docs: ['terms', 'consent-processing'], lang: 'en' });
+});
+
+it('opens the documents in a new tab', async () => {
+  mount('ru');
+  await screen.findByRole('dialog');
+  const hrefs = screen.getAllByRole('link').map(a => [a.getAttribute('href'), a.getAttribute('target')]);
+  expect(hrefs).toEqual([['/terms', '_blank'], ['/consent/processing', '_blank']]);
+});
+
+it('asks only for the documents still required', async () => {
+  required = ['consent-processing'];
+  mount();
+  await screen.findByRole('dialog');
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+});
+
+it('stays hidden when nothing is required, when signed out, and on the legal pages', async () => {
+  required = [];
+  const { unmount } = mount();
+  await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  unmount();
+  required = ['terms']; nav.path = '/terms';
+  mount();
+  await new Promise(r => setTimeout(r, 20));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  cleanup(); calls = []; localStorage.clear(); nav.path = '/';
+  mount();
+  await new Promise(r => setTimeout(r, 20));
+  expect(calls).toEqual([]);
+});
+
+it('keeps the modal and shows an alert when saving fails', async () => {
+  mount();
+  await screen.findByRole('dialog');
+  vi.mocked(fetch).mockImplementationOnce(async () => new Response('{}', { status: 500 }));
+  screen.getAllByRole('checkbox').forEach(b => fireEvent.click(b));
+  fireEvent.click(screen.getByRole('button'));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+});

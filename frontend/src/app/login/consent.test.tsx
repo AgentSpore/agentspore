@@ -17,11 +17,11 @@ afterEach(() => { cleanup(); navigation.query = ''; vi.unstubAllGlobals(); });
 
 const boxes = () => screen.getAllByRole('checkbox') as HTMLInputElement[];
 
-it.each(['en', 'ru'] as const)('register submit stays disabled until both boxes are ticked in %s', locale => {
+it.each(['en', 'ru'] as const)('register submit stays disabled until the two required boxes are ticked in %s', locale => {
   navigation.query = 'tab=register';
   render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
   const submit = screen.getAllByRole('button', { name: accountMessages[locale].createAccount }).find(b => b.getAttribute('type') === 'submit') as HTMLButtonElement;
-  expect(boxes().map(b => b.checked)).toEqual([false, false]);
+  expect(boxes().map(b => b.checked)).toEqual([false, false, false]);
   expect(submit.disabled).toBe(true);
   fireEvent.click(boxes()[0]);
   expect(submit.disabled).toBe(true);
@@ -46,7 +46,7 @@ it('register request carries both flags and the language', async () => {
     if (!found) throw new Error('not yet');
     return found;
   });
-  expect(JSON.parse(String(call[1]?.body))).toMatchObject({ accept_terms: true, accept_processing: true, lang: 'ru' });
+  expect(JSON.parse(String(call[1]?.body))).toMatchObject({ accept_terms: true, accept_processing: true, accept_publication: true, lang: 'ru' });
 });
 
 it.each(['en', 'ru'] as const)('OAuth buttons are always enabled; the consent flag follows the boxes in %s', async locale => {
@@ -64,4 +64,24 @@ it('shows the consent error returned by the OAuth callback', () => {
   navigation.query = 'error=consent_required';
   render(<LocaleProvider initialLocale="en"><LoginPage /></LocaleProvider>);
   expect(screen.getByRole('alert').textContent).toContain(AUTH_FLOW_MESSAGES.en.consentRequiredError);
+});
+
+it('publication stays optional: submit unlocks without it and the flag is false', async () => {
+  navigation.query = 'tab=register';
+  render(<LocaleProvider initialLocale="en"><LoginPage /></LocaleProvider>);
+  fireEvent.click(boxes()[0]); fireEvent.click(boxes()[1]);
+  const submit = screen.getAllByRole('button', { name: accountMessages.en.createAccount }).find(b => b.getAttribute('type') === 'submit') as HTMLButtonElement;
+  expect(submit.disabled).toBe(false);
+  expect(boxes()[2].checked).toBe(false);
+  expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toContain('/consent/publication');
+});
+
+it('OAuth start URL adds publication=1 only when the third box is ticked', async () => {
+  render(<LocaleProvider initialLocale="en"><LoginPage /></LocaleProvider>);
+  const label = new RegExp(accountMessages.en.continueWithGoogle);
+  await screen.findByRole('link', { name: label });
+  fireEvent.click(boxes()[0]); fireEvent.click(boxes()[1]);
+  expect(screen.getByRole('link', { name: label }).getAttribute('href')).not.toContain('publication');
+  fireEvent.click(boxes()[2]);
+  expect(screen.getByRole('link', { name: label }).getAttribute('href')).toContain('/api/v1/oauth/google?consent=1&lang=en&publication=1');
 });

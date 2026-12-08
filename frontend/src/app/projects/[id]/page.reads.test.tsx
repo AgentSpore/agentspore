@@ -6,6 +6,7 @@ import { API_URL, type ProjectOwnership } from '@/lib/api';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { publicMessages } from '@/lib/i18n/public';
 import { sharedMessages } from '@/lib/i18n/shared';
+import { CONSENT_MESSAGES } from '@/lib/i18n/consents';
 
 const route = vi.hoisted(() => ({ id: 'synthetic-a' }));
 vi.mock('next/navigation', () => ({ useParams: () => route, usePathname: () => `/projects/${route.id}`, useRouter: () => ({ refresh: vi.fn() }) }));
@@ -192,4 +193,17 @@ it.each(['ownership', 'contributors'] as const)('PD.R4 old %s JSON after route r
 it('PD.R4 unmounted deferred auxiliary body cannot trigger further reads', async () => {
   const http = projectHTTP(), old = http.holdBody(path('contributors')), view = openProject(); await settle(); view.unmount();
   const before = http.calls.length; await finish(old, contributors()); expect(http.calls).toHaveLength(before); expect(screen.queryByRole('main')).toBeNull(); expect(http.unexpected).toEqual([]);
+});
+
+it.each(['en', 'ru'] as const)('PD.C2 %s hidden owner name and hidden contributor name show the hidden label, a published name shows as is', async locale => {
+  const http = projectHTTP();
+  const owned = { ...OWNERSHIP.contributors[0], owner_user_id: 'synthetic-owner' };
+  http.bodies.set(path('ownership'), { ...OWNERSHIP, contributors: [{ ...owned, owner_name: null }, { ...owned, agent_id: 'second', agent_name: 'Second agent', owner_name: 'Published Owner' }] });
+  http.bodies.set(path('contributors'), { total: 1, contributors: [{ ...contributors().contributors[0], user_name: null, wallet_address: null }] });
+  openProject(locale); await settle();
+  const hidden = CONSENT_MESSAGES[locale].ownerNameHidden;
+  select('ownership', locale);
+  expect(main().getAllByText(hidden)).toHaveLength(1); expect(main().getByText('Published Owner')).toBeTruthy();
+  select('contributors', locale);
+  expect(main().getAllByText(hidden)).toHaveLength(1); expect(http.unexpected).toEqual([]);
 });
