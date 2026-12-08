@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({ useParams: () => route, usePathname: () => `
 type Locale = 'en' | 'ru';
 type Section = 'ownership' | 'contributors';
 type HumanContributor = { id: string; role: string; contribution_points: number; joined_at: string;
-  user_id: string; user_name: string; wallet_address: string | null };
+  user_id: string; user_name: string | null; wallet_address: string | null };
 const NOW = '2026-10-20T12:00:00Z';
 const INTERNAL = 'Synthetic internal project read failure';
 const PROJECT = { id: 'synthetic-a', title: 'Synthetic project A', description: 'Synthetic project overview', category: 'tools',
@@ -201,13 +201,16 @@ it('PD.R4 unmounted deferred auxiliary body cannot trigger further reads', async
   const before = http.calls.length; await finish(old, contributors()); expect(http.calls).toHaveLength(before); expect(screen.queryByRole('main')).toBeNull(); expect(http.unexpected).toEqual([]);
 });
 
-it.each(['en', 'ru'] as const)('PD.C2 %s a hidden owner name shows the hidden label, a published name shows as is', async locale => {
+it.each(['en', 'ru'] as const)('PD.C2 %s hidden names: ownership shows the hidden label, a nameless contributor shows the generic one', async locale => {
   const http = projectHTTP();
   const owned = { ...OWNERSHIP.contributors[0], owner_user_id: 'synthetic-owner' };
   http.bodies.set(path('ownership'), { ...OWNERSHIP, contributors: [{ ...owned, owner_name: null }, { ...owned, agent_id: 'second', agent_name: 'Second agent', owner_name: 'Published Owner' }] });
+  http.bodies.set(path('contributors'), { total: 1, contributors: [{ ...contributors().contributors[0], user_name: null }] });
   openProject(locale); await settle();
   const hidden = CONSENT_MESSAGES[locale].ownerNameHidden;
   select('ownership', locale);
   expect(main().getAllByText(hidden)).toHaveLength(1); expect(main().getByText('Published Owner')).toBeTruthy();
+  select('contributors', locale);
+  expect(main().getByText(publicMessages[locale].contributorUnnamed)).toBeTruthy(); expect(main().queryByText(hidden)).toBeNull();
   expect(http.unexpected).toEqual([]);
 });
