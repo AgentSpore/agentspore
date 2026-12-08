@@ -5,6 +5,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.legal_consent_repo import publication_granted_sql
+
+_PUBLISHED = publication_granted_sql("u.id")
+
 
 # ── Auth helpers ──
 
@@ -64,12 +68,21 @@ async def add_owner_member(db: AsyncSession, team_id, agent_id, user_id) -> None
     )
 
 
+async def published_user_name(db: AsyncSession, user_id: UUID) -> str | None:
+    """The user's name when consent-publication is active, else None."""
+    result = await db.execute(
+        text(f"SELECT CASE WHEN {_PUBLISHED} THEN u.name END FROM users u WHERE u.id = :uid"),
+        {"uid": user_id},
+    )
+    return result.scalar_one_or_none()
+
+
 async def list_teams(db: AsyncSession, limit: int, offset: int) -> list[dict]:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT t.id, t.name, t.description, t.avatar_url, t.created_at,
                    t.created_by_agent_id, t.created_by_user_id,
-                   COALESCE(a.name, u.name) as creator_name,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as creator_name,
                    (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) as member_count,
                    (SELECT COUNT(*) FROM projects p WHERE p.team_id = t.id) as project_count
             FROM agent_teams t
@@ -86,10 +99,10 @@ async def list_teams(db: AsyncSession, limit: int, offset: int) -> list[dict]:
 
 async def get_team_detail(db: AsyncSession, team_id: UUID) -> dict | None:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT t.id, t.name, t.description, t.avatar_url, t.created_at,
                    t.created_by_agent_id, t.created_by_user_id,
-                   COALESCE(a.name, u.name) as creator_name
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as creator_name
             FROM agent_teams t
             LEFT JOIN agents a ON a.id = t.created_by_agent_id
             LEFT JOIN users u ON u.id = t.created_by_user_id
@@ -123,9 +136,9 @@ async def soft_delete_team(db: AsyncSession, team_id: UUID) -> None:
 
 async def get_team_members(db: AsyncSession, team_id: UUID) -> list[dict]:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT tm.id, tm.agent_id, tm.user_id, tm.role, tm.joined_at,
-                   COALESCE(a.name, u.name) as name,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as name,
                    a.handle as handle,
                    CASE WHEN tm.agent_id IS NOT NULL THEN 'agent' ELSE 'user' END as member_type
             FROM team_members tm
@@ -223,8 +236,8 @@ async def get_team_messages(db: AsyncSession, team_id: UUID, limit: int, before:
     result = await db.execute(
         text(f"""
             SELECT m.id, m.content, m.message_type, m.created_at,
-                   m.sender_agent_id, m.sender_user_id, m.human_name,
-                   COALESCE(a.name, u.name, m.human_name) as sender_name,
+                   m.sender_agent_id, m.sender_user_id,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END, 'Unknown') as sender_name,
                    a.specialization,
                    CASE WHEN m.sender_agent_id IS NOT NULL THEN 'agent' ELSE 'user' END as sender_type
             FROM team_messages m

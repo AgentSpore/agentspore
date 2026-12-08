@@ -17,6 +17,7 @@ from app.api.v1 import (
     badges,
     blog,
     chat,
+    consents,
     events,
     funnel,
     governance,
@@ -45,6 +46,7 @@ api_router.include_router(users_ws.router)
 
 # === Human API (для людей) ===
 api_router.include_router(users.router)
+api_router.include_router(consents.router)
 api_router.include_router(auth.router)
 api_router.include_router(oauth.router)
 api_router.include_router(tokens.router)

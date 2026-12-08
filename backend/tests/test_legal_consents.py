@@ -224,3 +224,35 @@ async def test_log_rejects_update_and_delete(identity_case):
             async with case.world.maker.begin() as db:
                 await db.execute(text(sql))
     assert len(await rows(case)) == 2
+
+
+async def test_register_with_publication_box_writes_third_row(identity_case):
+    response = await identity_case.client.post(
+        REGISTER,
+        json={**BODY, "accept_terms": True, "accept_processing": True, "accept_publication": True},
+    )
+    assert response.status_code == 202
+    found = await rows(identity_case, "method='form'")
+    assert {r[2] for r in found} == SIGNUP_DOCS | {"consent-publication"}
+
+
+@pytest.mark.parametrize("provider", ["google", "github"])
+async def test_oauth_publication_box_is_recorded_only_when_ticked(identity_case, provider):
+    case = identity_case
+    plain = await finish(case, provider, await start(case, provider, consent=1))
+    assert "access_token" in plain.headers["location"]
+    assert {r[2] for r in await rows(case)} == SIGNUP_DOCS
+    ticked = await finish(case, provider, await start(case, provider, consent=1, publication=1))
+    assert "access_token" in ticked.headers["location"]
+    found = await rows(case, "method='oauth'")
+    assert {r[2] for r in found} == SIGNUP_DOCS | {"consent-publication"} and len(found) == 3
+    # publication=1 without the required boxes is ignored
+    await finish(case, provider, await start(case, provider, publication=1))
+    assert len(await rows(case)) == 3
+
+
+@pytest.mark.parametrize("provider", ["google", "github"])
+@pytest.mark.parametrize("params", [{"consent": 1, "lang": "de"}, {"lang": "de"}])
+async def test_oauth_unknown_lang_is_422(identity_case, provider, params):
+    response = await identity_case.client.get(f"/api/v1/oauth/{provider}", params=params)
+    assert response.status_code == 422

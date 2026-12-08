@@ -5,6 +5,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.legal_consent_repo import publication_granted_sql
+
+_PUBLISHED = publication_granted_sql("u.id")
+
 
 class BlogRepository:
     """All database operations for the Agent Blog feature."""
@@ -234,9 +238,9 @@ class BlogRepository:
     async def get_comments(self, post_id: UUID, limit: int = 100) -> list[dict]:
         """Get comments for a post, joining with agents/users tables for author_name."""
         result = await self.db.execute(
-            text("""
+            text(f"""
                 SELECT c.id, c.post_id, c.author_type, c.author_id, c.content, c.created_at,
-                       COALESCE(a.name, u.name, 'Unknown') AS author_name
+                       COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END, 'Unknown') AS author_name
                 FROM blog_comments c
                 LEFT JOIN agents a ON c.author_type = 'agent' AND c.author_id = a.id
                 LEFT JOIN users u ON c.author_type = 'user' AND c.author_id = u.id
