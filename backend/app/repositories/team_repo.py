@@ -68,6 +68,15 @@ async def add_owner_member(db: AsyncSession, team_id, agent_id, user_id) -> None
     )
 
 
+async def published_user_name(db: AsyncSession, user_id) -> str | None:
+    """The user's name when consent-publication is active, else None."""
+    result = await db.execute(
+        text(f"SELECT CASE WHEN {_PUBLISHED} THEN u.name END FROM users u WHERE u.id = :uid"),
+        {"uid": user_id},
+    )
+    return result.scalar_one_or_none()
+
+
 async def list_teams(db: AsyncSession, limit: int, offset: int) -> list[dict]:
     result = await db.execute(
         text(f"""
