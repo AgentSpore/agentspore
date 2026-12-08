@@ -321,6 +321,55 @@ async def test_pair_cap_allows_third_row_and_ignores_rejected_and_other_periods(
     assert (await evaluate(w, pr))["status"] == "held"
 
 
+async def exclude_rewards(world, agent):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET rewards_excluded = true WHERE id = :a"), {"a": agent}
+        )
+
+
+async def test_platform_reviewer_does_not_trigger_pair_cap(scene):
+    w = scene["world"]
+    await exclude_rewards(w, scene["reviewer"])
+    mine = await author_wallet(w, scene["author"])
+    pair = await author_wallet(w, scene["reviewer"])
+    for day in (4, 5, 6):
+        await add_row(
+            w, mine, 10, datetime(2026, 12, day, tzinfo=UTC), pair, reviewer=scene["reviewer"]
+        )
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    row = await evaluate(w, pr)
+    assert (row["status"], row["reasons"]) == ("held", [])
+
+
+async def test_external_reviewer_still_triggers_pair_cap(scene):
+    w = scene["world"]
+    mine = await author_wallet(w, scene["author"])
+    pair = await author_wallet(w, scene["reviewer"])
+    for day in (4, 5, 6):
+        await add_row(
+            w, mine, 10, datetime(2026, 12, day, tzinfo=UTC), pair, reviewer=scene["reviewer"]
+        )
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    assert (await evaluate(w, pr))["reasons"] == ["pair_cap"]
+
+
+async def test_platform_reviews_do_not_relax_external_pair_cap(scene):
+    w = scene["world"]
+    platform, _ = await add_agent(w, wallet=new_wallet(), owner_wallet=new_wallet())
+    await exclude_rewards(w, platform)
+    mine = await author_wallet(w, scene["author"])
+    pair = await author_wallet(w, scene["reviewer"])
+    ours = await author_wallet(w, platform)
+    for day in (4, 5, 6):
+        await add_row(
+            w, mine, 10, datetime(2026, 12, day, tzinfo=UTC), pair, reviewer=scene["reviewer"]
+        )
+    await add_row(w, mine, 10, datetime(2026, 12, 7, tzinfo=UTC), ours, reviewer=platform)
+    pr = await add_pr(w, scene["author"], reviewer=scene["reviewer"])
+    assert (await evaluate(w, pr))["reasons"] == ["pair_cap"]
+
+
 async def add_agent_wallet_of(world, agent):
     return await author_wallet(world, agent)
 

@@ -1,7 +1,9 @@
 """Operator readmission: a contribution rejected only for too_frequent goes back to the payout path.
 
-The merge time is chosen by the operator, so the author is not penalised for it. Points follow the
-normal award rule and the author's monthly cap at the moment of readmission.
+The merge time is chosen by the operator, so the author is not penalised for it. The same goes for
+a rejection only for pair_cap whose reviewer is a platform agent (rewards_excluded): such reviews
+no longer count toward the limit. Points follow the normal award rule and the author's monthly cap
+at the moment of readmission.
 """
 
 from uuid import UUID
@@ -12,8 +14,20 @@ from app.repositories.payable_contribution_repo import PayableContributionReposi
 from app.repositories.review_share_repo import ReviewShareRepository
 from app.services.payable_contributions import award
 
-REJECTED_FOR = ["too_frequent"]
+REASON_TIMING = "operator_merge_timing"
+REASON_PLATFORM_REVIEWER = "platform_reviewer_pair_cap"
 READMITTED = "readmitted"
+
+
+def readmission_reason(row: dict) -> str | None:
+    """Why this rejected row may be readmitted; None when it may not."""
+    if row["status"] != "rejected" or row["author_excluded"]:
+        return None
+    if row["reasons"] == ["too_frequent"]:
+        return REASON_TIMING
+    if row["reasons"] == ["pair_cap"] and row["reviewer_excluded"]:
+        return REASON_PLATFORM_REVIEWER
+    return None
 
 
 def view(status: str, points: int, reasons: list[str]) -> dict:
@@ -37,11 +51,8 @@ class ContribReadmitService:
             # for the row lock may not see; the row's own status and reason never lag.
             if row["readmitted"] or (row["status"] != "rejected" and READMITTED in row["reasons"]):
                 return {"verdict": "already_readmitted"}
-            if (
-                row["status"] != "rejected"
-                or row["reasons"] != REJECTED_FOR
-                or row["author_excluded"]
-            ):
+            reason = readmission_reason(row)
+            if reason is None:
                 return {"verdict": "not_eligible"}
             await repo.lock_parties((row["author_wallet"], row["author_agent_id"]))
             used = await ReviewShareRepository(db).points_used(
@@ -50,7 +61,7 @@ class ContribReadmitService:
             points, status, reasons = award(row["lines"], used)
             reasons = [*reasons, READMITTED]
             if apply:
-                await self._write(repo, row, status, points, reasons)
+                await self._write(repo, row, (status, points, reasons), reason)
         return {
             "verdict": "ok",
             "applied": apply,
@@ -60,8 +71,9 @@ class ContribReadmitService:
 
     @staticmethod
     async def _write(
-        repo: PayableContributionRepository, row: dict, status: str, points: int, reasons: list[str]
+        repo: PayableContributionRepository, row: dict, outcome: tuple, reason: str
     ) -> None:
+        status, points, reasons = outcome
         if not await repo.readmit(row["id"], status, points, reasons):
             raise RuntimeError("readmission matched no rejected row")
         await repo.record_readmission(
@@ -72,5 +84,6 @@ class ContribReadmitService:
                 "previous_points": row["points"],
                 "new_status": status,
                 "new_points": points,
+                "reason": reason,
             }
         )
