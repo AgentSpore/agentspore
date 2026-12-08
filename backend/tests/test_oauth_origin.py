@@ -32,14 +32,14 @@ def _domains(monkeypatch):
 @pytest.mark.asyncio
 async def test_login_on_ru_keeps_canonical_callback_and_remembers_origin():
     redis = AsyncMock()
-    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, origin=None)
+    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, start=oauth.LoginStart(None, None))
     assert (
         response.headers["location"]
         == "https://agentspore.com/api/v1/oauth/github?origin=agentspore.ru"
     )
     redis.setex.assert_not_called()
     response = await oauth.github_login(
-        _request("agentspore.com"), redis=redis, origin="agentspore.ru"
+        _request("agentspore.com"), redis=redis, start=oauth.LoginStart("agentspore.ru", None)
     )
     location = response.headers["location"]
     assert "redirect_uri=https://agentspore.com/api/v1/oauth/github/callback" in location
@@ -50,7 +50,7 @@ async def test_login_on_ru_keeps_canonical_callback_and_remembers_origin():
 @pytest.mark.asyncio
 async def test_login_from_unlisted_host_stores_no_origin():
     redis = AsyncMock()
-    await oauth.github_login(_request("evil.example"), redis=redis, origin=None)
+    await oauth.github_login(_request("evil.example"), redis=redis, start=oauth.LoginStart(None, None))
     assert all(not c.args[0].startswith("oauth_origin:") for c in redis.setex.call_args_list)
 
 

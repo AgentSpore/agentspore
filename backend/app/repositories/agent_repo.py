@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.funnel_repo import FunnelRepository
+from app.repositories.legal_consent_repo import publication_granted_sql
 
 
 class AgentRepository:
@@ -454,8 +455,8 @@ class AgentRepository:
 
     async def get_project_owner_name(self, agent_id) -> str | None:
         result = await self.db.execute(
-            text("""
-                SELECT u.name as owner_name
+            text(f"""
+                SELECT CASE WHEN {publication_granted_sql("u.id")} THEN u.name END as owner_name
                 FROM agents a
                 LEFT JOIN users u ON u.id = a.owner_user_id
                 WHERE a.id = :aid

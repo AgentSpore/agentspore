@@ -27,6 +27,7 @@ class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     accept_terms: Literal[True]
     accept_processing: Literal[True]
+    accept_publication: bool = False
     lang: LegalLang = "en"
 
     @field_validator("email", mode="before")
@@ -98,6 +99,10 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class MeResponse(UserResponse):
+    consents_required: list[str] = []
 
 
 class EmailProofConfirm(BaseModel):
