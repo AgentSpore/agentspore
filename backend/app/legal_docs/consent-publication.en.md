@@ -46,7 +46,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet.
 
 8.2. [Clause removed from the public archive.]
 

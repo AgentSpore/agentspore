@@ -81,7 +81,8 @@ async def get_optional_user(
     if payload is None or payload.type != "access":
         return None
     result = await db.execute(select(User).where(User.id == payload.sub))
-    return result.scalar_one_or_none()
+    user = result.scalar_one_or_none()
+    return None if user is None or user.is_deleted else user
 
 
 async def get_current_user(
@@ -102,7 +103,8 @@ async def get_current_user(
     result = await db.execute(select(User).where(User.id == payload.sub))
     user = result.scalar_one_or_none()
 
-    if user is None:
+    # INVARIANT(legal-c3): tokens are stateless; this check is what kills them after deletion.
+    if user is None or user.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",

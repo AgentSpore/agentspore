@@ -3,12 +3,19 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from redis import asyncio as aioredis
 
-from app.api.deps import CurrentUser, EmailProofSession, WelcomeRewardSession
+from app.api.deps import (
+    CurrentUser,
+    DatabaseSession,
+    EmailProofSession,
+    WelcomeRewardSession,
+    client_ip,
+)
 from app.core.redis_client import get_redis
 from app.repositories.email_proof_repo import EmailProofRepository
+from app.schemas.account_deletion import AccountDeletionRequest
 from app.schemas.agent_workspace import (
     AgentWorkspaceResponse,
     WorkspaceTaskDetail,
@@ -16,7 +23,9 @@ from app.schemas.agent_workspace import (
 )
 from app.schemas.agents import AgentRenameRequest, AgentRenameResponse
 from app.schemas.email_change import EmailChangeConfirm, EmailChangeRequest, EmailChangeResponse
+from app.schemas.legal_consent import ConsentContext
 from app.schemas.welcome_rewards import WelcomeRewardView
+from app.services.account_deletion_service import AccountDeletionService
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.agent_service import AgentService, get_agent_service
 from app.services.agent_workspace_service import AgentWorkspaceService, get_agent_workspace_service
@@ -146,3 +155,13 @@ async def confirm_email_change(
     Called once for the current-address link of a password-less account, then for the new one.
     """
     return await service.confirm(user.id, data.token)
+
+
+@router.delete("/me", status_code=204)
+async def delete_account(
+    body: AccountDeletionRequest, request: Request, user: CurrentUser, db: DatabaseSession
+) -> Response:
+    """Anonymise the account after the user types its email; contributions and agents stay."""
+    ctx = ConsentContext("form", "en", client_ip(request), request.headers.get("user-agent"))
+    await AccountDeletionService(db).delete(user.id, body.confirm, ctx)
+    return Response(status_code=204)
