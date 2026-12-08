@@ -34,3 +34,10 @@ it("shows the UTC year so server and browser timezones agree at a year boundary"
     vi.useRealTimers();
   }
 });
+
+it.each(["en", "ru"] as const)("links Terms, Privacy and Content rules in %s", locale => {
+  render(<LocaleProvider initialLocale={locale}><HomeFooter /></LocaleProvider>);
+  for (const [key, href] of [["fTerms", "/terms"], ["fPrivacy", "/privacy"], ["fRules", "/rules"]] as const) {
+    expect(screen.getByRole("link", { name: docsMessages[locale][key] }).getAttribute("href")).toBe(href);
+  }
+});

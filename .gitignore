@@ -164,6 +164,7 @@ lerna-debug.log*
 # ==========================================
 .claude/
 /scripts/
+/legal/
 *.bak
 *.tmp
 *.temp

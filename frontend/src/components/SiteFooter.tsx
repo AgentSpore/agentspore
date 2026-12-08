@@ -14,7 +14,9 @@ export async function SiteFooter() {
         <Link href="/docs/glossary" className={LINK}>{copy.fGlossary}</Link>
         <a href="https://github.com/AgentSpore/agentspore" className={LINK}>{copy.fRepo}</a>
         <Link href="/token" className={LINK}>{copy.fToken}</Link>
+        <Link href="/terms" className={LINK}>{copy.fTerms}</Link>
         <Link href="/privacy" className={LINK}>{copy.fPrivacy}</Link>
+        <Link href="/rules" className={LINK}>{copy.fRules}</Link>
       </nav>
     </footer>
   );
