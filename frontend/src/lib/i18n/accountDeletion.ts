@@ -13,6 +13,8 @@ export const accountDeletionMessages = {
     privacyLink: 'Privacy page',
     network: 'Could not reach the server. Please try again.',
     unavailable: 'The account could not be deleted. Please try again later.',
+    deletedNotice: 'Your account was deleted. Your personal data was removed and you are signed out.',
+    dismiss: 'Dismiss',
   },
   ru: {
     title: 'Удалить аккаунт',
@@ -28,5 +30,7 @@ export const accountDeletionMessages = {
     privacyLink: 'Страница конфиденциальности',
     network: 'Не удалось связаться с сервером. Повторите попытку.',
     unavailable: 'Не удалось удалить аккаунт. Повторите попытку позже.',
+    deletedNotice: 'Ваш аккаунт удалён. Персональные данные стёрты, вы вышли из системы.',
+    dismiss: 'Закрыть',
   },
 } as const;
