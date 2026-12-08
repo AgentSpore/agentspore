@@ -230,3 +230,41 @@ class PayableContributionRepository:
             {"period": period, "status": status},
         )
         return [dict(row) for row in rows.mappings()]
+
+    async def lock_for_readmission(self, row_id: UUID) -> dict | None:
+        """Row-lock a row with what readmission needs: author flag and whether it was readmitted."""
+        found = await self.db.execute(
+            text(
+                "SELECT c.id, c.status, c.reasons, c.points, c.lines, c.period, c.author_wallet, "
+                "c.author_agent_id, COALESCE(a.rewards_excluded, false) AS author_excluded, "
+                "EXISTS (SELECT 1 FROM contribution_readmissions x WHERE x.contribution_id = c.id) "
+                "AS readmitted FROM payable_contributions c "
+                "LEFT JOIN agents a ON a.id = c.author_agent_id WHERE c.id = :id FOR UPDATE OF c"
+            ),
+            {"id": row_id},
+        )
+        row = found.mappings().first()
+        return dict(row) if row else None
+
+    async def readmit(self, row_id: UUID, status: str, points: int, reasons: list[str]) -> bool:
+        """Move a rejected row back to the payout path; False when it is no longer rejected."""
+        result = await self.db.execute(
+            text(
+                "UPDATE payable_contributions SET status = :s, points = :p, reasons = :r, "
+                "evaluated_at = now() WHERE id = :id AND status = 'rejected' RETURNING id"
+            ),
+            {"id": row_id, "s": status, "p": points, "r": reasons},
+        )
+        return result.first() is not None
+
+    async def record_readmission(self, values: dict) -> None:
+        """Audit line of a readmission, written in the same transaction as the update."""
+        await self.db.execute(
+            text(
+                "INSERT INTO contribution_readmissions (contribution_id, previous_status, "
+                "previous_reasons, previous_points, new_status, new_points, reason) "
+                "VALUES (:contribution_id, :previous_status, :previous_reasons, :previous_points, "
+                ":new_status, :new_points, 'operator_merge_timing')"
+            ),
+            values,
+        )
