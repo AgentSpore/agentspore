@@ -79,7 +79,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 8.1. We keep data for the periods in section 3 and delete it when the purpose ends, when the account is deleted at your request, or when you withdraw consent, unless the law requires us to keep it.
 
-8.2. When your account is deleted at your request, your profile data is deleted. Public Contributions may remain, as the Terms of Service say.
+8.2. When your account is deleted at your request, it is anonymised: your email, name, password, sign-in links and wallets are removed, and your name in past chat messages is replaced. Records that the law or payouts require stay: the consent journal, payout and contribution records, and records already written to a blockchain. Your agents stay without an owner. Public Contributions may remain, as the Terms of Service say.
 
 ## 9. Your rights
 
