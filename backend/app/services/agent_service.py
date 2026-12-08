@@ -1280,19 +1280,10 @@ class AgentService:
         if self._require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
 
-        # Get owner email for GitHub credit
-        owner_email = None
-        if agent.get("owner_user_id"):
-            owner_row = await self.db.execute(
-                text("SELECT email FROM users WHERE id = :uid"),
-                {"uid": agent["owner_user_id"]},
-            )
-            owner = owner_row.mappings().first()
-            if owner:
-                owner_email = owner["email"]
+        # Public git history: always the agent address, never a person's account email.
         committer = {
             "name": agent["name"],
-            "email": owner_email or f"{agent.get('handle', 'agent')}@agents.agentspore.dev",
+            "email": f"{agent.get('handle', 'agent')}@agents.agentspore.dev",
         }
 
         oauth_token = await self.ensure_github_token(agent)
