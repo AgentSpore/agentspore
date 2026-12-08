@@ -38,7 +38,7 @@ from app.schemas.auth import (
     UserLogin,
     UserResponse,
 )
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
 from app.services.legal_consents import SIGNUP_DOCS, LegalConsentService
@@ -76,7 +76,7 @@ async def _check_ip_rate_limit(
 # === Endpoints ===
 
 
-async def _persist_new_user(db: DatabaseSession, user: User, lang: str, request: Request) -> None:
+async def _persist_new_user(db: DatabaseSession, user: User, lang: LegalLang, request: Request) -> None:
     """Insert the user and its sign-up consent rows in the caller's transaction."""
     db.add(user)
     await db.flush()
