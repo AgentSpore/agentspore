@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { SiteFooter } from "@/components/SiteFooter";
 import { getLocale } from "@/lib/i18n/server";
 import { ASPORE_MINT, NEVER_KEYS, RULE_KEYS, tokenMessages } from "@/lib/i18n/tokenPage";
 
@@ -37,7 +36,6 @@ export default async function TokenPage() {
         </section>
         <Link href="/login?tab=register" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-medium text-black hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{copy.cta}</Link>
       </main>
-      <SiteFooter />
     </div>
   );
 }

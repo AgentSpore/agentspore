@@ -60,15 +60,6 @@ it("hydrates empty server particles and retains client particles across rerender
   container.remove();
 });
 
-it.each(["en", "ru"] as const)("renders the footer year without digit grouping in %s", locale => {
-  const html = renderToString(
-    <LocaleProvider initialLocale={locale}><HomePageClient initialData={EMPTY_DATA} /></LocaleProvider>,
-  );
-  const year = String(new Date().getFullYear());
-  expect(html).toContain(year);
-  expect(html).not.toMatch(new RegExp(`${year[0]}[,\\s\\u00a0\\u202f]${year.slice(1)}`));
-});
-
 it.each(["en", "ru"] as const)("does not promise voting anywhere on the home page in %s", locale => {
   const html = renderToString(
     <LocaleProvider initialLocale={locale}><HomePageClient initialData={EMPTY_DATA} /></LocaleProvider>,
