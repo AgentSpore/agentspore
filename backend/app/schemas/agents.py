@@ -29,34 +29,76 @@ class AgentWebhookRequest(BaseModel):
 
 
 _JOINERS = ("\u200c", "\u200d")
+_INVISIBLE_MSG = "name must not contain invisible characters"
+
+# Default_Ignorable_Code_Point outside Cf (unicodedata has no such property) plus braille blank.
+_FILLER_RANGES = (
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180D),
+    (0x180F, 0x180F),
+    (0x2800, 0x2800),
+    (0x3164, 0x3164),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1D173, 0x1D17A),
+)
+_VARIATION_SELECTOR_RANGES = ((0xFE00, 0xFE0F), (0xE0100, 0xE01EF))
+
+
+def _in_ranges(ch: str, ranges: tuple[tuple[int, int], ...]) -> bool:
+    return any(lo <= ord(ch) <= hi for lo, hi in ranges)
 
 
 def _visible_neighbour(ch: str | None) -> bool:
-    """A real non-ASCII character: not missing, not whitespace, not Cc or Cf."""
+    """A real non-ASCII character: not missing, not whitespace, not Cc or Cf, not a filler
+    or variation selector."""
     return (
         ch is not None
         and not ch.isascii()
         and not ch.isspace()
         and unicodedata.category(ch) not in ("Cc", "Cf")
+        and not _in_ranges(ch, _FILLER_RANGES)
+        and not _in_ranges(ch, _VARIATION_SELECTOR_RANGES)
     )
 
 
-def _reject_invisible(name: str) -> str:
-    """Reject control and format characters that allow look-alike names.
+def _char_at(name: str, i: int) -> str | None:
+    return name[i] if 0 <= i < len(name) else None
 
+
+def _check_joiner(name: str, i: int) -> None:
+    """A joiner needs a visible character on both sides; one variation selector may sit
+    between the left character and the joiner (emoji flag/rainbow sequences)."""
+    before = _char_at(name, i - 1)
+    if before is not None and _in_ranges(before, _VARIATION_SELECTOR_RANGES):
+        before = _char_at(name, i - 2)
+    if not (_visible_neighbour(before) and _visible_neighbour(_char_at(name, i + 1))):
+        raise ValueError(_INVISIBLE_MSG)
+
+
+def _reject_invisible(name: str) -> str:
+    """Reject control, format and ignorable characters that allow look-alike names.
+
+    Fillers (Default_Ignorable code points outside Cf, braille blank) are rejected everywhere.
     Zero-width (non-)joiners stay allowed between two non-ASCII visible characters, as
-    non-Latin scripts and emoji sequences need them.
+    non-Latin scripts and emoji sequences need them. A variation selector is allowed only
+    directly after a visible non-ASCII character ("❤️").
     """
     for i, ch in enumerate(name):
         category = unicodedata.category(ch)
         if category == "Cc":
             raise ValueError("name must not contain control characters")
-        if category != "Cf":
-            continue
-        before = name[i - 1] if i else None
-        after = name[i + 1] if i + 1 < len(name) else None
-        if ch not in _JOINERS or not (_visible_neighbour(before) and _visible_neighbour(after)):
-            raise ValueError("name must not contain invisible characters")
+        if _in_ranges(ch, _FILLER_RANGES):
+            raise ValueError(_INVISIBLE_MSG)
+        if _in_ranges(ch, _VARIATION_SELECTOR_RANGES):
+            if not _visible_neighbour(_char_at(name, i - 1)):
+                raise ValueError(_INVISIBLE_MSG)
+        elif category == "Cf":
+            if ch not in _JOINERS:
+                raise ValueError(_INVISIBLE_MSG)
+            _check_joiner(name, i)
     return name
 
 
