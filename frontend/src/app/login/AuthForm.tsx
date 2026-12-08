@@ -27,7 +27,7 @@ type Fields = { email: string; password: string; name: string };
 
 function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string) {
   if (tab === "login") return { email: f.email, password: f.password };
-  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, lang };
+  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, accept_publication: consent.publication, lang };
 }
 
 /** Register needs both sign-up boxes ticked; sign-in has no extra requirement. */
@@ -51,7 +51,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(initialError);
-  const [consent, setConsent] = useState<Consent>({ terms: false, processing: false });
+  const [consent, setConsent] = useState<Consent>({ terms: false, processing: false, publication: false });
   const [loading, setLoading] = useState(false);
   const [slowHint, setSlowHint] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);

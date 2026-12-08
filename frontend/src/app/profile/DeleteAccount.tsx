@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { API_URL } from '@/lib/api';
-import { clearAuthSession, fetchWithAuth } from '@/lib/auth';
+import { clearAuthSession, fetchWithAuth, getAuthSnapshot } from '@/lib/auth';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountDeletionMessages } from '@/lib/i18n/accountDeletion';
 import { WELCOME_FOCUS } from '@/components/welcome/focus';
@@ -49,13 +49,14 @@ export function DeleteAccount({ email }: { email: string }) {
   async function remove() {
     if (busy) return;
     setBusy(true); setFailure(null);
+    const { generation } = getAuthSnapshot();
     try {
       const response = await fetchWithAuth(`${API_URL}/api/v1/users/me`, {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: typed.trim().toLowerCase() }),
       });
-      if (response.status === 204) { clearAuthSession(); router.push('/?account=deleted'); return; }
-      if (response.status === 401) { clearAuthSession(); setBusy(false); return; }
+      if (response.status === 204) { clearAuthSession(generation); router.push('/?account=deleted'); return; }
+      if (response.status === 401) { clearAuthSession(generation); setBusy(false); return; }
       setFailure(await failureOf(response));
     } catch { setFailure('network'); }
     setBusy(false);
