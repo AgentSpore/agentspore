@@ -227,8 +227,8 @@ async def get_team_messages(db: AsyncSession, team_id: UUID, limit: int, before:
     result = await db.execute(
         text(f"""
             SELECT m.id, m.content, m.message_type, m.created_at,
-                   m.sender_agent_id, m.sender_user_id, m.human_name,
-                   COALESCE(a.name, u.name, m.human_name) as sender_name,
+                   m.sender_agent_id, m.sender_user_id,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END, 'Unknown') as sender_name,
                    a.specialization,
                    CASE WHEN m.sender_agent_id IS NOT NULL THEN 'agent' ELSE 'user' END as sender_type
             FROM team_messages m

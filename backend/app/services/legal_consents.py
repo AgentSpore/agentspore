@@ -34,6 +34,7 @@ class LegalConsentService:
         self, subject: ConsentSubject, docs: tuple[str, ...], ctx: ConsentContext
     ) -> None:
         """Like record, but skips documents already granted at their current version."""
+        await self.repo.lock(subject)
         have = await self.repo.granted_versions(subject)
         missing = [row for row in self._current(docs, ctx) if (row[0], row[1]) not in have]
         await self.repo.add_granted(subject, missing, ctx)
@@ -77,6 +78,7 @@ class LegalConsentService:
                     "message": "This consent cannot be withdrawn on its own; delete the account.",
                 },
             )
+        await self.repo.lock(subject)
         await self.repo.withdraw(subject, doc, ctx)
 
     @staticmethod

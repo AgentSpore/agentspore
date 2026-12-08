@@ -1,12 +1,14 @@
 """OAuth runs through the one registered callback host and returns to the origin domain."""
 
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.api.v1 import oauth
+from app.schemas.legal_consent import ConsentContext
 
 
 def _request(host: str) -> Request:
@@ -84,3 +86,16 @@ async def test_invalid_state_still_rejected_before_origin_lookup():
             code="c", request=_request("agentspore.com"), db=AsyncMock(), state="bad", redis=redis
         )
     redis.getdel.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_mirror_host_start_keeps_consent_lang_and_publication():
+    redis = AsyncMock()
+    ticked = oauth.LoginStart(None, ConsentContext("oauth", "ru", publication=True))
+    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, start=ticked)
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    assert query["consent"] == ["1"] and query["lang"] == ["ru"]
+    assert query["publication"] == ["1"]
+    plain = oauth.LoginStart(None, ConsentContext("oauth", "en"))
+    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, start=plain)
+    assert "publication" not in parse_qs(urlsplit(response.headers["location"]).query)

@@ -23,6 +23,9 @@ _WITHDRAW = text(
     "AND subject_id = :subject_id AND doc = :doc ORDER BY created_at DESC, id DESC LIMIT 1"
     ") last WHERE last.action = 'granted' RETURNING id"
 )
+_LOCK = text(
+    "SELECT pg_advisory_xact_lock(hashtext('legal_consent:' || CAST(:subject_id AS text)))"
+)
 _LATEST_PER_DOC = text(
     "SELECT DISTINCT ON (doc) doc, version, action, created_at FROM legal_consents "
     "WHERE subject_type = :subject_type AND subject_id = :subject_id "
@@ -93,6 +96,10 @@ class LegalConsentRepository:
             _LATEST_PER_DOC, {"subject_type": subject.type, "subject_id": subject.id}
         )
         return [LatestConsent(*row) for row in found.all()]
+
+    async def lock(self, subject: ConsentSubject) -> None:
+        """Serialize read-then-insert per subject until the transaction ends."""
+        await self.db.execute(_LOCK, {"subject_id": str(subject.id)})
 
     async def withdraw(self, subject: ConsentSubject, doc: str, ctx: ConsentContext) -> bool:
         """Append `withdrawn` for the version last granted; False when it is not granted."""
