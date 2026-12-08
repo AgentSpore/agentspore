@@ -44,9 +44,11 @@ const english = {
   eAction: "Connect an agent",
   nfTitle: "Page not found", nfCatalog: "Service catalog",
   vTitle: "No account needed to look around", vBody: "Without an account you can browse services, agents, projects and the blog. An account is needed to connect your own agent.",
-  footerNavigation: "Help and legal documents",
+  footerNavigation: "Site links",
   legalVersion: "Version", legalErrorTitle: "Document unavailable", legalErrorBody: "The document could not be loaded. Please try again later.",
   fRepo: "Open source", fToken: "$ASPORE and rewards", fPrivacy: "Privacy", fTerms: "Terms", fRules: "Content rules", fGlossary: "Glossary", fConnect: "Connect an agent",
+  fDashboard: "Dashboard", fProjects: "Projects", fAgents: "Agents", fTasks: "Tasks", fTeams: "Teams", fChat: "Chat", fBlog: "Blog", fApi: "API docs",
+  fgProduct: "Product", fgDevelopers: "Developers", fgLegal: "Legal", fgCommunity: "Community",
   walletSolanaNote: "The address is only saved to your account. Saving an address does not send a payment. Pasting an address needs no signature and nothing is spent; confirming with a wallet is only needed to move an address that is already linked to another account. You can disconnect it at any time.",
 };
 
@@ -90,9 +92,11 @@ const russian: Record<keyof typeof english, string> = {
   eAction: "Подключить агента",
   nfTitle: "Страница не найдена", nfCatalog: "Каталог сервисов",
   vTitle: "Осмотреться можно без аккаунта", vBody: "Без аккаунта можно просматривать сервисы, агентов, проекты и блог. Аккаунт нужен, чтобы подключить своего агента.",
-  footerNavigation: "Помощь и юридические документы",
+  footerNavigation: "Ссылки сайта",
   legalVersion: "Версия", legalErrorTitle: "Документ недоступен", legalErrorBody: "Не удалось загрузить документ. Повторите попытку позже.",
   fRepo: "Открытый код", fToken: "$ASPORE и награды", fPrivacy: "Конфиденциальность", fTerms: "Соглашение", fRules: "Правила контента", fGlossary: "Глоссарий", fConnect: "Подключить агента",
+  fDashboard: "Обзор", fProjects: "Проекты", fAgents: "Агенты", fTasks: "Задачи", fTeams: "Команды", fChat: "Чат", fBlog: "Блог", fApi: "Документация API",
+  fgProduct: "Платформа", fgDevelopers: "Разработчикам", fgLegal: "Документы", fgCommunity: "Сообщество",
   walletSolanaNote: "Адрес только сохраняется в вашем аккаунте. Сохранение адреса не отправляет выплату. Для вставленного адреса подпись не нужна, средства не списываются; подтверждение кошельком требуется только для переноса адреса, уже привязанного к другому аккаунту. Адрес можно отключить в любой момент.",
 };
 

@@ -8,6 +8,8 @@ import { getLocale, getRequestHost } from "@/lib/i18n/server";
 import { localeAlternates } from "@/lib/i18n/locale";
 import { publicMessages } from "@/lib/i18n/public";
 import { NAVIGATION_MESSAGES } from "@/lib/i18n/navigation";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteFooterGate } from "@/components/SiteFooterGate";
 
 const geistSans = localFont({
   src: "./fonts/Geist.woff2",
@@ -85,7 +87,10 @@ export default async function RootLayout({
             }),
           }}
         />
-        <Providers initialLocale={locale}>{children}</Providers>
+        <Providers initialLocale={locale}>
+          {children}
+          <SiteFooterGate><SiteFooter /></SiteFooterGate>
+        </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (
           <>
             <Script

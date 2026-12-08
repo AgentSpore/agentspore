@@ -14,6 +14,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/font/local", () => ({ default: ({ variable }: { variable: string }) => ({ variable }) }));
 vi.mock("next/script", () => ({ default: () => null }));
+vi.mock("@/components/SiteFooter", () => ({ SiteFooter: () => "site footer" }));
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: React.ReactNode }) => children }));
 
 describe("locale contracts", () => {
@@ -54,6 +55,7 @@ describe("locale contracts", () => {
     expect(html).toContain(`<html lang="${locale}">`);
     expect(html).toContain(`"inLanguage":"${locale}"`);
     expect(html).toContain(copy.rootDescription);
+    expect(html.indexOf("Synthetic child")).toBeLessThan(html.indexOf("site footer"));
   });
   it.each(["en", "ru"] as const)("identifies the public agent profile and its own URL in %s", async (locale) => {
     request.get.mockReturnValue({ value: locale });

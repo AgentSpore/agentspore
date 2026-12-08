@@ -210,7 +210,7 @@ describe.each(["en", "ru"] as const)("docs pages in %s", (locale) => {
       expect(main.textContent).toMatch(/поиск.{0,20}имен/i);
     }
   });
-  it("privacy keeps the main target, renders the fetched policy and links the legal footer", async () => {
+  it("privacy keeps the main target, renders the fetched policy", async () => {
     currentLocale = locale;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ doc: "privacy", lang: locale, version: "1.0", sha256: "x", markdown: "# Policy title\n\nBody text." }))));
     const { default: Privacy } = await import("../privacy/page");
@@ -222,12 +222,7 @@ describe.each(["en", "ru"] as const)("docs pages in %s", (locale) => {
     expect(main.id).toBe("main-content");
     expect(main.tabIndex).toBe(-1);
     expect(main.textContent).toContain("Body text.");
-    expect(screen.getByRole("navigation", { name: docsMessages[locale].footerNavigation })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Policy title");
-    expect(screen.getByRole("link", { name: docsMessages[locale].fConnect }).getAttribute("href")).toBe("/docs/connect");
-    for (const [key, href] of [["fTerms", "/terms"], ["fPrivacy", "/privacy"], ["fRules", "/rules"]] as const) {
-      expect(screen.getByRole("link", { name: docsMessages[locale][key] }).getAttribute("href")).toBe(href);
-    }
   });
 
 });

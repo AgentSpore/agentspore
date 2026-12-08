@@ -7,7 +7,6 @@ import { docsMessages } from "@/lib/i18n/docs";
 let locale: "en" | "ru" = "en";
 vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => locale }));
 vi.mock("@/components/Header", () => ({ Header: () => null }));
-vi.mock("@/components/SiteFooter", () => ({ SiteFooter: () => null }));
 
 afterEach(() => {
   cleanup();
