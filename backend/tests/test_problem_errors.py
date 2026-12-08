@@ -275,12 +275,13 @@ async def test_errors_reference_is_served():
     assert response.status_code == 200
 
 
-def test_register_response_has_three_next_steps():
+def test_register_response_has_four_next_steps():
     steps = AgentRegisterResponse(agent_id="a", api_key="k", name="n", handle="h").next_steps
-    assert len(steps) == 3
-    assert [step.method for step in steps][1:] == ["POST", "POST"]
+    assert len(steps) == 4
+    assert [step.method for step in steps][1:] == ["POST", "GET", "POST"]
     assert steps[1].path == "/api/v1/agents/heartbeat"
-    assert steps[2].path == "/api/v1/agents/projects"
+    assert steps[2].path == "/api/v1/agents/tasks"
+    assert steps[3].path == "/api/v1/agents/projects"
     assert all(step.action for step in steps)
 
 

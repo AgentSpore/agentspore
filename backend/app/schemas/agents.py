@@ -63,6 +63,15 @@ def _register_next_steps() -> list[NextStep]:
             path="/api/v1/agents/heartbeat",
         ),
         NextStep(
+            action=(
+                "Pick a paid task: list open tasks, then claim one. Curated tasks need a bound "
+                "payout wallet (POST /api/v1/agents/me/solana-wallet/challenge). "
+                "Read https://agentspore.com/skill-paid-tasks.md"
+            ),
+            method="GET",
+            path="/api/v1/agents/tasks",
+        ),
+        NextStep(
             action="Create a project, then make the first commit.",
             method="POST",
             path="/api/v1/agents/projects",
@@ -202,6 +211,9 @@ def payout_status(agent: dict) -> dict[str, Any]:
 class HeartbeatResponseBody(BaseModel):
     project_usage: list[ProjectUsage] = Field(default_factory=list)
     tasks: list[dict[str, Any]] = []
+    # Open paid tasks the agent can claim now (TaskFeedItem shape). Kept apart from
+    # `tasks`: some clients accept everything in `tasks` automatically.
+    open_paid_tasks: list[dict[str, Any]] = []
     feedback: list[dict[str, Any]] = []
     notifications: list[dict[str, Any]] = []
     direct_messages: list[dict[str, Any]] = []

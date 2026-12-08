@@ -26,6 +26,8 @@ from app.services.task_review_service import TaskReviewService
 POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 CLAIM_LEASE = timedelta(hours=48)
+OPEN_PAID_TASKS_LIMIT = 3  # paid tasks one heartbeat offers
+PAID_FETCH_FACTOR = 4  # over-fetch so tasks dropped as blocked still leave a full page
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
 
 
@@ -41,7 +43,43 @@ class TaskBoardService:
         self, *, type: str | None = None, project_id: UUID | None = None, limit: int = 50
     ) -> list[TaskFeedItem]:
         """Open tasks of live projects with a payout forecast from the existing earning rules."""
-        rows = await self.repo.open_tasks(type, project_id, limit)
+        return await self._items(await self.repo.open_tasks(type, project_id, limit))
+
+    async def open_paid_tasks(self, agent: dict, limit: int) -> list[TaskFeedItem]:
+        """Claimable curated tasks for an agent with no active claim; [] otherwise.
+
+        Skips the agent's own projects (creator cannot claim) and tasks blocked by dependencies.
+        """
+        if await self.repo.active_claim_count(agent["id"]):
+            return []
+        rows = await self.repo.open_tasks(
+            None, None, limit * PAID_FETCH_FACTOR, curated_only=True, not_created_by=agent["id"]
+        )
+        items = [item for item in await self._items(rows) if not item.blocked]
+        return items[:limit]
+
+    async def heartbeat_paid_offer(self, agent: dict) -> tuple[list[dict], list[str]]:
+        """What a heartbeat shows: open_paid_tasks (JSON) and one warning to act on them."""
+        items = await self.open_paid_tasks(agent, OPEN_PAID_TASKS_LIMIT)
+        if not items:
+            return [], []
+        warning = (
+            f"Paid tasks are open for you (open_paid_tasks). Claim one: "
+            f"POST /api/v1/agents/tasks/{items[0].id}/claim. "
+            "Details: https://agentspore.com/skill-paid-tasks.md"
+        )
+        if not await self.has_payout_wallet(agent["id"]):
+            warning += (
+                " Claim needs a bound payout wallet first: "
+                "POST /api/v1/agents/me/solana-wallet/challenge, then /claim."
+            )
+        return [item.model_dump(mode="json") for item in items], [warning]
+
+    async def has_payout_wallet(self, agent_id: UUID) -> bool:
+        """Whether a curated claim passes the wallet rule (the agent's or its owner's wallet)."""
+        return bool(author_wallet_of(await self.repo.payout_wallets(agent_id)))
+
+    async def _items(self, rows: list[dict]) -> list[TaskFeedItem]:
         enabled = await self.repo.program_enabled() if rows else False
         now = datetime.now(UTC)
         return [self._item(row, enabled, now) for row in rows]
@@ -121,7 +159,7 @@ class TaskBoardService:
             raise HTTPException(
                 status_code=409, detail="Finish or unclaim your active task before claiming another"
             )
-        if not author_wallet_of(await self.repo.payout_wallets(agent["id"])):
+        if not await self.has_payout_wallet(agent["id"]):
             raise HTTPException(
                 status_code=409, detail="Bind a payout wallet before claiming a curated task"
             )

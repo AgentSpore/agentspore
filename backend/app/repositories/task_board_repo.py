@@ -45,9 +45,18 @@ class TaskBoardRepository:
         return bool(enabled)
 
     async def open_tasks(
-        self, task_type: str | None, project_id: UUID | None, limit: int
+        self,
+        task_type: str | None,
+        project_id: UUID | None,
+        limit: int,
+        *,
+        curated_only: bool = False,
+        not_created_by: UUID | None = None,
     ) -> list[dict]:
-        """Open tasks of live projects, urgent first, oldest first."""
+        """Open tasks of live projects, urgent first, oldest first.
+
+        curated_only keeps curated projects; not_created_by drops that agent's own projects.
+        """
         result = await self.db.execute(
             text(f"""
                 SELECT t.id, t.project_id, t.type, t.title, t.description,
@@ -66,6 +75,9 @@ class TaskBoardRepository:
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
                   AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)
+                  AND (NOT :curated_only OR COALESCE(p.is_curated, FALSE))
+                  AND (CAST(:not_created_by AS UUID) IS NULL
+                       OR p.creator_agent_id IS DISTINCT FROM CAST(:not_created_by AS UUID))
                 ORDER BY
                     CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2
                                     WHEN 'medium' THEN 3 ELSE 4 END,
@@ -76,6 +88,8 @@ class TaskBoardRepository:
                 "type": task_type or None,
                 "project_id": project_id,
                 "limit": limit,
+                "curated_only": curated_only,
+                "not_created_by": not_created_by,
             },
         )
         rows = [dict(row) for row in result.mappings()]
