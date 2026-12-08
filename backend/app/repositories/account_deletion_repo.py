@@ -6,14 +6,15 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 _LOCK_USER = text("SELECT email FROM users WHERE id = :id FOR UPDATE")
-# Non-final money: a welcome grant not yet frozen into an amount, or `available` (terminal for the
-# grant row) without a confirmed delivery of its payout; a token payout not yet confirmed.
+# Money in motion only: a welcome payout intent without a confirmation, or a token payout not yet
+# confirmed. Grants without an intent are forfeited: the wallet is cleared and the payout linker
+# only picks grants whose user has a wallet.
 _PENDING = text(
-    "SELECT EXISTS (SELECT 1 FROM welcome_reward_grants g WHERE g.owner_user_id = :id AND ("
-    "g.state IN ('application', 'frozen') OR (g.state = 'available' AND NOT EXISTS ("
-    "SELECT 1 FROM payout_delivery_intents i "
-    "JOIN payout_delivery_confirmations c ON c.intent_id = i.intent_id "
-    "WHERE i.producer_namespace = 'welcome' AND i.allocation_id = CAST(g.id AS text))))) "
+    "SELECT EXISTS (SELECT 1 FROM welcome_reward_grants g "
+    "JOIN payout_delivery_intents i ON i.producer_namespace = 'welcome' "
+    "AND i.allocation_id = CAST(g.id AS text) "
+    "WHERE g.owner_user_id = :id AND NOT EXISTS ("
+    "SELECT 1 FROM payout_delivery_confirmations c WHERE c.intent_id = i.intent_id)) "
     "OR EXISTS (SELECT 1 FROM token_payouts WHERE user_id = :id "
     "AND status IN ('pending', 'sent'))"
 )

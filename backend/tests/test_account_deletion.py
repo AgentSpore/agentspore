@@ -19,6 +19,7 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token, create_refresh_token, get_password_hash
+from app.repositories.welcome_payout_link_repo import WelcomePayoutLinkRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import LegalConsentService
 
@@ -250,14 +251,8 @@ async def test_wrong_confirm_is_422_and_changes_nothing(api, usage_world, owner)
     assert row["email"] == EMAIL.lower()
 
 
-@pytest.mark.parametrize(
-    ("state", "delivery"),
-    [("application", None), ("frozen", None), ("available", None), ("available", "inflight")],
-)
-async def test_pending_welcome_grant_is_409_and_changes_nothing(
-    api, usage_world, owner, state, delivery
-):
-    await insert_grant(usage_world, owner, state, delivery)
+async def test_in_flight_welcome_delivery_is_409_and_changes_nothing(api, usage_world, owner):
+    await insert_grant(usage_world, owner, "available", "inflight")
     refused = await delete(api, owner)
     assert refused.status_code == 409
     assert "payout_pending" in refused.text
@@ -265,15 +260,42 @@ async def test_pending_welcome_grant_is_409_and_changes_nothing(
     assert row["name"] == "Real Name"
 
 
-async def test_available_grant_with_confirmed_delivery_does_not_block(api, usage_world, owner):
-    await insert_grant(usage_world, owner, "available", "confirmed")
+@pytest.mark.parametrize(
+    ("state", "delivery"),
+    [("application", None), ("frozen", None), ("available", None), ("available", "confirmed")],
+)
+async def test_grant_without_money_in_motion_does_not_block_and_stays(
+    api, usage_world, owner, state, delivery
+):
+    await insert_grant(usage_world, owner, state, delivery)
     assert (await delete(api, owner)).status_code == 204
     kept = await one(
         usage_world,
-        "SELECT count(*) AS n FROM welcome_reward_grants WHERE owner_user_id = :id",
+        "SELECT count(*) AS n, min(state) AS state FROM welcome_reward_grants "
+        "WHERE owner_user_id = :id",
         id=owner,
     )
-    assert kept["n"] == 1
+    assert (kept["n"], kept["state"]) == (1, state)
+
+
+async def test_payout_linker_cannot_pick_up_a_deleted_users_grant(api, usage_world, owner):
+    await insert_grant(usage_world, owner, "available")
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("ALTER TABLE reward_programs DISABLE TRIGGER ALL"))
+        await db.execute(
+            text(
+                "UPDATE reward_programs SET enabled = true, "
+                "admission_start = now() - interval '1 day'"
+            )
+        )
+        await db.execute(text("ALTER TABLE reward_programs ENABLE TRIGGER ALL"))
+    async with usage_world.maker() as db:
+        before = await WelcomePayoutLinkRepository(db).candidates(limit=50)
+    assert str(owner) in {str(row["owner_user_id"]) for row in before}
+    assert (await delete(api, owner)).status_code == 204
+    async with usage_world.maker() as db:
+        after = await WelcomePayoutLinkRepository(db).candidates(limit=50)
+    assert str(owner) not in {str(row["owner_user_id"]) for row in after}
 
 
 async def test_denied_grant_does_not_block_and_stays(api, usage_world, owner):
