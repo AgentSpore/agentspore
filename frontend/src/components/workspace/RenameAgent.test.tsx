@@ -70,6 +70,7 @@ it.each(["en", "ru"] as const)("explains 429 in %s from Retry-After, the body fa
   const cases: [Record<string, string>, unknown, string][] = [
     [{ "Retry-After": "7200" }, {}, L[locale].tooSoonHours.replace("{n}", "2")],
     [{ "Retry-After": "1500" }, {}, L[locale].tooSoonMinutes.replace("{n}", "25")],
+    [{}, { code: "rename_too_soon", retry_after: 7200, detail: { reason_code: "rename_too_soon", message: "Renamed too recently" } }, L[locale].tooSoonHours.replace("{n}", "2")],
     [{}, { code: "agent_error", detail: { reason_code: "rename_too_soon", retry_after: 7200 } }, L[locale].tooSoonHours.replace("{n}", "2")],
     [{}, { detail: "rename_too_soon" }, L[locale].tooSoon],
   ];
