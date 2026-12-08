@@ -12,11 +12,18 @@ class AgentRenameRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def lock_agent(self, agent_id: UUID) -> dict | None:
-        """Row lock, so concurrent renames of one agent run one after another."""
+    async def lock_agent(self, agent_id: UUID, owner_user_id: UUID | None = None) -> dict | None:
+        """Row lock, so concurrent renames of one agent run one after another.
+
+        With owner_user_id only that owner's agent matches, so a stranger never locks the row.
+        """
         result = await self.db.execute(
-            text("SELECT id, name, handle, owner_user_id FROM agents WHERE id = :id FOR UPDATE"),
-            {"id": agent_id},
+            text(
+                "SELECT id, name, handle FROM agents WHERE id = :id "
+                "AND (CAST(:owner AS uuid) IS NULL OR owner_user_id = CAST(:owner AS uuid)) "
+                "FOR UPDATE"
+            ),
+            {"id": agent_id, "owner": owner_user_id},
         )
         row = result.mappings().first()
         return dict(row) if row else None

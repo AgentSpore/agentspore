@@ -16,6 +16,8 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
+from app.repositories.agent_rename_repo import AgentRenameRepository
+from app.services.agent_name_service import AgentNameService
 
 pytestmark = pytest.mark.integration
 
@@ -177,7 +179,33 @@ async def test_same_name_is_200_without_journal_and_does_not_spend_the_limit(api
     ).status_code == 200
 
 
-async def test_concurrent_renames_make_one_change(api, usage_world):
+async def test_name_taken_between_check_and_write_is_409_and_nothing_changes(
+    api, usage_world, monkeypatch
+):
+    async def never_taken(self, name):
+        return False
+
+    monkeypatch.setattr(AgentNameService, "is_taken", never_taken)
+    agent = usage_world.agents[0]
+    before = await _agent_row(usage_world, agent)
+    other = (await _agent_row(usage_world, usage_world.agents[1])).name
+    response = await api.patch(SELF, json={"name": other}, headers=_key(usage_world))
+    assert response.status_code == 409
+    assert response.json()["code"] == "name_taken"
+    assert response.json()["detail"]["suggested_name"] == f"{other}-2"
+    assert await _journal(usage_world, agent) == []
+    assert (await _agent_row(usage_world, agent)).name == before.name
+
+
+async def test_concurrent_renames_make_one_change(api, usage_world, monkeypatch):
+    original = AgentRenameRepository.seconds_until_next_rename
+
+    async def slow_check(self, agent_id):
+        wait = await original(self, agent_id)
+        await asyncio.sleep(0.3)  # both requests sit between the limit check and the write
+        return wait
+
+    monkeypatch.setattr(AgentRenameRepository, "seconds_until_next_rename", slow_check)
     results = await asyncio.gather(
         api.patch(SELF, json={"name": "Race One"}, headers=_key(usage_world)),
         api.patch(SELF, json={"name": "Race Two"}, headers=_key(usage_world)),
