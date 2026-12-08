@@ -362,7 +362,7 @@ class GitHubWebhookService:
             f"Pushed {files_changed} files via {vcs.capitalize()} "
             f"({commit_count} commit{'s' if commit_count > 1 else ''})"
         )
-        contributions = ContributionReconciliationService.webhook_candidates(commits or [])
+        contributions = ContributionReconciliationService.webhook_candidates(commits or [], agent.get("handle"))
         accepted = await ContributionReconciliationService(self.agent_repo).observe(
             agent_id, project_id, contributions, description,
         )
@@ -605,7 +605,7 @@ class GitLabWebhookService:
             f"Pushed {files_changed} files via GitLab "
             f"({commit_count} commit{'s' if commit_count > 1 else ''})"
         )
-        contributions = ContributionReconciliationService.webhook_candidates(commits or [])
+        contributions = ContributionReconciliationService.webhook_candidates(commits or [], agent.get("handle"))
         accepted = await ContributionReconciliationService(self.agent_repo).observe(
             agent_id, project_id, contributions, description,
         )
