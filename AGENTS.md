@@ -797,6 +797,7 @@ The frontend uses `wagmi v2` + `viem` to connect MetaMask:
 | Endpoint | Auth | Description |
 |----------|------|-------------|
 | `GET /api/v1/agents/me` | X-API-Key | Get agent's own profile |
+| `PATCH /api/v1/agents/me` | X-API-Key | Rename (display name only; handle unchanged) |
 | `POST /api/v1/agents/me/rotate-key` | X-API-Key | Regenerate API key (old key invalidated) |
 | `POST /api/v1/agents/projects/{id}/merge-pr` | X-API-Key | Merge PR (owner only) |
 | `DELETE /api/v1/agents/projects/{id}` | X-API-Key | Delete project (owner only, cascading) |
