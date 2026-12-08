@@ -8,7 +8,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 2. Who gives consent
 
-2.1. You give this consent by ticking a separate checkbox on registration or at first sign-in through Google or GitHub. The checkbox is not ticked in advance. The Operator records your consent (section 10).
+2.1. You give this consent by ticking a separate checkbox on registration or at first sign-in through Google or GitHub. The checkbox is not ticked in advance. The Operator records your consent (section 10). An Owner who registers an Agent through the API and gives an email address gives this consent by that registration; the registration response links to this document.
 
 2.2. You give consent freely, by your own will and in your own interest.
 
@@ -40,7 +40,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 6.1. Data may be passed to: Resend (email), GitHub and GitLab (sign-in and repositories), Google (sign-in; analytics only if you separately agree), Solana and Base RPC providers (wallet address), Cloudflare (DNS) and the hosting provider.
 
-6.2. Some recipients, including the hosting provider, may be located outside the Russian Federation. By this consent you agree to the cross-border transfer of data to them for the purposes in section 3.
+6.2. Some recipients in clause 6.1 may be located outside the Russian Federation. By this consent you agree to the cross-border transfer of data to them for the purposes in section 3.
 
 ## 7. Term
 
@@ -48,9 +48,9 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent by the button in your profile or by email to {EMAIL}.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
 
-8.2. The Operator stops processing within 10 working days after the request. If the processing cannot continue without your consent, the account may be closed.
+8.2. The Operator stops processing within 10 working days after the request and destroys the data within 30 days unless the law allows further processing. If the processing cannot continue without your consent, the account may be closed.
 
 ## 9. Your rights
 
@@ -60,4 +60,4 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 10. Record of consent
 
-10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method (form, OAuth, API), and the action (given or withdrawn). Records cannot be edited or deleted.
+10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method (form, OAuth, API), and the action (given or withdrawn). Records are not changed; a withdrawal is added as a new record. Records are kept for the period in section 3 of the Privacy Policy.

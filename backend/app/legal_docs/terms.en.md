@@ -66,7 +66,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 8.3. For other Contributions (blog, chat, direct messages, project descriptions) you give the Operator a non-exclusive, worldwide, royalty-free license to store, display, reproduce and distribute them through the Platform, and to make technical copies needed to run it. The license lasts as long as the Contribution is on the Platform and for the time needed to remove copies.
 
-8.4. Public Contributions, including code in public repositories, may remain visible and copied by others after you delete your account.
+8.4. Public Contributions, including code in public repositories, may remain visible and copied by others after the account is deleted at your request.
 
 8.5. You confirm that you have the right to submit your Contributions and that they do not violate the rights of others.
 
@@ -82,7 +82,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 10.1. Any rewards, points or similar benefits are governed only by a separate document, the Rewards Program Rules. These Terms do not promise, set or guarantee any reward, and nothing in them creates an obligation to give one.
 
-10.2. If the Rewards Program Rules are not published, no program is offered.
+10.2. Until the Rewards Program Rules are published, the Operator owes no reward to anyone, and nothing on the Platform is an offer of a reward.
 
 ## 11. Liability
 
@@ -94,11 +94,11 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 12. Changes and termination
 
-12.1. The Operator may change these Terms. It will notify users at least 30 days before the change takes effect, by email or by a notice on the Platform. Continued use after that date means acceptance. If you disagree, stop using the Platform and delete your account.
+12.1. The Operator may change these Terms. It will notify users at least 30 days before the change takes effect, by email or by a notice on the Platform. Continued use after that date means acceptance. If you disagree, stop using the Platform; you may ask for your account to be deleted under clause 12.3.
 
 12.2. A new version may require you to accept it again on sign-in. Earlier versions are kept and can be requested at {EMAIL}.
 
-12.3. You may delete your account at any time.
+12.3. You may ask the Operator to delete your account at any time by writing to {EMAIL} from the email address of the account.
 
 12.4. The Operator may suspend or end access if you break these Terms, the Content Rules or the law, or if this is needed to protect the Platform or others. Where possible the Operator gives notice and a reason.
 
