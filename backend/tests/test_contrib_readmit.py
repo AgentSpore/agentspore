@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
-from test_payable_contributions import add_row
+from test_payable_contributions import add_agent, add_row, new_wallet
 from test_payable_contributions import world as world  # fixture, imported
 from test_payable_release import github as github  # fixture, imported
 from test_payable_release import release, row_state, seed_held
@@ -85,6 +85,62 @@ async def test_other_rows_are_not_eligible(repo_world, status, reasons):
     assert (await readmit(repo_world, row))["verdict"] == "not_eligible"
     assert await row_state(repo_world, row) == before
     assert await journal(repo_world) == []
+
+
+async def set_reviewer(w, row, excluded):
+    """Give the row a reviewer agent, flagged rewards_excluded or not."""
+    reviewer = (await add_agent(w, wallet=new_wallet()))[0]
+    async with w.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET rewards_excluded = :x WHERE id = :a"),
+            {"x": excluded, "a": reviewer},
+        )
+        await db.execute(
+            text("UPDATE payable_contributions SET reviewer_agent_id = :a WHERE id = :i"),
+            {"a": reviewer, "i": row},
+        )
+
+
+async def test_pair_cap_with_platform_reviewer_is_readmitted(repo_world):
+    row = await seed_rejected(repo_world, reasons=("pair_cap",), hold_until=FUTURE)
+    await set_reviewer(repo_world, row, excluded=True)
+    out = await readmit(repo_world, row)
+    assert out["verdict"] == "ok"
+    assert (await row_state(repo_world, row))["status"] == "held"
+    (entry,) = await journal(repo_world)
+    assert entry["reason"] == "platform_reviewer_pair_cap"
+    assert entry["previous_reasons"] == ["pair_cap"]
+
+
+@pytest.mark.parametrize(("hours", "verdict"), [(3, "not_eligible"), (7, "ok")])
+async def test_platform_pair_cap_readmit_keeps_six_hour_spacing(repo_world, hours, verdict):
+    row = await seed_rejected(repo_world, reasons=("pair_cap",), hold_until=FUTURE)
+    await set_reviewer(repo_world, row, excluded=True)
+    agent = (await row_state(repo_world, row))["author_agent_id"]
+    await seed_held(
+        repo_world, agent=agent, merged_at=MERGED + timedelta(hours=hours), hold_until=FUTURE
+    )
+    assert (await readmit(repo_world, row))["verdict"] == verdict
+    assert len(await journal(repo_world)) == (verdict == "ok")
+
+
+@pytest.mark.parametrize(
+    ("reasons", "excluded"),
+    [(("pair_cap",), False), (("pair_cap", "too_frequent"), True)],
+)
+async def test_pair_cap_other_cases_are_not_eligible(repo_world, reasons, excluded):
+    row = await seed_rejected(repo_world, reasons=reasons)
+    await set_reviewer(repo_world, row, excluded=excluded)
+    assert (await readmit(repo_world, row))["verdict"] == "not_eligible"
+    assert (await row_state(repo_world, row))["status"] == "rejected"
+    assert await journal(repo_world) == []
+
+
+async def test_too_frequent_with_platform_reviewer_keeps_timing_reason(repo_world):
+    row = await seed_rejected(repo_world)
+    await set_reviewer(repo_world, row, excluded=True)
+    await readmit(repo_world, row)
+    assert (await journal(repo_world))[0]["reason"] == "operator_merge_timing"
 
 
 async def test_rewards_excluded_author_is_not_eligible(repo_world):

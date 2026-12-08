@@ -1,4 +1,4 @@
-"""`contrib_readmit --contribution <uuid> [--apply]`: readmit a too_frequent rejection."""
+"""`contrib_readmit --contribution <uuid> [--apply]`: readmit a rejected contribution."""
 
 import asyncio
 import json

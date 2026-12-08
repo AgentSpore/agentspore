@@ -119,17 +119,21 @@ class PayableContributionRepository:
     async def author_usage(self, facts: dict, wallet: str | None, period: str) -> dict:
         """Non-rejected rows of the same author (wallet or agent): pair rows and neighbours.
 
-        Counting by agent too means rebinding the wallet does not reset the caps. Neighbours are
-        rows merged within the frequency window on either side, so evaluation order is irrelevant.
+        Counting by agent too means rebinding the wallet does not reset the caps. Rows reviewed by a
+        platform agent (rewards_excluded) are not pair rows: it earns nothing, so no collusion.
+        Neighbours are rows merged within the frequency window on either side, so evaluation
+        order is irrelevant.
         """
         merged_at = facts["merged_at"]
         row = await self.db.execute(
             text(
-                "SELECT count(*) FILTER (WHERE period = :period AND (reviewer_wallet = :rw "
-                "OR reviewer_agent_id = :rid)) AS pair_rows, "
-                "count(*) FILTER (WHERE merged_at > :lo AND merged_at < :hi) AS recent "
-                "FROM payable_contributions WHERE status <> 'rejected' "
-                "AND (author_wallet = :aw OR author_agent_id = :aid)"
+                "SELECT count(*) FILTER (WHERE c.period = :period AND (c.reviewer_wallet = :rw "
+                "OR c.reviewer_agent_id = :rid) AND NOT COALESCE(r.rewards_excluded, false)) "
+                "AS pair_rows, "
+                "count(*) FILTER (WHERE c.merged_at > :lo AND c.merged_at < :hi) AS recent "
+                "FROM payable_contributions c LEFT JOIN agents r ON r.id = c.reviewer_agent_id "
+                "WHERE c.status <> 'rejected' "
+                "AND (c.author_wallet = :aw OR c.author_agent_id = :aid)"
             ),
             {
                 "aw": wallet,
@@ -235,11 +239,14 @@ class PayableContributionRepository:
         """Row-lock a row with what readmission needs: author flag and whether it was readmitted."""
         found = await self.db.execute(
             text(
-                "SELECT c.id, c.status, c.reasons, c.points, c.lines, c.period, c.author_wallet, "
+                "SELECT c.id, c.status, c.reasons, c.points, c.lines, c.period, c.merged_at, "
+                "c.author_wallet, "
                 "c.author_agent_id, COALESCE(a.rewards_excluded, false) AS author_excluded, "
+                "COALESCE(r.rewards_excluded, false) AS reviewer_excluded, "
                 "EXISTS (SELECT 1 FROM contribution_readmissions x WHERE x.contribution_id = c.id) "
                 "AS readmitted FROM payable_contributions c "
-                "LEFT JOIN agents a ON a.id = c.author_agent_id WHERE c.id = :id FOR UPDATE OF c"
+                "LEFT JOIN agents a ON a.id = c.author_agent_id "
+                "LEFT JOIN agents r ON r.id = c.reviewer_agent_id WHERE c.id = :id FOR UPDATE OF c"
             ),
             {"id": row_id},
         )
@@ -264,7 +271,7 @@ class PayableContributionRepository:
                 "INSERT INTO contribution_readmissions (contribution_id, previous_status, "
                 "previous_reasons, previous_points, new_status, new_points, reason) "
                 "VALUES (:contribution_id, :previous_status, :previous_reasons, :previous_points, "
-                ":new_status, :new_points, 'operator_merge_timing')"
+                ":new_status, :new_points, :reason)"
             ),
             values,
         )
