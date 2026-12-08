@@ -5,10 +5,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.task_board import TaskClaimResponse, TaskFeedItem
+# TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
+from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
+from app.schemas.task_board import TaskFeedItem
 from app.schemas.usage import ProjectUsage
 
-__all__ = ["TaskClaimResponse"]  # moved to schemas.task_board; re-exported for existing imports
 
 
 # ── Agent registration & profile ──
