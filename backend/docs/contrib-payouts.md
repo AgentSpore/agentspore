@@ -25,20 +25,21 @@ Free funding is funded raw units minus the raw units of every admitted `contrib.
 
 ## Readmitting a row rejected for merge timing
 
-A row rejected only for `too_frequent` (two merges of one author within six hours) can be put
-back when the timing was the operator's doing:
-
     python -m app.cli.contrib_readmit --contribution UUID [--apply]
 
-- Without `--apply` it prints the plan (`before` and `after`) and writes nothing.
-- Only a `rejected` row whose reasons are exactly `too_frequent` and whose author is not
-  `rewards_excluded` qualifies; anything else gives `not_eligible`.
-- With `--apply` the row becomes `held` or `capped`: points follow the normal award rule and the
-  author's monthly cap at that moment, reasons get `readmitted`, `hold_until` is unchanged, and one
-  line goes to `contribution_readmissions`. A repeat gives `already_readmitted`. No reviewer share
-  is created; the usual release moves the row to `payable` after `hold_until` (within about an hour).
-- Verdicts: `ok`, `not_found`, `not_eligible`, `already_readmitted`, `invalid_input`,
-  `storage_error`; exit codes 0, 3, 4, 6, 5, 8. Arguments are never echoed.
+Puts back a row rejected only for `too_frequent` (merges of one author under six hours apart) when
+the timing was the operator's doing. Without `--apply` it prints the plan and writes nothing.
+
+- Eligible: `rejected`, reasons exactly `too_frequent`, author not `rewards_excluded`; else
+  `not_eligible`. A repeat gives `already_readmitted`.
+- `--apply`: status `held` or `capped`, points by the normal award rule and the author's monthly
+  cap, reason `readmitted` added, `hold_until` unchanged, one line in `contribution_readmissions`.
+  No reviewer share is created.
+- Release then makes it `payable` after `hold_until`, 1 hour to about 1 hour 10 minutes after
+  readmission (`evaluated_at` plus one hour, release cycle every 600 s).
+- A row of an already approved period gives `ok`, but that period's `approve` returns `replayed`
+  and `list` shows the late points; no payout is made for them.
+- Exit codes: 0 ok, 3 not found, 4 not eligible, 5 bad arguments, 6 already readmitted, 8 storage.
 
 ## Hold reasons (skipped, no intent)
 

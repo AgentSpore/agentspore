@@ -33,7 +33,9 @@ class ContribReadmitService:
             row = await repo.lock_for_readmission(contribution_id)
             if row is None:
                 return {"verdict": "not_found"}
-            if row["readmitted"]:
+            # The journal EXISTS reads a statement snapshot, which a concurrent run that waited
+            # for the row lock may not see; the row's own status and reason never lag.
+            if row["readmitted"] or (row["status"] != "rejected" and READMITTED in row["reasons"]):
                 return {"verdict": "already_readmitted"}
             if (
                 row["status"] != "rejected"
@@ -60,7 +62,8 @@ class ContribReadmitService:
     async def _write(
         repo: PayableContributionRepository, row: dict, status: str, points: int, reasons: list[str]
     ) -> None:
-        await repo.readmit(row["id"], status, points, reasons)
+        if not await repo.readmit(row["id"], status, points, reasons):
+            raise RuntimeError("readmission matched no rejected row")
         await repo.record_readmission(
             {
                 "contribution_id": row["id"],

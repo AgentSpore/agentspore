@@ -19,10 +19,6 @@ STORAGE_ERRORS = (SQLAlchemyError, OSError, RuntimeError, ValueError)
 SessionFactory = async_sessionmaker[AsyncSession]
 
 
-async def _readmit(service: ContribReadmitService, contribution: UUID, apply: bool) -> dict:
-    return await service.readmit(contribution, apply)
-
-
 def emit(destination: TextIO, output: dict) -> int:
     """Write the one JSON object and return the exit code of its verdict."""
     destination.write(json.dumps(output, default=str) + "\n")
@@ -51,7 +47,7 @@ def parse(arguments: list[str]) -> dict | None:
     if len(rest) != 2 or rest[0] != "--contribution":
         return None
     try:
-        return {"contribution": UUID(rest[1]), "apply": apply}
+        return {"contribution_id": UUID(rest[1]), "apply": apply}
     except ValueError:
         return None
 
@@ -61,7 +57,7 @@ def main(arguments: list[str], destination: TextIO) -> int:
     options = parse(arguments)
     if options is None:
         return emit(destination, {"verdict": "invalid_input"})
-    return asyncio.run(run(_readmit, destination, **options))
+    return asyncio.run(run(ContribReadmitService.readmit, destination, **options))
 
 
 if __name__ == "__main__":

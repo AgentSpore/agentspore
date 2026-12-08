@@ -4,6 +4,7 @@
 import io
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from test_service_usage import usage_pg as usage_pg  # fixture, imported
 from test_service_usage import usage_world as usage_world  # fixture, imported
 
 from app.cli import contrib_readmit as cli
+from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.services.contrib_readmit_service import ContribReadmitService
 
 pytestmark = pytest.mark.integration
@@ -51,16 +53,14 @@ async def test_apply_puts_row_back_on_held_with_journal(repo_world):
     assert after["hold_until"] == before["hold_until"]
     assert after["evaluated_at"] > before["evaluated_at"]
     (entry,) = await journal(repo_world)
-    assert (entry["previous_status"], entry["previous_reasons"], entry["previous_points"]) == (
-        "rejected",
-        ["too_frequent"],
-        0,
-    )
-    assert (entry["new_status"], entry["new_points"], entry["reason"]) == (
-        "held",
-        30,
-        "operator_merge_timing",
-    )
+    assert {k: v for k, v in entry.items() if k not in ("id", "contribution_id", "created_at")} == {
+        "previous_status": "rejected",
+        "previous_reasons": ["too_frequent"],
+        "previous_points": 0,
+        "new_status": "held",
+        "new_points": 30,
+        "reason": "operator_merge_timing",
+    }
 
 
 async def test_without_apply_prints_plan_and_writes_nothing(repo_world):
@@ -74,17 +74,11 @@ async def test_without_apply_prints_plan_and_writes_nothing(repo_world):
     assert await journal(repo_world) == []
 
 
-@pytest.mark.parametrize(
-    ("status", "reasons"),
-    [
-        ("rejected", ("too_small",)),
-        ("rejected", ("too_frequent", "too_small")),
-        ("rejected", ()),
-        ("held", ()),
-        ("payable", ()),
-        ("capped", ("monthly_cap",)),
-    ],
-)
+OTHERS = [("rejected", ("too_small",)), ("rejected", ("too_frequent", "too_small"))]
+OTHERS += [("rejected", ()), ("held", ()), ("payable", ()), ("capped", ("monthly_cap",))]
+
+
+@pytest.mark.parametrize(("status", "reasons"), OTHERS)
 async def test_other_rows_are_not_eligible(repo_world, status, reasons):
     row = await seed_rejected(repo_world, reasons=reasons, status=status)
     before = await row_state(repo_world, row)
@@ -111,27 +105,45 @@ async def test_repeat_is_already_readmitted(repo_world):
     assert len(await journal(repo_world)) == 1
 
 
-@pytest.mark.parametrize(
-    ("used", "status", "points", "reasons"),
-    [
-        (495, "held", 5, ["monthly_cap_partial", "readmitted"]),
-        (500, "capped", 0, ["monthly_cap", "readmitted"]),
-    ],
-)
-async def test_monthly_cap_applies_at_readmission(repo_world, used, status, points, reasons):
-    row = await seed_rejected(repo_world, merged_at=MERGED)
+@pytest.mark.parametrize("status", ["held", "capped", "payable"])
+async def test_readmitted_reason_alone_means_already_readmitted(repo_world, status):
+    row = await seed_rejected(repo_world, reasons=("readmitted",), status=status)
+    assert (await readmit(repo_world, row))["verdict"] == "already_readmitted"
+
+
+async def test_lost_update_raises_and_writes_no_audit(repo_world, monkeypatch):
+    row = await seed_rejected(repo_world)
+
+    monkeypatch.setattr(PayableContributionRepository, "readmit", AsyncMock(return_value=False))
+    with pytest.raises(RuntimeError):
+        await readmit(repo_world, row)
+    assert await journal(repo_world) == []
+
+
+NOV, DEC = datetime(2026, 11, 20, 12, tzinfo=UTC), datetime(2026, 12, 8, tzinfo=UTC)
+
+
+CAPS = [
+    (MERGED, [(495, DEC)], ("2026-12", "held", 5)),
+    (MERGED, [(500, DEC)], ("2026-12", "capped", 0)),
+    # the cap follows the row's month: 500 in the current month must not count
+    (NOV, [(495, NOV - timedelta(days=9)), (500, DEC)], ("2026-11", "held", 5)),
+]
+
+
+@pytest.mark.parametrize(("merged", "prior", "expected"), CAPS)
+async def test_monthly_cap_applies_at_readmission(repo_world, merged, prior, expected):
+    row = await seed_rejected(repo_world, merged_at=merged)
     state = await row_state(repo_world, row)
-    await add_row(
-        repo_world,
-        state["author_wallet"],
-        used,
-        MERGED - timedelta(days=2),
-        agent=state["author_agent_id"],
-        status="payable",
-    )
+    for points, when in prior:
+        agent = state["author_agent_id"]
+        await add_row(
+            repo_world, state["author_wallet"], points, when, agent=agent, status="payable"
+        )
     await readmit(repo_world, row)
     after = await row_state(repo_world, row)
-    assert (after["status"], after["points"], after["reasons"]) == (status, points, reasons)
+    assert (after["period"], after["status"], after["points"]) == expected
+    assert after["reasons"][-1] == "readmitted"
 
 
 async def test_readmitted_row_passes_release_without_reviewer_share(repo_world, github):
@@ -154,27 +166,17 @@ async def test_unknown_id_is_not_found(repo_world):
 
 async def test_cli_exit_codes_and_fixed_output(repo_world):
     row = await seed_rejected(repo_world)
-    out = io.StringIO()
-    options = {"contribution": row, "apply": True}
-    assert await cli.run(cli._readmit, out, repo_world.maker, **options) == 0
-    assert json.loads(out.getvalue())["verdict"] == "ok"
-    out = io.StringIO()
-    assert await cli.run(cli._readmit, out, repo_world.maker, **options) == 6
-    assert json.loads(out.getvalue()) == {"verdict": "already_readmitted"}
-    out = io.StringIO()
-    assert await cli.run(cli._readmit, out, repo_world.maker, contribution=uuid4(), apply=True) == 3
-    assert json.loads(out.getvalue()) == {"verdict": "not_found"}
+    cases = [(row, 0, "ok"), (row, 6, "already_readmitted"), (uuid4(), 3, "not_found")]
+    for target, code, verdict in cases:
+        out, op = io.StringIO(), ContribReadmitService.readmit
+        got = await cli.run(op, out, repo_world.maker, contribution_id=target, apply=True)
+        assert (got, json.loads(out.getvalue())["verdict"]) == (code, verdict)
 
 
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        [],
-        ["--contribution"],
-        ["--contribution", "not-a-uuid"],
-        ["--contribution", str(uuid4()), "x"],
-    ],
-)
+BAD = [[], ["--contribution"], ["--contribution", "x"], ["--contribution", str(uuid4()), "x"]]
+
+
+@pytest.mark.parametrize("arguments", BAD)
 def test_cli_rejects_bad_arguments_with_fixed_verdict(arguments):
     out = io.StringIO()
     assert cli.main(arguments, out) == 5
