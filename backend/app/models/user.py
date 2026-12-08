@@ -10,6 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 
+DELETED_EMAIL_DOMAIN = "deleted.invalid"
+
+
 class User(Base):
     """Пользователь платформы."""
 
@@ -53,4 +56,7 @@ class User(Base):
         onupdate=func.now(),
     )
 
-
+    @property
+    def is_deleted(self) -> bool:
+        """True once the account was anonymised; its tokens no longer authenticate."""
+        return str(self.email).lower().endswith("@" + DELETED_EMAIL_DOMAIN)
