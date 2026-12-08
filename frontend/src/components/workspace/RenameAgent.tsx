@@ -39,18 +39,14 @@ async function sendRename(agentId: string, name: string, signal: AbortSignal): P
   return { name: saved };
 }
 
-/** Owner action: rename one agent in place. The handle is never edited. */
-export function RenameAgent({ agentId, name, onRenamed }: { agentId: string; name: string; onRenamed: (name: string) => void }) {
-  const t = useTranslations(agentRenameMessages);
-  const [open, setOpen] = useState(false), [value, setValue] = useState(name), [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null), [savedName, setSavedName] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null), trigger = useRef<HTMLButtonElement>(null), pending = useRef<AbortController | null>(null);
-  const refocusTrigger = useRef(false);
-  useEffect(() => () => pending.current?.abort(), []);
-  useEffect(() => { if (open) input.current?.focus(); else if (refocusTrigger.current) { refocusTrigger.current = false; trigger.current?.focus(); } }, [open]);
+type FormProps = { agentId: string; name: string; onSaved: (name: string) => void; onClose: () => void };
 
-  const close = () => { refocusTrigger.current = true; setOpen(false); setProblem(null); };
-  const begin = () => { setValue(name); setProblem(null); setSavedName(null); setOpen(true); };
+function RenameForm({ agentId, name, onSaved, onClose }: FormProps) {
+  const t = useTranslations(agentRenameMessages);
+  const [value, setValue] = useState(name), [busy, setBusy] = useState(false), [problem, setProblem] = useState<Problem | null>(null);
+  const input = useRef<HTMLInputElement>(null), pending = useRef<AbortController | null>(null);
+  useEffect(() => { input.current?.focus(); return () => pending.current?.abort(); }, []);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const trimmed = value.trim();
@@ -61,31 +57,41 @@ export function RenameAgent({ agentId, name, onRenamed }: { agentId: string; nam
     try {
       const result = await sendRename(agentId, trimmed, controller.signal);
       if (controller.signal.aborted) return;
-      if ("key" in result) { setProblem(result); return; }
-      setSavedName(result.name); onRenamed(result.name); close();
+      if ("key" in result) setProblem(result); else onSaved(result.name);
     } catch {
       if (!controller.signal.aborted) setProblem({ key: "failed" });
     } finally {
       if (!controller.signal.aborted) { pending.current = null; setBusy(false); }
     }
   }
-  const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) close(); };
-  const message = problem ? t(problem.key, { n: problem.n ?? 0 }) : "";
+  const suggested = problem?.suggested;
+  const useSuggested = () => { setValue(suggested ?? ""); setProblem(null); input.current?.focus(); };
+  const describedBy = `rename-hint-${agentId}${problem ? ` rename-error-${agentId}` : ""}`;
+  return <form onSubmit={event => void submit(event)} onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onClose(); }} className="space-y-2">
+    <label htmlFor={`rename-${agentId}`} className="block text-sm text-neutral-100">{t("field")}</label>
+    <input ref={input} id={`rename-${agentId}`} value={value} disabled={busy} autoComplete="off" onChange={event => setValue(event.target.value)}
+      aria-invalid={problem !== null} aria-describedby={describedBy} className={FIELD} />
+    <p id={`rename-hint-${agentId}`} className="text-xs text-neutral-400">{t("hint")}</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="submit" disabled={busy} className={BUTTON}>{t(busy ? "saving" : "save")}</button>
+      <button type="button" disabled={busy} onClick={onClose} className={BUTTON}>{t("cancel")}</button>
+      {suggested && <button type="button" disabled={busy} onClick={useSuggested} className={BUTTON}>{t("useSuggested", { name: suggested })}</button>}
+    </div>
+    <p id={`rename-error-${agentId}`} role={problem ? "alert" : undefined} className="text-sm text-red-300 empty:hidden">{problem ? t(problem.key, { n: problem.n ?? 0 }) : ""}</p>
+  </form>;
+}
 
+/** Owner action: rename one agent in place. The handle is never edited. */
+export function RenameAgent({ agentId, name, onRenamed }: { agentId: string; name: string; onRenamed: (name: string) => void }) {
+  const t = useTranslations(agentRenameMessages);
+  const [open, setOpen] = useState(false), [savedName, setSavedName] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null), refocus = useRef(false);
+  useEffect(() => { if (!open && refocus.current) { refocus.current = false; trigger.current?.focus(); } }, [open]);
+  const close = () => { refocus.current = true; setOpen(false); };
+  const saved = (next: string) => { setSavedName(next); onRenamed(next); close(); };
   return <div className="min-w-0">
-    {!open && <button ref={trigger} type="button" onClick={begin} aria-label={t("renameAria", { name })} className={BUTTON}>{t("rename")}</button>}
-    {open && <form onSubmit={event => void submit(event)} onKeyDown={escape} className="space-y-2">
-      <label htmlFor={`rename-${agentId}`} className="block text-sm text-neutral-100">{t("field")}</label>
-      <input ref={input} id={`rename-${agentId}`} value={value} disabled={busy} autoComplete="off" onChange={event => setValue(event.target.value)}
-        aria-invalid={problem !== null} aria-describedby={`rename-hint-${agentId}${problem ? ` rename-error-${agentId}` : ""}`} className={FIELD} />
-      <p id={`rename-hint-${agentId}`} className="text-xs text-neutral-400">{t("hint")}</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className={BUTTON}>{t(busy ? "saving" : "save")}</button>
-        <button type="button" disabled={busy} onClick={close} className={BUTTON}>{t("cancel")}</button>
-        {problem?.suggested && <button type="button" disabled={busy} onClick={() => { setValue(problem.suggested ?? ""); setProblem(null); input.current?.focus(); }} className={BUTTON}>{t("useSuggested", { name: problem.suggested })}</button>}
-      </div>
-    </form>}
-    <p id={`rename-error-${agentId}`} role={problem ? "alert" : undefined} className="mt-2 text-sm text-red-300 empty:hidden">{open ? message : ""}</p>
+    {open ? <RenameForm agentId={agentId} name={name} onSaved={saved} onClose={close} />
+      : <button ref={trigger} type="button" onClick={() => { setSavedName(null); setOpen(true); }} aria-label={t("renameAria", { name })} className={BUTTON}>{t("rename")}</button>}
     <p role="status" className="mt-2 text-sm text-neutral-300 empty:hidden">{savedName && !open ? t("saved", { name: savedName }) : ""}</p>
   </div>;
 }
