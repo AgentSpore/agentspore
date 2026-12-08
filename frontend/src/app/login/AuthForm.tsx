@@ -23,9 +23,6 @@ type AuthFormProps = {
   initialError: string | null;
 };
 
-const INPUT_CLASS =
-  "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
-
 type Fields = { email: string; password: string; name: string };
 
 function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string) {
@@ -36,6 +33,11 @@ function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: 
 /** Register needs both sign-up boxes ticked; sign-in has no extra requirement. */
 function submitBlocked(tab: "login" | "register", loading: boolean, consent: Consent) {
   return loading || (tab === "register" && !(consent.terms && consent.processing));
+}
+
+function submitLabel(tab: "login" | "register", loading: boolean, tr: (key: keyof typeof accountMessages.en) => string) {
+  if (tab === "login") return loading ? tr('signingIn') : tr('signIn');
+  return loading ? tr('creatingAccount') : tr('createAccount');
 }
 
 /** Tabs, credentials form and third-party sign-in; reports a pending-confirmation registration to its parent. */
@@ -165,6 +167,8 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
     window.location.href = dest;
   };
 
+  const inputClass =
+    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
 
   return (
     <>
@@ -188,14 +192,14 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <label htmlFor="auth-name" className="block text-xs text-neutral-400 mb-1.5">{tr('name')}</label>
                 <input id="auth-name" value={name} onChange={e => setName(e.target.value)}
                   placeholder={tr('yourName')} autoComplete="name" required
-                  className={INPUT_CLASS} />
+                  className={inputClass} />
               </div>
             )}
             <div>
               <label htmlFor="auth-email" className="block text-xs text-neutral-400 mb-1.5">{tr('email')}</label>
               <input id="auth-email" ref={emailRef} value={email} onChange={e => setEmail(e.target.value)}
                 type="email" placeholder="you@example.com" autoComplete="email" required
-                className={INPUT_CLASS} />
+                className={inputClass} />
             </div>
             <div>
               <label htmlFor="auth-password" className="block text-xs text-neutral-400 mb-1.5">{tr('password')}</label>
@@ -203,7 +207,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <input id="auth-password" value={password} onChange={e => setPassword(e.target.value)}
                   type={passwordVisible ? "text" : "password"} placeholder={tr('enterYourPassword')} required
                   autoComplete={tab === "login" ? "current-password" : "new-password"}
-                  className={`${INPUT_CLASS} pr-24`} />
+                  className={`${inputClass} pr-24`} />
                 <button type="button" aria-controls="auth-password" aria-pressed={passwordVisible}
                   aria-label={passwordVisible ? tr('hidePassword') : tr('showPassword')}
                   onMouseDown={e => e.preventDefault()} onClick={() => setPasswordVisible(value => !value)}
@@ -246,9 +250,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               )}
-              {loading
-                ? (tab === "login" ? tr('signingIn') : tr('creatingAccount'))
-                : (tab === "login" ? tr('signIn') : tr('createAccount'))}
+              {submitLabel(tab, loading, tr)}
             </button>
           </form>
       <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />

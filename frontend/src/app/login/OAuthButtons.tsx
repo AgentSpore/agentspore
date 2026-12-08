@@ -13,7 +13,7 @@ const BUTTON = "flex scroll-mb-40 items-center justify-center gap-3 w-full py-3 
 
 type OAuthButtonsProps = { nextUrl: string; consent: Consent; onConsentChange: (next: Consent) => void; showChecks: boolean };
 
-/** Third-party sign-in buttons, enabled only once both sign-up boxes are ticked; renders nothing until a provider is enabled. */
+/** Third-party sign-in buttons, always enabled; ticked sign-up boxes add the consent flag to the start URL. Renders nothing until a provider is enabled. */
 export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: OAuthButtonsProps) {
   const tr = useTranslations(accountMessages);
   const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
@@ -21,11 +21,10 @@ export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: 
   const oauth = useOAuthProviders();
   if (!oauth.github && !oauth.google) return null;
   const ready = consent.terms && consent.processing;
-  const entry = (provider: "github" | "google", icon: React.ReactNode, label: string) => ready ? (
-    <a onClick={() => rememberClaimReturn(nextUrl)} href={`${API_URL}/api/v1/oauth/${provider}?consent=1&lang=${locale}`}
+  const query = ready ? `?consent=1&lang=${locale}` : "";
+  const entry = (provider: "github" | "google", icon: React.ReactNode, label: string) => (
+    <a onClick={() => rememberClaimReturn(nextUrl)} href={`${API_URL}/api/v1/oauth/${provider}${query}`}
       className={`${BUTTON} hover:bg-neutral-800/50 hover:border-neutral-700/50`}>{icon} {label}</a>
-  ) : (
-    <button type="button" disabled className={`${BUTTON} cursor-not-allowed opacity-50`}>{icon} {label}</button>
   );
   return (
           <>

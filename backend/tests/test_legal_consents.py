@@ -18,6 +18,9 @@ from app.api.v1 import agents
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.redis_client import get_redis
+from app.models import User
+from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.services.legal_consents import LegalConsentService
 from app.services.legal_docs import DOCS_DIR, LEGAL_DOCS
 
 a3_redis = test_agent_registration_limits.a3_redis
@@ -110,15 +113,16 @@ async def test_oauth_new_user_without_flag_is_refused(identity_case, provider):
     assert await rows(case) == []
 
 
+@pytest.mark.parametrize("lang", ["en", "ru"])
 @pytest.mark.parametrize("provider", ["google", "github"])
-async def test_oauth_new_user_with_flag_writes_two_rows(identity_case, provider):
+async def test_oauth_new_user_with_flag_writes_two_rows(identity_case, provider, lang):
     case = identity_case
-    response = await finish(case, provider, await start(case, provider, consent=1))
+    response = await finish(case, provider, await start(case, provider, consent=1, lang=lang))
     assert response.status_code == 302
     assert "access_token" in response.headers["location"]
     found = await rows(case, "method='oauth'")
     assert {r[2] for r in found} == SIGNUP_DOCS
-    assert all(r[3] == LEGAL_DOCS[r[2]] and r[4] == expected_sha(r[2]) for r in found)
+    assert all(r[3] == LEGAL_DOCS[r[2]] and r[4] == expected_sha(r[2], lang) for r in found)
 
 
 @pytest.mark.parametrize("provider", ["google", "github"])
@@ -128,6 +132,49 @@ async def test_oauth_existing_user_needs_no_flag(identity_case, provider):
     again = await finish(case, provider, await start(case, provider))
     assert "access_token" in again.headers["location"]
     assert len(await rows(case)) == 2
+
+
+async def add_user_without_consents(case):
+    async with case.world.maker.begin() as db:
+        db.add(User(email=EMAIL, name="Old", is_verified=True))
+
+
+@pytest.mark.parametrize("provider", ["google", "github"])
+async def test_oauth_existing_user_with_flag_gets_missing_rows_once(identity_case, provider):
+    case = identity_case
+    await add_user_without_consents(case)
+    # first sign-in by email link, then by the bound oauth id: both existing-user branches
+    for _ in range(3):
+        done = await finish(case, provider, await start(case, provider, consent=1))
+        assert "access_token" in done.headers["location"]
+        found = await rows(case, "method='oauth'")
+        assert {r[2] for r in found} == SIGNUP_DOCS and len(found) == 2
+
+
+@pytest.mark.parametrize("provider", ["google", "github"])
+async def test_oauth_existing_user_by_oauth_id_with_flag_gets_rows(identity_case, provider):
+    case = identity_case
+    await add_user_without_consents(case)
+    plain = await finish(case, provider, await start(case, provider))
+    assert "access_token" in plain.headers["location"]
+    assert await rows(case) == []
+    await finish(case, provider, await start(case, provider, consent=1, lang="ru"))
+    found = await rows(case, "method='oauth'")
+    assert {r[2] for r in found} == SIGNUP_DOCS
+    assert all(r[4] == expected_sha(r[2], "ru") for r in found)
+
+
+async def test_consent_ip_that_does_not_parse_is_stored_as_null(identity_case):
+    case = identity_case
+    async with case.world.maker.begin() as db:
+        user = User(email=EMAIL, name="Ip", is_verified=True)
+        db.add(user)
+        await db.flush()
+        ctx = ConsentContext("oauth", "en", "unknown", "ua")
+        subject = ConsentSubject("user", user.id)
+        await LegalConsentService(db).record(subject, tuple(SIGNUP_DOCS), ctx)
+    found = await rows(case)
+    assert len(found) == 2 and all(r[7] is None for r in found)
 
 
 async def test_agent_registration_returns_links_and_writes_rows(
@@ -168,7 +215,11 @@ async def test_agent_registration_returns_links_and_writes_rows(
 async def test_log_rejects_update_and_delete(identity_case):
     case = identity_case
     await finish(case, "google", await start(case, "google", consent=1))
-    for sql in ("UPDATE legal_consents SET version='9'", "DELETE FROM legal_consents"):
+    for sql in (
+        "UPDATE legal_consents SET version='9'",
+        "DELETE FROM legal_consents",
+        "TRUNCATE legal_consents",
+    ):
         with pytest.raises(DBAPIError, match="immutable"):
             async with case.world.maker.begin() as db:
                 await db.execute(text(sql))

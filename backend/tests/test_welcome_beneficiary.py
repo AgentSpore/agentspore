@@ -284,11 +284,7 @@ async def test_email_link_never_rebinds_existing_oauth_identity(bound, expected)
     user.oauth_provider, user.oauth_id = bound
     result = await oauth._upsert_oauth_user(
         _email_link_db(user),
-        provider="github",
-        oauth_id="777",
-        email="owner@example.com",
-        name="Owner",
-        avatar_url=None,
+        oauth.OAuthIdentity("github", "777", "owner@example.com", "Owner", None),
     )
     assert result is user and (user.oauth_provider, user.oauth_id) == expected
 
@@ -297,11 +293,7 @@ async def test_email_link_binds_account_without_oauth_identity():
     user = User(email="owner@example.com", is_verified=True)
     await oauth._upsert_oauth_user(
         _email_link_db(user),
-        provider="github",
-        oauth_id="777",
-        email="owner@example.com",
-        name="Owner",
-        avatar_url=None,
+        oauth.OAuthIdentity("github", "777", "owner@example.com", "Owner", None),
     )
     assert (user.oauth_provider, user.oauth_id) == ("github", "777")
 

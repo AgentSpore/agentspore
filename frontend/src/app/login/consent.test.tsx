@@ -49,15 +49,15 @@ it('register request carries both flags and the language', async () => {
   expect(JSON.parse(String(call[1]?.body))).toMatchObject({ accept_terms: true, accept_processing: true, lang: 'ru' });
 });
 
-it.each(['en', 'ru'] as const)('OAuth buttons are disabled until both boxes are ticked in %s', async locale => {
+it.each(['en', 'ru'] as const)('OAuth buttons are always enabled; the consent flag follows the boxes in %s', async locale => {
   render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
-  const label = accountMessages[locale].continueWithGoogle;
-  const off = await screen.findByRole('button', { name: new RegExp(label) });
-  expect((off as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.queryByRole('link', { name: new RegExp(label) })).toBeNull();
-  boxes().forEach(b => fireEvent.click(b));
-  const link = screen.getByRole('link', { name: new RegExp(label) });
-  expect(link.getAttribute('href')).toContain(`/api/v1/oauth/google?consent=1&lang=${locale}`);
+  const label = new RegExp(accountMessages[locale].continueWithGoogle);
+  const plain = await screen.findByRole('link', { name: label });
+  expect(plain.getAttribute('href')).toMatch(/\/api\/v1\/oauth\/google$/);
+  fireEvent.click(boxes()[0]);
+  expect(screen.getByRole('link', { name: label }).getAttribute('href')).toMatch(/\/oauth\/google$/);
+  fireEvent.click(boxes()[1]);
+  expect(screen.getByRole('link', { name: label }).getAttribute('href')).toContain(`/api/v1/oauth/google?consent=1&lang=${locale}`);
 });
 
 it('shows the consent error returned by the OAuth callback', () => {
