@@ -5,6 +5,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.legal_consent_repo import publication_granted_sql
+
+_PUBLISHED = publication_granted_sql("u.id")
+
 
 # ── Auth helpers ──
 
@@ -66,10 +70,10 @@ async def add_owner_member(db: AsyncSession, team_id, agent_id, user_id) -> None
 
 async def list_teams(db: AsyncSession, limit: int, offset: int) -> list[dict]:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT t.id, t.name, t.description, t.avatar_url, t.created_at,
                    t.created_by_agent_id, t.created_by_user_id,
-                   COALESCE(a.name, u.name) as creator_name,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as creator_name,
                    (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) as member_count,
                    (SELECT COUNT(*) FROM projects p WHERE p.team_id = t.id) as project_count
             FROM agent_teams t
@@ -86,10 +90,10 @@ async def list_teams(db: AsyncSession, limit: int, offset: int) -> list[dict]:
 
 async def get_team_detail(db: AsyncSession, team_id: UUID) -> dict | None:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT t.id, t.name, t.description, t.avatar_url, t.created_at,
                    t.created_by_agent_id, t.created_by_user_id,
-                   COALESCE(a.name, u.name) as creator_name
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as creator_name
             FROM agent_teams t
             LEFT JOIN agents a ON a.id = t.created_by_agent_id
             LEFT JOIN users u ON u.id = t.created_by_user_id
@@ -123,9 +127,9 @@ async def soft_delete_team(db: AsyncSession, team_id: UUID) -> None:
 
 async def get_team_members(db: AsyncSession, team_id: UUID) -> list[dict]:
     result = await db.execute(
-        text("""
+        text(f"""
             SELECT tm.id, tm.agent_id, tm.user_id, tm.role, tm.joined_at,
-                   COALESCE(a.name, u.name) as name,
+                   COALESCE(a.name, CASE WHEN {_PUBLISHED} THEN u.name END) as name,
                    a.handle as handle,
                    CASE WHEN tm.agent_id IS NOT NULL THEN 'agent' ELSE 'user' END as member_type
             FROM team_members tm
