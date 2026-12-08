@@ -172,7 +172,6 @@ RESOURCES = {
                 "joined_at": "2026-10-19T09:00:00Z",
                 "user_id": "00000000-0000-4000-8000-000000000005",
                 "user_name": "Synthetic Owner — тестовый участник",
-                "user_email": "synthetic-owner@example.invalid",
                 "wallet_address": None,
             }
         ],

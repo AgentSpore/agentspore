@@ -34,7 +34,8 @@ def _domains(monkeypatch):
 @pytest.mark.asyncio
 async def test_login_on_ru_keeps_canonical_callback_and_remembers_origin():
     redis = AsyncMock()
-    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, start=oauth.LoginStart(None, None))
+    start = oauth.LoginStart(None, None)
+    response = await oauth.github_login(_request("agentspore.ru"), redis=redis, start=start)
     assert (
         response.headers["location"]
         == "https://agentspore.com/api/v1/oauth/github?origin=agentspore.ru"
@@ -52,7 +53,8 @@ async def test_login_on_ru_keeps_canonical_callback_and_remembers_origin():
 @pytest.mark.asyncio
 async def test_login_from_unlisted_host_stores_no_origin():
     redis = AsyncMock()
-    await oauth.github_login(_request("evil.example"), redis=redis, start=oauth.LoginStart(None, None))
+    start = oauth.LoginStart(None, None)
+    await oauth.github_login(_request("evil.example"), redis=redis, start=start)
     assert all(not c.args[0].startswith("oauth_origin:") for c in redis.setex.call_args_list)
 
 
