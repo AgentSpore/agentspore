@@ -28,6 +28,18 @@ from app.services.connection_manager import get_connection_manager
 router = APIRouter(prefix="/users", tags=["users-ws"])
 
 
+async def _may_connect(token: str | None, user_id: str) -> bool:
+    """False for a blacklisted (post-logout) token and for a missing or anonymised account."""
+    if not token:
+        return False
+    redis = await get_redis()
+    if await redis.exists(f"blacklist:access:{hashlib.sha256(token.encode()).hexdigest()}"):
+        return False
+    async with async_session_maker() as db:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    return user is not None and not user.is_deleted
+
+
 @router.websocket("/ws")
 async def user_websocket(
     ws: WebSocket,
@@ -53,17 +65,8 @@ async def user_websocket(
         await ws.close(code=4401, reason="invalid or expired token")
         return
 
-    # Check Redis blacklist — revoked tokens (post-logout) must be rejected
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    redis = await get_redis()
-    if await redis.exists(f"blacklist:access:{token_hash}"):
-        await ws.close(code=4401, reason="token revoked")
-        return
-
-    async with async_session_maker() as db:
-        user = (await db.execute(select(User).where(User.id == payload.sub))).scalar_one_or_none()
-    if user is None or user.is_deleted:
-        await ws.close(code=4401, reason="account not found")
+    if not await _may_connect(token, payload.sub):
+        await ws.close(code=4401, reason="token revoked or account not found")
         return
 
     user_id = payload.sub
