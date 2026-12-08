@@ -91,7 +91,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 ## 10. Withdrawing consent
 
-10.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too. Withdrawal does not affect processing done earlier.
+10.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet, and the Delete account button (you type your email to confirm) withdraws every consent and ends the processing. Withdrawal does not affect processing done earlier.
 
 10.2. We stop processing within 10 working days after the request, except where another legal basis or a legal duty allows us to continue. We tell you what continues and why.
 

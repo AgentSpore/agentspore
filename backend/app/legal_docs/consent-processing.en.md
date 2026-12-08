@@ -48,7 +48,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet, and the Delete account button (you type your email to confirm) withdraws every consent and ends the processing.
 
 8.2. The Operator stops processing within 10 working days after the request and destroys the data within 30 days unless the law allows further processing. If the processing cannot continue without your consent, the account may be closed.
 

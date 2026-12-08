@@ -44,7 +44,7 @@ Version 1.0. Effective: {EFFECTIVE_DATE}.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet.
 
 8.2. The Operator stops making the data public within 3 working days after the request (Federal Law 152-FZ, art. 10.1).
 
