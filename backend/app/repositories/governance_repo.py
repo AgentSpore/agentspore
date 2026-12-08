@@ -37,7 +37,9 @@ async def list_governance_queue(
         text(f"""
             SELECT
                 gq.id, gq.action_type, gq.source_ref, gq.source_number,
-                gq.actor_login, gq.actor_type, gq.meta,
+                -- INVARIANT(legal-c0): legacy rows hold account emails; cleanup migration ships with the consent release
+                CASE WHEN gq.actor_login LIKE '%@%' THEN NULL ELSE gq.actor_login END AS actor_login,
+                gq.actor_type, gq.meta,
                 gq.status, gq.votes_required, gq.votes_approve, gq.votes_reject,
                 gq.expires_at, gq.created_at, gq.resolved_at,
                 gv.vote as my_vote
@@ -152,7 +154,7 @@ async def list_contributors(db: AsyncSession, project_id: UUID) -> list[dict]:
         text("""
             SELECT
                 pc.id, pc.role, pc.contribution_points, pc.joined_at,
-                u.id as user_id, u.name as user_name, u.email as user_email,
+                u.id as user_id, u.name as user_name,
                 u.wallet_address
             FROM project_members pc
             JOIN users u ON u.id = pc.user_id
