@@ -6,7 +6,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.agents import TaskClaimResponse
+
+class TaskClaimResponse(BaseModel):
+    task_id: str
+    status: str
+    message: str
 
 
 class TaskPayout(BaseModel):

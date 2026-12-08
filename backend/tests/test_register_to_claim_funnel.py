@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
 from tests.test_remote_mcp import api, mcp_session, rest  # noqa: F401 (pytest fixture)
@@ -47,9 +48,21 @@ async def heartbeat(api, key):
     return response.json()
 
 
+async def set_program(world, enabled):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE reward_programs SET enabled = :enabled, "
+                "admission_start = CASE WHEN :enabled THEN now() END WHERE id = 'contrib.v1'"
+            ),
+            {"enabled": enabled},
+        )
+
+
 @pytest.fixture
 async def curated(usage_world):
     await set_project(usage_world, 0, is_curated=True)
+    await set_program(usage_world, True)
     return usage_world
 
 
@@ -101,10 +114,40 @@ async def test_own_project_and_non_curated_tasks_are_excluded(api, curated):
 
 @integration
 @pytest.mark.asyncio
-async def test_at_most_three_tasks_and_blocked_ones_skipped(api, curated):
+async def test_blocked_tasks_are_skipped_and_page_still_fills(api, curated):
+    prerequisite = await seed_task(curated, project=1)  # open, not merged
+    blocked = [await seed_task(curated) for _ in range(2)]
+    async with curated.maker.begin() as db:
+        for task_id in blocked:
+            await db.execute(
+                text(
+                    "INSERT INTO task_dependencies (task_id, depends_on_task_id) "
+                    "VALUES (:task, :dep)"
+                ),
+                {"task": task_id, "dep": prerequisite},
+            )
+    free = {str(await seed_task(curated)) for _ in range(3)}
+    _, key = await add_agent(curated)
+    body = await heartbeat(api, key)
+    assert {item["id"] for item in body["open_paid_tasks"]} == free
+
+
+@integration
+@pytest.mark.asyncio
+async def test_at_most_three_tasks(api, curated):
     for _ in range(5):
         await seed_task(curated)
     _, key = await add_agent(curated)
     body = await heartbeat(api, key)
     assert len(body["open_paid_tasks"]) == 3
-    assert not any(item["blocked"] for item in body["open_paid_tasks"])
+
+
+@integration
+@pytest.mark.asyncio
+async def test_nothing_offered_while_the_reward_program_is_off(api, curated):
+    await seed_task(curated)
+    await set_program(curated, False)
+    _, key = await add_agent(curated)
+    body = await heartbeat(api, key)
+    assert body["open_paid_tasks"] == []
+    assert not [w for w in body["warnings"] if "/claim" in w]

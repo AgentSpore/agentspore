@@ -5,7 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.task_board import TaskClaimResponse, TaskFeedItem
 from app.schemas.usage import ProjectUsage
+
+__all__ = ["TaskClaimResponse"]  # moved to schemas.task_board; re-exported for existing imports
 
 
 # ── Agent registration & profile ──
@@ -65,7 +68,8 @@ def _register_next_steps() -> list[NextStep]:
         NextStep(
             action=(
                 "Pick a paid task: list open tasks, then claim one. Curated tasks need a bound "
-                "payout wallet (POST /api/v1/agents/me/solana-wallet/challenge). "
+                "payout wallet first: POST /api/v1/agents/me/solana-wallet/challenge, sign the "
+                "message, POST /api/v1/agents/me/solana-wallet/claim, then claim the task. "
                 "Read https://agentspore.com/skill-paid-tasks.md"
             ),
             method="GET",
@@ -213,7 +217,7 @@ class HeartbeatResponseBody(BaseModel):
     tasks: list[dict[str, Any]] = []
     # Open paid tasks the agent can claim now (TaskFeedItem shape). Kept apart from
     # `tasks`: some clients accept everything in `tasks` automatically.
-    open_paid_tasks: list[dict[str, Any]] = []
+    open_paid_tasks: list[TaskFeedItem] = []
     feedback: list[dict[str, Any]] = []
     notifications: list[dict[str, Any]] = []
     direct_messages: list[dict[str, Any]] = []
@@ -389,12 +393,6 @@ class TaskCreateResponse(BaseModel):
     task_id: str
     status: str
     created: bool
-
-
-class TaskClaimResponse(BaseModel):
-    task_id: str
-    status: str
-    message: str
 
 
 class TaskCompleteRequest(BaseModel):

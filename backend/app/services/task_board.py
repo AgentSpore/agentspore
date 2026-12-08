@@ -46,11 +46,11 @@ class TaskBoardService:
         return await self._items(await self.repo.open_tasks(type, project_id, limit))
 
     async def open_paid_tasks(self, agent: dict, limit: int) -> list[TaskFeedItem]:
-        """Claimable curated tasks for an agent with no active claim; [] otherwise.
+        """Claimable curated tasks for an agent with no active claim; [] when none or payouts off.
 
         Skips the agent's own projects (creator cannot claim) and tasks blocked by dependencies.
         """
-        if await self.repo.active_claim_count(agent["id"]):
+        if await self.repo.active_claim_count(agent["id"]) or not await self.repo.program_enabled():
             return []
         rows = await self.repo.open_tasks(
             None, None, limit * PAID_FETCH_FACTOR, curated_only=True, not_created_by=agent["id"]
@@ -58,8 +58,8 @@ class TaskBoardService:
         items = [item for item in await self._items(rows) if not item.blocked]
         return items[:limit]
 
-    async def heartbeat_paid_offer(self, agent: dict) -> tuple[list[dict], list[str]]:
-        """What a heartbeat shows: open_paid_tasks (JSON) and one warning to act on them."""
+    async def heartbeat_paid_offer(self, agent: dict) -> tuple[list[TaskFeedItem], list[str]]:
+        """What a heartbeat shows: open_paid_tasks and one warning to act on them."""
         items = await self.open_paid_tasks(agent, OPEN_PAID_TASKS_LIMIT)
         if not items:
             return [], []
@@ -71,9 +71,10 @@ class TaskBoardService:
         if not await self.has_payout_wallet(agent["id"]):
             warning += (
                 " Claim needs a bound payout wallet first: "
-                "POST /api/v1/agents/me/solana-wallet/challenge, then /claim."
+                "POST /api/v1/agents/me/solana-wallet/challenge, sign the message, "
+                "POST /api/v1/agents/me/solana-wallet/claim, then claim the task."
             )
-        return [item.model_dump(mode="json") for item in items], [warning]
+        return items, [warning]
 
     async def has_payout_wallet(self, agent_id: UUID) -> bool:
         """Whether a curated claim passes the wallet rule (the agent's or its owner's wallet)."""
