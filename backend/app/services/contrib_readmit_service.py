@@ -55,6 +55,8 @@ class ContribReadmitService:
             if reason is None:
                 return {"verdict": "not_eligible"}
             await repo.lock_parties((row["author_wallet"], row["author_agent_id"]))
+            if reason == REASON_PLATFORM_REVIEWER and await self._has_close_neighbour(repo, row):
+                return {"verdict": "not_eligible"}
             used = await ReviewShareRepository(db).points_used(
                 row["author_wallet"], row["author_agent_id"], row["period"]
             )
@@ -70,8 +72,23 @@ class ContribReadmitService:
         }
 
     @staticmethod
+    async def _has_close_neighbour(repo: PayableContributionRepository, row: dict) -> bool:
+        """A counted row of the author within the 6-hour window: spacing still applies."""
+        facts = {
+            "merged_at": row["merged_at"],
+            "author_agent_id": row["author_agent_id"],
+            "review_wallet": None,
+            "reviewer_agent_id": None,
+        }
+        usage = await repo.author_usage(facts, row["author_wallet"], row["period"])
+        return usage["recent"] > 0
+
+    @staticmethod
     async def _write(
-        repo: PayableContributionRepository, row: dict, outcome: tuple, reason: str
+        repo: PayableContributionRepository,
+        row: dict,
+        outcome: tuple[str, int, list[str]],
+        reason: str,
     ) -> None:
         status, points, reasons = outcome
         if not await repo.readmit(row["id"], status, points, reasons):

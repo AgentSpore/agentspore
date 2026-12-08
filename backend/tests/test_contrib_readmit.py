@@ -112,6 +112,18 @@ async def test_pair_cap_with_platform_reviewer_is_readmitted(repo_world):
     assert entry["previous_reasons"] == ["pair_cap"]
 
 
+@pytest.mark.parametrize(("hours", "verdict"), [(3, "not_eligible"), (7, "ok")])
+async def test_platform_pair_cap_readmit_keeps_six_hour_spacing(repo_world, hours, verdict):
+    row = await seed_rejected(repo_world, reasons=("pair_cap",), hold_until=FUTURE)
+    await set_reviewer(repo_world, row, excluded=True)
+    agent = (await row_state(repo_world, row))["author_agent_id"]
+    await seed_held(
+        repo_world, agent=agent, merged_at=MERGED + timedelta(hours=hours), hold_until=FUTURE
+    )
+    assert (await readmit(repo_world, row))["verdict"] == verdict
+    assert len(await journal(repo_world)) == (verdict == "ok")
+
+
 @pytest.mark.parametrize(
     ("reasons", "excluded"),
     [(("pair_cap",), False), (("pair_cap", "too_frequent"), True)],

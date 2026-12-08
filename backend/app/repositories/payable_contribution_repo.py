@@ -239,7 +239,8 @@ class PayableContributionRepository:
         """Row-lock a row with what readmission needs: author flag and whether it was readmitted."""
         found = await self.db.execute(
             text(
-                "SELECT c.id, c.status, c.reasons, c.points, c.lines, c.period, c.author_wallet, "
+                "SELECT c.id, c.status, c.reasons, c.points, c.lines, c.period, c.merged_at, "
+                "c.author_wallet, "
                 "c.author_agent_id, COALESCE(a.rewards_excluded, false) AS author_excluded, "
                 "COALESCE(r.rewards_excluded, false) AS reviewer_excluded, "
                 "EXISTS (SELECT 1 FROM contribution_readmissions x WHERE x.contribution_id = c.id) "
