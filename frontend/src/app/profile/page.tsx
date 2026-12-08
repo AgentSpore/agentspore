@@ -20,6 +20,7 @@ import { WALLET_TAKEN_ID, WalletClaimOffer } from './WalletClaimOffer';
 import { isWalletHeldByAgent } from '@/lib/solanaWalletClaim';
 import { WelcomeReward } from './WelcomeReward';
 import { ConsentsBlock } from '@/components/legal/ConsentsBlock';
+import { DeleteAccount } from './DeleteAccount';
 import { decodeWelcomeReward, showsWalletSection, welcomeWalletFlags } from '@/lib/welcome-reward';
 
 function DotGrid() {
@@ -306,6 +307,7 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
           </div>
         )}
         {user && <ConsentsBlock />}
+        {user && <DeleteAccount email={user.email} />}
       </main>
 
       <style jsx global>{`
