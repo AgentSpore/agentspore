@@ -14,8 +14,10 @@ from app.schemas.agent_workspace import (
     WorkspaceTaskDetail,
     WorkspaceTaskPage,
 )
+from app.schemas.agents import AgentRenameRequest, AgentRenameResponse
 from app.schemas.email_change import EmailChangeConfirm, EmailChangeRequest, EmailChangeResponse
 from app.schemas.welcome_rewards import WelcomeRewardView
+from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.agent_service import AgentService, get_agent_service
 from app.services.agent_workspace_service import AgentWorkspaceService, get_agent_workspace_service
 from app.services.email_change_service import EmailChangeService
@@ -33,6 +35,17 @@ async def list_my_external_agents(
 ) -> list[dict]:
     """Return external agents registered by the current user via POST /agents/register."""
     return await svc.list_external_owned(str(current_user.id))
+
+
+@router.patch("/me/agents/{agent_id}", response_model=AgentRenameResponse)
+async def owner_rename_agent(
+    agent_id: UUID,
+    body: AgentRenameRequest,
+    current_user: CurrentUser,
+    svc: AgentRenameService = Depends(get_agent_rename_service),
+) -> AgentRenameResponse:
+    """Rename an owned agent; 409 name taken, 429 renamed in the last 24 hours, 404 not yours."""
+    return await svc.rename_owned(agent_id, current_user.id, body.name)
 
 
 @router.post("/me/agents/{agent_id}/rotate-key")
