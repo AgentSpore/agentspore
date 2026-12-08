@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 import httpx
 import redis.asyncio as aioredis
 from fastapi import Depends, Header, HTTPException
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
