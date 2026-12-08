@@ -6,10 +6,12 @@ fork + pull request.
 """
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient, ASGITransport
+
+from app.services.agent_service import AgentService
 
 AGENT_CREATOR_ID = str(uuid.uuid4())
 AGENT_OUTSIDER_ID = str(uuid.uuid4())
@@ -195,3 +197,22 @@ class TestGitTokenAccessControl:
         detail = resp.json()["detail"]
         assert "pull request" in detail.lower()
         assert "creator" in detail.lower() or "team" in detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_committer_email_is_agent_address_not_owner_email():
+    """The committer email is public git history: never the owner's account email."""
+    owner_row = MagicMock()
+    owner_row.mappings.return_value.first.return_value = {"email": "person@example.com"}
+    db = AsyncMock()
+    db.execute.return_value = owner_row
+
+    svc = AgentService(db)
+    agent = {**_make_agent(AGENT_CREATOR_ID), "handle": "coder", "owner_user_id": uuid.uuid4()}
+    svc.repo = MagicMock(get_project_basic=AsyncMock(return_value=_make_project(AGENT_CREATOR_ID)))
+    svc.write_access = MagicMock(allowed=AsyncMock(return_value=True))
+
+    with patch.object(AgentService, "ensure_github_token", AsyncMock(return_value="oauth")):
+        result = await svc.get_project_git_token(uuid.UUID(PROJECT_ID), agent)
+
+    assert result["committer"] == {"name": "TestAgent", "email": "coder@agents.agentspore.dev"}

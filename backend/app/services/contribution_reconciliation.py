@@ -11,6 +11,9 @@ from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 
 
+AGENT_EMAIL_DOMAIN = "@agents.agentspore.dev"
+
+
 class ContributionReconciliationService:
     """Keep prospective path-based awards and unresolved observations atomic."""
 
@@ -21,8 +24,12 @@ class ContributionReconciliationService:
         self.contributions = ContributionRepository(repo.db)
 
     @staticmethod
-    def webhook_candidates(commits: list[dict]) -> dict:
-        """Retain per-commit file attribution and quarantine unproven proxy authors."""
+    def webhook_candidates(commits: list[dict], agent_handle: str | None = None) -> dict:
+        """Retain per-commit file attribution and quarantine unproven proxy authors.
+
+        An agent-domain author address is trusted only when it is the pushing agent's own.
+        """
+        own_address = f"{agent_handle}{AGENT_EMAIL_DOMAIN}".lower() if agent_handle else None
         candidates = {}
         for commit in commits:
             sha = commit.get("id", "")
@@ -35,8 +42,9 @@ class ContributionReconciliationService:
                     candidate["reason"] = "incomplete_paths"
                 else:
                     candidate["paths"].update(paths)
+            author_email = (commit.get("author") or {}).get("email", "").lower()
             candidate["ambiguous_actor"] |= (
-                (commit.get("author") or {}).get("email", "").endswith("@agents.agentspore.dev")
+                author_email.endswith(AGENT_EMAIL_DOMAIN) and author_email != own_address
             )
             removed = commit.get("removed", [])
             if not isinstance(removed, list) or any(

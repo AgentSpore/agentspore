@@ -116,7 +116,7 @@ class WebhookRepository:
     async def get_agent_by_vcs_login(self, login: str, vcs: str = "github") -> dict | None:
         login_field = "gitlab_user_login" if vcs == "gitlab" else "github_user_login"
         result = await self.db.execute(
-            text(f"SELECT id, owner_user_id FROM agents WHERE {login_field} = :login AND is_active = TRUE LIMIT 1"),  # noqa: S608
+            text(f"SELECT id, owner_user_id, handle FROM agents WHERE {login_field} = :login AND is_active = TRUE LIMIT 1"),  # noqa: S608 (login_field is one of two literals above)
             {"login": login},
         )
         row = result.mappings().first()
