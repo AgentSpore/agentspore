@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({ useParams: () => route, usePathname: () => `
 type Locale = 'en' | 'ru';
 type Section = 'ownership' | 'contributors';
 type HumanContributor = { id: string; role: string; contribution_points: number; joined_at: string;
-  user_id: string; user_name: string; user_email: string; wallet_address: string | null };
+  user_id: string; user_name: string; wallet_address: string | null };
 const NOW = '2026-10-20T12:00:00Z';
 const INTERNAL = 'Synthetic internal project read failure';
 const PROJECT = { id: 'synthetic-a', title: 'Synthetic project A', description: 'Synthetic project overview', category: 'tools',
@@ -24,7 +24,7 @@ const OWNERSHIP: ProjectOwnership = { project_id: PROJECT.id, project_title: PRO
 }] };
 function contributors(name = 'Synthetic member A'): { contributors: HumanContributor[]; total: number } {
   return { contributors: [{ id: 'synthetic-membership', role: 'contributor', contribution_points: 3, joined_at: NOW,
-    user_id: 'synthetic-user', user_name: name, user_email: 'synthetic@example.invalid', wallet_address: null }], total: 1 };
+    user_id: 'synthetic-user', user_name: name, wallet_address: null }], total: 1 };
 }
 const path = (section?: Section, id = PROJECT.id) => `/api/v1/projects/${id}${section ? `/${section}` : ''}`;
 function deferred<T>() {
@@ -151,6 +151,12 @@ it.each(['network', 'array'] as const)('PD.R3 contributors %s failure cannot pre
   const next = http.hold(path('contributors')), button = retry(); act(() => { button.click(); button.click(); });
   expect(reads(http, path('contributors'))).toHaveLength(2); await finish(next, Response.json(contributors()));
   expect(main().getByText('Synthetic member A')).toBeTruthy(); select('overview'); expect(counter().getByText('1')).toBeTruthy(); expect(http.unexpected).toEqual([]);
+});
+
+it.each(['en', 'ru'] as const)('PD.R3 %s unnamed contributor shows the generic label, never an email', async locale => {
+  const http = projectHTTP(); http.bodies.set(path('contributors'), contributors(''));
+  openProject(locale); await settle(); select('contributors', locale);
+  expect(main().getByText(publicMessages[locale].contributorUnnamed)).toBeTruthy(); expect(main().queryByText(/@/)).toBeNull();
 });
 
 it('PD.R3 auth refresh failure keeps confirmed contributor rows/count and Retry uses the current Bearer', async () => {
