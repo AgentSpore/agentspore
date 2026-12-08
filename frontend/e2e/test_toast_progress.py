@@ -102,6 +102,8 @@ class CompiledToastTests(unittest.TestCase):
                     page.locator("#auth-name").fill("Synthetic owner")
                     page.locator("#auth-email").fill("synthetic@example.invalid")
                     page.locator("#auth-password").fill("synthetic-browser-password")
+                    for box in page.get_by_role("checkbox").all():
+                        box.check()
                     page.locator("form button[type=submit]").click()
                     expect(page.locator(".toast-card")).to_have_count(1)
                     expect(page.locator(".toast-card")).to_contain_text(

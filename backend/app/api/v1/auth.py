@@ -38,8 +38,10 @@ from app.schemas.auth import (
     UserLogin,
     UserResponse,
 )
+from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
+from app.services.legal_consents import SIGNUP_DOCS, LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -72,6 +74,14 @@ async def _check_ip_rate_limit(
 
 
 # === Endpoints ===
+
+
+async def _persist_new_user(db: DatabaseSession, user: User, lang: LegalLang, request: Request) -> None:
+    """Insert the user and its sign-up consent rows in the caller's transaction."""
+    db.add(user)
+    await db.flush()
+    ctx = ConsentContext("form", lang, _client_ip(request), request.headers.get("user-agent"))
+    await LegalConsentService(db).record(ConsentSubject("user", user.id), SIGNUP_DOCS, ctx)
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -125,8 +135,7 @@ async def register(
         verification_email=data.email, verification_purpose="registration",
         verification_expires_at=expires_at,
     )
-    db.add(user)
-    await db.flush()
+    await _persist_new_user(db, user, data.lang, request)
 
     # Persist token in Redis (authoritative TTL)
     await _store_verification_token(

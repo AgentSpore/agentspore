@@ -79,7 +79,8 @@ function LoginPageInner() {
             <ConfirmationSent email={sentTo} onBack={backToSignIn} />
           ) : (
             <AuthForm tab={tab} onTabChange={setTab} nextUrl={nextUrl} defaultEmail={returnedEmail ?? ""}
-              focusEmail={returnedEmail !== null} onRegistered={setSentTo} />
+              focusEmail={returnedEmail !== null} onRegistered={setSentTo}
+              initialError={searchParams.get("error") === "consent_required" ? flowTr('consentRequiredError') : null} />
           )}
         </div>
 

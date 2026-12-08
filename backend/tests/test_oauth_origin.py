@@ -16,6 +16,7 @@ def _request(host: str) -> Request:
             "scheme": "https",
             "method": "GET",
             "path": "/",
+            "query_string": b"",
             "headers": [(b"host", host.encode())],
         }
     )

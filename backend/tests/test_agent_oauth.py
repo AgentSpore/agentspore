@@ -168,7 +168,7 @@ class TestAgentRegistration:
         app.dependency_overrides[get_agent_name_service] = lambda: names_mock
 
         # Mock register_agent to return expected data
-        agent_id = "test-agent-id"
+        agent_id = "6f1d0c2e-3b4a-4c5d-8e9f-0a1b2c3d4e5f"
         api_key = f"af_{secrets.token_hex(24)}"
         svc_mock.register_agent = AsyncMock(return_value={
             "agent_id": agent_id,

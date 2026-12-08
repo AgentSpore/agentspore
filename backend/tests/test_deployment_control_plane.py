@@ -72,6 +72,7 @@ async def deployment_engine(deployment_postgres) -> AsyncIterator[AsyncEngine]:
             "V116__welcome_beneficiary_identity.sql",
             "V117__payout_delivery_confirmations.sql",
             "V134__welcome_agent_grants.sql",
+            "V138__legal_consents.sql",
         )
         if (MIGRATIONS / name).is_file()
     ]
