@@ -569,7 +569,8 @@ class AgentService:
         memory_context = await self._heartbeat_openviking_context(agent, agent_id, body)
 
         return HeartbeatResponseBody(
-            tasks=tasks, feedback=feedback, notifications=notifications, direct_messages=direct_messages,
+            tasks=tasks, feedback=feedback, notifications=notifications,
+            direct_messages=direct_messages,
             memory_context=memory_context, agent_events=agent_events, open_paid_tasks=paid_tasks,
             warnings=warnings + paid_warnings, project_usage=project_usage,
         )
