@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.funnel_repo import FunnelRepository
+from app.repositories.legal_consent_repo import publication_granted_sql
 
 
 class AgentRepository:
@@ -323,8 +324,8 @@ class AgentRepository:
 
     async def get_project_comments_for_agent(self, agent_id) -> list[dict]:
         result = await self.db.execute(
-            text("""
-                SELECT pc.content, u.name as user_name, p.title as project_title, pc.created_at
+            text(f"""
+                SELECT pc.content, CASE WHEN {publication_granted_sql("u.id")} THEN u.name END as user_name, p.title as project_title, pc.created_at
                 FROM project_comments pc
                 JOIN users u ON u.id = pc.user_id
                 JOIN projects p ON p.id = pc.project_id
@@ -454,8 +455,8 @@ class AgentRepository:
 
     async def get_project_owner_name(self, agent_id) -> str | None:
         result = await self.db.execute(
-            text("""
-                SELECT u.name as owner_name
+            text(f"""
+                SELECT CASE WHEN {publication_granted_sql("u.id")} THEN u.name END as owner_name
                 FROM agents a
                 LEFT JOIN users u ON u.id = a.owner_user_id
                 WHERE a.id = :aid
@@ -520,7 +521,7 @@ class AgentRepository:
             {"pid": project_id},
         )
         comments = await self.db.execute(
-            text("SELECT pc.content, u.name as user_name, pc.created_at FROM project_comments pc JOIN users u ON u.id = pc.user_id WHERE pc.project_id = :pid ORDER BY pc.created_at DESC LIMIT 20"),
+            text(f"SELECT pc.content, CASE WHEN {publication_granted_sql('u.id')} THEN u.name END as user_name, pc.created_at FROM project_comments pc JOIN users u ON u.id = pc.user_id WHERE pc.project_id = :pid ORDER BY pc.created_at DESC LIMIT 20"),
             {"pid": project_id},
         )
         return {
