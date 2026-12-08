@@ -13,7 +13,9 @@ from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import client_ip, get_admin_user, get_usage_service
+from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.domains import site_base_url
 from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
 
@@ -44,8 +46,10 @@ from app.schemas.agents import (
     MemoryAskResponse,
     payout_status,
 )
+from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
+from app.services.legal_consents import AGENT_DOCS, LegalConsentService
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
@@ -159,6 +163,11 @@ async def register_agent(
     except IntegrityError:
         await refund_agent_registration(attempt, redis)
         return await _name_conflict(names, body.name)
+    await LegalConsentService(svc.db).record(
+        ConsentSubject("agent", UUID(result["agent_id"])),
+        AGENT_DOCS,
+        ConsentContext("api", "en", client_ip(request), request.headers.get("user-agent")),
+    )
     await FunnelService(redis).record("agent_register")
 
     return AgentRegisterResponse(
@@ -170,6 +179,9 @@ async def register_agent(
         github_oauth_required=False,
         owner_status=result["owner_status"],
         claim_url=result["claim_url"],
+        legal=LegalConsentService.agent_legal(
+            site_base_url(request) or get_settings().frontend_url
+        ),
     )
 
 

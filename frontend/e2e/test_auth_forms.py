@@ -58,7 +58,7 @@ class AuthFormTests(unittest.TestCase):
             record = control.evaluate(AUTH_ACTION)
             record["inline"] = control.evaluate(
                 "el => el.tagName === 'A' && "
-                "el.parentElement.tagName === 'P' && "
+                "(el.parentElement.tagName === 'P' || el.parentElement.closest('label')) && "
                 "el.parentElement.innerText.trim() !== el.innerText.trim()"
             )
             if record["inline"]:
@@ -168,11 +168,15 @@ class AuthFormTests(unittest.TestCase):
         self.fill_field(page, "email", EMAIL, "#auth-email")
         self.fill_field(page, "password", PASSWORD, "#auth-password")
         page.get_by_role("button", name=self.copy["showPassword"], exact=True).click()
+        for box in page.get_by_role("checkbox").all():
+            box.check()
         self.submit(page, "createAccount", "register")
+        body = self.http.requests[-1]["body"]
         self.assertEqual(
-            self.http.requests[-1]["body"],
-            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner"},
+            {key: body[key] for key in ("email", "password", "name", "accept_terms", "accept_processing")},
+            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner", "accept_terms": True, "accept_processing": True},
         )
+        self.assertIn(body["lang"], ("en", "ru"))
         self.reply(202, {"requires_verification": True})
         expect(
             page.get_by_text(self.copy["checkYourEmailToVerifyYourAccountThen"], exact=True)
