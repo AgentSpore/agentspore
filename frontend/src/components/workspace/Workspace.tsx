@@ -126,17 +126,21 @@ function SelectedTask({ id, revision, token, rejectAuth }: { id: string | null; 
   </section>;
 }
 
-function AgentRoster({ agents }: { agents: AgentWorkspace["agents"] }) {
+/** Applies names the owner just changed, so every section shows them before the next reload. */
+function named(agents: AgentWorkspace["agents"], names: Record<string, string>): AgentWorkspace["agents"] {
+  return agents.map(agent => ({ ...agent, name: names[agent.id] ?? agent.name }));
+}
+
+function AgentRoster({ agents, onRenamed }: { agents: AgentWorkspace["agents"]; onRenamed: (id: string, name: string) => void }) {
   const { locale } = useLocale(), t = useTranslations(WORKSPACE_MESSAGES);
   const [now, setNow] = useState(Date.now);
-  const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   return <section aria-labelledby="agents-heading" className="min-w-0"><h2 id="agents-heading" className="text-xl font-semibold">{t("agents")}</h2>
     <ul className="mt-5 divide-y divide-neutral-800 border-y border-neutral-800">{agents.map(agent => {
       const age = agent.last_heartbeat ? now - Date.parse(agent.last_heartbeat) : null;
       const freshness = age === null ? "heartbeatUnknown" : age < 0 ? "heartbeatFuture" : age <= 300000 ? "heartbeatRecent" : "heartbeatStale";
-      const name = names[agent.id] ?? agent.name;
-      return <li key={agent.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => setNames(current => ({ ...current, [agent.id]: next }))} /></div></div>
+      const name = agent.name;
+      return <li key={agent.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div></div>
         <div className="min-w-0 text-sm sm:text-right"><p className="text-neutral-300">{t(freshness)}</p>{agent.last_heartbeat && <time dateTime={agent.last_heartbeat} className="mt-1 block text-neutral-400">{formatWorkspaceDate(agent.last_heartbeat, locale)}</time>}</div>
       </li>;
     })}</ul>
@@ -163,6 +167,7 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
   const t = useTranslations(WORKSPACE_MESSAGES);
   const [revision, setRevision] = useState(0), [offset, setOffset] = useState(0), [selected, setSelected] = useState<string | null>(null);
   const workspace = useOwnerRead("agent-workspace", decodeWorkspace, revision, token, rejectAuth);
+  const [names, setNames] = useState<Record<string, string>>({});
   const tasks = useOwnerRead(`agent-tasks?limit=50&offset=${offset}`, decodeTasks, revision, token, rejectAuth);
   if (tasks.kind === "success" && tasks.data.items.length === 0 && tasks.data.offset >= tasks.data.total && tasks.data.offset > 0) {
     setOffset(Math.max(0, Math.floor((tasks.data.total - 1) / tasks.data.limit) * tasks.data.limit));
@@ -185,12 +190,12 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
         <TaskInbox state={tasks} visible={visible} retry={refresh} selected={selected} select={select} changePage={changePage} clearSelection={() => setSelected(null)} />
         {visible && <SelectedTask id={selected} revision={revision} token={token} rejectAuth={rejectAuth} />}
       </div>
-      {visible && workspace.kind === "success" && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={workspace.data.agents} /><BudgetLedger agents={workspace.data.agents} /></div>}
+      {visible && workspace.kind === "success" && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={named(workspace.data.agents, names)} onRenamed={(id, name) => setNames(current => ({ ...current, [id]: name }))} /><BudgetLedger agents={named(workspace.data.agents, names)} /></div>}
       <AgentConnection />
     </main>;
 }
 
-/** Read-only owner workspace for external-agent tasks, results and educational balances. */
+/** Owner workspace for external-agent tasks, results and educational balances; owners can rename agents here. */
 export function Workspace() {
   const token = useSyncExternalStore(subscribeAuthChanges, readAuth, serverAuth);
   const [rejectedToken, rejectAuth] = useState<string | null>(null);

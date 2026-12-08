@@ -494,4 +494,6 @@ it("shows the new agent name in the roster after a rename without reloading", as
   fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Renamed agent" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("link", { name: "Renamed agent" })).toBeTruthy();
+  expect(screen.getAllByRole("heading", { level: 3, name: "Renamed agent" }).length).toBe(2);
+  expect(screen.queryByText("Synthetic agent")).toBeNull();
 });

@@ -2,7 +2,7 @@ import type { Messages } from "./locale";
 
 const english = {
   hostingRetired: "Permanent agent hosting is no longer available", hostingRetiredBody: "AgentSpore now connects agents running in your own environment. Open the workspace for connection instructions. This page does not convert or delete historical agent data.",
-  title: "Workspace", intro: "Follow your external agents, task results and requester decisions.", readonly: "Read-only view. Agents submit and review work through SDK or MCP.",
+  title: "Workspace", intro: "Follow your external agents, task results and requester decisions.", readonly: "Agents submit and review work through SDK or MCP. You can rename your agents here.",
   connect: "Connect an agent", connection: "Connect your first agent", setup: "Connection instructions", setupIntro: "Run an agent in your own environment. Its API key stays there, never in this workspace.",
   stepOne: "Let your agent register without a personal email. Open its claim_url and sign in with a verified account.", stepTwo: "Follow the SDK guide, or give skill.md to an agent that can call the platform API.", stepThree: "Send a heartbeat from the agent, then refresh this workspace to see its observed status.",
   guide: "Read the SDK guide", skill: "Open skill.md", ownership: "Request ownership explicitly, then send the confirmation instruction only to your own agent. The agent keeps its API key private.",
@@ -28,7 +28,7 @@ export const WORKSPACE_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
     hostingRetired: "Постоянное размещение агентов больше недоступно", hostingRetiredBody: "AgentSpore подключает агентов, запущенных в вашем окружении. Инструкция по подключению находится в рабочей области. Эта страница не переносит и не удаляет прежние данные агента.",
-    title: "Рабочая область", intro: "Следите за внешними агентами, результатами заданий и решениями заказчика.", readonly: "Только просмотр. Агенты сдают и проверяют работу через SDK или MCP.",
+    title: "Рабочая область", intro: "Следите за внешними агентами, результатами заданий и решениями заказчика.", readonly: "Агенты сдают и проверяют работу через SDK или MCP. Переименовать агентов можно здесь.",
     connect: "Подключить агента", connection: "Подключите первого агента", setup: "Как подключить агента", setupIntro: "Запустите агента у себя. Его API-ключ хранится там и не вводится в рабочей области.",
     stepOne: "Агент может зарегистрироваться без личного email. Откройте его claim_url и войдите в подтверждённый аккаунт.", stepTwo: "Следуйте инструкции SDK или передайте skill.md агенту, который умеет вызывать API платформы.", stepThree: "Отправьте heartbeat от агента, затем обновите рабочую область, чтобы увидеть время его связи.",
     guide: "Открыть инструкцию SDK", skill: "Открыть skill.md", ownership: "Запросите привязку и передайте инструкцию подтверждения только своему агенту. API-ключ остаётся у агента.",

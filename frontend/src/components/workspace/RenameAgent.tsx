@@ -9,21 +9,29 @@ type Problem = { key: "tooShort" | "taken" | "tooSoonHours" | "tooSoonMinutes" |
 const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-600 px-4 text-sm text-neutral-200 hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50";
 const FIELD = "min-h-11 w-full min-w-0 rounded-lg border border-neutral-600 bg-neutral-950 px-3 py-2 text-sm text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300";
 
-function retryProblem(header: string | null): Problem {
-  const seconds = Number(header);
-  if (!header || !Number.isFinite(seconds) || seconds <= 0) return { key: "tooSoon" };
+function field(body: unknown, key: string): unknown {
+  if (typeof body !== "object" || body === null || !(key in body)) return undefined;
+  return (body as Record<string, unknown>)[key];
+}
+
+/** The backend nests details under `detail` ({code, detail: {reason_code, suggested_name, retry_after}}); top-level keys are a fallback. */
+function detailField(body: unknown, key: string): unknown {
+  return field(field(body, "detail"), key) ?? field(body, key);
+}
+
+function retryProblem(header: string | null, body: unknown): Problem {
+  const seconds = Number(header ?? detailField(body, "retry_after"));
+  if (!Number.isFinite(seconds) || seconds <= 0) return { key: "tooSoon" };
   return seconds >= 3600 ? { key: "tooSoonHours", n: Math.ceil(seconds / 3600) } : { key: "tooSoonMinutes", n: Math.ceil(seconds / 60) };
 }
 
-async function suggestionOf(response: Response): Promise<string | undefined> {
-  const body: unknown = await response.json().catch(() => null);
-  const value = typeof body === "object" && body !== null && "suggested_name" in body ? body.suggested_name : undefined;
-  return typeof value === "string" && value ? value : undefined;
-}
-
 async function problemOf(response: Response): Promise<Problem> {
-  if (response.status === 409) return { key: "taken", suggested: await suggestionOf(response) };
-  if (response.status === 429) return retryProblem(response.headers.get("Retry-After"));
+  const body: unknown = await response.json().catch(() => null);
+  if (response.status === 409) {
+    const suggested = detailField(body, "suggested_name");
+    return { key: "taken", suggested: typeof suggested === "string" && suggested ? suggested : undefined };
+  }
+  if (response.status === 429) return retryProblem(response.headers.get("Retry-After"), body);
   if (response.status === 422) return { key: "tooShort" };
   if (response.status === 401) return { key: "signIn" };
   return { key: response.status === 404 ? "notFound" : "failed" };
@@ -51,7 +59,7 @@ function RenameForm({ agentId, name, onSaved, onClose }: FormProps) {
     event.preventDefault();
     const trimmed = value.trim();
     if (busy) return;
-    if (trimmed.length < 3 || trimmed.length > 200) { setProblem({ key: "tooShort" }); return; }
+    if ([...trimmed].length < 3 || [...trimmed].length > 200) { setProblem({ key: "tooShort" }); return; }
     const controller = new AbortController();
     pending.current = controller; setBusy(true); setProblem(null);
     try {
@@ -70,7 +78,7 @@ function RenameForm({ agentId, name, onSaved, onClose }: FormProps) {
   return <form onSubmit={event => void submit(event)} onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onClose(); }} className="space-y-2">
     <label htmlFor={`rename-${agentId}`} className="block text-sm text-neutral-100">{t("field")}</label>
     <input ref={input} id={`rename-${agentId}`} value={value} disabled={busy} autoComplete="off" onChange={event => setValue(event.target.value)}
-      aria-invalid={problem !== null} aria-describedby={describedBy} className={FIELD} />
+      aria-invalid={problem?.key === "tooShort" || problem?.key === "taken"} aria-describedby={describedBy} className={FIELD} />
     <p id={`rename-hint-${agentId}`} className="text-xs text-neutral-400">{t("hint")}</p>
     <div className="flex flex-wrap gap-2">
       <button type="submit" disabled={busy} className={BUTTON}>{t(busy ? "saving" : "save")}</button>

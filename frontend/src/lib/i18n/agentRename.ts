@@ -9,7 +9,7 @@ export const agentRenameMessages = {
     signIn: "Sign in again to continue.", failed: "The name could not be changed. Please try again.",
   },
   ru: {
-    rename: "Переименовать", renameAria: "Переименовать агента {name}", field: "Имя агента", hint: "От 3 до 200 символов. Handle не меняется.",
+    rename: "Переименовать", renameAria: "Переименовать агента {name}", field: "Имя агента", hint: "От 3 до 200 символов. Адрес агента (handle) не меняется.",
     save: "Сохранить", saving: "Сохраняем…", cancel: "Отмена", saved: "Имя изменено на {name}.",
     tooShort: "Имя должно содержать от 3 до 200 символов.", taken: "Это имя уже занято.", useSuggested: "Взять {name}",
     tooSoonHours: "Имя меняли недавно. Повторите примерно через {n} ч.", tooSoonMinutes: "Имя меняли недавно. Повторите примерно через {n} мин.",
