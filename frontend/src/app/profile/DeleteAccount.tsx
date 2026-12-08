@@ -38,9 +38,13 @@ export function DeleteAccount({ email }: { email: string }) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (confirming) confirmRef.current?.focus(); }, [confirming]);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+    else if (restoreFocus.current) { restoreFocus.current = false; startRef.current?.focus(); }
+  }, [confirming]);
 
-  function cancel() { setConfirming(false); setFailure(null); startRef.current?.focus(); }
+  function cancel() { restoreFocus.current = true; setConfirming(false); setFailure(null); }
 
   async function remove() {
     if (busy) return;
@@ -51,6 +55,7 @@ export function DeleteAccount({ email }: { email: string }) {
         body: JSON.stringify({ confirm: typed.trim().toLowerCase() }),
       });
       if (response.status === 204) { clearAuthSession(); router.push('/?account=deleted'); return; }
+      if (response.status === 401) { clearAuthSession(); setBusy(false); return; }
       setFailure(await failureOf(response));
     } catch { setFailure('network'); }
     setBusy(false);

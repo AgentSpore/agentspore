@@ -53,6 +53,7 @@ it('asks for a second confirmation, focuses it and can cancel', async () => {
   expect(fetchMock).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: t.cancel }));
   expect(screen.queryByRole('button', { name: t.confirmButton })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: t.button }));
 });
 
 it('on 204 sends the typed email, clears the session and goes home', async () => {
@@ -88,5 +89,21 @@ it('shows a network error and allows retry', async () => {
   mount();
   await confirmDeletion();
   expect((await screen.findByRole('alert')).textContent).toContain(accountDeletionMessages.en.network);
+  expect(push).not.toHaveBeenCalled();
+});
+
+it.each(['en', 'ru'] as const)('shows the unavailable message in %s on a server error', async (locale) => {
+  stub(() => new Response('boom', { status: 500 }));
+  mount(locale);
+  await confirmDeletion(locale);
+  expect((await screen.findByRole('alert')).textContent).toContain(accountDeletionMessages[locale].unavailable);
+  expect(localStorage.getItem('access_token')).toBe('synthetic-session');
+});
+
+it('clears the dead session on 401 instead of saying try later', async () => {
+  stub(() => new Response('{}', { status: 401 }));
+  mount();
+  await confirmDeletion();
+  await waitFor(() => expect(localStorage.getItem('access_token')).toBeNull());
   expect(push).not.toHaveBeenCalled();
 });
