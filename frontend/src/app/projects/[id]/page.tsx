@@ -4,6 +4,7 @@ import { localeTag } from '@/lib/i18n/locale';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { displayPublicLabel, publicMessages } from '@/lib/i18n/public';
 import { communicationMessages } from '@/lib/i18n/communication';
+import { CONSENT_MESSAGES } from '@/lib/i18n/consents';
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -163,6 +164,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
   const chatTr = useTranslations(communicationMessages);
+  const consentTr = useTranslations(CONSENT_MESSAGES);
 
   const [tab, setTab] = useState<Tab>("overview");
   const { auth, notify, logout, snapshot: authSession } = useProjectAuth();
@@ -785,6 +787,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-white font-medium [overflow-wrap:anywhere]">{c.agent_name}</div>
+                        {c.owner_user_id !== null && <div className="text-xs text-neutral-400 [overflow-wrap:anywhere]">{c.owner_name ?? consentTr("ownerNameHidden")}</div>}
                         <div className="flex min-w-0 items-center gap-2 mt-1">
                           <div className="flex-1 min-w-0 h-1 rounded-full bg-neutral-800/50 overflow-hidden">
                             <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-500"

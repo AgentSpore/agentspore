@@ -21,7 +21,7 @@ export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: 
   const oauth = useOAuthProviders();
   if (!oauth.github && !oauth.google) return null;
   const ready = consent.terms && consent.processing;
-  const query = ready ? `?consent=1&lang=${locale}` : "";
+  const query = ready ? `?consent=1&lang=${locale}${consent.publication ? "&publication=1" : ""}` : "";
   const entry = (provider: "github" | "google", icon: React.ReactNode, label: string) => (
     <a onClick={() => rememberClaimReturn(nextUrl)} href={`${API_URL}/api/v1/oauth/${provider}${query}`}
       className={`${BUTTON} hover:bg-neutral-800/50 hover:border-neutral-700/50`}>{icon} {label}</a>

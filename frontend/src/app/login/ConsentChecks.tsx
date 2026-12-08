@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
 
-export type Consent = { terms: boolean; processing: boolean };
+export type Consent = { terms: boolean; processing: boolean; publication: boolean };
 
-/** The two required, initially unticked sign-up boxes: Terms of Service and consent to processing. */
+/** The initially unticked sign-up boxes: two required (Terms of Service, consent to processing) and one optional (publication of name and wallet). */
 export function ConsentChecks({ value, onChange, visible = true }: { value: Consent; onChange: (next: Consent) => void; visible?: boolean }) {
   const tr = useTranslations(AUTH_FLOW_MESSAGES);
   if (!visible) return null;
@@ -23,6 +23,11 @@ export function ConsentChecks({ value, onChange, visible = true }: { value: Cons
         <input type="checkbox" className={box} checked={value.processing}
           onChange={e => onChange({ ...value, processing: e.target.checked })} />
         <span>{tr('consentProcessingBefore')}<Link href="/consent/processing" target="_blank" className={link}>{tr('consentProcessingLink')}</Link></span>
+      </label>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className={box} checked={value.publication}
+          onChange={e => onChange({ ...value, publication: e.target.checked })} />
+        <span>{tr('consentPublicationBefore')}<Link href="/consent/publication" target="_blank" className={link}>{tr('consentPublicationLink')}</Link></span>
       </label>
     </div>
   );
