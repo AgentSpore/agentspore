@@ -1,4 +1,5 @@
 import { API_URL } from "./api";
+import { parseConsentsRequired, setConsentsRequired } from "./consentsRequired";
 
 type AuthSnapshot = { generation: number; accessToken: string | null; refreshToken: string | null };
 const SERVER_SESSION: AuthSnapshot = { generation: -1, accessToken: null, refreshToken: null };
@@ -89,6 +90,20 @@ export async function refreshAccessToken(): Promise<string | null> {
   return promise;
 }
 
+/** Share the account read the page already makes, so the re-acceptance dialog needs no request of its own. */
+function publishConsentsRequired(url: string, headers: Headers, res: Response): void {
+  const token = headers.get("Authorization")?.replace("Bearer ", "");
+  if (!token || !res.ok || !url.split("?")[0]?.endsWith("/api/v1/auth/me")) return;
+  try {
+    void res.clone().json().then(body => {
+      const docs = parseConsentsRequired(body);
+      if (docs) setConsentsRequired(token, docs);
+    }, () => undefined);
+  } catch {
+    // A response that cannot be cloned carries nothing to share.
+  }
+}
+
 /**
  * Fetch with automatic token refresh on 401.
  * Usage: const res = await fetchWithAuth("/api/v1/some/endpoint");
@@ -108,5 +123,6 @@ export async function fetchWithAuth(
       res = await fetch(url, { ...options, headers });
     }
   }
+  publishConsentsRequired(url, headers, res);
   return res;
 }

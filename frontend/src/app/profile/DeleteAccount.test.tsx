@@ -107,3 +107,13 @@ it('clears the dead session on 401 instead of saying try later', async () => {
   await waitFor(() => expect(localStorage.getItem('access_token')).toBeNull());
   expect(push).not.toHaveBeenCalled();
 });
+
+it('keeps a fresh session from another tab when a 401 arrives for the old one', async () => {
+  stub(() => { localStorage.setItem('access_token', 'fresh-session'); return new Response('{}', { status: 401 }); });
+  mount();
+  await confirmDeletion();
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(localStorage.getItem('access_token')).toBe('fresh-session');
+  expect(push).not.toHaveBeenCalled();
+});
