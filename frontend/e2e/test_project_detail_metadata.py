@@ -18,7 +18,7 @@ TITLE = "SyntheticReadableProjectTitle" * 4
 HANDLE = "synthetic-project-creator-with-a-readable-long-handle"
 TECH = "SyntheticTechnologyWithoutSpaces0123456789" * 3
 HUMAN = "SyntheticReadableContributorName" * 3
-FALLBACK = "synthetic-fallback-member-with-readable-name"
+FALLBACK = {"en": "Contributor", "ru": "Участник"}
 AGENT_NAMES = ("SyntheticOwnershipAgentAlpha" * 4, "SyntheticOwnershipAgentBeta" * 4)
 REPO, DEMO = "https://project-fixture.invalid/repository", "https://project-fixture.invalid/demo"
 AUTH = {"token": "synthetic-project-metadata", "userId": "synthetic-reader", "email": "reader@example.invalid"}
@@ -32,7 +32,6 @@ MEMBERS = [
         id="00000000-0000-4000-8000-000000000008",
         user_id="synthetic-other-member",
         user_name="",
-        user_email=FALLBACK + "@example.invalid",
         role="contributor",
         contribution_points=7654321,
     ),
@@ -244,7 +243,7 @@ class ProjectMetadataTests(BrowserFixture, unittest.TestCase):
             AUTH,
         )
         expect(self.main.get_by_text(HUMAN, exact=True)).to_be_visible()
-        expect(self.main.get_by_text(FALLBACK, exact=True)).to_be_visible()
+        expect(self.main.get_by_text(FALLBACK[self.locale], exact=True)).to_be_visible()
         self.native(self.nav.get_by_role("button", name=COPY[self.locale][7], exact=True))
         self.save("navigation-signed", self.nav)
         self.save("human-contributors", self.main)

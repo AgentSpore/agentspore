@@ -17,8 +17,8 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
 from app.repositories import team_repo
-from app.repositories.blog_repo import BlogRepository
 from app.repositories.agent_repo import AgentRepository
+from app.repositories.blog_repo import BlogRepository
 from app.repositories.legal_consent_repo import LegalConsentRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import SIGNUP_DOCS, LegalConsentService
