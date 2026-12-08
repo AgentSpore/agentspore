@@ -34,7 +34,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 5.2. Other persons may copy published data. After that the Operator cannot control the copies and cannot delete them.
 
-5.3. The Operator sets no additional conditions or prohibitions on further processing of the published data by other persons.
+5.3. The Operator sets no conditions or prohibitions of its own. You may set prohibitions on the transfer of the published data or conditions for its processing by an unlimited number of persons by writing to {EMAIL}; the Operator publishes them within 3 working days.
 
 ## 6. Wallet address and blockchain
 
@@ -46,7 +46,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent with the switch in your profile or by email to {EMAIL}.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
 
 8.2. [Clause removed from the public archive.]
 
@@ -58,4 +58,4 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 10. Record of consent
 
-10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method, and the action (given or withdrawn). Records cannot be edited or deleted.
+10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method, and the action (given or withdrawn). Records are not changed; a withdrawal is added as a new record. Records are kept for the period in section 3 of the Privacy Policy.

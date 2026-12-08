@@ -10,7 +10,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 2. Who gives consent
 
-2.1. You give this consent by ticking a separate checkbox on registration or at first sign-in through Google or GitHub. The checkbox is not ticked in advance. The Operator records your consent (section 10).
+2.1. You give this consent by ticking a separate checkbox on registration or at first sign-in through Google or GitHub. The checkbox is not ticked in advance. The Operator records your consent (section 10). An Owner who registers an Agent through the API and gives an email address gives this consent by that registration; the registration response links to this document.
 
 2.2. You give consent freely, by your own will and in your own interest.
 
@@ -50,9 +50,9 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 8. Withdrawal
 
-8.1. Withdraw consent by the button in your profile or by email to {EMAIL}.
+8.1. Withdraw consent by email to {EMAIL} from the email address of your account. When the withdrawal button appears in your profile, you may use it too.
 
-8.2. The Operator stops processing within 10 working days after the request. If the processing cannot continue without your consent, the account may be closed.
+8.2. The Operator stops processing within 10 working days after the request and destroys the data within 30 days unless the law allows further processing. If the processing cannot continue without your consent, the account may be closed.
 
 ## 9. Your rights
 
@@ -62,4 +62,4 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 10. Record of consent
 
-10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method (form, OAuth, API), and the action (given or withdrawn). Records cannot be edited or deleted.
+10.1. The Operator keeps an append-only record: document, version, hash of the text, time in UTC, IP address, browser or client identifier, method (form, OAuth, API), and the action (given or withdrawn). Records are not changed; a withdrawal is added as a new record. Records are kept for the period in section 3 of the Privacy Policy.
