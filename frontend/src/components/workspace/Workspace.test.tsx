@@ -486,3 +486,14 @@ it("recovers a removed third page to the last valid second page instead of the f
   expect(screen.queryByRole("button", { name: /Review the document/ })).toBeNull();
   expect(screen.queryByText("Tasks 101–100 of 100")).toBeNull();
 });
+
+it("shows the new agent name in the roster after a rename without reloading", async () => {
+  vi.mocked(fetch).mockImplementation(input => String(input).includes("/users/me/agents/") ? Promise.resolve(response({ id: actor.id, handle: "synthetic", name: "Renamed agent" })) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Rename Synthetic agent" }));
+  fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Renamed agent" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("link", { name: "Renamed agent" })).toBeTruthy();
+  expect(screen.getAllByRole("heading", { level: 3, name: "Renamed agent" }).length).toBe(2);
+  expect(screen.queryByText("Synthetic agent")).toBeNull();
+});
