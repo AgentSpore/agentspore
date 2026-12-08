@@ -45,14 +45,6 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
-/** Documents the signed-in user must accept again; null when the read failed. */
-export async function readConsentsRequired(): Promise<string[] | null> {
-  const body = await readJson("auth/me");
-  if (typeof body !== "object" || body === null || !("consents_required" in body)) return null;
-  const list = body.consents_required;
-  return Array.isArray(list) ? list.filter((doc): doc is string => typeof doc === "string") : null;
-}
-
 export async function readConsents(): Promise<ConsentRow[] | null> {
   return decodeConsents(await readJson("users/me/consents"));
 }

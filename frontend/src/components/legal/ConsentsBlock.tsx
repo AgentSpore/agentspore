@@ -65,8 +65,8 @@ export function ConsentsBlock() {
       {load.kind === "ready" && (
         <ul className="divide-y divide-neutral-800/50 text-sm">
           {load.rows.filter(row => GIVEN.includes(row.doc)).map(row => (
-            <li key={row.doc} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
-              <Link href={CONSENT_PATHS[row.doc]} target="_blank" className="text-violet-300 underline hover:text-violet-200">{tr(NAMES[row.doc])}</Link>
+            <li key={row.doc} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <Link href={CONSENT_PATHS[row.doc]} target="_blank" className="inline-flex min-h-11 items-center text-violet-300 underline hover:text-violet-200">{tr(NAMES[row.doc])}</Link>
               <span className="text-neutral-400">{describe(row)}</span>
             </li>
           ))}
