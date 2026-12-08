@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
 afterEach(cleanup);
 
-it.each([["/", true], ["/agents", true], ["/chat/extra", true], ["/chat", false]])("on %s footer shown=%s", (path, shown) => {
+it.each([["/", true], ["/agents", true], ["/chat/extra", true], ["/chat", false], ["/agents/abc/chat", false], ["/agents/abc", true], ["/agents/abc/claim", true], ["/agents/chat", true]])("on %s footer shown=%s", (path, shown) => {
   nav.path = path;
   render(<SiteFooterGate><footer>foot</footer></SiteFooterGate>);
   expect(screen.queryByText("foot") !== null).toBe(shown);
