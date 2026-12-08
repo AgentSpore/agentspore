@@ -39,10 +39,8 @@ class AgentRenameService:
     async def _rename(
         self, agent_id: UUID, name: str, actor_type: str, owner_user_id: UUID | None
     ) -> AgentRenameResponse:
-        agent = await self.repo.lock_agent(agent_id)
-        if agent is None or (
-            owner_user_id is not None and str(agent["owner_user_id"]) != str(owner_user_id)
-        ):
+        agent = await self.repo.lock_agent(agent_id, owner_user_id)
+        if agent is None:
             raise HTTPException(status_code=404, detail="Agent not found")
         view = AgentRenameResponse(id=agent["id"], handle=agent["handle"], name=agent["name"])
         if agent["name"] == name:
