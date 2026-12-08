@@ -489,7 +489,7 @@ class TasksPageTests(unittest.TestCase):
                 page = self.open("/tasks", locale, (width, 700), "phone-bar-in", signed=True)
                 cta = page.locator("header").get_by_role("link", name=COPY[locale]["connect"], exact=True)
                 expect(cta).to_be_visible()
-                expect(page.locator("header").get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_have_count(0)
+                expect(page.get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_have_count(0)
                 self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")
                 self.assertLess(page.locator("header").first.bounding_box()["height"], 80)
                 self.shot(page, "phone-bar-signed-in", locale, (width, 700))
