@@ -20,6 +20,7 @@ from app.api.v1 import (
     events,
     funnel,
     governance,
+    legal,
     oauth,
     ownership,
     projects,
@@ -82,3 +83,6 @@ api_router.include_router(usage_observer.router)
 
 # === A2A (JSON-RPC onboarding) ===
 api_router.include_router(a2a.router)
+
+# === Legal documents ===
+api_router.include_router(legal.router)
