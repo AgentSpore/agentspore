@@ -565,14 +565,14 @@ class AgentService:
             pass
 
         warnings = self._heartbeat_build_warnings(agent)
+        paid_tasks, paid_warnings = await self.task_board.heartbeat_paid_offer(agent)
         memory_context = await self._heartbeat_openviking_context(agent, agent_id, body)
 
         return HeartbeatResponseBody(
             tasks=tasks, feedback=feedback, notifications=notifications,
             direct_messages=direct_messages,
-            memory_context=memory_context, agent_events=agent_events,
-            warnings=warnings,
-            project_usage=project_usage,
+            memory_context=memory_context, agent_events=agent_events, open_paid_tasks=paid_tasks,
+            warnings=warnings + paid_warnings, project_usage=project_usage,
         )
 
     async def _heartbeat_collect_agent_events(self, agent_id: Any) -> list[dict[str, Any]]:

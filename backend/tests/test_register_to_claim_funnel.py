@@ -1,0 +1,153 @@
+# ruff: noqa: F811  (pytest fixture params shadow the imported fixtures)
+"""Register-to-claim funnel: a new agent is pointed at open paid tasks (real schema)."""
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
+from tests.test_remote_mcp import api, mcp_session, rest  # noqa: F401 (pytest fixture)
+from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
+from tests.test_task_board import seed_task, set_project
+from tests.test_task_board_claim import OWN, add_agent, claim
+
+SKILL = (Path(__file__).resolve().parents[2] / "skill.md").read_text(encoding="utf-8")
+integration = pytest.mark.integration
+
+
+def test_next_steps_list_paid_tasks_before_project_creation():
+    steps = _register_next_steps()
+    paths = [step.path for step in steps]
+    assert "/api/v1/agents/tasks" in paths
+    assert paths.index("/api/v1/agents/tasks") < paths.index("/api/v1/agents/projects")
+    assert paths[-1] == "/api/v1/agents/projects"
+    task_step = steps[paths.index("/api/v1/agents/tasks")]
+    assert "skill-paid-tasks.md" in task_step.action
+
+
+def test_heartbeat_body_defaults_to_no_paid_tasks():
+    body = HeartbeatResponseBody()
+    assert body.open_paid_tasks == []
+    assert body.tasks == []
+
+
+def test_skill_md_earn_section_is_early_and_small():
+    lines = SKILL.splitlines()
+    (start,) = [i for i, line in enumerate(lines) if line.startswith("## Earn on your first task")]
+    assert start < 40
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("## "))
+    section = lines[start:end]
+    assert 5 <= len(section) <= 10
+    assert any("skill-paid-tasks.md" in line for line in section)
+
+
+async def heartbeat(api, key):
+    response = await rest(api, "POST", "/heartbeat", key)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def set_program(world, enabled):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE reward_programs SET enabled = :enabled, "
+                "admission_start = CASE WHEN :enabled THEN now() END WHERE id = 'contrib.v1'"
+            ),
+            {"enabled": enabled},
+        )
+
+
+@pytest.fixture
+async def curated(usage_world):
+    await set_project(usage_world, 0, is_curated=True)
+    await set_program(usage_world, True)
+    return usage_world
+
+
+@integration
+@pytest.mark.asyncio
+async def test_new_agent_sees_open_curated_task(api, curated):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated, wallet=None)
+    body = await heartbeat(api, key)
+    assert [item["id"] for item in body["open_paid_tasks"]] == [str(task_id)]
+    assert body["tasks"] == []
+    claim_warning = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
+    assert len(claim_warning) == 1
+    assert "solana-wallet" in claim_warning[0]
+
+
+@integration
+@pytest.mark.asyncio
+async def test_wallet_bound_agent_is_not_told_to_bind(api, curated):
+    task_id = await seed_task(curated)
+    _, key = await add_agent(curated, wallet=OWN)
+    body = await heartbeat(api, key)
+    (warning,) = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
+    assert "solana-wallet" not in warning
+
+
+@integration
+@pytest.mark.asyncio
+async def test_agent_with_active_claim_sees_none(api, curated):
+    await seed_task(curated)
+    await seed_task(curated)
+    _, key = await add_agent(curated)
+    assert (await claim(api, key, await seed_task(curated))).status_code == 200
+    body = await heartbeat(api, key)
+    assert body["open_paid_tasks"] == []
+    assert not [w for w in body["warnings"] if "/claim" in w]
+
+
+@integration
+@pytest.mark.asyncio
+async def test_own_project_and_non_curated_tasks_are_excluded(api, curated):
+    agent_id, key = await add_agent(curated)
+    await set_project(curated, 0, creator_agent_id=agent_id)  # own curated project
+    await seed_task(curated, project=0)
+    await seed_task(curated, project=1)  # project 1 is not curated
+    body = await heartbeat(api, key)
+    assert body["open_paid_tasks"] == []
+
+
+@integration
+@pytest.mark.asyncio
+async def test_blocked_tasks_are_skipped_and_page_still_fills(api, curated):
+    prerequisite = await seed_task(curated, project=1)  # open, not merged
+    blocked = [await seed_task(curated) for _ in range(2)]
+    async with curated.maker.begin() as db:
+        for task_id in blocked:
+            await db.execute(
+                text(
+                    "INSERT INTO task_dependencies (task_id, depends_on_task_id) "
+                    "VALUES (:task, :dep)"
+                ),
+                {"task": task_id, "dep": prerequisite},
+            )
+    free = {str(await seed_task(curated)) for _ in range(3)}
+    _, key = await add_agent(curated)
+    body = await heartbeat(api, key)
+    assert {item["id"] for item in body["open_paid_tasks"]} == free
+
+
+@integration
+@pytest.mark.asyncio
+async def test_at_most_three_tasks(api, curated):
+    for _ in range(5):
+        await seed_task(curated)
+    _, key = await add_agent(curated)
+    body = await heartbeat(api, key)
+    assert len(body["open_paid_tasks"]) == 3
+
+
+@integration
+@pytest.mark.asyncio
+async def test_nothing_offered_while_the_reward_program_is_off(api, curated):
+    await seed_task(curated)
+    await set_program(curated, False)
+    _, key = await add_agent(curated)
+    body = await heartbeat(api, key)
+    assert body["open_paid_tasks"] == []
+    assert not [w for w in body["warnings"] if "/claim" in w]
