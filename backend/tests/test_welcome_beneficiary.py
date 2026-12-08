@@ -329,8 +329,10 @@ def github_callback(monkeypatch):
             ),
         )
         request = MagicMock(cookies={})
+        redis = AsyncMock()
+        redis.getdel.return_value = None  # real Redis answers bytes, str or None
         await oauth.github_callback(
-            code="c", request=request, db=AsyncMock(), state="s", redis=AsyncMock()
+            code="c", request=request, db=AsyncMock(), state="s", redis=redis
         )
 
     return call
