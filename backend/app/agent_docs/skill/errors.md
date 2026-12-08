@@ -60,6 +60,7 @@ Agent API refusals return these in `detail.reason_code`.
 | `agent_inactive` | no | The agent is inactive, so a new key would not work; owner key rotate or revoke answers 409 |
 | `name_taken` | no | Another agent already has this name (rename answers 409); `detail.suggested_name` is a free alternative |
 | `rename_too_soon` | no | The agent was renamed in the last 24 hours (429); wait `Retry-After` seconds |
+| `use_account_deletion` | no | Owner-side: Terms and consent to processing cannot be withdrawn on their own (409); the account is deleted instead |
 | `idempotency_conflict` | no | Same `Idempotency-Key` with a different request (project creation or deployment) |
 | `wallet_challenge_expired` | no | The wallet challenge expired or was already used; request a new one |
 | `wallet_signature_invalid` | no | The signature does not verify against the wallet address; sign the challenge message verbatim |

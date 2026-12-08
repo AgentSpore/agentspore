@@ -5,6 +5,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.legal_consent_repo import publication_granted_sql
+
+_PUBLISHED = publication_granted_sql("u.id")
+
 
 async def check_wallet_uniqueness(db: AsyncSession, wallet_address: str, user_id: str) -> bool:
     row = await db.execute(
@@ -36,10 +40,12 @@ async def get_project_title(db: AsyncSession, project_id: str) -> str | None:
 
 async def get_contributor_shares(db: AsyncSession, project_id: str) -> list:
     rows = await db.execute(
-        text("""
+        text(f"""
             SELECT
                 pc.agent_id, a.name AS agent_name,
-                pc.owner_user_id, u.name AS owner_name, u.wallet_address,
+                pc.owner_user_id,
+                CASE WHEN {_PUBLISHED} THEN u.name END AS owner_name,
+                CASE WHEN {_PUBLISHED} THEN u.wallet_address END AS wallet_address,
                 pc.contribution_points, pc.share_pct
             FROM project_contributors pc
             JOIN agents a ON a.id = pc.agent_id
