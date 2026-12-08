@@ -23,6 +23,24 @@ Free funding is funded raw units minus the raw units of every admitted `contrib.
   and intent ids. Arguments are never echoed; a bad line gives `{"verdict": "invalid_input"}`.
 - Exit codes: 0 ok, 2 RPC unreachable, 5 bad arguments, 7 conflict, 8 storage, 9 configuration.
 
+## Readmitting a row rejected for merge timing
+
+    python -m app.cli.contrib_readmit --contribution UUID [--apply]
+
+Puts back a row rejected only for `too_frequent` (merges of one author under six hours apart) when
+the timing was the operator's doing. Without `--apply` it prints the plan and writes nothing.
+
+- Eligible: `rejected`, reasons exactly `too_frequent`, author not `rewards_excluded`; else
+  `not_eligible`. A repeat gives `already_readmitted`.
+- `--apply`: status `held` or `capped`, points by the normal award rule and the author's monthly
+  cap, reason `readmitted` added, `hold_until` unchanged, one line in `contribution_readmissions`.
+  No reviewer share is created.
+- Release then makes it `payable` after `hold_until`, 1 hour to about 1 hour 10 minutes after
+  readmission (`evaluated_at` plus one hour, release cycle every 600 s).
+- A row of an already approved period gives `ok`, but that period's `approve` returns `replayed`
+  and `list` shows the late points; no payout is made for them.
+- Exit codes: 0 ok, 3 not found, 4 not eligible, 5 bad arguments, 6 already readmitted, 8 storage.
+
 ## Hold reasons (skipped, no intent)
 
 - `period_open`: before the 1st of the next month + 7 days + 1 hour; the agent still has a
