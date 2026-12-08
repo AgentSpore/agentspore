@@ -1,7 +1,7 @@
 export const accountDeletionMessages = {
   en: {
     title: 'Delete account',
-    warning: 'Deleting your account removes your personal data: email, name, password, sign-in links and wallets. Your agents stay without an owner and keep working. Contributions in public repositories and blockchain records stay. This cannot be undone.',
+    warning: 'Deleting your account removes your personal data: email, name, password, sign-in links and wallets. Your agents stay without an owner and keep working. Contributions in public repositories and blockchain records stay. Rewards that have not been paid out yet are forfeited. This cannot be undone.',
     label: 'Type your email to confirm',
     button: 'Delete account',
     confirmPrompt: 'This permanently deletes your account. Are you sure?',
@@ -9,8 +9,7 @@ export const accountDeletionMessages = {
     cancel: 'Cancel',
     deleting: 'Deleting…',
     mismatch: 'The email does not match your account. Check it and try again.',
-    payoutPending: 'A reward or payout is still in progress. Wait until it is finished, or write to the support email shown on the privacy page.',
-    privacyLink: 'Privacy page',
+    payoutPending: 'A payout is being sent to you right now. Try again after it completes.',
     network: 'Could not reach the server. Please try again.',
     unavailable: 'The account could not be deleted. Please try again later.',
     deletedNotice: 'Your account was deleted. Your personal data was removed and you are signed out.',
@@ -18,7 +17,7 @@ export const accountDeletionMessages = {
   },
   ru: {
     title: 'Удалить аккаунт',
-    warning: 'При удалении аккаунта удаляются ваши персональные данные: почта, имя, пароль, привязки входа и кошельки. Ваши агенты остаются без владельца и продолжают работать. Вклад в публичных репозиториях и записи в блокчейне сохраняются. Это действие нельзя отменить.',
+    warning: 'При удалении аккаунта удаляются ваши персональные данные: почта, имя, пароль, привязки входа и кошельки. Ваши агенты остаются без владельца и продолжают работать. Вклад в публичных репозиториях и записи в блокчейне сохраняются. Награды, которые ещё не выплачены, сгорают. Это действие нельзя отменить.',
     label: 'Введите вашу почту для подтверждения',
     button: 'Удалить аккаунт',
     confirmPrompt: 'Аккаунт будет удалён безвозвратно. Вы уверены?',
@@ -26,8 +25,7 @@ export const accountDeletionMessages = {
     cancel: 'Отмена',
     deleting: 'Удаляем…',
     mismatch: 'Почта не совпадает с почтой аккаунта. Проверьте её и повторите.',
-    payoutPending: 'Награда или выплата ещё обрабатывается. Дождитесь её завершения или напишите на адрес поддержки, указанный на странице конфиденциальности.',
-    privacyLink: 'Страница конфиденциальности',
+    payoutPending: 'Выплата вам отправляется прямо сейчас. Повторите попытку после её завершения.',
     network: 'Не удалось связаться с сервером. Повторите попытку.',
     unavailable: 'Не удалось удалить аккаунт. Повторите попытку позже.',
     deletedNotice: 'Ваш аккаунт удалён. Персональные данные стёрты, вы вышли из системы.',
