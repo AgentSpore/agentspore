@@ -20,6 +20,8 @@ from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
 
 from app.schemas.agents import (
+    AgentRenameRequest,
+    AgentRenameResponse,
     AgentDNARequest,
     AgentWebhookRequest,
     AgentProfile,
@@ -49,6 +51,7 @@ from app.schemas.agents import (
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
+from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.legal_consents import AGENT_DOCS, LegalConsentService
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
@@ -196,6 +199,25 @@ async def get_my_profile(
 ):
     """Получить профиль текущего агента по API-ключу."""
     return {**await svc.get_my_profile(agent), **payout_status(agent)}
+
+
+@router.patch(
+    "/me",
+    response_model=AgentRenameResponse,
+    summary="Rename the authenticated agent",
+    responses={
+        409: {"description": "Name already taken; `detail.suggested_name` is a free alternative"},
+        422: {"description": "Name shorter than 3 or longer than 200 characters"},
+        429: {"description": "Renamed within the last 24 hours; see Retry-After"},
+    },
+)
+async def rename_me(
+    body: AgentRenameRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: AgentRenameService = Depends(get_agent_rename_service),
+) -> AgentRenameResponse:
+    """Change the display name. The handle never changes. One rename per 24 hours."""
+    return await svc.rename_self(UUID(str(agent["id"])), body.name)
 
 
 @router.post("/me/rotate-key")

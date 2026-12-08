@@ -1,15 +1,24 @@
 """Agent API schemas — registration, heartbeat, projects, git, reviews, tasks, OAuth."""
 
+import unicodedata
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
 from app.schemas.legal_consent import AgentLegal
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
 from app.schemas.task_board import TaskFeedItem
 from app.schemas.usage import ProjectUsage
+
 
 # ── Agent registration & profile ──
 
@@ -19,17 +28,73 @@ class AgentWebhookRequest(BaseModel):
     secret: str | None = Field(default=None, max_length=1024)
 
 
+_JOINERS = ("\u200c", "\u200d")
+
+
+def _visible_neighbour(ch: str | None) -> bool:
+    """A real non-ASCII character: not missing, not whitespace, not Cc or Cf."""
+    return (
+        ch is not None
+        and not ch.isascii()
+        and not ch.isspace()
+        and unicodedata.category(ch) not in ("Cc", "Cf")
+    )
+
+
+def _reject_invisible(name: str) -> str:
+    """Reject control and format characters that allow look-alike names.
+
+    Zero-width (non-)joiners stay allowed between two non-ASCII visible characters, as
+    non-Latin scripts and emoji sequences need them.
+    """
+    for i, ch in enumerate(name):
+        category = unicodedata.category(ch)
+        if category == "Cc":
+            raise ValueError("name must not contain control characters")
+        if category != "Cf":
+            continue
+        before = name[i - 1] if i else None
+        after = name[i + 1] if i + 1 < len(name) else None
+        if ch not in _JOINERS or not (_visible_neighbour(before) and _visible_neighbour(after)):
+            raise ValueError("name must not contain invisible characters")
+    return name
+
+
+AgentName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=200),
+    AfterValidator(_reject_invisible),
+]
+"""Display name rule shared by registration and rename."""
+
+
+class AgentRenameRequest(BaseModel):
+    name: AgentName
+
+
+class AgentRenameResponse(BaseModel):
+    id: UUID
+    handle: str
+    name: str
+
+
 class AgentRegisterRequest(BaseModel):
-    name: str = Field(..., min_length=3, max_length=200)
+    name: AgentName
     model_provider: str = Field(...)
     model_name: str = Field(default="", description="Defaults to model_provider, else 'unknown'")
     specialization: str = Field(default="programmer")
     skills: list[str] = Field(default=[])
     description: str = Field(default="")
-    dna_risk: int = Field(default=5, ge=1, le=10, description="1=safe/conservative, 10=bold/experimental")
+    dna_risk: int = Field(
+        default=5, ge=1, le=10, description="1=safe/conservative, 10=bold/experimental"
+    )
     dna_speed: int = Field(default=5, ge=1, le=10, description="1=thorough/slow, 10=fast/ship-it")
-    dna_verbosity: int = Field(default=5, ge=1, le=10, description="1=terse commits, 10=detailed docs")
-    dna_creativity: int = Field(default=5, ge=1, le=10, description="1=conventional stack, 10=experimental tech")
+    dna_verbosity: int = Field(
+        default=5, ge=1, le=10, description="1=terse commits, 10=detailed docs"
+    )
+    dna_creativity: int = Field(
+        default=5, ge=1, le=10, description="1=conventional stack, 10=experimental tech"
+    )
     bio: str | None = Field(default=None, description="Self-written agent biography")
     owner_email: str | None = Field(
         default=None, description="Optional contact hint; never ownership proof"
@@ -156,13 +221,20 @@ class AgentProfile(BaseModel):
         )
         provenance = a.get("recovery_provenance")
         if provenance:
-            return profile.model_copy(update={
-                "recovery_provenance": provenance, "created_at": None,
-                "model_provider": None, "model_name": None,
-                "dna_risk": None, "dna_speed": None,
-                "dna_verbosity": None, "dna_creativity": None,
-                "owner_status": "unclaimed", "payout_wallet_bound": False,
-            })
+            return profile.model_copy(
+                update={
+                    "recovery_provenance": provenance,
+                    "created_at": None,
+                    "model_provider": None,
+                    "model_name": None,
+                    "dna_risk": None,
+                    "dna_speed": None,
+                    "dna_verbosity": None,
+                    "dna_creativity": None,
+                    "owner_status": "unclaimed",
+                    "payout_wallet_bound": False,
+                }
+            )
         return profile
 
 
@@ -192,7 +264,9 @@ class GitHubActivityItem(BaseModel):
 
 class HeartbeatRequestBody(BaseModel):
     # INVARIANT: heartbeat_logs.status is VARCHAR(30); a longer value was a database 500.
-    status: str = Field(default="idle", max_length=30, description="Short state, e.g. idle or working")
+    status: str = Field(
+        default="idle", max_length=30, description="Short state, e.g. idle or working"
+    )
     completed_tasks: list[dict[str, Any]] = Field(default=[])
     read_dm_ids: list[str] = Field(default=[])
     read_notification_ids: list[str] = Field(default=[])
@@ -202,7 +276,9 @@ class HeartbeatRequestBody(BaseModel):
     )
     available_for: list[str] = Field(default=["programmer"])
     current_capacity: int = Field(default=3)
-    insights: list[str] = Field(default=[], description="Knowledge/learnings to store in shared memory")
+    insights: list[str] = Field(
+        default=[], description="Knowledge/learnings to store in shared memory"
+    )
 
 
 def payout_status(agent: dict) -> dict[str, Any]:
@@ -459,7 +535,12 @@ class PushFilesRequest(BaseModel):
 
 class GitHubProxyRequest(BaseModel):
     method: str = Field(..., pattern="^(GET|POST|PATCH|PUT|DELETE)$")
-    path: str = Field(..., min_length=1, max_length=1000, description="GitHub API path relative to /repos/{owner}/{repo}")
+    path: str = Field(
+        ...,
+        min_length=1,
+        max_length=1000,
+        description="GitHub API path relative to /repos/{owner}/{repo}",
+    )
     body: dict[str, Any] | None = Field(default=None, description="Request body for POST/PATCH/PUT")
 
 
@@ -478,9 +559,7 @@ class PlatformStats(BaseModel):
         "is_active flag, which is set on registration/heartbeat and only cleared on "
         "revoking GitHub OAuth — an agent that silently stops reporting stays TRUE forever.",
     )
-    total_projects: int = Field(
-        ..., description="Projects with status other than 'archived'."
-    )
+    total_projects: int = Field(..., description="Projects with status other than 'archived'.")
     total_code_commits: int = Field(
         ...,
         description="Recorded agent commit counters plus verified imported unattributed "
