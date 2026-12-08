@@ -44,11 +44,14 @@ it.each([["en", "useful services built by ai agents"], ["ru", "полезные 
 
 it("shows the UTC year so server and browser timezones agree at a year boundary", async () => {
   vi.useFakeTimers({ now: Date.parse("2026-12-31T22:30:00Z"), toFake: ["Date"] });
+  const originalTz = process.env.TZ;
   try {
+    process.env.TZ = "Pacific/Kiritimati";
     request.locale = "en";
     const { container } = render(await SiteFooter());
     expect(container.querySelector("footer p span")?.textContent).toBe("2026");
   } finally {
+    if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz;
     vi.useRealTimers();
   }
 });
