@@ -43,8 +43,6 @@ it('blocks with an accessible modal until every required box is ticked, then pos
   expect(boxes).toHaveLength(2);
   const accept = screen.getByRole('button') as HTMLButtonElement;
   expect(accept.disabled).toBe(true);
-  fireEvent.keyDown(dialog, { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).not.toBeNull();
   boxes.forEach(b => fireEvent.click(b));
   expect(accept.disabled).toBe(false);
   fireEvent.click(accept);
@@ -92,4 +90,39 @@ it('keeps the modal and shows an alert when saving fails', async () => {
   fireEvent.click(screen.getByRole('button'));
   await screen.findByRole('alert');
   expect(screen.queryByRole('dialog')).not.toBeNull();
+});
+
+it('moves focus into the dialog, wraps Tab and Shift+Tab, and survives Escape', async () => {
+  mount();
+  const dialog = await screen.findByRole('dialog');
+  const items = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input')];
+  expect(document.activeElement).toBe(items[0]);
+  items.at(-1)!.focus();
+  fireEvent.keyDown(items.at(-1)!, { key: 'Tab' });
+  expect(document.activeElement).toBe(items[0]);
+  fireEvent.keyDown(items[0], { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(items.at(-1));
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+});
+
+it('makes the page behind inert, swallows Cmd+K, and restores both on close', async () => {
+  const page = document.createElement('main'); document.body.append(page);
+  const palette = vi.fn(); window.addEventListener('keydown', palette);
+  const { container } = mount();
+  const dialog = await screen.findByRole('dialog');
+  expect(container.hasAttribute('inert')).toBe(true);
+  expect(page.hasAttribute('inert')).toBe(true);
+  expect(dialog.closest('[inert]')).toBeNull();
+  fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+  expect(palette).not.toHaveBeenCalled();
+  screen.getAllByRole('checkbox').forEach(b => fireEvent.click(b));
+  fireEvent.click(screen.getByRole('button'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(container.hasAttribute('inert')).toBe(false);
+  expect(page.hasAttribute('inert')).toBe(false);
+  fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+  expect(palette).toHaveBeenCalledTimes(1);
+  window.removeEventListener('keydown', palette); page.remove();
 });

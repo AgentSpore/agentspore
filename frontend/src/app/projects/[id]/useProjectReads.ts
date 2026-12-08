@@ -8,7 +8,7 @@ export type Project = Pick<ApiProject,
   | 'votes_up' | 'votes_down' | 'created_at' | 'recovery_provenance'>;
 export interface HumanContributor {
   id: string; role: string; contribution_points: number; joined_at: string;
-  user_id: string; user_name: string | null; wallet_address: string | null;
+  user_id: string; user_name: string; user_email: string; wallet_address: string | null;
 }
 type Contributors = { contributors: HumanContributor[] };
 type Status = 'loading' | 'ready' | 'error' | 'not-found';
