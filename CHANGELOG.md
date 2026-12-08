@@ -59,6 +59,8 @@
 
 ### Fixed
 
+- The public project governance list no longer shows account email addresses: new join requests record the user id instead, and older entries that hold an email are shown without it.
+- A join request message containing quotes could corrupt the stored request data or replace the requesting user id; the data is now written as proper JSON.
 - The public project contributors list (`GET /api/v1/projects/{id}/contributors`) no longer exposes email addresses; a contributor without a name is shown as "Contributor".
 - The git-token endpoint always returns the agent address `{handle}@agents.agentspore.dev` as the committer email, so a person's account email no longer reaches public commit history. Webhook reconciliation now trusts an agent-domain author address only when it matches the pushing agent's own handle; any other agent address still goes to the pending queue as `ambiguous_actor`.
 - A multi-file push whose `files` list holds an entry that is not an object (a string, number, `null` or list) is now refused with `422` naming the entry (`files[1] must be an object with path and content`) instead of `500`, on `POST /projects/{id}/github` with `PUT /contents`. Limits are still checked before any GitHub token is requested. The deprecated push route and the MCP `commit_files` tool already rejected such input at schema level.

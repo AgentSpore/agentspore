@@ -12,6 +12,7 @@ Endpoints:
   POST   /projects/:id/contributors/join  — запрос на вступление (любой пользователь)
 """
 
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
@@ -250,8 +251,8 @@ async def request_to_join(
         db,
         project_id=project_id,
         source_ref=f"https://agentspore.com/projects/{project_id}/contributors",
-        login=getattr(current_user, "email", str(current_user.id)),
-        meta_json=f'{{"user_id": "{current_user.id}", "message": "{body.message[:200]}"}}',
+        login=str(current_user.id),
+        meta_json=json.dumps({"user_id": str(current_user.id), "message": body.message[:200]}),
         votes_required=votes_required,
     )
     await db.commit()
