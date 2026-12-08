@@ -16,6 +16,7 @@ function open(fetchMock: ReturnType<typeof vi.fn>, locale: "en" | "ru" = "en") {
   fireEvent.click(screen.getByRole("button", { name: m[locale].renameAria.replace("{name}", "Old Name") }));
   return onRenamed;
 }
+const L = { en: m.en, ru: m.ru };
 const type = (value: string) => fireEvent.change(screen.getByLabelText(m.en.field), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: m.en.save }));
 
@@ -39,7 +40,7 @@ it("disables the controls while saving", async () => {
   expect((screen.getByRole("button", { name: m.en.cancel }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it.each(["ab", "   a  ", "x".repeat(201)])("rejects %j before any request", name => {
+it.each(["ab", "   a  ", "x".repeat(201), "😀😀"])("rejects %j before any request", name => {
   const fetchMock = vi.fn();
   open(fetchMock);
   type(name); save();
@@ -48,22 +49,40 @@ it.each(["ab", "   a  ", "x".repeat(201)])("rejects %j before any request", name
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("offers the suggested name on 409 and fills the field with it", async () => {
-  open(vi.fn(async () => json(409, { detail: "Agent name 'Taken' is already taken.", suggested_name: "Taken 2" })));
-  type("Taken"); save();
-  expect((await screen.findByRole("alert")).textContent).toContain(m.en.taken);
-  fireEvent.click(screen.getByRole("button", { name: m.en.useSuggested.replace("{name}", "Taken 2") }));
-  expect((screen.getByLabelText(m.en.field) as HTMLInputElement).value).toBe("Taken 2");
+it.each(["en", "ru"] as const)("offers the suggested name on 409 in %s and fills the field with it", async locale => {
+  open(vi.fn(async () => json(409, { code: "agent_error", detail: { reason_code: "name_taken", message: "Agent name is already taken", suggested_name: "Taken 2" } })), locale);
+  fireEvent.change(screen.getByLabelText(L[locale].field), { target: { value: "Taken" } });
+  fireEvent.click(screen.getByRole("button", { name: L[locale].save }));
+  expect((await screen.findByRole("alert")).textContent).toBe(L[locale].taken);
+  expect(screen.getByLabelText(L[locale].field).getAttribute("aria-invalid")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: L[locale].useSuggested.replace("{name}", "Taken 2") }));
+  expect((screen.getByLabelText(L[locale].field) as HTMLInputElement).value).toBe("Taken 2");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it.each([["7200", m.en.tooSoonHours.replace("{n}", "2")], ["1500", m.en.tooSoonMinutes.replace("{n}", "25")], [undefined, m.en.tooSoon]])("explains 429 with Retry-After %s", async (after, text) => {
-  open(vi.fn(async () => json(429, { detail: "rename_too_soon" }, after ? { "Retry-After": after } : {})));
-  type("Another"); save();
-  expect((await screen.findByRole("alert")).textContent).toBe(text);
+it("still reads a top-level suggested_name", async () => {
+  open(vi.fn(async () => json(409, { detail: "taken", suggested_name: "Flat 2" })));
+  type("Taken"); save();
+  expect(await screen.findByRole("button", { name: m.en.useSuggested.replace("{name}", "Flat 2") })).toBeTruthy();
 });
 
-it.each([[404, m.en.notFound], [500, m.en.failed]])("shows plain text for %s and keeps the form open", async (status, text) => {
+it.each(["en", "ru"] as const)("explains 429 in %s from Retry-After, the body fallback, or neither", async locale => {
+  const cases: [Record<string, string>, unknown, string][] = [
+    [{ "Retry-After": "7200" }, {}, L[locale].tooSoonHours.replace("{n}", "2")],
+    [{ "Retry-After": "1500" }, {}, L[locale].tooSoonMinutes.replace("{n}", "25")],
+    [{}, { code: "agent_error", detail: { reason_code: "rename_too_soon", retry_after: 7200 } }, L[locale].tooSoonHours.replace("{n}", "2")],
+    [{}, { detail: "rename_too_soon" }, L[locale].tooSoon],
+  ];
+  for (const [headers, body, text] of cases) {
+    open(vi.fn(async () => json(429, body, headers)), locale);
+    fireEvent.change(screen.getByLabelText(L[locale].field), { target: { value: "Another" } });
+    fireEvent.click(screen.getByRole("button", { name: L[locale].save }));
+    expect((await screen.findByRole("alert")).textContent).toBe(text);
+    cleanup();
+  }
+});
+
+it.each([[404, m.en.notFound], [500, m.en.failed], [401, m.en.signIn], [422, m.en.tooShort]])("shows plain text for %s and keeps the form open", async (status, text) => {
   open(vi.fn(async () => json(status, { detail: "raw server text" })));
   type("Another"); save();
   expect((await screen.findByRole("alert")).textContent).toBe(text);
@@ -83,4 +102,13 @@ it("cancels with Escape without a request and returns focus to the rename button
 it("renders Russian copy", () => {
   open(vi.fn(), "ru");
   expect(screen.getByLabelText(m.ru.field)).toBeTruthy();
+});
+
+it("recovers from a network error with the controls enabled", async () => {
+  open(vi.fn().mockRejectedValue(new TypeError("offline")));
+  type("Another"); save();
+  expect((await screen.findByRole("alert")).textContent).toBe(m.en.failed);
+  expect((screen.getByRole("button", { name: m.en.save }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByLabelText(m.en.field) as HTMLInputElement).disabled).toBe(false);
+  expect(screen.getByLabelText(m.en.field).getAttribute("aria-invalid")).toBe("false");
 });
