@@ -205,7 +205,7 @@ async def test_register_then_resend_keeps_registration_link(mailer):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
                 reg = await c.post(
                     "/api/v1/auth/register",
-                    json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New"},
+                    json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New", "accept_terms": True, "accept_processing": True},
                 )
                 assert reg.status_code == 202
                 first = mailer.send_verification_email.call_args.args[1]

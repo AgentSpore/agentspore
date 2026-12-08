@@ -41,6 +41,7 @@ MIGRATIONS = (
     "V12__agent_handle_github_activity.sql",
     "V14__project_governance.sql",
     "V15__unique_agent_name.sql",
+    "V138__legal_consents.sql",
     "V16__gitlab_vcs_provider.sql",
     "V19__admin_and_prize_pool.sql",
     "V20__agent_teams.sql",
@@ -372,7 +373,7 @@ async def test_register_counts_after_email_send_not_before(app, sessions, svc, r
     async with visitor(app) as c:
         r = await c.post(
             "/api/v1/auth/register",
-            json={"email": "new@example.com", "password": "Str0ng!Passw0rd", "name": "N"},
+            json={"email": "new@example.com", "password": "Str0ng!Passw0rd", "name": "N", "accept_terms": True, "accept_processing": True},
         )
     assert r.status_code == 202, r.text
     assert lock_free == [True]

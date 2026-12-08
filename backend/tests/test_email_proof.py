@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from httpx import ASGITransport, AsyncClient
 
-from app.api.v1.oauth import _upsert_oauth_user
+from app.api.v1.oauth import OAuthIdentity, _upsert_oauth_user
 from app.main import app
 from app.models.user import User
 from app.services import email_service
@@ -52,21 +52,11 @@ async def test_oauth_existing_identity_only_proves_matching_email():
     result.scalar_one_or_none.return_value = user
     db.execute.return_value = result
     await _upsert_oauth_user(
-        db,
-        email="else@example.com",
-        provider="google",
-        oauth_id="synthetic-id",
-        name="Owner",
-        avatar_url=None,
+        db, OAuthIdentity("google", "synthetic-id", "else@example.com", "Owner", None)
     )
     assert user.email_proof_at is None
     await _upsert_oauth_user(
-        db,
-        email="owner@example.com",
-        provider="google",
-        oauth_id="synthetic-id",
-        name="Owner",
-        avatar_url=None,
+        db, OAuthIdentity("google", "synthetic-id", "owner@example.com", "Owner", None)
     )
     assert EmailProofService.has_current_proof(user)
 
