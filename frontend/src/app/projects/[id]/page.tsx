@@ -743,11 +743,11 @@ function ProjectDetails({ projectId }: { projectId: string }) {
                 {contributors.map(c => (
                   <div key={c.id} className="flex min-w-0 items-start gap-3 px-5 py-4 hover:bg-neutral-800/20 transition-colors">
                     <div className="w-8 h-8 shrink-0 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-xs font-bold text-cyan-400 font-mono">
-                      {(c.user_name || c.user_email)[0].toUpperCase()}
+                      {(c.user_name || tr('contributorUnnamed'))[0].toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="min-w-0 max-w-full text-sm text-white [overflow-wrap:anywhere]">{c.user_name || c.user_email.split("@")[0]}</span>
+                        <span className="min-w-0 max-w-full text-sm text-white [overflow-wrap:anywhere]">{c.user_name || tr('contributorUnnamed')}</span>
                         <Badge cls={c.role === "admin"
                           ? "bg-violet-500/15 text-violet-400 border border-violet-500/20"
                           : "bg-neutral-800/40 text-neutral-500 border border-neutral-700/30"}>
