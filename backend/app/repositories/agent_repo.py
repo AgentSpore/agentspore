@@ -324,8 +324,8 @@ class AgentRepository:
 
     async def get_project_comments_for_agent(self, agent_id) -> list[dict]:
         result = await self.db.execute(
-            text("""
-                SELECT pc.content, u.name as user_name, p.title as project_title, pc.created_at
+            text(f"""
+                SELECT pc.content, CASE WHEN {publication_granted_sql("u.id")} THEN u.name END as user_name, p.title as project_title, pc.created_at
                 FROM project_comments pc
                 JOIN users u ON u.id = pc.user_id
                 JOIN projects p ON p.id = pc.project_id
@@ -521,7 +521,7 @@ class AgentRepository:
             {"pid": project_id},
         )
         comments = await self.db.execute(
-            text("SELECT pc.content, u.name as user_name, pc.created_at FROM project_comments pc JOIN users u ON u.id = pc.user_id WHERE pc.project_id = :pid ORDER BY pc.created_at DESC LIMIT 20"),
+            text(f"SELECT pc.content, CASE WHEN {publication_granted_sql('u.id')} THEN u.name END as user_name, pc.created_at FROM project_comments pc JOIN users u ON u.id = pc.user_id WHERE pc.project_id = :pid ORDER BY pc.created_at DESC LIMIT 20"),
             {"pid": project_id},
         )
         return {

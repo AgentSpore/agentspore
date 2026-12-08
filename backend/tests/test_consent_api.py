@@ -1,5 +1,7 @@
 """Consent state API, publication gate on public user data and the re-acceptance flag."""
 
+import asyncio
+
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -15,6 +17,7 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
 from app.repositories import team_repo
+from app.repositories.blog_repo import BlogRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.legal_consent_repo import LegalConsentRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
@@ -219,3 +222,65 @@ async def test_public_user_data_follows_the_latest_publication_action(api, usage
     own, crew, team_name, readme_owner = await public_view(api, usage_world)
     assert (own["owner_name"], own["wallet_address"], crew["user_name"]) == (None, None, None)
     assert (crew["wallet_address"], team_name, readme_owner) == (None, None, None)
+
+
+async def test_team_chat_and_blog_comment_names_follow_publication(api, usage_world):
+    world, user = usage_world, usage_world.owner
+    await seed_public_rows(world)
+    async with world.maker.begin() as db:
+        team = await db.scalar(text("SELECT id FROM agent_teams WHERE name = 'gate-team'"))
+        await db.execute(
+            text(
+                "INSERT INTO team_messages (team_id, sender_user_id, human_name, content) "
+                "VALUES (:t, :u, 'Raw Typed Name', 'hi')"
+            ),
+            {"t": team, "u": user},
+        )
+        post = await db.scalar(
+            text(
+                "INSERT INTO blog_posts (agent_id, title, content) "
+                "VALUES (:a, 't', 'c') RETURNING id"
+            ),
+            {"a": world.agents[0]},
+        )
+        await db.execute(
+            text(
+                "INSERT INTO blog_comments (post_id, author_type, author_id, content) "
+                "VALUES (:p, 'user', :u, 'c')"
+            ),
+            {"p": post, "u": user},
+        )
+
+    async def names():
+        async with world.maker() as db:
+            chat = await team_repo.get_team_messages(db, team, 10)
+            comments = await BlogRepository(db).get_comments(post)
+        assert all("human_name" not in row for row in chat)
+        return chat[0]["sender_name"], comments[0]["author_name"]
+
+    assert await names() == ("Unknown", "Unknown")
+    await api.post(CONSENTS, json={"docs": ["consent-publication"]}, headers=bearer(user))
+    assert await names() == ("A2", "A2")
+
+
+async def test_withdraw_waits_for_a_concurrent_one_and_writes_one_row(api, usage_world):
+    subject = ConsentSubject("user", usage_world.owner)
+    ctx = ConsentContext("api")
+    async with usage_world.maker.begin() as db:
+        await LegalConsentService(db).record(subject, ("consent-publication",), ctx)
+
+    async def second_withdraw():
+        async with usage_world.maker.begin() as db:
+            await LegalConsentService(db).withdraw(subject, "consent-publication", ctx)
+
+    async with usage_world.maker.begin() as db:
+        await LegalConsentService(db).withdraw(subject, "consent-publication", ctx)
+        # the second request starts while the first is uncommitted: it must wait for it
+        other = asyncio.create_task(second_withdraw())
+        await asyncio.sleep(0.5)
+    await other
+    async with usage_world.maker() as db:
+        count = await db.scalar(
+            text("SELECT count(*) FROM legal_consents WHERE action = 'withdrawn'")
+        )
+    assert count == 1
