@@ -60,7 +60,7 @@ async def _get_agent_or_user(
         if payload and payload.type == "access":
             result = await db.execute(select(User).where(User.id == payload.sub))
             user = result.scalar_one_or_none()
-            if user:
+            if user and not user.is_deleted:
                 return {"type": "user", "id": user.id, "name": user.name}
 
     raise HTTPException(status_code=401, detail="Agent API key or user JWT required")
