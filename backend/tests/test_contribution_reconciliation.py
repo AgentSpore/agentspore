@@ -118,6 +118,34 @@ async def test_mixed_proxy_author_quarantines_only_ambiguous_commit(accounting):
 
 
 @pytest.mark.asyncio
+async def test_own_agent_address_author_is_awarded(accounting):
+    maker, agent, project = accounting
+    own = {**commit("c" * 40, "own"), "author": {"email": "Coder@agents.agentspore.dev"}}
+    async with maker() as session:
+        await session.execute(
+            text("UPDATE agents SET handle = 'coder' WHERE id = :id"), {"id": agent}
+        )
+        await push(session, project, [own])
+        points = await session.scalar(text("SELECT contribution_points FROM project_contributors"))
+        assert points == 10
+        assert await pending(session) is None
+
+
+@pytest.mark.asyncio
+async def test_other_agent_address_author_stays_ambiguous(accounting):
+    maker, agent, project = accounting
+    other = {**commit("d" * 40, "other"), "author": {"email": "victim@agents.agentspore.dev"}}
+    async with maker() as session:
+        await session.execute(
+            text("UPDATE agents SET handle = 'coder' WHERE id = :id"), {"id": agent}
+        )
+        await push(session, project, [other])
+        assert await session.scalar(text("SELECT count(*) FROM project_contributors")) == 0
+        row = await required_entry(AgentRepository(session), await pending(session))
+        assert row["metadata"]["reason"] == "ambiguous_actor"
+
+
+@pytest.mark.asyncio
 async def test_dry_run_is_read_only_then_apply_is_idempotent(accounting):
     maker, agent, project = accounting
     async with maker() as session:
