@@ -39,10 +39,10 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 const mount = (locale: 'en' | 'ru' = 'en') => render(<LocaleProvider initialLocale={locale}><ConsentsBlock /></LocaleProvider>);
 
-it('lists five documents with their state and offers no delete-account control', async () => {
+it('lists the three consents a user gives, not the notices, and offers no delete-account control', async () => {
   mount();
   await screen.findByRole('heading', { name: 'Consents' });
-  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
 });
 

@@ -12,6 +12,9 @@ const NAMES = {
   "consent-publication": "docPublication", "content-rules": "docRules",
 } as const;
 
+/** Only the documents a user gives; the privacy policy and content rules are notices, not consents. */
+const GIVEN: readonly string[] = ["terms", "consent-processing", "consent-publication"];
+
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: ConsentRow[] };
 
 function useConsentRows() {
@@ -61,7 +64,7 @@ export function ConsentsBlock() {
       )}
       {load.kind === "ready" && (
         <ul className="divide-y divide-neutral-800/50 text-sm">
-          {load.rows.map(row => (
+          {load.rows.filter(row => GIVEN.includes(row.doc)).map(row => (
             <li key={row.doc} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
               <Link href={CONSENT_PATHS[row.doc]} target="_blank" className="text-violet-300 underline hover:text-violet-200">{tr(NAMES[row.doc])}</Link>
               <span className="text-neutral-400">{describe(row)}</span>

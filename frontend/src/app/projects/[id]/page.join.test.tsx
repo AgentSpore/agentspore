@@ -24,7 +24,7 @@ const joinPath = (id = PROJECT.id) => `${path(id)}/join`;
 const accepted = (status = 'pending_approval') => Response.json({ status, message: 'Synthetic server-only message' });
 function members(userId = 'synthetic-other'): { contributors: HumanContributor[] } {
   return { contributors: [{ id: 'synthetic-membership', role: 'contributor', contribution_points: 3, joined_at: NOW,
-    user_id: userId, user_name: 'Synthetic known member', wallet_address: null }] };
+    user_id: userId, user_name: 'Synthetic known member', user_email: 'member@example.invalid', wallet_address: null }] };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;

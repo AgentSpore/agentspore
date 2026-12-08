@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { acceptConsents, readConsentsRequired } from "@/lib/consents";
 import { getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
@@ -31,6 +32,22 @@ function trapKeys(event: React.KeyboardEvent<HTMLElement>) {
   else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
 }
 
+/** Makes the rest of the page unreachable while the dialog is open; returns the undo. */
+function isolate(dialog: HTMLElement): () => void {
+  const opener = document.activeElement;
+  const covered = Array.from(document.body.children).filter(el => !el.contains(dialog));
+  covered.forEach(el => el.setAttribute("inert", ""));
+  const swallowPalette = (event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); event.stopPropagation(); }
+  };
+  window.addEventListener("keydown", swallowPalette, true);
+  return () => {
+    covered.forEach(el => el.removeAttribute("inert"));
+    window.removeEventListener("keydown", swallowPalette, true);
+    if (opener instanceof HTMLElement) opener.focus();
+  };
+}
+
 /** Blocks the interface until the signed-in user accepts every document the server still requires. */
 export function ReacceptModal() {
   const auth = useSyncExternalStore(subscribeAuthChanges, getAuthSnapshot, getServerAuthSnapshot);
@@ -57,14 +74,20 @@ function Dialog({ docs, onDone }: { docs: (keyof typeof ASKED)[]; onDone: () => 
   const root = useRef<HTMLDivElement>(null);
   const [ticked, setTicked] = useState<string[]>([]);
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");
-  useEffect(() => { root.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
+  useEffect(() => {
+    const dialog = root.current;
+    if (!dialog) return;
+    const undo = isolate(dialog);
+    dialog.querySelector<HTMLElement>("input")?.focus();
+    return undo;
+  }, []);
   const submit = async () => {
     setState("saving");
     if (await acceptConsents(docs, locale)) onDone(); else setState("error");
   };
   const toggle = (doc: string) => setTicked(list => list.includes(doc) ? list.filter(d => d !== doc) : [...list, doc]);
   const text = { terms: [flow("consentTermsBefore"), flow("consentTermsLink")], "consent-processing": [flow("consentProcessingBefore"), flow("consentProcessingLink")] };
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
       <div ref={root} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId} onKeyDown={trapKeys}
         className="w-full max-w-md space-y-4 rounded-xl border border-neutral-800 bg-neutral-950 p-6 text-sm text-neutral-200">
@@ -82,6 +105,7 @@ function Dialog({ docs, onDone }: { docs: (keyof typeof ASKED)[]; onDone: () => 
           {state === "saving" ? tr("reacceptSaving") : tr("reacceptAction")}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
