@@ -3,8 +3,11 @@
 import re
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.schemas.legal_consent import LegalLang
 
 
 def _norm_email(v: str) -> str:
@@ -22,6 +25,9 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     name: str = Field(min_length=1, max_length=128)
+    accept_terms: Literal[True]
+    accept_processing: Literal[True]
+    lang: LegalLang = "en"
 
     @field_validator("email", mode="before")
     @classmethod

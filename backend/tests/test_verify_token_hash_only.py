@@ -79,7 +79,7 @@ async def world():
             w.client = c
             reg = await c.post(
                 "/api/v1/auth/register",
-                json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New"},
+                json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New", "accept_terms": True, "accept_processing": True},
             )
             assert reg.status_code == 202
             yield w

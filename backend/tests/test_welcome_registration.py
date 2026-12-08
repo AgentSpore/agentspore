@@ -30,7 +30,7 @@ async def test_new_registration_application_is_optional(identity_case, channel, 
             await db.execute(text("ALTER TABLE welcome_reward_grants RENAME TO unavailable_grants"))
     if channel == "password":
         response = await case.client.post(
-            "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Welcome"}
+            "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Welcome", "accept_terms": True, "accept_processing": True}
         )
     else:
         response = await callback(case, channel)

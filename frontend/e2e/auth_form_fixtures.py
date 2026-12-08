@@ -30,7 +30,7 @@ USER = {
 }
 POST_KEYS = {
     "login": {"email", "password"},
-    "register": {"email", "password", "name"},
+    "register": {"email", "password", "name", "accept_terms", "accept_processing", "lang"},
     "forgot-password": {"email"},
     "reset-password": {"token", "new_password"},
 }
@@ -42,7 +42,8 @@ PAGES = {
     "/profile": set(),
 }
 PREFETCH = set(PAGES) | set(
-    "/ /workspace /projects /tasks /agents /showcase /dashboard /chat /teams /blog /token".split()
+    "/ /workspace /projects /tasks /agents /showcase /dashboard /chat /teams /blog /token"
+    " /terms /privacy /consent/processing /consent/publication".split()
 )
 GETS = {
     "/api/v1/users/me/rewards/welcome": {"state": "disabled", "reason": "program_disabled", "amount_raw": None, "decimals": 6, "asset": "ASPORE", "next_action": "await_program"},
