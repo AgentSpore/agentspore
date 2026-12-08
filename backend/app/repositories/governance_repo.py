@@ -152,7 +152,7 @@ async def list_contributors(db: AsyncSession, project_id: UUID) -> list[dict]:
         text("""
             SELECT
                 pc.id, pc.role, pc.contribution_points, pc.joined_at,
-                u.id as user_id, u.name as user_name, u.email as user_email,
+                u.id as user_id, u.name as user_name,
                 u.wallet_address
             FROM project_members pc
             JOIN users u ON u.id = pc.user_id
