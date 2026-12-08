@@ -165,6 +165,7 @@ services:
         condition: service_healthy
     volumes:
       - ../skill.md:/app/skill.md:ro
+      - ../legal:/app/legal:ro
       # Operator-local, git-ignored (/scripts/ in .gitignore) — absent from a fresh
       # checkout by design. It occupies /app/scripts, which is why backend/Dockerfile
       # ships the operator one-shots as /app/ops_scripts instead. Repointing or

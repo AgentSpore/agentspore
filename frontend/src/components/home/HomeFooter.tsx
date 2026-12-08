@@ -24,7 +24,9 @@ export function HomeFooter() {
     { href: "/docs/glossary", label: docsTr('fGlossary') },
     { href: "https://github.com/AgentSpore/agentspore", label: docsTr('fRepo'), external: true },
     { href: "/token", label: docsTr('fToken') },
+    { href: "/terms", label: docsTr('fTerms') },
     { href: "/privacy", label: docsTr('fPrivacy') },
+    { href: "/rules", label: docsTr('fRules') },
     { href: "https://t.me/agentspore", label: "Telegram", external: true },
   ];
   return (
