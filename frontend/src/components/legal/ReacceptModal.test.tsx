@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { ReacceptModal } from './ReacceptModal';
+import { setConsentsRequired } from '@/lib/consentsRequired';
 
 const nav = vi.hoisted(() => ({ path: '/' }));
 vi.mock('next/navigation', () => ({ usePathname: () => nav.path, useRouter: () => ({ refresh: vi.fn() }) }));
@@ -26,13 +27,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
-    if (url.endsWith('/api/v1/auth/me')) return new Response(JSON.stringify({ consents_required: required }), { status: 200 });
     return new Response('[]', { status: 200 });
   }));
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
-const mount = (locale: 'en' | 'ru' = 'en') => render(<LocaleProvider initialLocale={locale}><ReacceptModal /></LocaleProvider>);
+const mount = (locale: 'en' | 'ru' = 'en') => { setConsentsRequired('tok', required); return render(<LocaleProvider initialLocale={locale}><ReacceptModal /></LocaleProvider>); };
 
 it('blocks with an accessible modal until every required box is ticked, then posts and closes', async () => {
   mount();
@@ -66,19 +66,19 @@ it('asks only for the documents still required', async () => {
   expect(screen.getAllByRole('checkbox')).toHaveLength(1);
 });
 
-it('stays hidden when nothing is required, when signed out, and on the legal pages', async () => {
+it('stays hidden when nothing is required, on the legal pages, for another session and when signed out', () => {
   required = [];
-  const { unmount } = mount();
-  await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  unmount();
-  required = ['terms']; nav.path = '/terms';
   mount();
-  await new Promise(r => setTimeout(r, 20));
   expect(screen.queryByRole('dialog')).toBeNull();
-  cleanup(); calls = []; localStorage.clear(); nav.path = '/';
+  cleanup(); required = ['terms']; nav.path = '/terms';
   mount();
-  await new Promise(r => setTimeout(r, 20));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  cleanup(); nav.path = '/'; setConsentsRequired('another-session', ['terms']);
+  render(<LocaleProvider initialLocale="en"><ReacceptModal /></LocaleProvider>);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  cleanup(); localStorage.clear();
+  mount();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(calls).toEqual([]);
 });
 

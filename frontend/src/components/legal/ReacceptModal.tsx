@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { acceptConsents, readConsentsRequired } from "@/lib/consents";
+import { acceptConsents } from "@/lib/consents";
+import { getConsentsRequired, setConsentsRequired, subscribeConsentsRequired } from "@/lib/consentsRequired";
 import { getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { AUTH_FLOW_MESSAGES } from "@/lib/i18n/authFlow";
@@ -53,17 +54,10 @@ export function ReacceptModal() {
   const auth = useSyncExternalStore(subscribeAuthChanges, getAuthSnapshot, getServerAuthSnapshot);
   const pathname = usePathname() ?? "/";
   const onLegalPage = LEGAL_PAGES.some(page => pathname === page || pathname.startsWith(`${page}/`));
-  const [read, setRead] = useState<{ token: string; docs: string[] } | null>(null);
-  useEffect(() => {
-    const token = auth.accessToken;
-    if (!token) return;
-    let live = true;
-    void readConsentsRequired().then(docs => { if (live && docs) setRead({ token, docs: docs.filter(isAsked) }); });
-    return () => { live = false; };
-  }, [auth.accessToken]);
-  const required = read?.token === auth.accessToken ? read.docs.filter(isAsked) : [];
+  const reported = useSyncExternalStore(subscribeConsentsRequired, getConsentsRequired, () => null);
+  const required = reported?.token === auth.accessToken ? reported.docs.filter(isAsked) : [];
   if (!auth.accessToken || onLegalPage || required.length === 0) return null;
-  return <Dialog docs={required} onDone={() => setRead({ token: auth.accessToken ?? "", docs: [] })} />;
+  return <Dialog docs={required} onDone={() => setConsentsRequired(auth.accessToken ?? "", [])} />;
 }
 
 function Dialog({ docs, onDone }: { docs: (keyof typeof ASKED)[]; onDone: () => void }) {
