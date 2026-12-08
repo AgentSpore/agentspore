@@ -58,7 +58,7 @@ class AuthFormTests(unittest.TestCase):
             record = control.evaluate(AUTH_ACTION)
             record["inline"] = control.evaluate(
                 "el => el.tagName === 'A' && "
-                "el.parentElement.tagName === 'P' && "
+                "(el.parentElement.tagName === 'P' || el.parentElement.closest('label')) && "
                 "el.parentElement.innerText.trim() !== el.innerText.trim()"
             )
             if record["inline"]:
