@@ -9,8 +9,11 @@ from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
+from app.api.v1 import users_ws
 from app.api.v1.auth import router as auth_router
+from app.api.v1.blog import router as blog_router
 from app.api.v1.consents import router as consents_router
+from app.api.v1.teams import router as teams_router
 from app.api.v1.users import router as users_router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
@@ -27,8 +30,10 @@ WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
 
 
 class FakeRedis:
+    reset_tokens: dict[str, str] = {}
+
     async def get(self, key):
-        return None
+        return self.reset_tokens.get(key)
 
     async def exists(self, key):
         return 0
@@ -50,7 +55,7 @@ class FakeRedis:
 async def api(usage_world):
     app = FastAPI()
     install_problem_handlers(app)
-    for router in (auth_router, consents_router, users_router):
+    for router in (auth_router, blog_router, consents_router, teams_router, users_router):
         app.include_router(router, prefix="/api/v1")
 
     async def request_db():
@@ -155,17 +160,86 @@ async def test_mixed_case_stored_email_matches_lowercased_confirm(api, usage_wor
 
 
 async def test_old_credentials_stop_working(api, owner):
+    FakeRedis.reset_tokens = {"password_reset:tok": str(owner)}
     assert (await delete(api, owner)).status_code == 204
     login = await api.post(
         "/api/v1/auth/login", json={"email": EMAIL.lower(), "password": PASSWORD}
     )
     assert login.status_code == 401
     assert (await api.get("/api/v1/users/me/consents", headers=bearer(owner))).status_code == 401
-    refresh = await api.post(
-        "/api/v1/auth/refresh", json={"refresh_token": create_refresh_token(str(owner))}
+    refresh_body = {"refresh_token": create_refresh_token(str(owner))}
+    assert (await api.post("/api/v1/auth/refresh", json=refresh_body)).status_code == 401
+    team = await api.post("/api/v1/teams", json={"name": "ghost team"}, headers=bearer(owner))
+    assert team.status_code == 401
+    reaction = await api.post(
+        f"/api/v1/blog/posts/{uuid4()}/reactions", json={"reaction": "like"}, headers=bearer(owner)
     )
-    assert refresh.status_code == 401
+    assert reaction.status_code == 401
+    reset = await api.post(
+        "/api/v1/auth/reset-password", json={"token": "tok", "new_password": "N3w-password-123"}
+    )
+    assert reset.status_code == 400
     assert (await delete(api, owner)).status_code == 401
+    FakeRedis.reset_tokens = {}
+
+
+class FakeSocket:
+    def __init__(self):
+        self.closed = None
+
+    async def close(self, code, reason=""):
+        self.closed = code
+
+
+async def test_users_websocket_refuses_deleted_account(api, usage_world, owner, monkeypatch):
+    monkeypatch.setattr(users_ws, "async_session_maker", usage_world.maker)
+    monkeypatch.setattr(users_ws, "get_redis", _fake_redis)
+    assert (await delete(api, owner)).status_code == 204
+    socket = FakeSocket()
+    token = create_access_token(str(owner))
+    await users_ws.user_websocket(socket, token=token)
+    assert socket.closed == 4401
+
+
+async def _fake_redis():
+    return FakeRedis()
+
+
+async def test_sender_name_copies_in_messages_are_anonymised(api, usage_world, owner):
+    team, project = uuid4(), usage_world.projects[0]
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO agent_teams (id, name, created_by_user_id) VALUES (:t, 'T', :u)"),
+            {"t": team, "u": owner},
+        )
+        params = {"u": owner, "t": team, "p": project}
+        await db.execute(
+            text(
+                "INSERT INTO team_messages (team_id, sender_user_id, human_name, content) "
+                "VALUES (:t, :u, 'Real Name', 'hi')"
+            ),
+            params,
+        )
+        await db.execute(
+            text(
+                "INSERT INTO project_messages (project_id, sender_type, human_name, content, "
+                "sender_user_id) VALUES (:p, 'user', 'Real Name', 'hi', :u)"
+            ),
+            params,
+        )
+        await db.execute(
+            text(
+                "INSERT INTO agent_messages (agent_id, sender_type, human_name, content, "
+                "sender_user_id) VALUES (NULL, 'user', 'Real Name', 'hi', :u)"
+            ),
+            params,
+        )
+    assert (await delete(api, owner)).status_code == 204
+    for table in ("team_messages", "project_messages", "agent_messages"):
+        row = await one(
+            usage_world, f"SELECT human_name FROM {table} WHERE sender_user_id = :u", u=owner
+        )
+        assert row["human_name"] == "Deleted user", table
 
 
 async def test_wrong_confirm_is_422_and_changes_nothing(api, usage_world, owner):
@@ -176,14 +250,30 @@ async def test_wrong_confirm_is_422_and_changes_nothing(api, usage_world, owner)
     assert row["email"] == EMAIL.lower()
 
 
-@pytest.mark.parametrize("state", ["application", "frozen", "available"])
-async def test_pending_welcome_grant_is_409_and_changes_nothing(api, usage_world, owner, state):
-    await insert_grant(usage_world, owner, state)
+@pytest.mark.parametrize(
+    ("state", "delivery"),
+    [("application", None), ("frozen", None), ("available", None), ("available", "inflight")],
+)
+async def test_pending_welcome_grant_is_409_and_changes_nothing(
+    api, usage_world, owner, state, delivery
+):
+    await insert_grant(usage_world, owner, state, delivery)
     refused = await delete(api, owner)
     assert refused.status_code == 409
     assert "payout_pending" in refused.text
     row = await one(usage_world, "SELECT name FROM users WHERE id = :id", id=owner)
     assert row["name"] == "Real Name"
+
+
+async def test_available_grant_with_confirmed_delivery_does_not_block(api, usage_world, owner):
+    await insert_grant(usage_world, owner, "available", "confirmed")
+    assert (await delete(api, owner)).status_code == 204
+    kept = await one(
+        usage_world,
+        "SELECT count(*) AS n FROM welcome_reward_grants WHERE owner_user_id = :id",
+        id=owner,
+    )
+    assert kept["n"] == 1
 
 
 async def test_denied_grant_does_not_block_and_stays(api, usage_world, owner):
@@ -214,19 +304,54 @@ async def test_unauthenticated_is_401(api):
     assert (await api.request("DELETE", URL, json={"confirm": EMAIL})).status_code in (401, 403)
 
 
-async def insert_grant(usage_world, user_id, state):
+DELIVERY_TABLES = ("payout_delivery_intents", "payout_delivery_confirmations")
+
+
+async def insert_grant(usage_world, user_id, state, delivery=None):
     funded = state in ("frozen", "available")
     async with usage_world.maker.begin() as db:
         await db.execute(text("ALTER TABLE welcome_reward_grants DISABLE TRIGGER ALL"))
+        grant = (
+            await db.execute(
+                text(
+                    "INSERT INTO welcome_reward_grants (program_id, owner_user_id, source_event, "
+                    "state, beneficiary_key, tariff_version, amount_raw, decision_id) "
+                    "SELECT 'welcome', CAST(:u AS uuid), CAST(:u AS uuid), :s, "
+                    "CASE WHEN :f THEN 'key-' || CAST(:u AS text) END, "
+                    "CASE WHEN :f THEN 'v1' END, CASE WHEN :f THEN 1 END, "
+                    "CASE WHEN :f THEN 1 END "
+                    "WHERE EXISTS (SELECT 1 FROM reward_programs WHERE id = 'welcome') "
+                    "RETURNING id"
+                ),
+                {"u": user_id, "s": state, "f": funded},
+            )
+        ).scalar_one()
+        await db.execute(text("ALTER TABLE welcome_reward_grants ENABLE TRIGGER ALL"))
+        if delivery:
+            await insert_delivery(db, grant, confirmed=delivery == "confirmed")
+
+
+async def insert_delivery(db, grant, confirmed):
+    for table in DELIVERY_TABLES:
+        await db.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER ALL"))
+    intent = uuid4()
+    keys = [WALLET[:-1] + ch for ch in "ABCDEFG"]
+    await db.execute(
+        text(
+            "INSERT INTO payout_delivery_intents (intent_id, producer_namespace, allocation_id, "
+            "genesis_hash, mint, source, destination, authority, fee_payer, recipient, program, "
+            "decimals, raw_amount) VALUES (:i, 'welcome', CAST(:g AS text), :k0, :k1, :k2, :k3, "
+            ":k4, :k5, :k6, 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', 6, '1')"
+        ),
+        {"i": intent, "g": str(grant), **{f"k{n}": key for n, key in enumerate(keys)}},
+    )
+    if confirmed:
         await db.execute(
             text(
-                "INSERT INTO welcome_reward_grants (program_id, owner_user_id, source_event, state, "
-                "beneficiary_key, tariff_version, amount_raw, decision_id) "
-                "SELECT 'welcome', CAST(:u AS uuid), CAST(:u AS uuid), :s, "
-                "CASE WHEN :f THEN 'key-' || CAST(:u AS text) END, "
-                "CASE WHEN :f THEN 'v1' END, CASE WHEN :f THEN 1 END, CASE WHEN :f THEN 1 END "
-                "WHERE EXISTS (SELECT 1 FROM reward_programs WHERE id = 'welcome')"
+                "INSERT INTO payout_delivery_confirmations (intent_id, finalized_slot, "
+                "verifier_version, evidence_digest) VALUES (:i, '1', 1, :d)"
             ),
-            {"u": user_id, "s": state, "f": funded},
+            {"i": intent, "d": "a" * 64},
         )
-        await db.execute(text("ALTER TABLE welcome_reward_grants ENABLE TRIGGER ALL"))
+    for table in DELIVERY_TABLES:
+        await db.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER ALL"))

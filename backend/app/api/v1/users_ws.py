@@ -17,9 +17,12 @@ import hashlib
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from loguru import logger
+from sqlalchemy import select
 
+from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
 from app.core.security import decode_token
+from app.models.user import User
 from app.services.connection_manager import get_connection_manager
 
 router = APIRouter(prefix="/users", tags=["users-ws"])
@@ -55,6 +58,12 @@ async def user_websocket(
     redis = await get_redis()
     if await redis.exists(f"blacklist:access:{token_hash}"):
         await ws.close(code=4401, reason="token revoked")
+        return
+
+    async with async_session_maker() as db:
+        user = (await db.execute(select(User).where(User.id == payload.sub))).scalar_one_or_none()
+    if user is None or user.is_deleted:
+        await ws.close(code=4401, reason="account not found")
         return
 
     user_id = payload.sub
