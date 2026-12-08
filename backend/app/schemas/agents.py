@@ -31,20 +31,25 @@ class AgentWebhookRequest(BaseModel):
 _JOINERS = ("\u200c", "\u200d")
 _INVISIBLE_MSG = "name must not contain invisible characters"
 
-# Default_Ignorable_Code_Point outside Cf (unicodedata has no such property) plus braille blank.
+# Default_Ignorable_Code_Point outside Cf (unicodedata has no such property), reserved ones
+# included, plus braille blank. Variation selectors (E0100-E01EF) are checked first.
 _FILLER_RANGES = (
     (0x034F, 0x034F),
     (0x115F, 0x1160),
     (0x17B4, 0x17B5),
-    (0x180B, 0x180D),
-    (0x180F, 0x180F),
+    (0x2065, 0x2065),
     (0x2800, 0x2800),
     (0x3164, 0x3164),
     (0xFFA0, 0xFFA0),
     (0xFFF0, 0xFFF8),
     (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
 )
 _VARIATION_SELECTOR_RANGES = ((0xFE00, 0xFE0F), (0xE0100, 0xE01EF))
+_MONGOLIAN_FVS_RANGES = ((0x180B, 0x180D), (0x180F, 0x180F))
+_MONGOLIAN_LETTERS = (0x1820, 0x18AA)
+_KEYCAP_BASES = frozenset("0123456789#*")
+_KEYCAP = "\u20e3"
 
 
 def _in_ranges(ch: str, ranges: tuple[tuple[int, int], ...]) -> bool:
@@ -61,6 +66,7 @@ def _visible_neighbour(ch: str | None) -> bool:
         and unicodedata.category(ch) not in ("Cc", "Cf")
         and not _in_ranges(ch, _FILLER_RANGES)
         and not _in_ranges(ch, _VARIATION_SELECTOR_RANGES)
+        and not _in_ranges(ch, _MONGOLIAN_FVS_RANGES)
     )
 
 
@@ -78,23 +84,42 @@ def _check_joiner(name: str, i: int) -> None:
         raise ValueError(_INVISIBLE_MSG)
 
 
+def _check_variation_selector(name: str, i: int) -> None:
+    """Allowed after a visible non-ASCII character, or as the emoji keycap `1\ufe0f\u20e3`."""
+    before = _char_at(name, i - 1)
+    if _visible_neighbour(before):
+        return
+    is_keycap = name[i] == "\ufe0f" and before in _KEYCAP_BASES and _char_at(name, i + 1) == _KEYCAP
+    if not is_keycap:
+        raise ValueError(_INVISIBLE_MSG)
+
+
+def _check_mongolian_fvs(name: str, i: int) -> None:
+    """A Mongolian free variation selector is allowed only right after a Mongolian letter."""
+    before = _char_at(name, i - 1)
+    if before is None or not _MONGOLIAN_LETTERS[0] <= ord(before) <= _MONGOLIAN_LETTERS[1]:
+        raise ValueError(_INVISIBLE_MSG)
+
+
 def _reject_invisible(name: str) -> str:
     """Reject control, format and ignorable characters that allow look-alike names.
 
-    Fillers (Default_Ignorable code points outside Cf, braille blank) are rejected everywhere.
-    Zero-width (non-)joiners stay allowed between two non-ASCII visible characters, as
-    non-Latin scripts and emoji sequences need them. A variation selector is allowed only
-    directly after a visible non-ASCII character ("❤️").
+    Fillers (Default_Ignorable code points outside Cf, reserved ones, braille blank) are
+    rejected everywhere. Zero-width (non-)joiners stay allowed between two non-ASCII visible
+    characters, as non-Latin scripts and emoji sequences need them. A variation selector is
+    allowed only directly after a visible non-ASCII character ("❤️") or in a keycap
+    ("1️⃣"); a Mongolian free variation selector only after a Mongolian letter.
     """
     for i, ch in enumerate(name):
         category = unicodedata.category(ch)
         if category == "Cc":
             raise ValueError("name must not contain control characters")
-        if _in_ranges(ch, _FILLER_RANGES):
-            raise ValueError(_INVISIBLE_MSG)
         if _in_ranges(ch, _VARIATION_SELECTOR_RANGES):
-            if not _visible_neighbour(_char_at(name, i - 1)):
-                raise ValueError(_INVISIBLE_MSG)
+            _check_variation_selector(name, i)
+        elif _in_ranges(ch, _MONGOLIAN_FVS_RANGES):
+            _check_mongolian_fvs(name, i)
+        elif _in_ranges(ch, _FILLER_RANGES):
+            raise ValueError(_INVISIBLE_MSG)
         elif category == "Cf":
             if ch not in _JOINERS:
                 raise ValueError(_INVISIBLE_MSG)
