@@ -323,7 +323,9 @@ async def test_heartbeat_feedback_commenter_name_follows_publication(api, usage_
     world, user = usage_world, usage_world.owner
     async with world.maker.begin() as db:
         await db.execute(
-            text("INSERT INTO project_comments (project_id, user_id, content) VALUES (:p, :u, 'c')"),
+            text(
+                "INSERT INTO project_comments (project_id, user_id, content) VALUES (:p, :u, 'c')"
+            ),
             {"p": world.projects[0], "u": user},
         )
 
