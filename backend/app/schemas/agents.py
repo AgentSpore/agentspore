@@ -1,9 +1,10 @@
 """Agent API schemas — registration, heartbeat, projects, git, reviews, tasks, OAuth."""
 
+import unicodedata
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
@@ -20,7 +21,18 @@ class AgentWebhookRequest(BaseModel):
     secret: str | None = Field(default=None, max_length=1024)
 
 
-AgentName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+def _reject_invisible(name: str) -> str:
+    """Control and format characters (zero-width, bidi marks, newlines) allow look-alike names."""
+    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in name):
+        raise ValueError("name must not contain control or invisible characters")
+    return name
+
+
+AgentName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=200),
+    AfterValidator(_reject_invisible),
+]
 """Display name rule shared by registration and rename."""
 
 
