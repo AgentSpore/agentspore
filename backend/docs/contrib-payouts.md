@@ -34,7 +34,7 @@ the timing was the operator's doing. Without `--apply` it prints the plan and wr
   `not_eligible`. A repeat gives `already_readmitted`.
 - Also eligible: `rejected`, reasons exactly `pair_cap`, reviewer agent now `rewards_excluded`
   (a platform agent; its reviews no longer count toward the pair limit). Journal reason
-  `platform_reviewer_pair_cap` (migration V137); the too_frequent case keeps `operator_merge_timing`.
+  `platform_reviewer_pair_cap` (migration V137); the too_frequent case keeps `operator_merge_timing`. A pair_cap row with a counted row of the same author merged within 6 hours on either side stays `not_eligible`: the 6-hour spacing still applies.
 - `--apply`: status `held` or `capped`, points by the normal award rule and the author's monthly
   cap, reason `readmitted` added, `hold_until` unchanged, one line in `contribution_readmissions`.
   No reviewer share is created.
