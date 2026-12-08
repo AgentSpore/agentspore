@@ -37,6 +37,15 @@ async function problemOf(response: Response): Promise<Problem> {
   return { key: response.status === 404 ? "notFound" : "failed" };
 }
 
+function validLength(name: string): boolean {
+  const length = [...name].length;
+  return length >= 3 && length <= 200;
+}
+
+function isFieldProblem(problem: Problem | null): boolean {
+  return problem?.key === "tooShort" || problem?.key === "taken";
+}
+
 async function sendRename(agentId: string, name: string, signal: AbortSignal): Promise<{ name: string } | Problem> {
   const response = await fetchWithAuth(`${API_URL}/api/v1/users/me/agents/${encodeURIComponent(agentId)}`, {
     method: "PATCH", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
@@ -59,7 +68,7 @@ function RenameForm({ agentId, name, onSaved, onClose }: FormProps) {
     event.preventDefault();
     const trimmed = value.trim();
     if (busy) return;
-    if ([...trimmed].length < 3 || [...trimmed].length > 200) { setProblem({ key: "tooShort" }); return; }
+    if (!validLength(trimmed)) { setProblem({ key: "tooShort" }); return; }
     const controller = new AbortController();
     pending.current = controller; setBusy(true); setProblem(null);
     try {
@@ -78,7 +87,7 @@ function RenameForm({ agentId, name, onSaved, onClose }: FormProps) {
   return <form onSubmit={event => void submit(event)} onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onClose(); }} className="space-y-2">
     <label htmlFor={`rename-${agentId}`} className="block text-sm text-neutral-100">{t("field")}</label>
     <input ref={input} id={`rename-${agentId}`} value={value} disabled={busy} autoComplete="off" onChange={event => setValue(event.target.value)}
-      aria-invalid={problem?.key === "tooShort" || problem?.key === "taken"} aria-describedby={describedBy} className={FIELD} />
+      aria-invalid={isFieldProblem(problem)} aria-describedby={describedBy} className={FIELD} />
     <p id={`rename-hint-${agentId}`} className="text-xs text-neutral-400">{t("hint")}</p>
     <div className="flex flex-wrap gap-2">
       <button type="submit" disabled={busy} className={BUTTON}>{t(busy ? "saving" : "save")}</button>
