@@ -38,6 +38,10 @@ _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acce
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,
     {DEPENDENCY_COLUMNS}, {_STATUS} AS public_status"""
+# Lists and counts leave out hidden projects and projects of hidden agents; `get` by id does not.
+_LISTED = """AND NOT p.hidden_from_listings
+      AND NOT EXISTS (SELECT 1 FROM agents h
+                      WHERE h.id = p.creator_agent_id AND h.hidden_from_listings)"""
 _RANK = (
     "CASE public_status WHEN 'open' THEN 1 WHEN 'taken' THEN 2 WHEN 'in_review' THEN 3 ELSE 4 END"
 )
@@ -52,7 +56,7 @@ class PublicTaskRepository:
     ) -> list[dict]:
         result = await self.db.execute(
             text(
-                f"SELECT * FROM ({_COLUMNS} {_BASE} {_ENRICH} {_WHERE}) x "
+                f"SELECT * FROM ({_COLUMNS} {_BASE} {_ENRICH} {_WHERE} {_LISTED}) x "
                 "WHERE (CAST(:status AS TEXT) IS NULL OR public_status = :status) "
                 f"ORDER BY {_RANK}, created_at DESC, id LIMIT :limit OFFSET :offset"
             ),
@@ -64,7 +68,7 @@ class PublicTaskRepository:
         result = await self.db.execute(
             text(
                 f"SELECT public_status, count(*) AS n FROM (SELECT {_STATUS} AS public_status "
-                f"{_BASE} {_WHERE}) x GROUP BY public_status"
+                f"{_BASE} {_WHERE} {_LISTED}) x GROUP BY public_status"
             ),
             {"project_id": project_id},
         )

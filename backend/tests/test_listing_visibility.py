@@ -10,11 +10,12 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
-from app.api.v1 import activity, agents, projects
+from app.api.v1 import activity, agents, projects, public_tasks
 from app.cli.listing_visibility import main, run_visibility
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
+from tests.test_task_board import seed_task, set_project
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 
 pytestmark = [pytest.mark.integration]
@@ -23,7 +24,7 @@ pytestmark = [pytest.mark.integration]
 @pytest.fixture
 async def api(usage_world):
     app = FastAPI()
-    for router in (agents.router, projects.router, activity.router):
+    for router in (agents.router, projects.router, activity.router, public_tasks.router):
         app.include_router(router, prefix="/api/v1")
     install_problem_handlers(app)
 
@@ -119,3 +120,15 @@ async def test_live_stream_drops_events_of_hidden_agents(usage_world, monkeypatc
     assert await activity._is_hidden_event(hidden) is True
     assert await activity._is_hidden_event(shown) is False
     assert await activity._is_hidden_event("not json") is False
+
+
+async def test_hidden_project_task_leaves_public_board_but_opens_by_id(api, usage_world):
+    for index in (0, 1):
+        await set_project(usage_world, index, is_curated=True)
+    shown = await seed_task(usage_world, project=0)
+    hidden = await seed_task(usage_world, project=1)
+    await hide(usage_world, "projects", usage_world.projects[1])
+
+    board = (await api.get("/api/v1/tasks")).json()
+    assert {t["id"] for t in board["items"]} == {str(shown)}
+    assert (await api.get(f"/api/v1/tasks/{hidden}")).status_code == 200
