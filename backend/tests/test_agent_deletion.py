@@ -363,12 +363,29 @@ async def test_reserved_prefix_is_refused_at_registration_and_rename(api, usage_
 
 
 async def force_state(world, grant_id, state):
+    """Move a grant to frozen or available with the columns the table CHECK demands."""
     async with world.maker.begin() as db:
         await db.execute(text("ALTER TABLE welcome_agent_grants DISABLE TRIGGER ALL"))
-        await db.execute(
-            text("UPDATE welcome_agent_grants SET state=:s WHERE id=:g"),
-            {"s": state, "g": grant_id},
+        await db.execute(text("ALTER TABLE welcome_agent_decisions DISABLE TRIGGER ALL"))
+        decision = await db.scalar(
+            text(
+                "INSERT INTO welcome_agent_decisions (revision, grant_id, agent_id, "
+                "policy_version, outcome, beneficiary_key, authority_ref, evidence_ref, "
+                "expires_at) "
+                "SELECT 1, id, agent_id, 'v1', 'allow', :key, 'test:fixture', :ref, "
+                "clock_timestamp() + interval '7 days' FROM welcome_agent_grants WHERE id=:g "
+                "RETURNING id"
+            ),
+            {"key": f"solana:{WALLET}", "ref": f"test:fixture:{grant_id}", "g": grant_id},
         )
+        await db.execute(
+            text(
+                "UPDATE welcome_agent_grants SET state=:s, amount_raw=1, beneficiary_key=:key, "
+                "tariff_version='v1', decision_id=:d WHERE id=:g"
+            ),
+            {"s": state, "key": f"solana:{WALLET}", "d": decision, "g": grant_id},
+        )
+        await db.execute(text("ALTER TABLE welcome_agent_decisions ENABLE TRIGGER ALL"))
         await db.execute(text("ALTER TABLE welcome_agent_grants ENABLE TRIGGER ALL"))
 
 
@@ -380,7 +397,7 @@ async def test_frozen_welcome_is_denied_with_system_authority(api, usage_world):
     assert found["state"] == "denied"
     decision = await row(
         usage_world,
-        "SELECT authority_ref FROM welcome_agent_decisions WHERE grant_id=:g",
+        "SELECT authority_ref FROM welcome_agent_decisions WHERE grant_id=:g AND outcome='deny'",
         g=grant_id,
     )
     assert decision["authority_ref"] == "system:agent-deleted-v1"
