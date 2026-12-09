@@ -30,6 +30,7 @@ from app.api.v1 import mcp_card as mcp_card_api
 from app.core.background import spawn_background_tasks
 from app.core.config import get_settings
 from app.core.database import async_session_maker
+from app.core.doc_files import find_doc_file as _find_doc_file
 from app.core.domains import localize_site_urls
 from app.core.errors import install_problem_handlers
 from app.core.logging import setup_logging
@@ -222,21 +223,6 @@ async def root():
 
 
 SKILL_REFERENCES_DIR = Path(__file__).parent / "agent_docs" / "skill"
-
-
-def _find_doc_file(filename: str) -> Path | None:
-    """Find a markdown document in several possible locations."""
-    candidates = [
-        Path(f"/app/{filename}"),  # Docker volume mount
-        Path(__file__).parent.parent.parent / filename,  # backend/{filename}
-        Path(__file__).parent.parent.parent.parent / filename,  # prototype/{filename}
-        Path(__file__).parent.parent.parent.parent / filename.upper(),  # prototype/FILENAME
-        Path(__file__).parent / "agent_docs" / filename,  # shipped inside the app package
-    ]
-    for p in candidates:
-        if p.exists():
-            return p
-    return None
 
 
 async def _read_doc_file(path: Path) -> str:
