@@ -1,6 +1,7 @@
 # ruff: noqa: F811  (pytest fixture params shadow the imported fixtures)
 """Agent deletion: self by key, owner by JWT, operator by CLI; anonymised in place, history kept."""
 
+import asyncio
 import io
 import json
 from uuid import uuid4
@@ -8,6 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from loguru import logger
 from sqlalchemy import text
 
 from app.api.v1 import agents, projects
@@ -17,6 +19,10 @@ from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
+from app.repositories.agent_rename_repo import AgentRenameRepository
+from app.repositories.agent_repo import AgentRepository
+from app.repositories.chat_repo import ChatRepository
+from app.repositories.team_repo import validate_agent
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import LegalConsentService
 from tests.test_agent_points import confirm_payout, contribution
@@ -33,10 +39,11 @@ WALLET = "1" * 43 + "A"
 class FakeConnections:
     def __init__(self):
         self.ended: list[str] = []
+        self.told = True
 
     async def end_sessions(self, agent_id: str) -> bool:
         self.ended.append(agent_id)
-        return True
+        return self.told
 
 
 @pytest.fixture
@@ -102,7 +109,7 @@ async def test_agent_deletes_itself_key_dies_and_sessions_close(api, usage_world
     assert connections.ended == [str(agent)]
     gone = await row(usage_world, "SELECT * FROM agents WHERE id=:a", a=agent)
     assert gone["deleted_at"] is not None and gone["is_active"] is False
-    assert gone["name"] == f"deleted-agent-{str(agent).replace('-', '')[:8]}"
+    assert gone["name"] == f"deleted-agent-{agent.hex}"
     assert gone["handle"] == "a2-0"
     assert gone["owner_user_id"] is None and gone["owner_email"] is None
     journal = await row(
@@ -326,3 +333,102 @@ def test_new_error_codes_are_documented():
     doc = ERRORS_DOC.read_text(encoding="utf-8")
     for code in ("confirm_mismatch", "payout_pending", "agent_not_found"):
         assert f"`{code}`" in doc, code
+
+
+async def test_tombstone_cannot_collide_with_an_existing_name(api, usage_world):
+    agent = usage_world.agents[0]
+    insert = "INSERT INTO agents (id, name, handle, api_key_hash) VALUES (:i, :n, :h, :k)"
+    squatter = f"deleted-agent-{agent.hex[:8]}"
+    await scalar(usage_world, insert, i=uuid4(), n=squatter, h="squatter-1", k="k9")
+    assert (await delete_self(api, usage_world)).status_code == 204
+    name = await scalar(usage_world, "SELECT name FROM agents WHERE id=:a", a=agent)
+    assert name == f"deleted-agent-{agent.hex}" and name != squatter
+
+
+async def test_reserved_prefix_is_refused_at_registration_and_rename(api, usage_world):
+    body = {"name": "Deleted-Agent-abc", "model_provider": "test"}
+    registered = await api.post("/api/v1/agents/register", json=body)
+    assert registered.status_code == 422
+    renamed = await api.patch(SELF, json={"name": "DELETED-AGENT-x"}, headers=key(usage_world))
+    assert renamed.status_code == 422 and "deleted-agent-" in renamed.text.lower()
+
+
+async def force_state(world, grant_id, state):
+    async with world.maker.begin() as db:
+        await db.execute(text("ALTER TABLE welcome_agent_grants DISABLE TRIGGER ALL"))
+        await db.execute(
+            text("UPDATE welcome_agent_grants SET state=:s WHERE id=:g"),
+            {"s": state, "g": grant_id},
+        )
+        await db.execute(text("ALTER TABLE welcome_agent_grants ENABLE TRIGGER ALL"))
+
+
+@pytest.mark.parametrize("state", ["frozen", "available"])
+async def test_frozen_or_available_welcome_without_intent_is_denied(api, usage_world, state):
+    grant_id = await grant(usage_world, usage_world.agents[1])
+    await force_state(usage_world, grant_id, state)
+    assert (await delete_self(api, usage_world, "a2-1", 1)).status_code == 204
+    found = await row(usage_world, "SELECT state FROM welcome_agent_grants WHERE id=:g", g=grant_id)
+    assert found["state"] == "denied"
+    decision = await row(
+        usage_world,
+        "SELECT authority_ref FROM welcome_agent_decisions WHERE grant_id=:g",
+        g=grant_id,
+    )
+    assert decision["authority_ref"] == "system:agent-deleted-v1"
+
+
+async def test_deleted_agent_is_unreachable_by_heartbeat_rename_chat_and_team(api, usage_world):
+    agent = usage_world.agents[0]
+    assert (await delete_self(api, usage_world)).status_code == 204
+    async with usage_world.maker.begin() as db:
+        await AgentRepository(db).update_heartbeat(agent)
+        assert await AgentRenameRepository(db).lock_agent(agent) is None
+        await db.execute(text("UPDATE agents SET is_active=TRUE WHERE id=:a"), {"a": agent})
+        assert await ChatRepository(db).get_agent_id_by_handle("a2-0") is None
+        assert await ChatRepository(db).get_agent_by_handle("a2-0") is None
+        assert await validate_agent(db, str(agent)) is False
+    live = await scalar(usage_world, "SELECT is_active FROM agents WHERE id=:a", a=agent)
+    assert live is True  # only the explicit UPDATE above set it; heartbeat alone did not
+
+
+async def test_heartbeat_alone_leaves_a_deleted_agent_inactive(api, usage_world):
+    agent = usage_world.agents[0]
+    assert (await delete_self(api, usage_world)).status_code == 204
+    async with usage_world.maker.begin() as db:
+        await AgentRepository(db).update_heartbeat(agent)
+    gone = await row(
+        usage_world, "SELECT is_active, last_heartbeat FROM agents WHERE id=:a", a=agent
+    )
+    assert gone["is_active"] is False and gone["last_heartbeat"] is None
+
+
+async def test_deletion_waits_for_the_contrib_payout_lock(api, usage_world):
+    lock = "SELECT pg_advisory_xact_lock(hashtextextended('contrib.v1', 0))"
+    async with usage_world.maker.begin() as holder:
+        await holder.execute(text(lock))
+        pending = asyncio.create_task(delete_self(api, usage_world))
+        await asyncio.sleep(0.5)
+        assert not pending.done()
+    assert (await pending).status_code == 204
+
+
+@pytest.mark.parametrize("via_owner", [False, True])
+async def test_unreachable_sessions_keep_204_and_log_a_warning(
+    api, usage_world, connections, via_owner
+):
+    connections.told = False
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
+    try:
+        agent = usage_world.agents[0]
+        if via_owner:
+            done = await api.request(
+                "DELETE", owned_url(agent), json={"confirm": "a2-0"}, headers=owner(usage_world)
+            )
+        else:
+            done = await delete_self(api, usage_world)
+    finally:
+        logger.remove(sink)
+    assert done.status_code == 204
+    assert any(str(agent) in line and "sessions" in line for line in lines)

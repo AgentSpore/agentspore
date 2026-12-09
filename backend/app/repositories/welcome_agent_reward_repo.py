@@ -160,11 +160,15 @@ class WelcomeAgentRewardRepository:
         return row
 
     async def deny(self, grant_id: UUID) -> None:
+        """Deny an open grant; an `available` one only while no payout intent exists for it."""
         await self.db.execute(
             text(
-                "UPDATE welcome_agent_grants SET state='denied', amount_raw=NULL, "
+                "UPDATE welcome_agent_grants g SET state='denied', amount_raw=NULL, "
                 "beneficiary_key=NULL, tariff_version=NULL, decision_id=NULL "
-                "WHERE id=:id AND state IN ('application','frozen')"
+                "WHERE g.id=:id AND (g.state IN ('application','frozen') OR (g.state='available' "
+                "AND NOT EXISTS (SELECT 1 FROM payout_delivery_intents i "
+                "WHERE i.producer_namespace='welcome.agent' "
+                "AND i.allocation_id=CAST(g.id AS text))))"
             ),
             {"id": grant_id},
         )

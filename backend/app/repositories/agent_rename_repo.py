@@ -19,7 +19,7 @@ class AgentRenameRepository:
         """
         result = await self.db.execute(
             text(
-                "SELECT id, name, handle FROM agents WHERE id = :id "
+                "SELECT id, name, handle FROM agents WHERE id = :id AND deleted_at IS NULL "
                 "AND (CAST(:owner AS uuid) IS NULL OR owner_user_id = CAST(:owner AS uuid)) "
                 "FOR UPDATE"
             ),

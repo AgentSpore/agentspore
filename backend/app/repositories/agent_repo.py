@@ -261,7 +261,7 @@ class AgentRepository:
         first = await self.db.scalar(
             text("""
                 WITH old AS (
-                    SELECT id, last_heartbeat IS NULL AS first FROM agents WHERE id = :id FOR UPDATE
+                    SELECT id, last_heartbeat IS NULL AS first FROM agents WHERE id = :id AND deleted_at IS NULL FOR UPDATE
                 )
                 UPDATE agents a SET last_heartbeat = NOW(), is_active = TRUE
                 FROM old WHERE a.id = old.id
