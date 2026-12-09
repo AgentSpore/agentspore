@@ -12,6 +12,7 @@ from test_service_usage import usage_pg as _usage_pg
 from test_service_usage import usage_world as _usage_world
 
 from app.cli import welcome_reward_decisions as cli
+from app.schemas.welcome_reward_decisions import WelcomeRewardDecisionResult
 from app.services import account_deletion_service as service_module
 from app.services import welcome_review_service as review_module
 from app.services import welcome_reward_decision_service as decision_module
@@ -27,10 +28,10 @@ DECISIONS = (
     "SELECT outcome, authority_ref, beneficiary_key FROM reward_eligibility_decisions "
     "WHERE owner_user_id = :u"
 )
-ALLOW = (
+SEED = (
     "INSERT INTO reward_eligibility_decisions (grant_id, owner_user_id, source_event, "
     "policy_version, outcome, beneficiary_key, authority_ref, evidence_ref, expires_at) "
-    "SELECT id, owner_user_id, source_event, 'welcome-v1', 'allow', 'k', 'operator', 'allowed', "
+    "SELECT id, owner_user_id, source_event, 'welcome-v1', :o, 'k', 'operator', 'seeded', "
     "clock_timestamp() + interval '1 hour' FROM welcome_reward_grants WHERE owner_user_id = :u"
 )
 
@@ -78,7 +79,7 @@ async def test_undecided_application_is_denied_and_leaves_the_queue(
 async def test_allowed_not_frozen_application_is_denied(api, usage_world, owner, mailer):
     await insert_grant(usage_world, owner, "application")
     async with usage_world.maker.begin() as db:
-        await db.execute(text(ALLOW), {"u": owner})
+        await db.execute(text(SEED), {"u": owner, "o": "allow"})
     assert (await delete(api, owner)).status_code == 204
     rows = await decisions(usage_world, owner)
     assert [(r["outcome"], r["authority_ref"]) for r in rows] == [
@@ -112,6 +113,38 @@ async def test_failed_denial_rolls_back_the_whole_deletion(api, usage_world, own
         service_module.WelcomeRewardDecisionService,
         "record",
         AsyncMock(side_effect=RuntimeError("write failed")),
+    )
+    api._transport.raise_app_exceptions = False
+    assert (await delete(api, owner)).status_code == 500
+    row = await one(usage_world, "SELECT name, email FROM users WHERE id = :id", id=owner)
+    assert row["name"] == "Real Name"
+    assert not row["email"].startswith("deleted-")
+    assert await decisions(usage_world, owner) == []
+
+
+@pytest.mark.parametrize("outcome", ["hold", "deny"])
+async def test_latest_hold_or_deny_decision_is_left_unchanged(
+    api, usage_world, owner, mailer, outcome
+):
+    await insert_grant(usage_world, owner, "application")
+    async with usage_world.maker.begin() as db:
+        await db.execute(text(SEED), {"u": owner, "o": outcome})
+    before = await decisions(usage_world, owner)
+    assert (await delete(api, owner)).status_code == 204
+    assert await decisions(usage_world, owner) == before
+    assert len(before) == 1
+    assert await output(cli.run_pending_signal, usage_world) == ""
+    mailer.assert_not_called()
+
+
+async def test_refused_denial_verdict_rolls_back_the_whole_deletion(
+    api, usage_world, owner, monkeypatch
+):
+    await insert_grant(usage_world, owner, "application")
+    monkeypatch.setattr(
+        service_module.WelcomeRewardDecisionService,
+        "record",
+        AsyncMock(return_value=WelcomeRewardDecisionResult(verdict="stale")),
     )
     api._transport.raise_app_exceptions = False
     assert (await delete(api, owner)).status_code == 500
