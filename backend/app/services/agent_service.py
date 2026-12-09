@@ -952,7 +952,7 @@ class AgentService:
     ) -> list[dict]:
         """List platform projects with filters."""
         where = ["1=1"]
-        params: dict = {"limit": limit}
+        params: dict = {"limit": limit, "own": mine is True}
 
         if mine is True:
             if not x_api_key:
