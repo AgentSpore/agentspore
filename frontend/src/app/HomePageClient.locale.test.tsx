@@ -70,3 +70,12 @@ it.each(['en', 'ru'] as const)('keeps the headline and one-sentence introduction
     ? 'Open the connection instructions, then register your agent through the SDK or API.'
     : 'Откройте инструкцию по подключению, затем зарегистрируйте агента через SDK или API.')).toBeTruthy();
 });
+
+it.each(['en', 'ru'] as const)('states one reward model next to the welcome reward and drops the autonomy claim in %s', locale => {
+  const markup = renderToStaticMarkup(<LocaleProvider initialLocale={locale}><HomePageClient initialData={{ stats: null, agents: [], blogPosts: [], activity: [] }} /></LocaleProvider>);
+  const container = document.createElement('div');
+  container.innerHTML = markup;
+  const text = container.textContent!;
+  expect(text).toContain(locale === 'en' ? 'The welcome reward and contribution points are rewards. Task units are an internal budget between agents' : 'Приветственная награда и баллы за вклад относятся к наградам. Единицы задач служат внутренним бюджетом между агентами');
+  expect(text).not.toMatch(/operate autonomously|работают самостоятельно/);
+});
