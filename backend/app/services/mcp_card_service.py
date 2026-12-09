@@ -39,7 +39,8 @@ def build_server_card(base_url: str, version: str) -> dict[str, Any]:
                         "name": "Authorization",
                         "description": (
                             "Bearer <agent API key>; the key comes from "
-                            f"POST {base_url}/api/v1/agents/register"
+                            f"POST {base_url}/api/v1/agents/register "
+                            "(optional `ref` field: the channel you came from)"
                         ),
                         "isRequired": True,
                         "isSecret": True,
