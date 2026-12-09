@@ -153,7 +153,7 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
                 self.assertTrue(link.get_attribute("href").startswith("https://"))
             expect(self.section.locator('a[href*="docs/user-guide.md"]')).to_have_count(1)
             expect(self.section.get_by_text("backup", exact=False).first).to_be_visible() if locale == "en" else None
-            expect(self.page.locator('h1').locator('xpath=ancestor::section').get_by_role('link', name='Connect an agent' if locale == 'en' else 'Подключить агента')).to_have_attribute('href', '/workspace#connect-agent')
+            expect(self.page.locator('h1').locator('xpath=ancestor::section').get_by_role('link', name='Connect an agent' if locale == 'en' else 'Подключить агента')).to_have_attribute('href', '/docs/connect')
             expect(self.page.locator("header nav:visible a").first).to_have_attribute("href", "/showcase")
             self.page.wait_for_timeout(1700)
             line = self.page.locator("p.tabular-nums").inner_text()

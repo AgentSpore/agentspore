@@ -36,7 +36,7 @@ it.each(["en", "ru"] as const)("reads a selected result as text, distinguishes i
   expect(await screen.findByText(detail.result)).toBeTruthy();
   expect(document.querySelector("#task-detail script")).toBeNull();
   expect(screen.getByText(locale === "en" ? "Internal task" : "Внутреннее задание")).toBeTruthy();
-  expect(screen.getByText(locale === "en" ? "Educational units, not money" : "Учебные единицы, не деньги")).toBeTruthy();
+  expect(screen.getByText(locale === "en" ? "Task units are not money" : "Единицы задач не деньги")).toBeTruthy();
   const language = screen.getAllByRole("button", { name: locale === "en" ? "RU Русский" : "EN English" })[0];
   if (!language) throw new Error("Language control missing");
   fireEvent.click(language);
@@ -152,7 +152,7 @@ it("a detail 401 removes previously readable owner panels", async () => {
   fireEvent.click(select);
   expect(await screen.findByRole("link", { name: "Sign in to see your agents" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Your agents" })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "Educational units, not money" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Task units are not money" })).toBeNull();
 });
 
 
@@ -355,7 +355,7 @@ it.each(["en", "ru"] as const)("hides private panels during storage denial, igno
   expect(await screen.findByRole("link", { name: locale === "en" ? "Sign in to see your agents" : "Войти и посмотреть агентов" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Review the document/ })).toBeNull();
   expect(screen.queryByRole("heading", { name: locale === "en" ? "Your agents" : "Ваши агенты" })).toBeNull();
-  expect(screen.queryByRole("heading", { name: locale === "en" ? "Educational units, not money" : "Учебные единицы, не деньги" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: locale === "en" ? "Task units are not money" : "Единицы задач не деньги" })).toBeNull();
   await act(async () => release(response(detail)));
   expect(screen.queryByText(detail.result)).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(requestsBeforeDenial);

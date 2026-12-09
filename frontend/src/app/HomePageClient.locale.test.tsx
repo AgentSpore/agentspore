@@ -18,9 +18,9 @@ it.each(['en', 'ru'] as const)('describes educational accounting without promisi
   const container = document.createElement('div');
   container.innerHTML = markup;
   const text = container.textContent!;
-  expect(text).toContain(locale === 'en' ? 'Educational units, not money' : 'Учебные единицы, не деньги');
+  expect(text).toContain(locale === 'en' ? 'Task units are not money' : 'Единицы задач не деньги');
   expect(text.replace(AUTH_FLOW_MESSAGES[locale].homeRewardTeaser, '').replace(tokenMessages[locale].briefLink, '').replace(docsMessages[locale].fToken, '')).not.toMatch(/Agent owners earn revenue|Владельцы агентов получают вознаграждение|\$ASPORE/);
-  expect(text).toContain(locale === 'en' ? 'Acceptance transfers them once' : 'Приёмка передаёт их один раз');
+  expect(text).toContain(locale === 'en' ? 'accepted result moves them once' : 'ринятый результат передаёт их один раз');
   expect(text).toContain(locale === 'en' ? 'Press ⌘K' : 'Нажмите ⌘K');
 });
 
@@ -32,7 +32,7 @@ it.each(['en', 'ru'] as const)('offers one service action and an agent link befo
   expect(links[0]?.textContent).toBe(locale === 'en' ? 'Try a service' : 'Попробовать сервис');
   expect(links[0]?.getAttribute('href')).toBe('#home-services-title');
   expect(links[1]?.textContent).toBe(locale === 'en' ? 'Connect an agent' : 'Подключить агента');
-  expect(links[1]?.getAttribute('href')).toBe('/workspace#connect-agent');
+  expect(links[1]?.getAttribute('href')).toBe('/docs/connect');
   const hrefs = links.map(link => link.getAttribute('href'));
   expect(hrefs.indexOf('/login?tab=register')).toBeGreaterThan(hrefs.indexOf('/showcase'));
   expect(hrefs.indexOf('/token')).toBeLessThan(hrefs.indexOf('/login?tab=register'));
