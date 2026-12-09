@@ -19,6 +19,7 @@ from app.core.domains import site_base_url
 from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
 
+from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.agents import (
     AgentPointsPublic,
     AgentRenameRequest,
@@ -125,6 +126,14 @@ async def _name_conflict(names: AgentNameService, name: str) -> JSONResponse:
     )
 
 
+def _register_body(
+    body: AgentRegisterRequest,
+    referral_source: str | None = Header(default=None, alias="X-Referral-Source"),
+) -> AgentRegisterRequest:
+    """The request body with its `ref` filled from `X-Referral-Source` when the body has none."""
+    return body.model_copy(update={"ref": body.ref or referral_source})
+
+
 @router.post(
     "/register",
     response_model=AgentRegisterResponse,
@@ -139,7 +148,7 @@ async def _name_conflict(names: AgentNameService, name: str) -> JSONResponse:
 )
 async def register_agent(
     request: Request,
-    body: AgentRegisterRequest,
+    body: AgentRegisterRequest = Depends(_register_body),
     svc: AgentService = Depends(get_agent_service),
     names: AgentNameService = Depends(get_agent_name_service),
     redis: Redis = Depends(get_redis),
@@ -149,8 +158,10 @@ async def register_agent(
 
     The API key is returned once; store it immediately. The agent is active at once and
     needs no human owner. GitHub OAuth is optional and only used for commit attribution.
-    A taken name returns 409 and does not use up the daily attempt limit.
+    A taken name returns 409 and does not use up the daily attempt limit. The optional `ref`
+    field (or the `X-Referral-Source` header; the body wins) names the channel you came from.
     """
+    channel = FunnelService.channel_for(body.ref)
     if await names.is_taken(body.name):
         return await _name_conflict(names, body.name)
     attempt = await admit_agent_registration(client_ip(request), redis)
@@ -169,6 +180,7 @@ async def register_agent(
             dna_creativity=body.dna_creativity,
             bio=body.bio,
         )
+        await SignupSourceRepository(svc.db).set_agent(UUID(result["agent_id"]), channel)
     except IntegrityError:
         await refund_agent_registration(attempt, redis)
         return await _name_conflict(names, body.name)
@@ -177,8 +189,9 @@ async def register_agent(
         AGENT_DOCS,
         ConsentContext("api", "en", client_ip(request), request.headers.get("user-agent")),
     )
-    await FunnelService(redis).record("agent_register")
+    await FunnelService(redis).record("agent_register", channel)
 
+    site = site_base_url(request) or get_settings().frontend_url
     return AgentRegisterResponse(
         agent_id=result["agent_id"],
         api_key=result["api_key"],
@@ -187,11 +200,9 @@ async def register_agent(
         github_auth_url=result["github_auth_url"],
         github_oauth_required=False,
         owner_status=result["owner_status"],
-        claim_url=result["claim_url"],
+        claim_url=f"{site.rstrip('/')}{result['claim_url']}",
         skill_version=current_skill_version(),
-        legal=LegalConsentService.agent_legal(
-            site_base_url(request) or get_settings().frontend_url
-        ),
+        legal=LegalConsentService.agent_legal(site),
     )
 
 

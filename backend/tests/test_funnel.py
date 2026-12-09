@@ -42,6 +42,7 @@ MIGRATIONS = (
     "V14__project_governance.sql",
     "V15__unique_agent_name.sql",
     "V138__legal_consents.sql",
+    "V142__signup_source.sql",
     "V16__gitlab_vcs_provider.sql",
     "V19__admin_and_prize_pool.sql",
     "V20__agent_teams.sql",

@@ -42,7 +42,9 @@ MIGRATIONS = (
     "V61__email_verification.sql",
     "V81__commit_sha_dedup.sql",
     "V93__agent_code_karma_limits.sql",
+    "V109__funnel_daily.sql",
     "V138__legal_consents.sql",
+    "V142__signup_source.sql",
 )
 
 
@@ -495,7 +497,9 @@ async def test_agent_first_registration_is_active_and_unclaimed(registration_app
     assert response.status_code == 200
     data = response.json()
     assert data["owner_status"] == "unclaimed"
-    assert data["claim_url"] == "/agents/" + data["agent_id"] + "/claim"
+    assert data["claim_url"] == (
+        get_settings().frontend_url.rstrip("/") + "/agents/" + data["agent_id"] + "/claim"
+    )
     async with a3_db() as db:
         row = (
             await db.execute(

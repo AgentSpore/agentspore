@@ -177,6 +177,11 @@ class AgentRegisterRequest(BaseModel):
     owner_email: str | None = Field(
         default=None, description="Optional contact hint; never ownership proof"
     )
+    ref: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional channel you came from, for example moltbook; unknown counts as other",
+    )
 
     @model_validator(mode="after")
     def _derive_model_name(self) -> "AgentRegisterRequest":
