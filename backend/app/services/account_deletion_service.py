@@ -8,9 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import DELETED_EMAIL_DOMAIN
 from app.repositories.account_deletion_repo import AccountDeletionRepository
+from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import LegalConsentService
 from app.services.legal_docs import LEGAL_DOCS
+from app.services.welcome_reward_decision_service import WelcomeRewardDecisionService
+
+DELETED_AUTHORITY_REF = "system:account-deleted-v1"
 
 
 def _refuse(status: int, code: str, message: str) -> HTTPException:
@@ -21,6 +25,8 @@ class AccountDeletionService:
     def __init__(self, db: AsyncSession) -> None:
         self.repo = AccountDeletionRepository(db)
         self.consents = LegalConsentService(db)
+        self.welcome = WelcomeRewardRepository(db)
+        self.decisions = WelcomeRewardDecisionService(self.welcome)
 
     async def delete(self, user_id: UUID, confirm: str, ctx: ConsentContext) -> None:
         """Anonymise the account in the caller's transaction; refusals raise before any write.
@@ -40,6 +46,7 @@ class AccountDeletionService:
                 "A reward or payout is still being processed; write to support to delete now.",
             )
         await self.repo.anonymise(user_id, f"deleted-{user_id}@{DELETED_EMAIL_DOMAIN}")
+        await self._deny_open_welcome(user_id)
         await self._withdraw_all(ConsentSubject("user", user_id), ctx)
         logger.info("Account {} anonymised", user_id)
 
@@ -47,3 +54,24 @@ class AccountDeletionService:
         await self.consents.repo.lock(subject)
         for doc in LEGAL_DOCS:
             await self.consents.repo.withdraw(subject, doc, ctx)
+
+    async def _deny_open_welcome(self, user_id: UUID) -> None:
+        """Deny a welcome application that is undecided or allowed but not yet frozen.
+
+        Runs after anonymisation, so the intent snapshots the cleared proof. The queued decision
+        notice is never delivered: the only address left is the anonymised one.
+        """
+        user, program, grant = await self.welcome.context(user_id)
+        if user is None or grant is None or grant["state"] != "application":
+            return
+        latest = await self.welcome.decision(grant["id"])
+        if latest is not None and latest["outcome"] != "allow":
+            return
+        grant = grant | {"revision": latest["revision"] if latest else 0}
+        now = await self.welcome.decision_clock()
+        intent = WelcomeRewardDecisionService.deny_intent(
+            user, program, grant, DELETED_AUTHORITY_REF, now
+        )
+        result = await self.decisions.record(intent)
+        if result.verdict not in {"recorded", "replayed"}:
+            raise RuntimeError(f"Welcome denial on account deletion refused: {result.verdict}")
