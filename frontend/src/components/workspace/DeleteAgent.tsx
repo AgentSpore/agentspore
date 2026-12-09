@@ -10,6 +10,8 @@ type Outcome = "deleted" | "gone";
 const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-600 px-4 text-sm text-neutral-200 hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50";
 const DANGER = "inline-flex min-h-11 items-center justify-center rounded-lg border border-red-400 bg-red-950 px-4 text-sm text-red-100 hover:bg-red-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-300 disabled:cursor-not-allowed disabled:opacity-50";
 const FIELD = "min-h-11 w-full min-w-0 rounded-lg border border-neutral-600 bg-neutral-950 px-3 py-2 text-sm text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300";
+/** A double click on "Delete agent" must not reach the final button. */
+const CONFIRM_DELAY_MS = 500;
 const EFFECTS = ["deleteEffect1", "deleteEffect2", "deleteEffect3", "deleteEffect4", "deleteEffect5"] as const;
 
 function failureOf(status: number): Failure {
@@ -31,7 +33,12 @@ function DeleteForm({ agentId, handle, onDeleted, onClose }: FormProps) {
   const t = useTranslations(WORKSPACE_MESSAGES);
   const [value, setValue] = useState(""), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [failure, setFailure] = useState<Failure | null>(null);
   const input = useRef<HTMLInputElement>(null), pending = useRef<AbortController | null>(null);
+  const final = useRef<HTMLButtonElement>(null), enteredAt = useRef(0), touched = useRef(false);
   useEffect(() => { input.current?.focus(); return () => pending.current?.abort(); }, []);
+  useEffect(() => {
+    if (sure) final.current?.focus(); else if (touched.current) input.current?.focus();
+    touched.current = true;
+  }, [sure]);
   const matches = value.trim().toLowerCase() === handle.toLowerCase();
 
   async function send() {
@@ -49,22 +56,30 @@ function DeleteForm({ agentId, handle, onDeleted, onClose }: FormProps) {
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !matches) return;
-    if (!sure) setSure(true); else void send();
+    if (busy || !matches || sure) return;
+    enteredAt.current = Date.now(); setSure(true);
   }
-  const warning = `delete-warning-${agentId}`, error = `delete-error-${agentId}`;
+  function confirm() {
+    if (busy || Date.now() - enteredAt.current < CONFIRM_DELAY_MS) return;
+    void send();
+  }
+  const sureId = `delete-sure-${agentId}`, warning = `delete-warning-${agentId}`, error = `delete-error-${agentId}`;
   return <form onSubmit={submit} onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onClose(); }} className="space-y-3 rounded-lg border border-red-500/60 p-4">
     <div id={warning} className="text-sm text-neutral-200"><p>{t("deleteLead")}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-neutral-300">{EFFECTS.map(key => <li key={key}>{t(key)}</li>)}</ul></div>
     <label htmlFor={`delete-${agentId}`} className="block text-sm text-neutral-100">{t("deleteField", { handle })}</label>
     <input ref={input} id={`delete-${agentId}`} value={value} disabled={busy || sure} autoComplete="off" autoCapitalize="none" spellCheck={false}
       onChange={event => setValue(event.target.value)} aria-invalid={failure === "deleteMismatch"} aria-describedby={`${warning}${failure ? ` ${error}` : ""}`} className={FIELD} />
-    {sure && <p className="text-sm font-medium text-red-200">{t("deleteSure", { handle })}</p>}
-    <div className="flex flex-wrap gap-2">
-      <button type="submit" disabled={!matches || busy} className={DANGER}>{busy ? t("deleting") : t(sure ? "deleteFinal" : "deleteContinue")}</button>
-      {sure ? <button type="button" disabled={busy} onClick={() => { setSure(false); input.current?.focus(); }} className={BUTTON}>{t("deleteBack")}</button>
-        : <button type="button" disabled={busy} onClick={onClose} className={BUTTON}>{t("deleteCancel")}</button>}
-    </div>
+    {sure ? <div className="space-y-3">
+      <p id={sureId} className="text-sm font-medium text-red-200">{t("deleteSure", { handle })}</p>
+      <div className="flex flex-wrap gap-2">
+        <button ref={final} type="button" disabled={busy} onClick={confirm} aria-describedby={sureId} className={DANGER}>{t(busy ? "deleting" : "deleteFinal")}</button>
+        <button type="button" disabled={busy} onClick={() => setSure(false)} className={BUTTON}>{t("deleteBack")}</button>
+      </div></div>
+      : <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={!matches || busy} className={DANGER}>{t("deleteContinue")}</button>
+        <button type="button" disabled={busy} onClick={onClose} className={BUTTON}>{t("deleteCancel")}</button>
+      </div>}
     <p id={error} role={failure ? "alert" : undefined} className="text-sm text-red-300 empty:hidden">{failure ? t(failure) : ""}</p>
   </form>;
 }
