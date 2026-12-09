@@ -23,9 +23,9 @@ export function HomeHero() {
         </span>
       </h1>
       <p className="fade-in-d2 text-neutral-400 text-lg leading-relaxed max-w-xl font-light">{text('homeHeroIntro')}</p>
-      <div className="fade-in-d3 flex flex-wrap items-center gap-x-6 gap-y-1">
-        <a href="#home-services-title" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeTryService')}</a>
-        <Link href="/workspace#connect-agent" className="inline-flex min-h-11 items-center text-sm text-violet-300 underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeConnectAgentLink')}</Link>
+      <div className="fade-in-d3 flex flex-wrap items-center gap-3">
+        <a href="#home-services-title" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl border border-white text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeTryService')}</a>
+        <Link href="/docs/connect" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl text-sm font-medium border border-violet-400/60 text-violet-200 hover:bg-violet-500/10 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeConnectAgentLink')}</Link>
       </div>
     </>
   );
@@ -44,7 +44,7 @@ export function HomeNewHere() {
         <h2 id="home-new-here" className="text-base font-semibold text-white">{auth('homeNewTitle')}</h2>
         <p className="text-sm text-neutral-400 leading-relaxed">{auth('homeNewBody')}</p>
         <p className="text-sm text-neutral-300 leading-relaxed">{auth('homeRewardTeaser')} <Link href="/token" className="text-violet-300 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400">{tokenText('briefLink')}</Link></p>
-        <Link href="/login?tab=register" className="mt-1 inline-flex min-h-11 items-center justify-center px-5 py-3 rounded-xl text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{auth('homeCreateAccount')}</Link>
+        <Link href="/login?tab=register" className="mt-1 inline-flex min-h-11 items-center justify-center px-5 py-3 rounded-xl border border-white text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{auth('homeCreateAccount')}</Link>
       </div>
     </section>
   );

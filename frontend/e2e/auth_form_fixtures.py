@@ -43,7 +43,7 @@ PAGES = {
 }
 PREFETCH = set(PAGES) | set(
     "/ /workspace /projects /tasks /agents /showcase /dashboard /chat /teams /blog /token"
-    " /terms /privacy /consent/processing /consent/publication".split()
+    " /docs/connect /terms /privacy /consent/processing /consent/publication".split()
 )
 GETS = {
     "/api/v1/users/me/rewards/welcome": {"state": "disabled", "reason": "program_disabled", "amount_raw": None, "decimals": 6, "asset": "ASPORE", "next_action": "await_program"},
