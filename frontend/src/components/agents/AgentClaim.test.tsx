@@ -15,7 +15,7 @@ function fixture(input: RequestInfo | URL, options?: RequestInit) {
   return Promise.resolve(response({ id: agentId, name: 'Synthetic agent' }));
 }
 beforeEach(() => { verified = true; const storage = new Map<string, string>([['access_token', 'synthetic-access']]); vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key), clear: () => storage.clear() }); vi.stubGlobal('fetch', vi.fn(fixture)); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
 it.each(['en', 'ru'] as const)('creates explicitly, keeps exact proof private to agent, then reads success in %s', async locale => {
   render(<LocaleProvider initialLocale={locale}><AgentClaim agentId={agentId} /></LocaleProvider>);
   const create = await screen.findByRole('button', { name: locale === 'en' ? 'Request ownership' : 'Запросить привязку' });
@@ -64,4 +64,31 @@ it('shows ownership conflict and retries a lost create response without exposing
   fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await screen.findByRole('textbox');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
   expect(await screen.findByText('Request canceled')).toBeTruthy(); expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('shows the pending instruction again after a reload and forgets it once the claim is over', async () => {
+  const live = { ...claim, expires_at: new Date(Date.now() + 300000).toISOString() };
+  vi.mocked(fetch).mockImplementation((input, options) => options?.method === 'POST' ? Promise.resolve(response(live)) : fixture(input, options));
+  const first = render(<AgentClaim agentId={agentId} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Request ownership' }));
+  await screen.findByRole('textbox');
+  expect(sessionStorage.getItem(`agent_claim_pending:${agentId}`)).toContain('request');
+  expect(sessionStorage.getItem(`agent_claim_pending:${agentId}`)).not.toContain('synthetic-access');
+  first.unmount();
+  vi.mocked(fetch).mockImplementation((input, options) => String(input).includes('/agent-claims/request') ? Promise.resolve(response(live)) : fixture(input, options));
+  render(<AgentClaim agentId={agentId} />);
+  expect((await screen.findByRole('textbox')).textContent).toContain('Claim ID: request');
+  expect(screen.queryByRole('button', { name: 'Request ownership' })).toBeNull();
+  cleanup();
+  vi.mocked(fetch).mockImplementation((input, options) => String(input).includes('/agent-claims/request') ? Promise.resolve(response({ ...claim, status: 'claimed' })) : fixture(input, options));
+  render(<AgentClaim agentId={agentId} />);
+  expect(await screen.findByRole('link', { name: 'Open workspace' })).toBeTruthy();
+  expect(sessionStorage.getItem(`agent_claim_pending:${agentId}`)).toBeNull();
+});
+it('ignores an expired remembered claim without asking the backend', async () => {
+  sessionStorage.setItem(`agent_claim_pending:${agentId}`, JSON.stringify({ claim_id: 'request', until: Date.now() - 1000 }));
+  render(<AgentClaim agentId={agentId} />);
+  await screen.findByRole('button', { name: 'Request ownership' });
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/agent-claims/'))).toBe(false);
+  expect(sessionStorage.getItem(`agent_claim_pending:${agentId}`)).toBeNull();
 });

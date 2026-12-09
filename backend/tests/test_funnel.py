@@ -97,6 +97,10 @@ async def sessions(pg):
             for name in MIGRATIONS:
                 path = MIGRATION_DIR / name
                 await driver.execute(path.read_text())
+            # V141 needs tables outside this subset; heartbeat reads only this column
+            await db.execute(
+                text("ALTER TABLE agents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ")
+            )
         yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
         await engine.dispose()

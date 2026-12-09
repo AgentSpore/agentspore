@@ -4,12 +4,10 @@ Real Postgres (the SQL is what is under test); only outbound HTTP is mocked.
 
 Requirements:
     DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
-    TESTCONTAINERS_RYUK_DISABLED=true
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from pathlib import Path
 
@@ -73,7 +71,6 @@ async def _apply_migration(conn) -> None:
 
 @pytest.fixture(scope="module")
 def pg_url():
-    os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
     with PostgresContainer("postgres:15") as pg:
         raw = pg.get_connection_url()
         yield raw.replace("postgresql+psycopg2://", "postgresql+asyncpg://").replace(

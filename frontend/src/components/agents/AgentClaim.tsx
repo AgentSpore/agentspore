@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { API_URL } from '@/lib/api';
 import { getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from '@/lib/auth';
-import { ClaimError, claimRequest, decodeClaim, decodeClaimant, readClaimAgent, type Claim, type Claimant } from '@/lib/agent-claim';
+import { ClaimError, claimRequest, decodeClaim, decodeClaimant, forgetPendingClaim, readClaimAgent, rememberPendingClaim, restorePendingClaim, type Claim, type Claimant } from '@/lib/agent-claim';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { agentClaimMessages } from '@/lib/i18n/agentClaim';
 import { localeTag } from '@/lib/i18n/locale';
@@ -34,9 +34,10 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
     mounted.current = true;
     const controller = new AbortController();
     Promise.all([readClaimAgent(agentId, controller.signal), signedIn ? claimRequest('auth/me', { signal: controller.signal }).then(decodeClaimant) : null])
-      .then(([agentName, person]) => {
+      .then(async ([agentName, person]) => {
+        const restored = person?.is_verified ? await restorePendingClaim(agentId, person.id, controller.signal) : null;
         if (controller.signal.aborted || getAuthSnapshot().generation !== generation) return;
-        setName(agentName); setUser(person); setView(!person ? 'login' : person.is_verified ? 'ready' : 'verify');
+        setName(agentName); setUser(person); setClaim(restored); setView(!person ? 'login' : person.is_verified ? 'ready' : 'verify');
       }).catch(error => { if (!controller.signal.aborted && getAuthSnapshot().generation === generation) setView(error instanceof ClaimError && error.status === 401 ? 'login' : 'unavailable'); });
     return () => { mounted.current = false; controller.abort(); };
   }, [agentId, generation, signedIn, revision]);
@@ -51,6 +52,7 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent_id: agentId }) }
         : { method: action === 'cancel' ? 'DELETE' : 'GET' });
       const result = decodeClaim(value, agentId, user.id);
+      if (result.status === 'pending') rememberPendingClaim(result); else forgetPendingClaim(agentId);
       if (current()) { setClaim(result); setView('ready'); }
     } catch (error) {
       if (current()) setView(failureView(error));

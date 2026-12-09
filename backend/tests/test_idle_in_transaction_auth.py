@@ -12,8 +12,7 @@ whole body and cannot hold an endless SSE response open.
 
 Run:
     DOCKER_HOST=unix:///Users/$USER/.colima/default/docker.sock \\
-    TESTCONTAINERS_RYUK_DISABLED=true \\
-    uv run pytest tests/test_idle_in_transaction_auth.py -v
+    timeout -s INT 600 uv run --frozen --extra dev pytest tests/test_idle_in_transaction_auth.py -v
 """
 
 from __future__ import annotations

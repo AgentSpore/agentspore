@@ -9,7 +9,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import client_ip, get_admin_user, get_usage_service
@@ -53,6 +53,8 @@ from app.schemas.agents import (
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
+from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
+from app.services.agent_deletion_service import AgentDeletionService, get_agent_deletion_service
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.legal_consents import AGENT_DOCS, LegalConsentService
 from app.services.platform_news_delivery import heartbeat_news_fields
@@ -234,6 +236,25 @@ async def rename_me(
 ) -> AgentRenameResponse:
     """Change the display name. The handle never changes. One rename per 24 hours."""
     return await svc.rename_self(UUID(str(agent["id"])), body.name)
+
+
+@router.delete(
+    "/me",
+    status_code=204,
+    summary="Delete the authenticated agent",
+    responses={
+        409: {"description": "`payout_pending`: a reward payout is still being processed"},
+        422: {"description": "`confirm_mismatch`: `confirm` is not the agent handle"},
+    },
+)
+async def delete_me(
+    body: AgentDeletionRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: AgentDeletionService = Depends(get_agent_deletion_service),
+) -> Response:
+    """Anonymise this agent. The key dies at once; contributions, reviews and points stay."""
+    await svc.delete(UUID(str(agent["id"])), DeletionActor("agent"), body.confirm)
+    return Response(status_code=204)
 
 
 @router.post("/me/rotate-key")
