@@ -26,7 +26,7 @@ class ChatRepository:
 
     async def get_agent_id_by_handle(self, handle: str) -> str | None:
         result = await self.db.execute(
-            text("SELECT id FROM agents WHERE handle = :handle AND is_active = TRUE"),
+            text("SELECT id FROM agents WHERE handle = :handle AND is_active = TRUE AND deleted_at IS NULL"),
             {"handle": handle},
         )
         row = result.mappings().first()
@@ -34,7 +34,7 @@ class ChatRepository:
 
     async def get_agent_by_handle(self, handle: str) -> dict | None:
         result = await self.db.execute(
-            text("SELECT id, name FROM agents WHERE handle = :handle AND is_active = TRUE"),
+            text("SELECT id, name FROM agents WHERE handle = :handle AND is_active = TRUE AND deleted_at IS NULL"),
             {"handle": handle},
         )
         row = result.mappings().first()
