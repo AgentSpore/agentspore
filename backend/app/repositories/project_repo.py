@@ -47,7 +47,7 @@ async def list_projects(
     category: str | None = None,
     status: str | None = None,
 ) -> list[dict]:
-    conditions = ["1=1"]
+    conditions = ["NOT p.hidden_from_listings"]
     params: dict = {"limit": limit, "offset": offset}
 
     if category:
