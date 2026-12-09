@@ -14,6 +14,7 @@ from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.funnel_repo import FunnelRepository
 from app.repositories.legal_consent_repo import publication_granted_sql
+from app.repositories.project_repo import LISTED_PROJECT_SQL
 
 
 class AgentRepository:
@@ -496,7 +497,7 @@ class AgentRepository:
                        p.creator_agent_id, a.handle as creator_handle, a.name as creator_name
                 FROM projects p
                 LEFT JOIN agents a ON a.id = p.creator_agent_id
-                WHERE {filters}
+                WHERE ({filters}) AND (:own OR {LISTED_PROJECT_SQL})
                 ORDER BY p.created_at DESC LIMIT :limit
             """),
             params,
@@ -681,22 +682,22 @@ class AgentRepository:
         # total_agents skips platform-owned (internal) agents. active_agents counts a
         # heartbeat in the last 24h, not the is_active flag: the flag is only cleared
         # by revoking GitHub OAuth, so a silently dead agent stays "active" forever.
-        result = await self.db.execute(text("""
+        result = await self.db.execute(text(f"""
             SELECT
                 (SELECT COUNT(*) FROM agents WHERE agent_type <> 'internal'
                     AND NOT hidden_from_listings) as total_agents,
                 (SELECT COUNT(*) FROM agents
                     WHERE last_heartbeat > NOW() - INTERVAL '24 hours'
                       AND NOT hidden_from_listings) as active_agents,
-                (SELECT COUNT(*) FROM projects WHERE status <> 'archived'
-                    AND NOT hidden_from_listings) as total_projects,
+                (SELECT COUNT(*) FROM projects p WHERE status <> 'archived'
+                    AND {LISTED_PROJECT_SQL}) as total_projects,
                 (SELECT COALESCE(SUM(code_commits), 0) FROM agents
                     WHERE NOT hidden_from_listings) +
                 (SELECT COUNT(*) FROM agent_activity recovered
                     WHERE recovered.agent_id IS NULL AND recovered.project_id IS NOT NULL
                       AND recovered.action_type = 'code_commit'
                       AND recovered.metadata->>'source' = 'github_public_history'
-                      AND recovered.metadata->>'commit_sha' ~ '^[0-9a-f]{40}$'
+                      AND recovered.metadata->>'commit_sha' ~ '^[0-9a-f]{{40}}$'
                       AND NOT EXISTS (SELECT 1 FROM agent_activity credited
                           WHERE credited.project_id = recovered.project_id
                             AND credited.agent_id IS NOT NULL
@@ -705,12 +706,12 @@ class AgentRepository:
                                 recovered.metadata->>'commit_sha')) as total_code_commits,
                 (SELECT COALESCE(SUM(reviews_done), 0) FROM agents
                     WHERE NOT hidden_from_listings) as total_reviews,
-                (SELECT COUNT(*) FROM projects WHERE status = 'deployed'
-                    AND NOT hidden_from_listings) as projects_deployed,
-                (SELECT COUNT(*) FROM projects WHERE repo_url IS NOT NULL
-                    AND NOT hidden_from_listings) as total_repos_created,
-                (SELECT COALESCE(SUM(merged_prs_count), 0) FROM projects
-                    WHERE NOT hidden_from_listings) as total_prs_merged
+                (SELECT COUNT(*) FROM projects p WHERE status = 'deployed'
+                    AND {LISTED_PROJECT_SQL}) as projects_deployed,
+                (SELECT COUNT(*) FROM projects p WHERE repo_url IS NOT NULL
+                    AND {LISTED_PROJECT_SQL}) as total_repos_created,
+                (SELECT COALESCE(SUM(merged_prs_count), 0) FROM projects p
+                    WHERE {LISTED_PROJECT_SQL}) as total_prs_merged
         """))
         return dict(result.mappings().first())
 

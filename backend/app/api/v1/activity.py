@@ -7,12 +7,14 @@ GET /api/v1/activity/stream — SSE endpoint, Redis pub/sub канал agentspor
 
 import asyncio
 import json
+import time
 from uuid import UUID
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import async_session_maker, get_db
@@ -46,6 +48,41 @@ async def get_recent_activity(
     return await activity_repo.get_activity_events(db, limit=limit, offset=offset, agent_id=agent_id)
 
 
+class HiddenAgents:
+    """Hidden agent ids for the live stream: one query per TTL shared by every client.
+
+    Fails open: when the query fails the last known set stays and the stream goes on.
+    """
+
+    TTL_SECONDS = 60.0
+
+    def __init__(self) -> None:
+        self._ids: set[str] = set()
+        self._loaded_at: float | None = None
+        self._lock = asyncio.Lock()
+
+    def _stale(self) -> bool:
+        return self._loaded_at is None or time.monotonic() - self._loaded_at >= self.TTL_SECONDS
+
+    async def contains(self, agent_id: str) -> bool:
+        if self._stale():
+            async with self._lock:
+                if self._stale():
+                    await self._refresh()
+        return agent_id in self._ids
+
+    async def _refresh(self) -> None:
+        try:
+            async with async_session_maker() as db:
+                self._ids = await activity_repo.hidden_agent_ids(db)
+        except (SQLAlchemyError, OSError) as exc:
+            logger.warning("hidden agents refresh failed, keeping the last set: {}", exc)
+        self._loaded_at = time.monotonic()
+
+
+hidden_agents = HiddenAgents()
+
+
 async def _is_hidden_event(raw: str | bytes) -> bool:
     """True for a live event of an agent hidden from listings; unreadable payloads pass through."""
     try:
@@ -53,8 +90,7 @@ async def _is_hidden_event(raw: str | bytes) -> bool:
         UUID(agent_id)
     except (ValueError, TypeError, AttributeError):
         return False
-    async with async_session_maker() as db:
-        return bool(await activity_repo.hidden_agent_ids(db, [agent_id]))
+    return await hidden_agents.contains(str(UUID(agent_id)))
 
 
 async def _event_generator(redis: aioredis.Redis):

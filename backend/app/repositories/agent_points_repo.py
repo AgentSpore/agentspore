@@ -8,17 +8,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.contrib_payout_repo import NAMESPACE
 
 _TOTALS = """
-SELECT COALESCE(sum(r.points) FILTER (WHERE r.status <> 'rejected'), 0) AS earned,
-       COALESCE(sum(r.points) FILTER (WHERE r.status = 'held'), 0) AS on_hold,
-       COALESCE(sum(r.points) FILTER (WHERE r.status = 'payable' AND EXISTS (
-           SELECT 1 FROM payout_delivery_intents i
-           JOIN payout_delivery_confirmations c ON c.intent_id = i.intent_id
-           WHERE i.producer_namespace = :namespace
-             AND i.allocation_id = 'contrib:' || r.period || ':' || CAST(:agent AS text))), 0)
-           AS paid
-FROM (SELECT points, status, period FROM payable_contributions WHERE author_agent_id = :agent
-      UNION ALL
-      SELECT points, status, period FROM review_shares WHERE reviewer_agent_id = :agent) r
+WITH r AS (
+    SELECT points, status, period FROM payable_contributions WHERE author_agent_id = :agent
+    UNION ALL
+    SELECT points, status, period FROM review_shares WHERE reviewer_agent_id = :agent
+), payable AS (
+    SELECT period, sum(points) AS points FROM r WHERE status = 'payable' GROUP BY period
+), admitted AS (
+    -- points the confirmed payout of the period covered; later payable rows stay unpaid
+    SELECT pa.period, pa.points,
+           floor(i.raw_amount::numeric / NULLIF(prog.amount_raw, 0)) AS covered
+    FROM payable pa
+    JOIN payout_delivery_intents i ON i.producer_namespace = :namespace
+         AND i.allocation_id = 'contrib:' || pa.period || ':' || CAST(:agent AS text)
+    JOIN payout_delivery_confirmations c ON c.intent_id = i.intent_id
+    JOIN reward_programs prog ON prog.id = i.producer_namespace
+)
+SELECT COALESCE((SELECT sum(points) FROM r WHERE status <> 'rejected'), 0) AS earned,
+       COALESCE((SELECT sum(points) FROM r WHERE status = 'held'), 0) AS on_hold,
+       COALESCE((SELECT sum(LEAST(points, covered)) FROM admitted), 0) AS paid
 """
 
 
