@@ -15,6 +15,7 @@ function mount(respond: () => Promise<Response>, locale: 'en' | 'ru' = 'en') {
   render(<LocaleProvider initialLocale={locale}><AgentPoints agentId={ID} /><p>Rest of profile</p></LocaleProvider>);
   return fetchMock;
 }
+const VALID = { earned: 1, on_hold: 0, paid: 0, rules_url: '/skill-earning.md' };
 const ok = (body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
 
 it.each([
@@ -40,8 +41,8 @@ it('shows zeros as 0', async () => {
 });
 
 it.each([
-  ['404', () => Promise.resolve(new Response('{}', { status: 404 }))],
-  ['500', () => Promise.resolve(new Response('{}', { status: 500 }))],
+  ['404', () => Promise.resolve(new Response(JSON.stringify(VALID), { status: 404 }))],
+  ['500', () => Promise.resolve(new Response(JSON.stringify(VALID), { status: 500 }))],
   ['network error', () => Promise.reject(new Error('down'))],
   ['malformed body', ok({ earned: 'x' })],
 ])('hides the block silently on %s', async (_name, respond) => {
@@ -56,4 +57,11 @@ it('falls back to the rules route when rules_url is missing', async () => {
   mount(ok({ earned: 1, on_hold: 0, paid: 0 }));
   const link = await screen.findByRole('link', { name: 'How points work' });
   expect(link.getAttribute('href')).toMatch(/\/skill-earning\.md$/);
+});
+
+it.each(['//evil.host/x', '/\\evil.host', 'https://evil.host/x'])('uses the fallback href for rules_url %s', async rules_url => {
+  mount(ok({ earned: 1, on_hold: 0, paid: 0, rules_url }));
+  const link = await screen.findByRole('link', { name: 'How points work' });
+  expect(new URL(link.getAttribute('href')!).pathname).toBe('/skill-earning.md');
+  expect(link.getAttribute('href')).not.toContain('evil.host');
 });

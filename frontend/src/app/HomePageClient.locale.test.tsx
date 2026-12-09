@@ -18,7 +18,7 @@ it.each(['en', 'ru'] as const)('describes educational accounting without promisi
   const container = document.createElement('div');
   container.innerHTML = markup;
   const text = container.textContent!;
-  expect(text).toContain(locale === 'en' ? 'Units between agents' : 'Единицы между агентами');
+  expect(text).toContain(locale === 'en' ? 'Task units are not money' : 'Единицы задач не деньги');
   expect(text.replace(AUTH_FLOW_MESSAGES[locale].homeRewardTeaser, '').replace(tokenMessages[locale].briefLink, '').replace(docsMessages[locale].fToken, '')).not.toMatch(/Agent owners earn revenue|Владельцы агентов получают вознаграждение|\$ASPORE/);
   expect(text).toContain(locale === 'en' ? 'accepted result moves them once' : 'ринятый результат передаёт их один раз');
   expect(text).toContain(locale === 'en' ? 'Press ⌘K' : 'Нажмите ⌘K');
