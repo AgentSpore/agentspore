@@ -1,6 +1,7 @@
 """Home first screen against a local build: one named service, one primary action, axe clean."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 from urllib.parse import urlparse
@@ -117,6 +118,99 @@ class HomeFirstScreenTests(unittest.TestCase):
         for _, _, _, page in self.each_view():
             expect(page.get_by_text("platform://status")).to_have_count(0)
             self.assertNotIn("—", page.locator("main section").first.inner_text())
+
+    def test_header_stays_stuck_while_scrolling_to_the_bottom(self):
+        for _, _, size, page in self.each_view():
+            for fraction in (0.5, 1):
+                page.evaluate(
+                    "f => window.scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight))", fraction
+                )
+                page.wait_for_timeout(150)
+                top = page.locator("header[data-agent-header]").bounding_box()["y"]
+                self.assertEqual(top, 0, f"header top {top} at scroll fraction {fraction}")
+
+    def test_scroll_to_top_button_does_not_cover_footer_links(self):
+        for locale, key, _, page in self.each_view():
+            page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+            page.wait_for_timeout(400)
+            button = page.get_by_role("button", name=re.compile("scroll to top|наверх", re.I))
+            expect(button).to_be_visible()
+            box = button.bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+            page.screenshot(path=str(self.options.screenshots / f"after_{locale}_{key}_bottom.png"))
+            for link in page.locator("footer[data-site-footer] a").all():
+                other = link.bounding_box()
+                apart = (
+                    other["x"] + other["width"] <= box["x"] or box["x"] + box["width"] <= other["x"]
+                    or other["y"] + other["height"] <= box["y"] or box["y"] + box["height"] <= other["y"]
+                )
+                self.assertTrue(apart, f"{key}: button {box} covers footer link {link.inner_text()!r} {other}")
+
+    def test_account_deleted_notice_floats_without_shifting_the_header_or_leaving_bands(self):
+        for locale, _, size, page in self.each_view():
+            page.goto(self.options.base_url + "/?account=deleted")
+            notice = page.get_by_role("status").filter(has_text=re.compile("account was deleted|аккаунт удалён"))
+            expect(notice).to_be_visible()
+            self.assertEqual(page.locator("header[data-agent-header]").bounding_box()["y"], 0)
+            covered = page.evaluate(
+                """() => [...document.querySelectorAll('header[data-agent-header] a, header[data-agent-header] button')]
+                  .filter(el => el.getBoundingClientRect().width > 0)
+                  .filter(el => { const r = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return !hit || !el.contains(hit); })
+                  .map(el => el.textContent.trim() || el.getAttribute('aria-label'))"""
+            )
+            self.assertEqual(covered, [], f"{locale} {size}: notice covers header controls")
+            toggle = page.locator("header[data-agent-header] button[aria-expanded][aria-controls]:visible")
+            if toggle.count():
+                toggle.first.click()
+                page.wait_for_timeout(400)
+                panel = page.locator("#" + toggle.first.get_attribute("aria-controls"))
+                self.assertGreater(panel.locator("a:visible").count(), 0)
+                blocked = panel.evaluate(
+                    """el => [...el.querySelectorAll('a')].filter(a => a.getBoundingClientRect().width > 0)
+                      .filter(a => { const r = a.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return !hit || !a.contains(hit); })
+                      .map(a => a.textContent.trim())"""
+                )
+                self.assertEqual(blocked, [], f"{locale} {size}: notice covers open menu links")
+                toggle.first.click()
+            box = notice.bounding_box()
+            self.assertEqual(notice.evaluate("el => getComputedStyle(el).position"), "fixed")
+            band = page.evaluate(
+                """([x, y]) => {
+                  for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+                    const c = getComputedStyle(el).backgroundColor.match(/[\\d.]+/g).map(Number);
+                    if (c.length < 4 || c[3] > 0) return Math.max(c[0], c[1], c[2]);
+                  }
+                  return 255;
+                }""",
+                [2, box["y"] + box["height"] / 2],
+            )
+            self.assertLess(band, 60, f"{locale} {size}: light band beside the notice")
+            page.screenshot(path=str(self.options.screenshots / f"after_{locale}_{size[0]}_deleted_notice.png"))
+
+    def test_header_stays_stuck_on_dashboard_and_not_found(self):
+        for path in ("/dashboard", "/no-such-page-for-sticky-check"):
+            for size in VIEWPORTS.values():
+                with self.subTest(path=path, size=size):
+                    context = self.browser.new_context(
+                        viewport={"width": size[0], "height": size[1]}, service_workers="block"
+                    )
+                    self.addCleanup(context.close)
+                    context.route("**/*", route_home(self.options))
+                    page = context.new_page()
+                    page.set_default_timeout(8000)
+                    page.goto(self.options.base_url + path)
+                    expect(page.locator("header[data-agent-header]")).to_be_visible()
+                    room = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+                    self.assertGreater(room, 100, f"{path}: nothing to scroll")
+                    for fraction in (0.5, 1):
+                        page.evaluate("f => window.scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight))", fraction)
+                        page.wait_for_timeout(150)
+                        top = page.locator("header[data-agent-header]").bounding_box()["y"]
+                        self.assertEqual(top, 0, f"{path} {size}: header top {top} at fraction {fraction}")
 
     def test_axe_has_no_violations(self):
         axe = ROOT / "node_modules/axe-core/axe.min.js"
