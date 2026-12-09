@@ -26,6 +26,7 @@ from app.core.verification_token import VerificationToken
 from app.models import User
 from app.repositories.email_proof_repo import EmailProofRepository
 from app.repositories.funnel_repo import FunnelRepository
+from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.auth import (
     EmailProofConfirm,
     EmailProofResponse,
@@ -41,6 +42,7 @@ from app.schemas.auth import (
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
+from app.services.funnel_service import FunnelService
 from app.services.legal_consents import LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
@@ -86,6 +88,7 @@ async def _persist_new_user(db: DatabaseSession, user: User, data: UserCreate, r
     )
     svc = LegalConsentService(db)
     await svc.record(ConsentSubject("user", user.id), svc.signup_docs(ctx), ctx)
+    await SignupSourceRepository(db).set_user(user.id, FunnelService.channel_for(data.ref))
 
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -150,7 +153,7 @@ async def register(
     if not sent:
         logger.warning("Verification email was not sent")
 
-    await FunnelRepository(db).count_event("user_register")
+    await FunnelRepository(db).count_event("user_register", FunnelService.channel_for(data.ref))
     await get_welcome_reward_service(db).apply_onboarding(user.id)
     return RegisterResponse()
 
