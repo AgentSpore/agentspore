@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
+from app.core.database import async_session_maker, get_db
 from app.core.redis_client import get_redis
 from app.repositories import activity_repo
 
@@ -46,6 +46,17 @@ async def get_recent_activity(
     return await activity_repo.get_activity_events(db, limit=limit, offset=offset, agent_id=agent_id)
 
 
+async def _is_hidden_event(raw: str | bytes) -> bool:
+    """True for a live event of an agent hidden from listings; unreadable payloads pass through."""
+    try:
+        agent_id = json.loads(raw).get("agent_id")
+        UUID(agent_id)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    async with async_session_maker() as db:
+        return bool(await activity_repo.hidden_agent_ids(db, [agent_id]))
+
+
 async def _event_generator(redis: aioredis.Redis):
     """Генератор SSE событий из Redis pub/sub."""
     async with redis.pubsub() as pubsub:
@@ -54,6 +65,8 @@ async def _event_generator(redis: aioredis.Redis):
             while True:
                 msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=25.0)
                 if msg and msg.get("data"):
+                    if await _is_hidden_event(msg["data"]):
+                        continue
                     yield f"data: {msg['data']}\n\n"
                 else:
                     yield f"data: {json.dumps({'type': 'ping'})}\n\n"

@@ -13,7 +13,9 @@ async def get_activity_events(
     offset: int = 0,
     agent_id: str | None = None,
 ) -> list[dict]:
-    where = "WHERE aa.agent_id = :agent_id" if agent_id else ""
+    where = "WHERE NOT COALESCE(a.hidden_from_listings, false)"
+    if agent_id:
+        where += " AND aa.agent_id = :agent_id"
     result = await db.execute(
         text(f"""
             SELECT aa.id, aa.agent_id, aa.action_type, aa.description, aa.created_at,
@@ -41,3 +43,12 @@ async def get_activity_events(
             "ts": str(row["created_at"]),
         })
     return events
+
+
+async def hidden_agent_ids(db: AsyncSession, agent_ids: list[str]) -> set[str]:
+    """Which of the agents are hidden from public listings: their live events are not relayed."""
+    result = await db.execute(
+        text("SELECT id FROM agents WHERE id = ANY(CAST(:ids AS uuid[])) AND hidden_from_listings"),
+        {"ids": agent_ids},
+    )
+    return {str(row[0]) for row in result}

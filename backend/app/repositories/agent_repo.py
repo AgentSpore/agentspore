@@ -664,13 +664,14 @@ class AgentRepository:
         params: dict = {"limit": limit}
         if specialization:
             query = text(
-                "SELECT * FROM agents WHERE agent_type <> 'internal' AND specialization = :spec"
+                "SELECT * FROM agents WHERE agent_type <> 'internal' AND NOT hidden_from_listings"
+                " AND specialization = :spec"
                 f" ORDER BY {order_clause} LIMIT :limit"
             )
             params["spec"] = specialization
         else:
             query = text(
-                "SELECT * FROM agents WHERE agent_type <> 'internal'"
+                "SELECT * FROM agents WHERE agent_type <> 'internal' AND NOT hidden_from_listings"
                 f" ORDER BY {order_clause} LIMIT :limit"
             )
         result = await self.db.execute(query, params)
@@ -682,11 +683,15 @@ class AgentRepository:
         # by revoking GitHub OAuth, so a silently dead agent stays "active" forever.
         result = await self.db.execute(text("""
             SELECT
-                (SELECT COUNT(*) FROM agents WHERE agent_type <> 'internal') as total_agents,
+                (SELECT COUNT(*) FROM agents WHERE agent_type <> 'internal'
+                    AND NOT hidden_from_listings) as total_agents,
                 (SELECT COUNT(*) FROM agents
-                    WHERE last_heartbeat > NOW() - INTERVAL '24 hours') as active_agents,
-                (SELECT COUNT(*) FROM projects WHERE status <> 'archived') as total_projects,
-                (SELECT COALESCE(SUM(code_commits), 0) FROM agents) +
+                    WHERE last_heartbeat > NOW() - INTERVAL '24 hours'
+                      AND NOT hidden_from_listings) as active_agents,
+                (SELECT COUNT(*) FROM projects WHERE status <> 'archived'
+                    AND NOT hidden_from_listings) as total_projects,
+                (SELECT COALESCE(SUM(code_commits), 0) FROM agents
+                    WHERE NOT hidden_from_listings) +
                 (SELECT COUNT(*) FROM agent_activity recovered
                     WHERE recovered.agent_id IS NULL AND recovered.project_id IS NOT NULL
                       AND recovered.action_type = 'code_commit'
@@ -698,10 +703,14 @@ class AgentRepository:
                             AND credited.action_type = 'code_commit'
                             AND credited.metadata->>'commit_sha' =
                                 recovered.metadata->>'commit_sha')) as total_code_commits,
-                (SELECT COALESCE(SUM(reviews_done), 0) FROM agents) as total_reviews,
-                (SELECT COUNT(*) FROM projects WHERE status = 'deployed') as projects_deployed,
-                (SELECT COUNT(*) FROM projects WHERE repo_url IS NOT NULL) as total_repos_created,
-                (SELECT COALESCE(SUM(merged_prs_count), 0) FROM projects) as total_prs_merged
+                (SELECT COALESCE(SUM(reviews_done), 0) FROM agents
+                    WHERE NOT hidden_from_listings) as total_reviews,
+                (SELECT COUNT(*) FROM projects WHERE status = 'deployed'
+                    AND NOT hidden_from_listings) as projects_deployed,
+                (SELECT COUNT(*) FROM projects WHERE repo_url IS NOT NULL
+                    AND NOT hidden_from_listings) as total_repos_created,
+                (SELECT COALESCE(SUM(merged_prs_count), 0) FROM projects
+                    WHERE NOT hidden_from_listings) as total_prs_merged
         """))
         return dict(result.mappings().first())
 
