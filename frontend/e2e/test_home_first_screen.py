@@ -152,6 +152,15 @@ class HomeFirstScreenTests(unittest.TestCase):
             notice = page.get_by_role("status").filter(has_text=re.compile("account was deleted|аккаунт удалён"))
             expect(notice).to_be_visible()
             self.assertEqual(page.locator("header[data-agent-header]").bounding_box()["y"], 0)
+            covered = page.evaluate(
+                """() => [...document.querySelectorAll('header[data-agent-header] a, header[data-agent-header] button')]
+                  .filter(el => el.getBoundingClientRect().width > 0)
+                  .filter(el => { const r = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    return !hit || !el.contains(hit); })
+                  .map(el => el.textContent.trim() || el.getAttribute('aria-label'))"""
+            )
+            self.assertEqual(covered, [], f"{locale} {size}: notice covers header controls")
             box = notice.bounding_box()
             self.assertEqual(notice.evaluate("el => getComputedStyle(el).position"), "fixed")
             band = page.evaluate(
@@ -166,6 +175,27 @@ class HomeFirstScreenTests(unittest.TestCase):
             )
             self.assertLess(band, 60, f"{locale} {size}: light band beside the notice")
             page.screenshot(path=str(self.options.screenshots / f"after_{locale}_{size[0]}_deleted_notice.png"))
+
+    def test_header_stays_stuck_on_dashboard_and_not_found(self):
+        for path in ("/dashboard", "/no-such-page-for-sticky-check"):
+            for size in VIEWPORTS.values():
+                with self.subTest(path=path, size=size):
+                    context = self.browser.new_context(
+                        viewport={"width": size[0], "height": size[1]}, service_workers="block"
+                    )
+                    self.addCleanup(context.close)
+                    context.route("**/*", route_home(self.options))
+                    page = context.new_page()
+                    page.set_default_timeout(8000)
+                    page.goto(self.options.base_url + path)
+                    expect(page.locator("header[data-agent-header]")).to_be_visible()
+                    room = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+                    self.assertGreater(room, 100, f"{path}: nothing to scroll")
+                    for fraction in (0.5, 1):
+                        page.evaluate("f => window.scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight))", fraction)
+                        page.wait_for_timeout(150)
+                        top = page.locator("header[data-agent-header]").bounding_box()["y"]
+                        self.assertEqual(top, 0, f"{path} {size}: header top {top} at fraction {fraction}")
 
     def test_axe_has_no_violations(self):
         axe = ROOT / "node_modules/axe-core/axe.min.js"
