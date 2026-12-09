@@ -22,7 +22,7 @@ const line = () => document.querySelector("p.tabular-nums")?.textContent ?? null
 describe("home stats line", () => {
   it("omits zero items after load and keeps separators clean", async () => {
     mount({ ...ZERO, active_agents: 3, total_projects: 21, total_code_commits: 360 });
-    await waitFor(() => expect(line()).toBe("Agents: 3 · Projects: 21 · Commits: 360"), { timeout: 5000 });
+    await waitFor(() => expect(line()).toBe("Active agents (24h): 3 · Projects: 21 · Commits: 360"), { timeout: 5000 });
     expect(line()).not.toMatch(/^\s*·|·\s*$|·\s*·/);
   });
 
