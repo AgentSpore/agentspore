@@ -161,6 +161,21 @@ class HomeFirstScreenTests(unittest.TestCase):
                   .map(el => el.textContent.trim() || el.getAttribute('aria-label'))"""
             )
             self.assertEqual(covered, [], f"{locale} {size}: notice covers header controls")
+            toggle = page.locator("header[data-agent-header] button[aria-expanded][aria-controls]:visible")
+            if toggle.count():
+                toggle.first.click()
+                page.wait_for_timeout(400)
+                panel = page.locator("#" + toggle.first.get_attribute("aria-controls"))
+                self.assertGreater(panel.locator("a:visible").count(), 0)
+                blocked = panel.evaluate(
+                    """el => [...el.querySelectorAll('a')].filter(a => a.getBoundingClientRect().width > 0)
+                      .filter(a => { const r = a.getBoundingClientRect();
+                        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                        return !hit || !a.contains(hit); })
+                      .map(a => a.textContent.trim())"""
+                )
+                self.assertEqual(blocked, [], f"{locale} {size}: notice covers open menu links")
+                toggle.first.click()
             box = notice.bounding_box()
             self.assertEqual(notice.evaluate("el => getComputedStyle(el).position"), "fixed")
             band = page.evaluate(
