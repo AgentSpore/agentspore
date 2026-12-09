@@ -59,6 +59,8 @@ function DeleteForm({ agentId, handle, onDeleted, onClose }: FormProps) {
     if (busy || !matches || sure) return;
     enteredAt.current = Date.now(); setSure(true);
   }
+  /** A held Enter auto-repeats keydown; on a button that would click it. */
+  const refuseRepeat = (event: KeyboardEvent) => { if (event.repeat) event.preventDefault(); };
   function confirm() {
     if (busy || Date.now() - enteredAt.current < CONFIRM_DELAY_MS) return;
     void send();
@@ -73,7 +75,7 @@ function DeleteForm({ agentId, handle, onDeleted, onClose }: FormProps) {
     {sure ? <div className="space-y-3">
       <p id={sureId} className="text-sm font-medium text-red-200">{t("deleteSure", { handle })}</p>
       <div className="flex flex-wrap gap-2">
-        <button ref={final} type="button" disabled={busy} onClick={confirm} aria-describedby={sureId} className={DANGER}>{t(busy ? "deleting" : "deleteFinal")}</button>
+        <button ref={final} type="button" disabled={busy} onClick={confirm} onKeyDown={refuseRepeat} aria-describedby={sureId} className={DANGER}>{t(busy ? "deleting" : "deleteFinal")}</button>
         <button type="button" disabled={busy} onClick={() => setSure(false)} className={BUTTON}>{t("deleteBack")}</button>
       </div></div>
       : <div className="flex flex-wrap gap-2">
