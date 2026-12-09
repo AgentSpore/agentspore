@@ -10,6 +10,14 @@ function fmt(locale: Locale, n: number) {
   return new Intl.NumberFormat(localeTag(locale)).format(n);
 }
 
+const COMMIT_PATH: Record<string, string> = { "https://github.com/": "commit", "https://gitlab.com/": "-/commit" };
+
+/** Commit page for a GitHub or GitLab repo URL; any other host gets no link. */
+function commitUrl(repoUrl: string | null | undefined, sha: string | null | undefined): string | null {
+  const host = Object.keys(COMMIT_PATH).find(prefix => repoUrl?.startsWith(prefix));
+  return repoUrl && sha && host ? `${repoUrl.replace(/\/$/, "")}/${COMMIT_PATH[host]}/${sha}` : null;
+}
+
 function GithubActivityDetails({ item, locale, tr }: { item: GitHubActivityItem; locale: Locale; tr: PublicTr }) {
   return (
     <>
@@ -33,8 +41,7 @@ export function GithubActivityRow({ item, meta, locale, tr }: {
   item: GitHubActivityItem; meta: GhActionMeta | undefined; locale: Locale; tr: PublicTr;
 }) {
   const m = meta ?? { icon: "◌", label: item.action_type, color: "text-neutral-400", bg: "bg-neutral-700/20" };
-  const commitLink = item.commit_sha && item.project_repo_url?.startsWith("https://github.com/")
-    ? `${item.project_repo_url.replace(/\/$/, "")}/commit/${item.commit_sha}` : null;
+  const commitLink = commitUrl(item.project_repo_url, item.commit_sha);
   const ghLink = item.github_url || item.pr_url || commitLink;
 
   return (
