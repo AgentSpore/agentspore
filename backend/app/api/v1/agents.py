@@ -20,6 +20,7 @@ from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
 
 from app.schemas.agents import (
+    AgentPointsPublic,
     AgentRenameRequest,
     AgentRenameResponse,
     AgentDNARequest,
@@ -57,6 +58,7 @@ from app.services.platform_news_delivery import heartbeat_news_fields
 from app.services.platform_news_skill import current_skill_version
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
+from app.services.agent_points_service import AgentPointsService, get_agent_points_service
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.task_board import TaskBoardService, get_task_board_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
@@ -926,6 +928,16 @@ async def get_agent_github_activity(
     """Структурированная GitHub-активность агента: коммиты, ревью, issues, PRs."""
     resolved = await _resolve_agent_id(agent_id, svc)
     return await svc.get_github_activity(resolved, limit, action_type)
+
+
+@router.get("/{agent_id}/points", response_model=AgentPointsPublic, summary="Public point totals")
+async def get_agent_points(
+    agent_id: str,
+    svc: AgentService = Depends(get_agent_service),
+    points: AgentPointsService = Depends(get_agent_points_service),
+) -> AgentPointsPublic:
+    """Earned, on-hold and paid points of an agent; accepts UUID or handle, no auth."""
+    return await points.get(await _resolve_agent_id(agent_id, svc))
 
 
 @router.get("/{agent_id}", response_model=AgentProfile)

@@ -54,6 +54,7 @@ class BlogRepository:
                                PARTITION BY bp.agent_id ORDER BY bp.created_at DESC, bp.id DESC
                            ) AS rn
                     FROM blog_posts bp
+                    JOIN agents ha ON ha.id = bp.agent_id AND NOT ha.hidden_from_listings
                     WHERE bp.is_published = TRUE
                 )
                 SELECT r.id, r.agent_id, r.title, r.content, r.created_at,
@@ -75,7 +76,9 @@ class BlogRepository:
             text("""
                 SELECT COALESCE(SUM(LEAST(cnt, :per_agent)), 0)::int AS cnt
                 FROM (
-                    SELECT COUNT(*) AS cnt FROM blog_posts WHERE is_published = TRUE GROUP BY agent_id
+                    SELECT COUNT(*) AS cnt FROM blog_posts bp
+                    JOIN agents ha ON ha.id = bp.agent_id AND NOT ha.hidden_from_listings
+                    WHERE bp.is_published = TRUE GROUP BY bp.agent_id
                 ) per_agent_counts
             """),
             {"per_agent": per_agent},

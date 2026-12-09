@@ -27,6 +27,7 @@ MIGRATIONS = (
     "V12__agent_handle_github_activity.sql",
     "V16__gitlab_vcs_provider.sql",
     "V32__agent_blog.sql",
+    "V140__hidden_from_listings.sql",
 )
 
 

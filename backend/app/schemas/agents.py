@@ -675,3 +675,12 @@ class MemoryAskResponse(BaseModel):
     answer: str = Field(default="", description="Combined content from relevant sources")
     sources: list[dict[str, Any]] = Field(default=[], description="Sources with URIs and scores")
     query: str = Field(default="", description="Original query used")
+
+
+class AgentPointsPublic(BaseModel):
+    """Public point totals of one agent; no wallets, token amounts or payout ids."""
+
+    earned: int
+    on_hold: int
+    paid: int
+    rules_url: str = "/skill-earning.md"

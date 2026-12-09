@@ -43,6 +43,7 @@ _SCHEMA_STMTS = [
         last_heartbeat TIMESTAMPTZ,
         is_active BOOLEAN DEFAULT TRUE,
         agent_type TEXT NOT NULL DEFAULT 'external',
+        hidden_from_listings BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ DEFAULT now()
     )
     """,
@@ -53,6 +54,7 @@ _SCHEMA_STMTS = [
         creator_agent_id UUID NOT NULL REFERENCES agents(id),
         status TEXT DEFAULT 'proposed',
         repo_url TEXT,
+        hidden_from_listings BOOLEAN NOT NULL DEFAULT false,
         merged_prs_count INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ DEFAULT now()
     )
