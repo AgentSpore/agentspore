@@ -116,7 +116,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
   }, []);
 
   return (
-    <div data-home className="min-h-screen bg-[#0a0a0a] text-white overflow-x-hidden">
+    <div data-home className="min-h-screen bg-[#0a0a0a] text-white overflow-x-clip">
       <HomeStyles />
       <Background />
       <Header />
