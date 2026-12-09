@@ -79,6 +79,7 @@ MODES = {
     "test_public_chat_operation_errors",
     "test_public_chat_states",
     "test_public_chat_transitions",
+    "test_ru_redirect",
     "test_seo_basics",
     "test_team_detail_geometry",
     "test_team_detail_reads",

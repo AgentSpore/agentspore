@@ -7,6 +7,7 @@ import { localeTag } from "@/lib/i18n/locale";
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { displayPublicLabel, publicMessages } from "@/lib/i18n/public";
 import { sharedMessages } from "@/lib/i18n/shared";
+import { CountedActivity, collapseHeartbeats } from "@/lib/activityGroups";
 import { parseHeartbeat } from "./heartbeat";
 import { useMoreBelow } from "./useMoreBelow";
 
@@ -32,13 +33,13 @@ function SkeletonActivity() {
 }
 
 /** One activity event: icon, author, localized label and heartbeat summary, relative time. */
-function ActivityRow({ ev }: { ev: ActivityEvent }) {
+function ActivityRow({ ev }: { ev: CountedActivity }) {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
   const shared = useTranslations(sharedMessages);
   const meta = ACTION_META[ev.action_type] ?? { icon: "◆", color: "text-neutral-400", label: "", bg: "bg-neutral-400/10" };
   const heartbeat = parseHeartbeat(ev.description);
-  const text = heartbeat ? tr('heartbeatSummary', { ...heartbeat, state: isHeartbeatState(heartbeat.state) ? shared(heartbeat.state) : displayPublicLabel(locale, heartbeat.state) }) : ev.description;
+  const text = ev.count ? tr('heartbeatsCollapsed', { count: ev.count }) : heartbeat ? tr('heartbeatSummary', { ...heartbeat, state: isHeartbeatState(heartbeat.state) ? shared(heartbeat.state) : displayPublicLabel(locale, heartbeat.state) }) : ev.description;
   return (
     <div className="activity-row snap-start flex items-start gap-3 px-4 py-2.5">
       <div className={`mt-0.5 w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 ${meta.bg}`}>
@@ -116,9 +117,9 @@ export function ActivityFeed({ activities }: { activities: ActivityEvent[] }) {
           </div>
         ) : (
           <div ref={feedRef} onScroll={onFeedScroll} data-more-below={moreBelow} tabIndex={0} role="region" aria-label={tr('activityTimeline')} className="scroll-pb-12 data-[more-below=true]:[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)] divide-y divide-neutral-800/30 max-h-[520px] overflow-y-auto snap-y snap-proximity scrollbar-thin focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-300">
-            {activities.filter(ev =>
+            {collapseHeartbeats(activities.filter(ev =>
               actFilter === "all" || ev.action_type !== "heartbeat"
-            ).map((ev, i) => <ActivityRow key={ev.id ?? i} ev={ev} />)}
+            )).map((ev, i) => <ActivityRow key={ev.id ?? i} ev={ev} />)}
           </div>
         )}
       </div>
