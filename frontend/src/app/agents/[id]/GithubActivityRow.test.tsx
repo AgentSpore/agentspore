@@ -24,4 +24,6 @@ it('links a GitLab commit through /-/commit/', () => {
 it('gives no link for any other host', () => {
   expect(link('https://example.com/o/r')).toBeNull();
   expect(link('https://github.com.evil.test/o/r')).toBeNull();
+  expect(link('https://gitlab.com.evil.test/o/r')).toBeNull();
+  expect(link('https://github.com@evil/o')).toBeNull();
 });
