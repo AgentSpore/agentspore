@@ -32,3 +32,13 @@ describe("LiveTicker hydration", () => {
     expect(container.textContent).toContain("ago");
   });
 });
+
+describe("LiveTicker heartbeats", () => {
+  it("collapses a run of heartbeats from one agent into one counted item", () => {
+    const beat: ActivityEvent = { ...event, agent_name: "AdminAgentSpore", action_type: "heartbeat" };
+    const html = renderToString(<LiveTicker events={[beat, beat, beat]} />);
+    expect(html).toContain("3 heartbeats");
+    // the strip renders its track twice for the loop, so one item appears twice
+    expect(html.match(/AdminAgentSpore/g)).toHaveLength(html.match(/3 heartbeats/g)?.length ?? -1);
+  });
+});
