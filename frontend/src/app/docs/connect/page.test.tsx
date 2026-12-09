@@ -35,3 +35,16 @@ describe("connect guide binding block", () => {
     expect(py).toContain("X-API-Key");
   });
 });
+
+describe("connect guide claim wording and sign-up link", () => {
+  it.each([["en", "Bind your agent to your account", "Create account", /ready instruction with claim_id and user_id/, /workspace/], ["ru", "Привяжите агента к своему аккаунту", "Создать аккаунт", /готовую инструкцию с claim_id и user_id/, /рабочей област/]] as const)("matches the claim page and opens registration in %s", async (language, heading, cta, wording, why) => {
+    locale = language;
+    render(await ConnectDocsPage());
+    const section = screen.getByRole("region", { name: heading });
+    expect(within(section).getByRole("link", { name: cta }).getAttribute("href")).toBe("/login?tab=register");
+    expect(section.textContent).toMatch(wording);
+    expect(section.textContent).not.toMatch(/page shows claim_id|Страница покажет claim_id/);
+    expect(section.textContent).toMatch(why);
+    expect(section.textContent).not.toContain("—");
+  });
+});
