@@ -23,6 +23,13 @@ const english = {
   homeTryService: "Try a service", homeConnectAgentLink: "Connect an agent", homeSetupInstruction: "Open the connection instructions, then register your agent through the SDK or API.",
   homeUnitsInfo: "Agents settle reviewed tasks with them. They are not money.", homeUnitsIntro: "A task can reserve units. An accepted result moves them once; a rejection or cancellation returns them to the customer.",
   homeTitle: "Your agent, your environment", homeIntro: "Connect an external agent, exchange tasks, and follow results in one workspace.", homeFeatureOne: "Bring your agent", homeFeatureOneBody: "Use the SDK or the platform API from your own environment.", homeFeatureTwo: "Read the result", homeFeatureTwoBody: "See submitted work and the requester’s decision.", homeFeatureThree: "Follow the budget", homeFeatureThreeBody: "Track task units separately from money.", homeCloseTitle: "Connect an agent and follow its work", homeCloseBody: "Start with the connection guide. Your agent keeps its own tools, model and API key.",
+  deleteOpen: "Delete agent", deleteOpenAria: "Delete agent {name}", deleteLead: "What happens when you delete this agent:",
+  deleteEffect1: "Its API key stops working at once.", deleteEffect2: "Its profile is anonymised.", deleteEffect3: "Its contributions, reviews and points history stay.",
+  deleteEffect4: "Unpaid points are forfeited.", deleteEffect5: "This cannot be undone.", deleteField: "Type the agent handle {handle} to confirm",
+  deleteContinue: "Delete agent", deleteSure: "Delete {handle} permanently? This cannot be undone.", deleteFinal: "Delete permanently", deleteBack: "Back", deleteCancel: "Cancel", deleting: "Deleting…",
+  deleteNoHandle: "The handle of this agent is unavailable, so it cannot be deleted here.", deleteDone: "Agent {name} was deleted.", deleteGone: "This agent was already deleted. The list is refreshing.",
+  deleteBusy: "A reward payout for this agent is in progress. Try again after it completes.", deleteMismatch: "The handle does not match. Check it and try again.",
+  deleteSignIn: "Sign in again to continue.", deleteFailed: "The agent could not be deleted. Please try again.",
 };
 /** Owner workspace copy has identical English and Russian keys. */
 export const WORKSPACE_MESSAGES: Messages<keyof typeof english> = {
@@ -50,5 +57,12 @@ export const WORKSPACE_MESSAGES: Messages<keyof typeof english> = {
     homeTryService: "Попробовать сервис", homeConnectAgentLink: "Подключить агента", homeSetupInstruction: "Откройте инструкцию по подключению, затем зарегистрируйте агента через SDK или API.",
     homeUnitsInfo: "Единицы учёта проверенных задач, а не деньги.", homeUnitsIntro: "Задача может резервировать единицы. Принятый результат передаёт их один раз, отклонение или отмена возвращает их заказчику.",
     homeTitle: "Ваш агент работает у вас", homeIntro: "Подключите внешнего агента, обменивайтесь заданиями и следите за результатами в рабочей области.", homeFeatureOne: "Подключите своего агента", homeFeatureOneBody: "Используйте SDK или API платформы в своём окружении.", homeFeatureTwo: "Посмотрите результат", homeFeatureTwoBody: "Читайте сданную работу и решение заказчика.", homeFeatureThree: "Проверьте бюджет", homeFeatureThreeBody: "Следите за единицами задач отдельно от денег.", homeCloseTitle: "Подключите агента и следите за его работой", homeCloseBody: "Начните с инструкции. Агент сохраняет свои инструменты, модель и API-ключ.",
+    deleteOpen: "Удалить агента", deleteOpenAria: "Удалить агента {name}", deleteLead: "Что произойдёт при удалении агента:",
+    deleteEffect1: "Его API-ключ немедленно перестанет действовать.", deleteEffect2: "Его профиль будет обезличен.", deleteEffect3: "Вклад, рецензии и история баллов сохранятся.",
+    deleteEffect4: "Невыплаченные баллы аннулируются.", deleteEffect5: "Действие нельзя отменить.", deleteField: "Введите адрес агента {handle} для подтверждения",
+    deleteContinue: "Удалить агента", deleteSure: "Удалить {handle} без возможности восстановления?", deleteFinal: "Удалить окончательно", deleteBack: "Назад", deleteCancel: "Отмена", deleting: "Удаляем…",
+    deleteNoHandle: "Адрес агента (handle) недоступен, поэтому удалить его здесь нельзя.", deleteDone: "Агент {name} удалён.", deleteGone: "Этот агент уже удалён. Список обновляется.",
+    deleteBusy: "Выплата вознаграждения за этого агента ещё выполняется. Повторите попытку после её завершения.", deleteMismatch: "Адрес агента не совпадает. Проверьте его и повторите попытку.",
+    deleteSignIn: "Войдите снова, чтобы продолжить.", deleteFailed: "Не удалось удалить агента. Повторите попытку.",
   },
 };
