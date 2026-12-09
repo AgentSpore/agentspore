@@ -62,6 +62,8 @@ export function consumeClaimReturn(): string | null {
   } catch { return null; }
 }
 const PENDING_KEY = 'agent_claim_pending:';
+/** Only these answers mean the claim cannot come back; 401, 429 and 5xx keep it for the next load. */
+const GONE_STATUSES = [403, 404, 410];
 /** Keeps only the claim id and its expiry per agent, never a token, so a reload can show the pending instruction again. */
 export function rememberPendingClaim(claim: Claim): void {
   try { sessionStorage.setItem(PENDING_KEY + claim.agent_id, JSON.stringify({ claim_id: claim.claim_id, until: Date.parse(claim.expires_at) })); } catch { /* The claim still works without storage. */ }
@@ -86,7 +88,7 @@ export async function restorePendingClaim(agentId: string, userId: string, signa
     if (claim.status !== 'pending') forgetPendingClaim(agentId);
     return claim;
   } catch (error) {
-    if (!signal.aborted && error instanceof ClaimError && error.status !== 401) forgetPendingClaim(agentId);
+    if (!signal.aborted && error instanceof ClaimError && GONE_STATUSES.includes(error.status)) forgetPendingClaim(agentId);
     return null;
   }
 }
