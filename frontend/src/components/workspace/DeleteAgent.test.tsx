@@ -87,6 +87,18 @@ it("focuses the final button on entering the confirm step, linked to the questio
   expect(document.activeElement).toBe(field());
 });
 
+it("ignores Enter auto-repeat on the final button and does not submit the final step from the form", () => {
+  const fetchMock = vi.fn<typeof fetch>(async () => reply(204));
+  setup(fetchMock);
+  fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } }); submit();
+  clock += 600;
+  const final = screen.getByRole("button", { name: L.deleteFinal });
+  expect(fireEvent.keyDown(final, { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(final, { key: "Enter" })).toBe(true);
+  fireEvent.submit(final.closest("form") as HTMLFormElement);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it.each([409, 422])("returns focus to the input after a %i failure", async status => {
   setup(vi.fn(async () => reply(status)));
   fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } }); submit();

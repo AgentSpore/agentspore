@@ -524,18 +524,66 @@ it("removes a deleted agent from the roster and announces it", async () => {
   expect(document.activeElement?.textContent).toBe("Agent Synthetic agent was deleted.");
 });
 
-it("keeps the already-deleted notice and removes the agent when DELETE answers 404", async () => {
-  const withHandle = { ...workspace, agents: workspace.agents.map(agent => ({ ...agent, handle: "synthetic" })) };
-  vi.mocked(fetch).mockImplementation((input, init) => String(input).includes("/users/me/agents/") && init?.method === "DELETE" ? Promise.resolve(new Response(null, { status: 404 }))
-    : String(input).includes("agent-workspace") ? Promise.resolve(response(withHandle)) : fixtureFetch(input));
+const gone = "This agent was already deleted. The list is refreshing.";
+const sleep = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
+function rosterOf(...agents: { id: string; name: string; handle: string }[]) {
+  return { ...workspace, agents: agents.map(agent => ({ ...workspace.agents[0], ...agent })) };
+}
+/** DELETE answers 404; agent-workspace answers each call from `loads` in turn (last one repeats). */
+function mock404(loads: (() => Promise<Response>)[]) {
+  let call = 0;
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    const url = String(input);
+    if (url.includes("/users/me/agents/") && init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 404 }));
+    if (url.includes("agent-workspace")) return (loads[Math.min(call++, loads.length - 1)] as () => Promise<Response>)();
+    return fixtureFetch(input);
+  });
   render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
-  fireEvent.click(await screen.findByRole("button", { name: "Delete agent Synthetic agent" }));
-  fireEvent.change(screen.getByLabelText(/Type the agent handle/), { target: { value: "synthetic" } });
+}
+async function startDelete(name: string, handle: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Delete agent ${name}` }));
+  fireEvent.change(screen.getByLabelText(/Type the agent handle/), { target: { value: handle } });
   fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
-  await act(async () => { await new Promise(done => setTimeout(done, 600)); });
-  fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
-  expect(await screen.findByText("This agent was already deleted. The list is refreshing.")).toBeTruthy();
-  await act(async () => { await new Promise(done => setTimeout(done, 50)); });
-  expect(screen.getByText("This agent was already deleted. The list is refreshing.")).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull();
+  await sleep(600);
+}
+const finalClick = () => fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+const one = rosterOf({ id: "agent-a", name: "Synthetic agent", handle: "synthetic" });
+const two = rosterOf({ id: "agent-a", name: "Synthetic agent", handle: "synthetic" }, { id: "agent-b", name: "Other agent", handle: "other" });
+const reply = (value: unknown) => () => Promise.resolve(response(value));
+
+it("lets the reload after a 404 decide: the agent is gone when the fresh roster omits it", async () => {
+  mock404([reply(two), reply(rosterOf({ id: "agent-b", name: "Other agent", handle: "other" }))]);
+  await startDelete("Synthetic agent", "synthetic"); finalClick();
+  expect(await screen.findByText(gone)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull());
+  expect(screen.getByRole("link", { name: "Other agent" })).toBeTruthy();
+});
+
+it("shows the agent again when the reload after a 404 still returns it", async () => {
+  mock404([reply(one)]);
+  await startDelete("Synthetic agent", "synthetic"); finalClick();
+  expect(await screen.findByText(gone)).toBeTruthy();
+  await sleep(100);
+  expect(screen.getByRole("link", { name: "Synthetic agent" })).toBeTruthy();
+});
+
+it("keeps the roster on screen without a loading state while the reload after a 404 is pending", async () => {
+  mock404([reply(two), () => new Promise<Response>(() => {})]);
+  await startDelete("Synthetic agent", "synthetic"); finalClick();
+  expect(await screen.findByText(gone)).toBeTruthy();
+  await sleep(100);
+  expect(screen.getByRole("link", { name: "Other agent" })).toBeTruthy();
+  expect(screen.queryByText("Reading your workspace…")).toBeNull();
+});
+
+it("focuses and announces the notice again when the same outcome repeats", async () => {
+  mock404([reply(one)]);
+  await startDelete("Synthetic agent", "synthetic"); finalClick();
+  const first = await screen.findByText(gone);
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  (document.activeElement as HTMLElement).blur();
+  await sleep(100);
+  finalClick();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(gone));
+  expect(document.activeElement).not.toBe(first);
 });

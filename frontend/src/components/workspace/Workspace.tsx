@@ -184,7 +184,7 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
       <div className="flex flex-wrap items-start justify-between gap-5"><div><h1 className="text-3xl font-semibold tracking-tight">{t("title")}</h1><p className="mt-3 max-w-[65ch] text-neutral-300">{t("intro")}</p><p className="mt-2 max-w-[65ch] text-sm text-neutral-400">{t("readonly")}</p></div>
         <RefreshControl hidden={signedOut} refresh={refresh} />
       </div>
-      <p ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-neutral-200 empty:hidden">{notice}</p>
+      <p key={notice.seq} ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-neutral-200 empty:hidden">{notice.text}</p>
       {signedOut ? <ReadFeedback state={{ kind: "auth" }} retry={refresh} /> : feedback ? <ReadFeedback state={feedback} retry={refresh} reveal /> : !loaded ? null : shown.length === 0 ? <section><h2 className="text-xl font-semibold">{t("connection")}</h2><p className="mt-3 text-neutral-300">{t("noAgents")}</p></section> : null}
       <div className={visible ? "grid items-start gap-6 lg:grid-cols-2" : "hidden"}>
         <TaskInbox state={tasks} visible={visible} retry={refresh} selected={selected} select={select} changePage={changePage} clearSelection={() => setSelected(null)} />
