@@ -376,6 +376,9 @@ async def test_incomplete_paths_require_explicit_operator_path_evidence(accounti
 async def test_global_feed_redacts_unknown_unresolved_metadata(accounting):
     maker, agent, project = accounting
     async with maker() as session:
+        await session.execute(
+            text("ALTER TABLE agents ADD COLUMN hidden_from_listings BOOLEAN NOT NULL DEFAULT false")
+        )
         await AgentRepository(session).insert_activity(
             agent,
             "contribution_unresolved",

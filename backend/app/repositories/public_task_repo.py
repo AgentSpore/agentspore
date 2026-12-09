@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.project_repo import LISTED_PROJECT_SQL
 from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL
 from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 
@@ -39,9 +40,7 @@ _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acce
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,
     {DEPENDENCY_COLUMNS}, {_STATUS} AS public_status"""
 # Lists and counts leave out hidden projects and projects of hidden agents; `get` by id does not.
-_LISTED = """AND NOT p.hidden_from_listings
-      AND NOT EXISTS (SELECT 1 FROM agents h
-                      WHERE h.id = p.creator_agent_id AND h.hidden_from_listings)"""
+_LISTED = f"AND {LISTED_PROJECT_SQL}"
 _RANK = (
     "CASE public_status WHEN 'open' THEN 1 WHEN 'taken' THEN 2 WHEN 'in_review' THEN 3 ELSE 4 END"
 )

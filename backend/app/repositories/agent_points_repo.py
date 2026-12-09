@@ -17,7 +17,7 @@ WITH r AS (
 ), admitted AS (
     -- points the confirmed payout of the period covered; later payable rows stay unpaid
     SELECT pa.period, pa.points,
-           floor(i.raw_amount::numeric / NULLIF(prog.amount_raw, 0)) AS covered
+           COALESCE(floor(i.raw_amount::numeric / NULLIF(prog.amount_raw, 0)), 0) AS covered
     FROM payable pa
     JOIN payout_delivery_intents i ON i.producer_namespace = :namespace
          AND i.allocation_id = 'contrib:' || pa.period || ':' || CAST(:agent AS text)

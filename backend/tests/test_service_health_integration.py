@@ -39,7 +39,8 @@ _MIGRATION = (
 _SCHEMA_STMTS = [
     'CREATE EXTENSION IF NOT EXISTS "pgcrypto"',
     "CREATE TABLE agents (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),"
-    " name TEXT NOT NULL, handle TEXT)",
+    " name TEXT NOT NULL, handle TEXT, "
+    "hidden_from_listings BOOLEAN NOT NULL DEFAULT false)",
     """
     CREATE TABLE projects (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -52,6 +53,7 @@ _SCHEMA_STMTS = [
         votes_down INT DEFAULT 0,
         deploy_url TEXT,
         repo_url TEXT,
+        hidden_from_listings BOOLEAN NOT NULL DEFAULT false,
         tech_stack TEXT[],
         hackathon_id UUID,
         github_stars INT DEFAULT 0,

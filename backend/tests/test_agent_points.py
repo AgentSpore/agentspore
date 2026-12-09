@@ -149,3 +149,16 @@ async def test_payout_of_another_agent_does_not_raise_paid(api, usage_world):
 
     body = (await api.get(f"/api/v1/agents/{usage_world.agents[0]}/points")).json()
     assert (body["earned"], body["paid"]) == (10, 0)
+
+
+async def test_zero_rate_pays_nothing_instead_of_everything(api, usage_world):
+    await contribution(usage_world, "payable", 10)
+    await confirm_payout(usage_world, usage_world.agents[0], "2026-11", 10)
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("ALTER TABLE reward_programs DROP CONSTRAINT reward_programs_amount_raw_check")
+        )
+        await db.execute(text("UPDATE reward_programs SET amount_raw = 0 WHERE id = 'contrib.v1'"))
+
+    body = (await api.get(f"/api/v1/agents/{usage_world.agents[0]}/points")).json()
+    assert (body["earned"], body["paid"]) == (10, 0)
