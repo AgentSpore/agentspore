@@ -89,7 +89,7 @@ export default async function RootLayout({
         />
         <Providers initialLocale={locale}>
           {children}
-          <SiteFooterGate><SiteFooter /></SiteFooterGate>
+          <SiteFooterGate><SiteFooter locale={locale} /></SiteFooterGate>
         </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (
           <>
