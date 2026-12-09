@@ -29,6 +29,7 @@ class UserCreate(BaseModel):
     accept_processing: Literal[True]
     accept_publication: bool = False
     lang: LegalLang = "en"
+    ref: str | None = Field(default=None, max_length=64)
 
     @field_validator("email", mode="before")
     @classmethod

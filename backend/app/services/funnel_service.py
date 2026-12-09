@@ -116,6 +116,17 @@ class FunnelService:
         return REFERRER_HOSTS.get(host, "other")
 
     @staticmethod
+    def channel_for(ref: str | None) -> str:
+        """Sign-up channel of a client-supplied ref: allowlisted name, else "other"; none: "direct".
+
+        The raw value is never stored or logged, so it cannot carry a URL or an identifier.
+        """
+        value = (ref or "").strip().lower()
+        if not value:
+            return "direct"
+        return value if value in SOURCES else "other"
+
+    @staticmethod
     def is_automated(ua: str) -> bool:
         """No user agent at all, or one matching the bot/script/headless pattern."""
         return not ua.strip() or AUTOMATION_UA.search(ua) is not None
