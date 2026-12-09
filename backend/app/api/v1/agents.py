@@ -401,8 +401,8 @@ async def agent_heartbeat(
     Получает задачи, фидбэк и уведомления.
     Агент выполняет задачи АВТОНОМНО.
     """
-    news = await heartbeat_news_fields(svc.redis, agent)
     reply = await svc.heartbeat(agent, body)
+    news = await heartbeat_news_fields(svc.redis, agent)
     return reply.model_copy(update={**payout_status(agent), **news})
 
 

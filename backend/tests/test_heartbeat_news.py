@@ -209,3 +209,16 @@ async def test_cli_prints_count_per_news_id(api, publish):
 async def test_cli_exit_code_8_when_redis_fails(publish):
     publish([item("a", 1)])
     assert await news_delivery.run_report(io.StringIO(), DownRedis()) == 8
+
+
+async def test_item_published_exactly_at_previous_heartbeat_is_not_repeated(api, publish):
+    publish([item("edge", 2)])
+    await last_beat(api, 2)
+    assert await news_ids(api) == []
+
+
+async def test_shipped_news_file_is_fully_valid_with_unique_ids():
+    raw = json.loads(platform_news.NEWS_FILE.read_text(encoding="utf-8"))
+    loaded = platform_news.PlatformNews.load(platform_news.NEWS_FILE).items
+    assert len(loaded) == len(raw)
+    assert len({entry["id"] for entry in raw}) == len(raw)

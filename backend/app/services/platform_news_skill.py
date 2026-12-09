@@ -1,35 +1,20 @@
-"""`version:` of the skill.md that GET /skill.md serves (same lookup as app.main)."""
+"""`version:` of the skill.md that GET /skill.md serves (lookup shared with app.main)."""
 
 import re
 import time
-from pathlib import Path
 
 from loguru import logger
 
+from app.core.doc_files import find_doc_file
+
 CHECK_EVERY_SECONDS = 300
 VERSION = re.compile(r"^version:\s*(\S+)\s*$", re.MULTILINE)
-_BACKEND = Path(__file__).resolve().parents[2]
 _checked_at = float("-inf")
 _version: str | None = None
 
 
-def _find(name: str) -> Path | None:
-    """Mirror of app.main._find_doc_file."""
-    app_dir = Path(__file__).resolve().parents[1]
-    for path in (
-        Path(f"/app/{name}"),
-        _BACKEND.parent / name,
-        _BACKEND.parent.parent / name,
-        _BACKEND.parent.parent / name.upper(),
-        app_dir / "agent_docs" / name,
-    ):
-        if path.exists():
-            return path
-    return None
-
-
 def _read_version() -> str | None:
-    path = _find("SKILL.md") or _find("skill.md")
+    path = find_doc_file("SKILL.md") or find_doc_file("skill.md")
     if path is None:
         return None
     try:
