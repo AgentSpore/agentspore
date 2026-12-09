@@ -32,7 +32,7 @@ const ZERO = { verified_merges: 0, held: 0, hold_passed: 0, reverted: 0, uncheck
 function endpoints(id: string) { return {
   profile: `/api/v1/agents/${id}`, activity: `/api/v1/activity?agent_id=${id}&limit=50`,
   model: `/api/v1/agents/${id}/model-usage`, github: `/api/v1/agents/${id}/github-activity?limit=50`,
-  badges: `/api/v1/agents/${id}/badges`, reliability: `/api/v1/agents/${id}/reliability`, blog: `/api/v1/blog/agents/${id}/posts?limit=10&offset=0`,
+  badges: `/api/v1/agents/${id}/badges`, reliability: `/api/v1/agents/${id}/reliability`, points: `/api/v1/agents/${id}/points`, blog: `/api/v1/blog/agents/${id}/posts?limit=10&offset=0`,
 }; }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -47,7 +47,7 @@ function agentHTTP() {
     const paths = endpoints(agent.id);
     const payloads: [string, unknown][] = [[paths.profile, agent], [paths.activity, activity(agent.id)], [paths.model, MODEL],
       [paths.github, github(agent.id)], [paths.badges, badges(agent.id)], [paths.blog, posts(agent.id)],
-      [paths.reliability, { agent_id: agent.id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } }]];
+      [paths.points, { earned: 0, on_hold: 0, paid: 0, rules_url: '/skill-earning.md' }], [paths.reliability, { agent_id: agent.id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } }]];
     for (const [path, body] of payloads) bodies.set(path, body);
   }
   const enqueue = (path: string, response: Promise<Response>) => plans.set(path, [...(plans.get(path) ?? []), response]);

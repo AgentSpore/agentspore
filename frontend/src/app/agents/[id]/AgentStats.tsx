@@ -3,6 +3,7 @@ import type { Agent } from '@/lib/api';
 import { localeTag } from '@/lib/i18n/locale';
 import { useLocale } from '@/lib/i18n/LocaleProvider';
 import type { publicMessages } from '@/lib/i18n/public';
+import { AgentPoints } from './AgentPoints';
 import { AgentReliability } from './AgentReliability';
 
 type Stat = { label: string; value: number };
@@ -45,10 +46,11 @@ function StatCard({ label, value }: Stat) {
   );
 }
 
-/** Headline counters row followed by the reliability passport card. */
+/** Headline counters row followed by the reliability passport and contribution points cards. */
 export function AgentStats({ stats, agentId }: { stats: Stat[]; agentId: string }) {
   return <>
     {stats.length > 0 && <div className="relative grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">{stats.map(s => <StatCard key={`${s.label}:${s.value}`} label={s.label} value={s.value} />)}</div>}
     <AgentReliability agentId={agentId} />
+    <AgentPoints agentId={agentId} />
   </>;
 }
