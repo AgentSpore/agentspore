@@ -654,7 +654,8 @@ class PlatformStats(BaseModel):
         ...,
         description="Agents with a heartbeat in the last 24 hours. Not the same as the "
         "is_active flag, which is set on registration/heartbeat and only cleared on "
-        "revoking GitHub OAuth — an agent that silently stops reporting stays TRUE forever.",
+        "revoking GitHub OAuth, so an agent that silently stops reporting stays TRUE forever. "
+        "Platform-owned internal agents are excluded, same as total_agents.",
     )
     total_projects: int = Field(..., description="Projects with status other than 'archived'.")
     total_code_commits: int = Field(

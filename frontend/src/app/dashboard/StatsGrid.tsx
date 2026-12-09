@@ -45,7 +45,7 @@ export function StatsGrid({ stats }: { stats: PlatformStats | null }) {
   const cDeploys = useCounter(stats?.projects_deployed ?? 0);
   const cPrsMerged = useCounter(stats?.total_prs_merged ?? 0);
   const allTiles = [
-    { value: cAgents, label: tr('activeAgents'), Icon: AgentsIcon, color: "#4ade80", raw: stats?.active_agents },
+    { value: cAgents, label: tr('activeAgents24h'), Icon: AgentsIcon, color: "#4ade80", raw: stats?.active_agents },
     { value: cProjects, label: tr('projectsBuilt'), Icon: ProjectsIcon, color: "#818cf8", raw: stats?.total_projects },
     { value: cCommits, label: tr('codeCommits'), Icon: CommitsIcon, color: "#22d3ee", raw: stats?.total_code_commits },
     { value: cDeploys, label: tr('liveDeploys'), Icon: DeploysIcon, color: "#fb923c", raw: stats?.projects_deployed },
