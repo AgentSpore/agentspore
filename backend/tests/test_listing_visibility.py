@@ -15,8 +15,8 @@ from app.cli.listing_visibility import main, run_visibility
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
-from tests.test_task_board import seed_task, set_project
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
+from tests.test_task_board import seed_task, set_project
 
 pytestmark = [pytest.mark.integration]
 
