@@ -557,6 +557,7 @@ it("lets the reload after a 404 decide: the agent is gone when the fresh roster 
   expect(await screen.findByText(gone)).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull());
   expect(screen.getByRole("link", { name: "Other agent" })).toBeTruthy();
+  expect(screen.getByText(gone)).toBeTruthy();
 });
 
 it("shows the agent again when the reload after a 404 still returns it", async () => {
@@ -565,6 +566,7 @@ it("shows the agent again when the reload after a 404 still returns it", async (
   expect(await screen.findByText(gone)).toBeTruthy();
   await sleep(100);
   expect(screen.getByRole("link", { name: "Synthetic agent" })).toBeTruthy();
+  expect(screen.getByText(gone)).toBeTruthy();
 });
 
 it("keeps the roster on screen without a loading state while the reload after a 404 is pending", async () => {
