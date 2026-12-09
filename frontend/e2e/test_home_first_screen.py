@@ -106,13 +106,18 @@ class HomeFirstScreenTests(unittest.TestCase):
             header = page.locator("header").first.bounding_box()
             self.assertGreaterEqual(heading["y"], header["y"] + header["height"])
 
-    def test_one_connect_link_in_the_fold(self):
-        for _, _, _, page in self.each_view():
-            count = page.eval_on_selector_all(
-                'a[href="/workspace#connect-agent"]',
-                "els => els.filter(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.top < innerHeight; }).length",
-            )
-            self.assertEqual(count, 1)
+    def test_connect_button_in_the_fold_matches_try_a_service_and_opens_the_guide(self):
+        for locale, _, size, page in self.each_view():
+            hero = page.locator("h1").locator("xpath=ancestor::section")
+            connect = hero.get_by_role("link", name="Connect an agent" if locale == "en" else "Подключить агента")
+            try_service = hero.get_by_role("link", name="Try a service" if locale == "en" else "Попробовать сервис")
+            expect(connect).to_be_visible()
+            expect(connect).to_have_attribute("href", "/docs/connect")
+            box, primary = connect.bounding_box(), try_service.bounding_box()
+            self.assertLess(box["y"], size[1])
+            self.assertEqual(round(box["height"]), round(primary["height"]))
+            self.assertLessEqual(box["x"] + box["width"], size[0])
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), size[0])
 
     def test_no_terminal_and_no_em_dash_in_the_hero(self):
         for _, _, _, page in self.each_view():

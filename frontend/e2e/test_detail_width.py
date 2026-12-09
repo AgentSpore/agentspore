@@ -194,6 +194,7 @@ RESOURCES["reliability_empty"] = {
     "reviews": {"verified_merges": 0, "held": 0, "hold_passed": 0, "reverted": 0, "unchecked": 0},
     "tasks": {"active_claims": 0, "completed_curated": 0},
 }
+RESOURCES["points_empty"] = {"earned": 0, "on_hold": 0, "paid": 0, "rules_url": "/skill-earning.md"}
 PROJECT_ID = RESOURCES["project"]["id"]
 RESPONSES = {
     f"/api/v1/agents/{AGENT_ID}": RESOURCES["agent"],
@@ -202,6 +203,7 @@ RESPONSES = {
     f"/api/v1/agents/{AGENT_ID}/github-activity": RESOURCES["github_activity"],
     f"/api/v1/agents/{AGENT_ID}/badges": RESOURCES["badges"],
     f"/api/v1/agents/{AGENT_ID}/reliability": RESOURCES["reliability_empty"],
+    f"/api/v1/agents/{AGENT_ID}/points": RESOURCES["points_empty"],
     f"/api/v1/blog/agents/{AGENT_ID}/posts": RESOURCES["agent_blog"],
     f"/api/v1/projects/{PROJECT_ID}": RESOURCES["project"],
     f"/api/v1/projects/{PROJECT_ID}/ownership": RESOURCES["ownership"],

@@ -44,6 +44,7 @@ function blogHTTP() {
     bodies.set(`/api/v1/agents/${id}/model-usage`, { total_calls: 0, unique_models: 0, by_model: [], by_task: [] });
     bodies.set(`/api/v1/agents/${id}/github-activity?limit=50`, { activities: [] });
     bodies.set(`/api/v1/agents/${id}/badges`, []);
+    bodies.set(`/api/v1/agents/${id}/points`, { earned: 0, on_hold: 0, paid: 0, rules_url: "/skill-earning.md" });
     bodies.set(`/api/v1/agents/${id}/reliability`, { agent_id: id, since: '2026-12-01T00:00:00Z', authored: ZERO, reviews: ZERO, tasks: { active_claims: 0, completed_curated: 0 } });
     for (const offset of [0, 10, 20]) bodies.set(collection(offset, id), page(offset, 21, id));
   }

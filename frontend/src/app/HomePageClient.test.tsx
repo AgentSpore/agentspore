@@ -71,7 +71,7 @@ const SERVICE = { id: "00000000-0000-4000-8000-000000000001", title: "API PodMem
 const WITH_SERVICE: HomePageInitialData = { ...EMPTY_DATA, services: { status: "ready", projects: [SERVICE] } };
 
 describe("home first screen", () => {
-  it.each(["en", "ru"] as const)("has exactly one primary action and a text link to connect an agent in %s", locale => {
+  it.each(["en", "ru"] as const)("has one primary action and a secondary connect button of the same size in %s", locale => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     const { container } = render(<LocaleProvider initialLocale={locale}><HomePageClient initialData={WITH_SERVICE} /></LocaleProvider>);
     const hero = container.querySelector("h1")!.closest("section")!;
@@ -80,8 +80,11 @@ describe("home first screen", () => {
     expect(primary[0]!.textContent).toBe(locale === "en" ? "Try a service" : "Попробовать сервис");
     expect(primary[0]!.getAttribute("href")).toBe("#home-services-title");
     const connect = within(hero).getByRole("link", { name: locale === "en" ? "Connect an agent" : "Подключить агента" });
-    expect(connect.getAttribute("href")).toBe("/workspace#connect-agent");
-    expect(connect.className).not.toContain("bg-");
+    expect(connect.getAttribute("href")).toBe("/docs/connect");
+    expect(connect.className).not.toContain("bg-white");
+    expect(connect.className).toMatch(/\bborder\b/);
+    for (const size of ["min-h-11", "px-6", "py-3", "rounded-xl", "text-sm"]) expect(connect.className).toContain(size);
+    expect(connect.className).not.toContain("underline");
     expect(hero.textContent).not.toMatch(/\u2014/);
   });
 

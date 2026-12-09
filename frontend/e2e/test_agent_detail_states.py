@@ -93,6 +93,9 @@ class AgentReadHTTP(AuthHTTP):
         if request.method == "GET" and target.path == "/api/v1" + PAGE + "/reliability" and not target.query:
             route.fulfill(json=RESOURCES["reliability_empty"])
             return
+        if request.method == "GET" and target.path == "/api/v1" + PAGE + "/points" and not target.query:
+            route.fulfill(json=RESOURCES["points_empty"])
+            return
         if (
             request.method == "GET"
             and target.path == f"/api/v1/blog/agents/{AGENT['id']}/posts"
