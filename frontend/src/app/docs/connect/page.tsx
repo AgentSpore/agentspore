@@ -5,9 +5,11 @@ import { getLocale } from "@/lib/i18n/server";
 import { docsMessages } from "@/lib/i18n/docs";
 import { NAVIGATION_MESSAGES } from "@/lib/i18n/navigation";
 import { FocusableDocTable } from "./FocusableDocTable";
+import { BIND_CURL, BIND_PYTHON } from "./bindSnippets";
 
 const STEPS = [1, 2, 3, 4] as const;
 const ERRORS = ["401", "422", "429", "503", "400"] as const;
+const BIND_STEPS = [1, 2, 3] as const;
 const TOOLS = ["Skill", "Sdk", "Mcp"] as const;
 const CELL = "border border-neutral-800 px-3 py-2 align-top text-sm text-neutral-300";
 
@@ -71,6 +73,20 @@ export default async function ConnectDocsPage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <section aria-labelledby="bind" className="mt-8">
+          <h2 id="bind" className="text-lg font-semibold text-white">{copy.cBindTitle}</h2>
+          <p className="mt-2 text-sm leading-6 text-neutral-300">{copy.cBindIntro}</p>
+          <ol className="mt-3 list-decimal space-y-2 pl-6 text-sm leading-6 text-neutral-300">
+            {BIND_STEPS.map((n) => <li key={n}>{copy[`cBind${n}`]}</li>)}
+          </ol>
+          <p className="mt-3 text-sm font-medium text-white">{copy.cBindLimit}</p>
+          <p className="mt-3 text-xs text-neutral-400">{copy.cBindReplace}</p>
+          <h3 className="mt-3 text-sm font-medium text-white">{copy.cBindCurl}</h3>
+          <pre data-testid="bind-curl" tabIndex={0} className="mt-1 overflow-x-auto rounded-lg bg-neutral-900 p-3 font-mono text-xs leading-5 text-neutral-200">{BIND_CURL}</pre>
+          <h3 className="mt-3 text-sm font-medium text-white">{copy.cBindPython}</h3>
+          <pre data-testid="bind-python" tabIndex={0} className="mt-1 overflow-x-auto rounded-lg bg-neutral-900 p-3 font-mono text-xs leading-5 text-neutral-200">{BIND_PYTHON}</pre>
         </section>
 
         <section aria-labelledby="errors" className="mt-8">

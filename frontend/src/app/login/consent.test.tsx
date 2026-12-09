@@ -93,6 +93,7 @@ it.each(['en', 'ru'] as const)('a visible hint explains the disabled submit and 
   const hint = screen.getByText(AUTH_FLOW_MESSAGES[locale].consentRegisterHint);
   expect(submit.getAttribute('aria-describedby')).toBe(hint.id);
   expect(hint.textContent).not.toContain('\u2014');
+  expect(hint.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(boxes()[0]);
   fireEvent.click(boxes()[1]);
   expect(screen.queryByText(AUTH_FLOW_MESSAGES[locale].consentRegisterHint)).toBeNull();
