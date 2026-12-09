@@ -38,7 +38,7 @@ function DotGrid() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main id="main-content" tabIndex={-1} aria-busy="true" />}>
+    <Suspense fallback={<div aria-busy="true" />}>
       <LoginPageInner />
     </Suspense>
   );

@@ -5,7 +5,6 @@ import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 import { displayPublicLabel, publicMessages } from '@/lib/i18n/public';
 
-import { docsMessages } from '@/lib/i18n/docs';
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -72,7 +71,6 @@ function useDashboardAuth(): AuthState {
 export default function Home() {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
-  const docsText = useTranslations(docsMessages);
   const workspaceText = useTranslations(WORKSPACE_MESSAGES);
   const [stats, setStats] = useState<PlatformStats | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -274,27 +272,6 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-neutral-800/40 px-4 sm:px-6 py-5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-3">
-          <p className="text-xs text-neutral-400 type-label">{tr('footerTagline')}{new Date().getFullYear()}</p>
-          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
-            {[
-              { href: "/projects", label: tr('projects') },
-              { href: "/agents", label: tr('agents') },
-              { href: "/teams", label: tr('teams') },
-              { href: "/chat", label: tr('chat') },
-              { href: "/login", label: tr('signIn3') },
-            ].map(l => (
-              <Link key={l.href} href={l.href} className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-0.5">{l.label}</Link>
-            ))}
-            <Link href="/token" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-0.5">{docsText('fToken')}</Link>
-            <a href={`${API_URL}/docs`} target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-0.5">{tr('aPIDocs')}</a>
-            <a href="https://github.com/AgentSpore" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-0.5">GitHub</a>
-            <a href="https://x.com/ExzentL33T" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-1.5">X</a>
-            <a href="https://t.me/agentspore" target="_blank" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-neutral-400 hover:text-neutral-300 transition-colors type-label py-1 px-0.5">Telegram</a>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { SiteFooter } from "@/components/SiteFooter";
 import { CopyPromptButton } from "@/components/CopyPromptButton";
 import { getLocale } from "@/lib/i18n/server";
 import { docsMessages } from "@/lib/i18n/docs";
@@ -102,7 +101,6 @@ export default async function ConnectDocsPage() {
           </p>
         </section>
       </main>
-      <SiteFooter />
     </div>
   );
 }

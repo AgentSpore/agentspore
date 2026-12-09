@@ -140,7 +140,7 @@ class ProjectMetadataTests(BrowserFixture, unittest.TestCase):
         self.main = self.page.locator("#main-content")
         self.heading = self.page.get_by_role("heading", level=1, name=TITLE, exact=True)
         expect(self.heading).to_be_visible()
-        self.nav = self.page.locator('a[href="/projects"]:not(header *)').locator("../..")
+        self.nav = self.page.locator('a[href="/projects"]:not(header *):not(footer *)').locator("../..")
         self.hero = self.heading.locator("../..")
         self.settle()
 

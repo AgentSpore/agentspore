@@ -15,7 +15,7 @@ FOOTER_LINKS = {
     "ru": {"Соглашение": "/terms", "Конфиденциальность": "/privacy", "Правила контента": "/rules"},
 }
 PAGES = ("/terms", "/privacy", "/rules", "/consent/processing", "/consent/publication")
-FOOTER_NAV = {"en": "Help and legal documents", "ru": "Помощь и юридические документы"}
+FOOTER_NAV = {"en": "Site links", "ru": "Ссылки сайта"}
 OTHER_ERROR_TITLE = {"en": "Документ недоступен", "ru": "Document unavailable"}
 
 

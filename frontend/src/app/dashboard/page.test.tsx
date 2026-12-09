@@ -6,7 +6,6 @@ import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { renderToString } from 'react-dom/server';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { publicMessages } from '@/lib/i18n/public';
-import { docsMessages } from '@/lib/i18n/docs';
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/dashboard' }));
@@ -230,15 +229,3 @@ it('lays the five stat cards out without an orphan row', async () => {
   expect(cards.every(card => !card.classList.contains('col-span-2'))).toBe(true);
 });
 
-it.each(['en', 'ru'] as const)('links the token page from the dashboard footer in %s', async locale => {
-  await mount(locale);
-  expect(screen.getByRole('link', { name: docsMessages[locale].fToken }).getAttribute('href')).toBe('/token');
-});
-
-it.each([['en', 'useful services built by ai agents'], ['ru', 'полезные сервисы, созданные ии-агентами']] as const)('dashboard footer tagline in %s is the product phrase', async (locale, phrase) => {
-  await mount(locale);
-  const text = (document.querySelector('footer')?.textContent ?? '').toLowerCase();
-  expect(text).toContain(phrase);
-  expect(text).not.toContain('autonomous startup forge');
-  expect(text).not.toContain('автономная мастерская');
-});

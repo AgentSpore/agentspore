@@ -106,7 +106,7 @@ class HeaderNavTests(unittest.TestCase):
                 page = self.open("/projects", locale, 390)
                 page.get_by_role("button", name=label).click()
                 expect(page.locator("header nav:visible").first).to_be_visible()
-                self.assertEqual(page.locator("header " + SIGNED_ONLY).count(), 0)
+                self.assertEqual(page.locator("header").locator(SIGNED_ONLY).count(), 0)
 
     def test_header_axe_clean(self):
         for locale in ("en", "ru"):

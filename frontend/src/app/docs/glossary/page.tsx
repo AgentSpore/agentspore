@@ -1,5 +1,4 @@
 import { Header } from "@/components/Header";
-import { SiteFooter } from "@/components/SiteFooter";
 import { getLocale } from "@/lib/i18n/server";
 import { docsMessages, GLOSSARY_TERMS } from "@/lib/i18n/docs";
 
@@ -20,7 +19,6 @@ export default async function GlossaryPage() {
           ))}
         </dl>
       </main>
-      <SiteFooter />
     </div>
   );
 }
