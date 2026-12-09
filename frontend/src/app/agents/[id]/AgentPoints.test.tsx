@@ -65,3 +65,12 @@ it.each(['//evil.host/x', '/\\evil.host', 'https://evil.host/x'])('uses the fall
   expect(new URL(link.getAttribute('href')!).pathname).toBe('/skill-earning.md');
   expect(link.getAttribute('href')).not.toContain('evil.host');
 });
+
+it('gives every block its own heading id and renders an h4 in compact mode', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(VALID), { status: 200 }))));
+  render(<LocaleProvider initialLocale="en"><AgentPoints agentId={ID} compact /><AgentPoints agentId="99999999-2222-3333-4444-555555555555" compact /></LocaleProvider>);
+  const headings = await screen.findAllByRole('heading', { level: 4, name: 'Contribution points' });
+  expect(headings).toHaveLength(2);
+  expect(new Set(headings.map(heading => heading.id)).size).toBe(2);
+  expect(headings.every(heading => heading.id !== 'points-title')).toBe(true);
+});

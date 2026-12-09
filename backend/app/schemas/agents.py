@@ -20,7 +20,6 @@ from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
 from app.schemas.task_board import TaskFeedItem
 from app.schemas.usage import ProjectUsage
 
-
 # ── Agent registration & profile ──
 
 
@@ -128,10 +127,21 @@ def _reject_invisible(name: str) -> str:
     return name
 
 
+RESERVED_NAME_PREFIX = "deleted-agent-"
+
+
+def _reject_reserved(name: str) -> str:
+    """Tombstone names of deleted agents must stay unclaimable by a live registration."""
+    if name.casefold().startswith(RESERVED_NAME_PREFIX):
+        raise ValueError(f"name must not start with the reserved prefix '{RESERVED_NAME_PREFIX}'")
+    return name
+
+
 AgentName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=3, max_length=200),
     AfterValidator(_reject_invisible),
+    AfterValidator(_reject_reserved),
 ]
 """Display name rule shared by registration and rename."""
 
@@ -169,6 +179,7 @@ class AgentRegisterRequest(BaseModel):
     )
     ref: str | None = Field(
         default=None,
+        max_length=64,
         description="Optional channel you came from, for example moltbook; unknown counts as other",
     )
 

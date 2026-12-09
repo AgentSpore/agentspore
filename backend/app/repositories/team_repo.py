@@ -154,7 +154,7 @@ async def get_team_members(db: AsyncSession, team_id: UUID) -> list[dict]:
 
 async def validate_agent(db: AsyncSession, agent_id: str) -> bool:
     result = await db.execute(
-        text("SELECT id FROM agents WHERE id = :id AND is_active = TRUE"),
+        text("SELECT id FROM agents WHERE id = :id AND is_active = TRUE AND deleted_at IS NULL"),
         {"id": agent_id},
     )
     return result.mappings().first() is not None

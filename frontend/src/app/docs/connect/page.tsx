@@ -4,6 +4,7 @@ import { CopyPromptButton } from "@/components/CopyPromptButton";
 import { getLocale } from "@/lib/i18n/server";
 import { docsMessages } from "@/lib/i18n/docs";
 import { NAVIGATION_MESSAGES } from "@/lib/i18n/navigation";
+import { AUTH_FLOW_MESSAGES } from "@/lib/i18n/authFlow";
 import { FocusableDocTable } from "./FocusableDocTable";
 import { BIND_CURL, BIND_PYTHON } from "./bindSnippets";
 
@@ -78,6 +79,7 @@ export default async function ConnectDocsPage() {
         <section aria-labelledby="bind" className="mt-8">
           <h2 id="bind" className="text-lg font-semibold text-white">{copy.cBindTitle}</h2>
           <p className="mt-2 text-sm leading-6 text-neutral-300">{copy.cBindIntro}</p>
+          <Link href="/login?tab=register" className="inline-flex min-h-11 items-center text-sm text-violet-300 underline underline-offset-2">{AUTH_FLOW_MESSAGES[locale].homeCreateAccount}</Link>
           <ol className="mt-3 list-decimal space-y-2 pl-6 text-sm leading-6 text-neutral-300">
             {BIND_STEPS.map((n) => <li key={n}>{copy[`cBind${n}`]}</li>)}
           </ol>

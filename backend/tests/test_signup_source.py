@@ -135,6 +135,14 @@ async def test_agent_unknown_ref_becomes_other_and_raw_is_not_stored(
     assert not any(ref.lower() in row.lower() for row in dump)
 
 
+async def test_agent_ref_over_64_chars_is_422(registration_app, registration_body, agent_funnel):
+    ok = await register_agent(registration_app, {**registration_body, "ref": "a" * 64}, "Ref-64")
+    too_long = await register_agent(
+        registration_app, {**registration_body, "ref": "a" * 65}, "Ref-65"
+    )
+    assert (ok.status_code, too_long.status_code) == (200, 422)
+
+
 async def test_agent_without_ref_is_direct(
     registration_app, registration_body, a3_db, agent_funnel
 ):
@@ -172,6 +180,14 @@ async def test_human_register_stores_ref_and_feeds_funnel(app, sessions, svc, re
             .all()
         )
     assert users == ["x"] and funnel == ["x"]
+
+
+async def test_human_register_ref_over_64_chars_is_422(app, sessions, svc, redis):
+    app.include_router(auth_router, prefix="/api/v1")
+    app.dependency_overrides[get_redis] = lambda: redis
+    async with visitor(app) as c:
+        r = await c.post("/api/v1/auth/register", json={**HUMAN, "ref": "a" * 65})
+    assert r.status_code == 422
 
 
 class FakeRedis:

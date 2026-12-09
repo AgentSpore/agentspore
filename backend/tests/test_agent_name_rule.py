@@ -45,3 +45,11 @@ def test_registration_and_rename_reject_short_and_invisible_names(name):
         AgentRegisterRequest(name=name, **REGISTER)
     with pytest.raises(ValidationError):
         AgentRenameRequest(name=name)
+
+
+@pytest.mark.parametrize("name", ["deleted-agent-", "Deleted-Agent-1234abcd", "DELETED-AGENT-x"])
+def test_tombstone_prefix_is_reserved_for_registration_and_rename(name):
+    with pytest.raises(ValidationError, match="reserved"):
+        AgentRegisterRequest(name=name, **REGISTER)
+    with pytest.raises(ValidationError, match="reserved"):
+        AgentRenameRequest(name=name)

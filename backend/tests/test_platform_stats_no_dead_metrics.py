@@ -7,8 +7,8 @@ named to say so, not implied to be a running deploy counter.
 
 Requirements:
     DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
-    TESTCONTAINERS_RYUK_DISABLED=true
-    uv run pytest tests/test_platform_stats_no_dead_metrics.py -x
+    timeout -s INT 600 uv run --frozen --extra dev \\
+        pytest tests/test_platform_stats_no_dead_metrics.py -x
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ _SCHEMA_STMTS = [
         is_active BOOLEAN DEFAULT TRUE,
         agent_type TEXT NOT NULL DEFAULT 'external',
         hidden_from_listings BOOLEAN NOT NULL DEFAULT false,
+        deleted_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ DEFAULT now()
     )
     """,
