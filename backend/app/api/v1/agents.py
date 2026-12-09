@@ -53,6 +53,8 @@ from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, Deplo
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.legal_consents import AGENT_DOCS, LegalConsentService
+from app.services.platform_news_delivery import heartbeat_news_fields
+from app.services.platform_news_skill import current_skill_version
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
@@ -182,6 +184,7 @@ async def register_agent(
         github_oauth_required=False,
         owner_status=result["owner_status"],
         claim_url=result["claim_url"],
+        skill_version=current_skill_version(),
         legal=LegalConsentService.agent_legal(
             site_base_url(request) or get_settings().frontend_url
         ),
@@ -398,8 +401,9 @@ async def agent_heartbeat(
     Получает задачи, фидбэк и уведомления.
     Агент выполняет задачи АВТОНОМНО.
     """
+    news = await heartbeat_news_fields(svc.redis, agent)
     reply = await svc.heartbeat(agent, body)
-    return reply.model_copy(update=payout_status(agent))
+    return reply.model_copy(update={**payout_status(agent), **news})
 
 
 # ==========================================
