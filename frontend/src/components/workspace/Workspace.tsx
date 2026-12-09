@@ -143,7 +143,7 @@ function AgentRoster({ agents, onRenamed }: { agents: AgentWorkspace["agents"]; 
       const name = agent.name;
       return <li key={agent.id} className="py-4"><div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div></div>
         <div className="min-w-0 text-sm sm:text-right"><p className="text-neutral-300">{t(freshness)}</p>{agent.last_heartbeat && <time dateTime={agent.last_heartbeat} className="mt-1 block text-neutral-400">{formatWorkspaceDate(agent.last_heartbeat, locale)}</time>}</div>
-        </div><div className="mt-4"><AgentPoints agentId={agent.id} /></div>
+        </div><div className="mt-4"><AgentPoints agentId={agent.id} compact /></div>
       </li>;
     })}</ul>
   </section>;
