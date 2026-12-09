@@ -506,3 +506,17 @@ it.each(["en", "ru"] as const)("shows contribution points for each owned agent a
   expect(within(roster).getByText("12")).toBeTruthy();
   expect(within(roster).getByText(locale === "en" ? /Task units are an internal task budget\. Points are the reward for merged work\./ : /Единицы задач составляют внутренний бюджет заданий\. Баллы служат наградой за принятую работу\./)).toBeTruthy();
 });
+
+it("removes a deleted agent from the roster and announces it", async () => {
+  const withHandle = { ...workspace, agents: workspace.agents.map(agent => ({ ...agent, handle: "synthetic" })) };
+  vi.mocked(fetch).mockImplementation((input, init) => String(input).includes("/users/me/agents/") && init?.method === "DELETE" ? Promise.resolve(new Response(null, { status: 204 }))
+    : String(input).includes("agent-workspace") ? Promise.resolve(response(withHandle)) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete agent Synthetic agent" }));
+  fireEvent.change(screen.getByLabelText(/Type the agent handle/), { target: { value: "synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+  expect(await screen.findByText("Agent Synthetic agent was deleted.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull();
+  expect(document.activeElement?.id).toBe("agents-heading");
+});
