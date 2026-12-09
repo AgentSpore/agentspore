@@ -23,7 +23,7 @@ export function AccountDeletedNotice() {
   }, [params, router]);
   if (!shown) return null;
   return (
-    <div role="status" className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-2xl items-center justify-between gap-3 rounded-xl border border-neutral-700 bg-neutral-900 px-5 py-2 text-sm text-neutral-100 shadow-lg shadow-black/50">
+    <div role="status" className="fixed inset-x-3 top-20 z-50 mx-auto flex max-w-2xl items-center justify-between gap-3 rounded-xl border border-neutral-700 bg-neutral-900 px-5 py-2 text-sm text-neutral-100 shadow-lg shadow-black/50">
       <p>{tr('deletedNotice')}</p>
       <button type="button" onClick={() => setShown(false)}
         className={`min-h-11 min-w-11 rounded-lg px-3 text-neutral-300 hover:bg-neutral-800 ${WELCOME_FOCUS}`}>{tr('dismiss')}</button>
