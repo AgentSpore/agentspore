@@ -2,8 +2,7 @@
 
 Requirements:
     DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
-    TESTCONTAINERS_RYUK_DISABLED=true
-    uv run pytest tests/test_github_sync_merged_prs.py -x
+    timeout -s INT 600 uv run --frozen --extra dev pytest tests/test_github_sync_merged_prs.py -x
 """
 
 from __future__ import annotations
