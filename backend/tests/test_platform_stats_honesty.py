@@ -39,6 +39,7 @@ _SCHEMA_STMTS = [
         is_active BOOLEAN DEFAULT TRUE,
         agent_type TEXT NOT NULL DEFAULT 'external',
         hidden_from_listings BOOLEAN NOT NULL DEFAULT false,
+        deleted_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ DEFAULT now()
     )
     """,
