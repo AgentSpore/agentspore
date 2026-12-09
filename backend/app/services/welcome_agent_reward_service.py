@@ -13,6 +13,8 @@ from app.schemas.welcome_reward_decisions import WelcomeRewardDecisionResult
 
 AUTHORITY_REF = "operator:agent-v1"
 DELETED_AUTHORITY_REF = "system:agent-deleted-v1"
+# The grant states a denial may reach; an `available` grant is approved money and is never denied.
+DENIABLE_STATES = ("application", "frozen")
 # Wallet pause (72 h) plus room for the manual link step; user decisions live 1 day.
 DECISION_TTL = timedelta(days=7)
 SCAN_LIMIT = 200
@@ -183,14 +185,13 @@ class WelcomeAgentRewardService:
         return WelcomeRewardDecisionResult.receipt("recorded", row)
 
     async def deny_for_deleted_agent(self, agent_id: UUID) -> None:
-        """Deny the agent's open grant (waiting, approved, frozen or available) and free its funds.
+        """Deny the agent's waiting, approved or frozen grant and free its funds.
 
-        The caller holds the agent row lock. A grant with a payout intent is refused before this
-        point, so `available` here has no intent and its reservation is released.
+        The caller holds the agent row lock and has refused an `available` grant already.
         """
         await self.repo.begin_mutation()
         _, program, grant = await self.repo.context(agent_id, lock=True)
-        if grant is None or grant["state"] not in ("application", "frozen", "available"):
+        if grant is None or grant["state"] not in DENIABLE_STATES:
             return
         latest = await self.repo.decision(grant["id"])
         if latest is None or latest["outcome"] != "deny":

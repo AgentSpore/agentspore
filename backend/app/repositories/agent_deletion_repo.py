@@ -13,11 +13,13 @@ _BY_REF = text(
     "SELECT id FROM agents WHERE deleted_at IS NULL "
     "AND (CAST(:ref AS uuid) IS NOT NULL AND id = CAST(:ref AS uuid) OR lower(handle) = lower(:h))"
 )
-# Money in motion: a payout intent of this agent without a confirmation. Welcome grants without an
-# intent are released by the denial; contrib points not yet bound to an intent burn, as on account
-# deletion.
+# Money in motion: a payout intent of this agent without a confirmation, or an approved welcome
+# grant (`available`) waiting for its payout. Waiting and frozen grants are released by the denial;
+# contrib points not yet bound to an intent burn, as on account deletion.
 _PENDING = text(
-    "SELECT EXISTS (SELECT 1 FROM payout_delivery_intents i WHERE NOT EXISTS ("
+    "SELECT EXISTS (SELECT 1 FROM welcome_agent_grants w "
+    "WHERE w.agent_id = :id AND w.state = 'available') OR "
+    "EXISTS (SELECT 1 FROM payout_delivery_intents i WHERE NOT EXISTS ("
     "SELECT 1 FROM payout_delivery_confirmations c WHERE c.intent_id = i.intent_id) AND ("
     "(i.producer_namespace = 'welcome.agent' AND i.allocation_id IN ("
     "SELECT CAST(g.id AS text) FROM welcome_agent_grants g WHERE g.agent_id = :id)) "
