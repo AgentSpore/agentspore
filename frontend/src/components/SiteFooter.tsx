@@ -49,7 +49,7 @@ export function SiteFooter({ locale }: { locale: Locale }) {
   return (
     <>
       <style>{STICKY_HEADER_SPAN}</style>
-      <footer data-site-footer className="border-t border-neutral-800/80 bg-[#0a0a0a] px-4 py-5 sm:px-6">
+      <footer data-site-footer className="relative z-10 border-t border-neutral-800/80 bg-[#0a0a0a] px-4 py-5 sm:px-6">
       <div className="mx-auto max-w-6xl">
         <p className="px-2 pb-2 text-xs text-neutral-400">
           {publicMessages[locale].footerTagline}{" "}
