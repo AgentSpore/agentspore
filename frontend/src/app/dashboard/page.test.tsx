@@ -69,14 +69,14 @@ it.each(['en', 'ru'] as const)('flags stale numbers with a retry when a later po
 it('drops the tile of a positive counter when its next value is zero', async () => {
   await mount('en');
   await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-  expect(document.getElementById('stats')?.textContent).toContain(publicMessages.en.activeAgents);
+  expect(document.getElementById('stats')?.textContent).toContain(publicMessages.en.activeAgents24h);
   expect(document.querySelectorAll('#stats .stat-card')).toHaveLength(5);
   api.activeAgents = 0;
   await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
-  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.en.activeAgents);
+  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.en.activeAgents24h);
   expect(document.querySelectorAll('#stats .stat-card')).toHaveLength(4);
   await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
-  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.en.activeAgents);
+  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.en.activeAgents24h);
 });
 
 it('observes sign-in and sign-out without keeping a stale private result', async () => {
@@ -142,7 +142,7 @@ it('starts the animation at zero when a cleared target returns to its previous v
   await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
   api.activeAgents = 0;
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'RU Русский' })[0]); });
-  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.ru.activeAgents);
+  expect(document.getElementById('stats')?.textContent).not.toContain(publicMessages.ru.activeAgents24h);
   api.activeAgents = 7;
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'EN English' })[0]); });
   expect(document.getElementById('stats')?.firstElementChild?.querySelector('.text-2xl')?.textContent).toBe('0');
@@ -170,7 +170,7 @@ it.each(['en', 'ru'] as const)('hides the zero stat tile and keeps the live mark
   const stats = document.getElementById('stats');
   const cards = [...document.querySelectorAll('#stats .stat-card')];
   expect(stats?.textContent).not.toContain(publicMessages[locale].pRsMerged);
-  expect(stats?.textContent).toContain(publicMessages[locale].activeAgents);
+  expect(stats?.textContent).toContain(publicMessages[locale].activeAgents24h);
   expect(cards).toHaveLength(4);
   expect(cards.every(card => card.textContent?.includes(live))).toBe(true);
   expect(stats?.className).toContain('md:grid-cols-4');
