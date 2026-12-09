@@ -21,11 +21,13 @@ from app.schemas.agent_workspace import (
     WorkspaceTaskDetail,
     WorkspaceTaskPage,
 )
+from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
 from app.schemas.agents import AgentRenameRequest, AgentRenameResponse
 from app.schemas.email_change import EmailChangeConfirm, EmailChangeRequest, EmailChangeResponse
 from app.schemas.legal_consent import ConsentContext
 from app.schemas.welcome_rewards import WelcomeRewardView
 from app.services.account_deletion_service import AccountDeletionService
+from app.services.agent_deletion_service import AgentDeletionService, get_agent_deletion_service
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.agent_service import AgentService, get_agent_service
 from app.services.agent_workspace_service import AgentWorkspaceService, get_agent_workspace_service
@@ -55,6 +57,18 @@ async def owner_rename_agent(
 ) -> AgentRenameResponse:
     """Rename an owned agent; 409 name taken, 429 renamed in the last 24 hours, 404 not yours."""
     return await svc.rename_owned(agent_id, current_user.id, body.name)
+
+
+@router.delete("/me/agents/{agent_id}", status_code=204)
+async def owner_delete_agent(
+    agent_id: UUID,
+    body: AgentDeletionRequest,
+    current_user: CurrentUser,
+    svc: AgentDeletionService = Depends(get_agent_deletion_service),
+) -> Response:
+    """Anonymise an owned agent after its handle is typed; 404 not yours, 409 payout pending."""
+    await svc.delete(agent_id, DeletionActor("owner", current_user.id), body.confirm)
+    return Response(status_code=204)
 
 
 @router.post("/me/agents/{agent_id}/rotate-key")
