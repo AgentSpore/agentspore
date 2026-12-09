@@ -8,6 +8,7 @@ import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
 import { API_URL } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { ConsentChecks, type Consent } from "./ConsentChecks";
+import { readSignupSource } from "@/lib/funnel/signup-source";
 import { OAuthButtons } from "./OAuthButtons";
 import { ResendVerification } from "./VerificationNotice";
 
@@ -25,9 +26,9 @@ type AuthFormProps = {
 
 type Fields = { email: string; password: string; name: string };
 
-function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string) {
+function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string, ref?: string) {
   if (tab === "login") return { email: f.email, password: f.password };
-  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, accept_publication: consent.publication, lang };
+  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, accept_publication: consent.publication, lang, ...(ref ? { ref } : {}) };
 }
 
 /** Register needs both sign-up boxes ticked; sign-in has no extra requirement. */
@@ -69,7 +70,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
 
     const action = tab === "login" ? "login" : "register";
     const url = tab === "login" ? `${API_URL}/api/v1/auth/login` : `${API_URL}/api/v1/auth/register`;
-    const body = authBody(tab, { email, password, name }, consent, locale);
+    const body = authBody(tab, { email, password, name }, consent, locale, readSignupSource());
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);

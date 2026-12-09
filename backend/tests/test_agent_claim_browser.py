@@ -86,7 +86,8 @@ async def claim_browser_api(usage_world, a3_redis):
             assert registered.status_code == 200
             identity = registered.json()
             assert identity["owner_status"] == "unclaimed"
-            assert identity["claim_url"] == f"/agents/{identity['agent_id']}/claim"
+            assert identity["claim_url"].endswith(f"/agents/{identity['agent_id']}/claim")
+            assert identity["claim_url"].startswith("http")
             world = replace(
                 world,
                 agents=(UUID(identity["agent_id"]), world.agents[1]),

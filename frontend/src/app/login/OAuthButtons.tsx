@@ -7,6 +7,7 @@ import { useOAuthProviders } from "@/hooks/useOAuthProviders";
 import { rememberClaimReturn } from "@/lib/agent-claim";
 import { useLocale } from '@/lib/i18n/LocaleProvider';
 import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
+import { readSignupSource, withSignupSource } from "@/lib/funnel/signup-source";
 import { ConsentChecks, type Consent } from "./ConsentChecks";
 
 const BUTTON = "flex scroll-mb-40 items-center justify-center gap-3 w-full py-3 rounded-lg border border-neutral-800/50 bg-neutral-900/50 transition-all text-sm text-neutral-300";
@@ -21,7 +22,8 @@ export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: 
   const oauth = useOAuthProviders();
   if (!oauth.github && !oauth.google) return null;
   const ready = consent.terms && consent.processing;
-  const query = ready ? `?consent=1&lang=${locale}${consent.publication ? "&publication=1" : ""}` : "";
+  const base = ready ? `?consent=1&lang=${locale}${consent.publication ? "&publication=1" : ""}` : "";
+  const query = withSignupSource(base, readSignupSource());
   const entry = (provider: "github" | "google", icon: React.ReactNode, label: string) => (
     <a onClick={() => rememberClaimReturn(nextUrl)} href={`${API_URL}/api/v1/oauth/${provider}${query}`}
       className={`${BUTTON} hover:bg-neutral-800/50 hover:border-neutral-700/50`}>{icon} {label}</a>
