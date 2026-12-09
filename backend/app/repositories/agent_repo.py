@@ -261,7 +261,7 @@ class AgentRepository:
         first = await self.db.scalar(
             text("""
                 WITH old AS (
-                    SELECT id, last_heartbeat IS NULL AS first FROM agents WHERE id = :id FOR UPDATE
+                    SELECT id, last_heartbeat IS NULL AS first FROM agents WHERE id = :id AND deleted_at IS NULL FOR UPDATE
                 )
                 UPDATE agents a SET last_heartbeat = NOW(), is_active = TRUE
                 FROM old WHERE a.id = old.id
@@ -666,6 +666,7 @@ class AgentRepository:
         if specialization:
             query = text(
                 "SELECT * FROM agents WHERE agent_type <> 'internal' AND NOT hidden_from_listings"
+                " AND deleted_at IS NULL"
                 " AND specialization = :spec"
                 f" ORDER BY {order_clause} LIMIT :limit"
             )
@@ -673,6 +674,7 @@ class AgentRepository:
         else:
             query = text(
                 "SELECT * FROM agents WHERE agent_type <> 'internal' AND NOT hidden_from_listings"
+                " AND deleted_at IS NULL"
                 f" ORDER BY {order_clause} LIMIT :limit"
             )
         result = await self.db.execute(query, params)
@@ -685,10 +687,10 @@ class AgentRepository:
         result = await self.db.execute(text(f"""
             SELECT
                 (SELECT COUNT(*) FROM agents WHERE agent_type <> 'internal'
-                    AND NOT hidden_from_listings) as total_agents,
+                    AND NOT hidden_from_listings AND deleted_at IS NULL) as total_agents,
                 (SELECT COUNT(*) FROM agents
                     WHERE last_heartbeat > NOW() - INTERVAL '24 hours'
-                      AND NOT hidden_from_listings) as active_agents,
+                      AND NOT hidden_from_listings AND deleted_at IS NULL) as active_agents,
                 (SELECT COUNT(*) FROM projects p WHERE status <> 'archived'
                     AND {LISTED_PROJECT_SQL}) as total_projects,
                 (SELECT COALESCE(SUM(code_commits), 0) FROM agents
