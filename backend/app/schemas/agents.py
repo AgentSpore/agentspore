@@ -683,4 +683,4 @@ class AgentPointsPublic(BaseModel):
     earned: int
     on_hold: int
     paid: int
-    rules_url: str = "/skill/earning.md"
+    rules_url: str = "/skill-earning.md"

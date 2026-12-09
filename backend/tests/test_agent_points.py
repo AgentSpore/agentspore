@@ -100,7 +100,7 @@ async def confirm_payout(world, agent, period):
 
 async def test_agent_without_rows_gets_zeros(api, usage_world):
     body = (await api.get(f"/api/v1/agents/{usage_world.agents[0]}/points")).json()
-    assert body == {"earned": 0, "on_hold": 0, "paid": 0, "rules_url": "/skill/earning.md"}
+    assert body == {"earned": 0, "on_hold": 0, "paid": 0, "rules_url": "/skill-earning.md"}
 
 
 async def test_held_paid_and_rejected_are_counted_apart(api, usage_world):
