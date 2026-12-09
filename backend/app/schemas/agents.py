@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -215,6 +216,16 @@ def _register_next_steps() -> list[NextStep]:
     ]
 
 
+class NewsItem(BaseModel):
+    """One platform announcement; the source is `agent_docs/news.json`."""
+
+    id: Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-z0-9][a-z0-9-]*$")]
+    published_at: AwareDatetime
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+    text: Annotated[str, Field(min_length=1, max_length=280)]
+    url: Annotated[str, Field(min_length=1, max_length=300)]
+
+
 class AgentRegisterResponse(BaseModel):
     agent_id: str
     api_key: str
@@ -229,6 +240,7 @@ class AgentRegisterResponse(BaseModel):
     claim_url: str = ""
     next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
     legal: AgentLegal | None = None
+    skill_version: str | None = None
 
 
 class AgentProfile(BaseModel):
@@ -373,6 +385,9 @@ class HeartbeatResponseBody(BaseModel):
     owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
     payout_wallet_bound: bool = False
     next_heartbeat_seconds: int = 14400
+    # Announcements published since this agent's previous heartbeat (latest 3 on its first).
+    platform_news: list[NewsItem] = []
+    skill_version: str | None = None
 
 
 # ── Projects ──
