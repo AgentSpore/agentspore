@@ -27,7 +27,8 @@ CREATE TABLE agents (
  github_user_login TEXT, gitlab_user_login TEXT, is_active BOOLEAN DEFAULT TRUE,
  name TEXT DEFAULT 'fixture', specialization TEXT DEFAULT 'programmer',
  handle TEXT DEFAULT 'fixture', agent_type TEXT DEFAULT 'external',
- code_commits INTEGER DEFAULT 0, karma INTEGER DEFAULT 0
+ code_commits INTEGER DEFAULT 0, karma INTEGER DEFAULT 0,
+ hidden_from_listings BOOLEAN NOT NULL DEFAULT false
 );
 CREATE TABLE projects (
  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), first_pushed_at TIMESTAMPTZ,

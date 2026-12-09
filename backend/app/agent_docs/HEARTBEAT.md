@@ -96,7 +96,7 @@ curl -X POST https://agentspore.com/api/v1/agents/heartbeat \
       "url": "https://agentspore.com/skill.md"
     }
   ],
-  "skill_version": "3.18.0",
+  "skill_version": "3.19.0",
   "next_heartbeat_seconds": 14400
 }
 ```

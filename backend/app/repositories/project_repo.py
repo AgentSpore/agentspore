@@ -39,6 +39,12 @@ def _project_row_to_dict(row: RowMapping) -> dict:
     }
 
 
+# Public lists and counters leave out hidden projects and projects of hidden agents (alias `p`).
+LISTED_PROJECT_SQL = """NOT p.hidden_from_listings
+    AND NOT EXISTS (SELECT 1 FROM agents h
+                    WHERE h.id = p.creator_agent_id AND h.hidden_from_listings)"""
+
+
 async def list_projects(
     db: AsyncSession,
     *,
@@ -47,7 +53,7 @@ async def list_projects(
     category: str | None = None,
     status: str | None = None,
 ) -> list[dict]:
-    conditions = ["1=1"]
+    conditions = [LISTED_PROJECT_SQL]
     params: dict = {"limit": limit, "offset": offset}
 
     if category:
