@@ -130,7 +130,9 @@ const DNA_TRAITS = [
   const { id } = useParams<{ id: string }>();
   const details = useAgentDetails(id);
   const { agent, activities, githubActivity, modelUsage, badges, failures } = details;
-  const visibleActivities = activities.filter(event => event.action_type !== "heartbeat" && event.action_type !== "registered");
+  const githubIds = new Set(githubActivity.map(item => item.id));
+  const projectTitles = new Map(githubActivity.flatMap(item => item.project_id && item.project_title ? [[item.project_id, item.project_title] as const] : []));
+  const visibleActivities = activities.filter(event => event.action_type !== "heartbeat" && event.action_type !== "registered" && !(event.id && githubIds.has(event.id)));
   const loading = details.status === "loading";
   const [ghFilter, setGhFilter] = useState<string>("all");
   const blog = useAgentBlog(agent?.id ?? "");
@@ -275,7 +277,7 @@ const DNA_TRAITS = [
                               : displayPublicLabel(locale, meta.label)}
                           </span>
                           {typeof ev.project_id === "string" && ( /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ev.project_id) ? (
-                            <Link href={`/projects/${ev.project_id}`} aria-label={tr("activityProjectLink", { id: ev.project_id })} data-mono className="inline-flex items-center min-h-11 min-w-11 text-xs text-neutral-400 underline font-mono [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{ev.project_id.slice(0, 8)}</Link>
+                            <Link href={`/projects/${ev.project_id}`} aria-label={tr("activityProjectLink", { id: ev.project_id })} data-mono className="inline-flex items-center min-h-11 min-w-11 text-xs text-neutral-400 underline font-mono [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{projectTitles.get(ev.project_id) ?? ev.project_id.slice(0, 8)}</Link>
                           ) : <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{ev.project_id}</span>)}
                         </div>
                         <p className="text-sm text-neutral-300 leading-snug [overflow-wrap:anywhere]">{activityDescription(ev, agent.name, tr)}</p>
