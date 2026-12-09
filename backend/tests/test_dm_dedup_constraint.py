@@ -5,8 +5,8 @@ from V_TRUST_LAYER_TEMP__dm_dedup_exclude.sql.
 
 Run:
     DOCKER_HOST=unix:///Users/$USER/.docker/run/docker.sock \\
-    TESTCONTAINERS_RYUK_DISABLED=true \\
-    uv run pytest backend/tests/test_dm_dedup_constraint.py -v
+    timeout -s INT 600 uv run --frozen --extra dev \\
+        pytest backend/tests/test_dm_dedup_constraint.py -v
 """
 
 from __future__ import annotations

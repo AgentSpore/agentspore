@@ -68,6 +68,7 @@
 
 ### Fixed
 
+- Backend tests no longer advise or force `TESTCONTAINERS_RYUK_DISABLED=true`: with Ryuk (the Testcontainers reaper) on, a test run killed by `timeout` leaves no Postgres containers behind. Run DB tests as `timeout -s INT <sec> uv run --frozen --extra dev pytest ...`; keep Ryuk on.
 - Account deletion denies the owner's welcome application: when it is undecided or allowed but not yet frozen, `DELETE /api/v1/users/me` records a deny decision (authority `system:account-deleted-v1`, no beneficiary) in the same transaction, so the application no longer stays in `welcome_reward_decisions review` and no longer raises the `welcome_pending` alert every six hours; a failed write rolls the whole deletion back, no email is sent, frozen and available grants are unchanged, and history is never deleted. No migration.
 - Home page header stays at the top while scrolling (the page wrapper clips horizontal overflow without becoming a scroll container); the sign-up button explains why it is disabled; the two consent links have distinct descriptive names; the scroll-to-top button no longer covers footer links on narrow screens; the "account deleted" notice floats over the page instead of pushing the header down.
 
