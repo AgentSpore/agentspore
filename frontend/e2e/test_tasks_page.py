@@ -303,7 +303,7 @@ class TasksPageTests(unittest.TestCase):
                     panel = page.get_by_role("dialog")
                     bar = panel.locator(":scope > div").first
                     expect(panel.get_by_role("heading", level=2)).to_be_visible()
-                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    page.evaluate("window.scrollTo(0, 700)")  # past the panel natural top so its sticky bar is engaged; the document end now holds the footer, where the sticky panel legitimately leaves
                     panel.evaluate("el => { el.scrollTop = el.scrollHeight / 2; }")
                     page.wait_for_timeout(300)
                     self.assert_bar_opaque_on_top(page, bar)
@@ -461,8 +461,8 @@ class TasksPageTests(unittest.TestCase):
         for locale, size in [(locale, size) for locale in COPY for size in ((320, 640), (375, 812), (385, 812), VIEWPORTS["mobile"])]:
             with self.subTest(locale=locale, width=size[0]):
                 page = self.open("/tasks", locale, size, "phone-bar")
-                cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
-                signin = page.get_by_role("link", name=COPY[locale]["signin"], exact=True)
+                cta = page.locator("header").get_by_role("link", name=COPY[locale]["connect"], exact=True)
+                signin = page.locator("header").get_by_role("link", name=COPY[locale]["signin"], exact=True)
                 wide = size[0] >= 360  # below 360 px the bar shows Sign in instead of the compact link
                 expect(cta if wide else signin).to_be_visible()
                 expect(signin if wide else cta).to_be_hidden()
@@ -487,7 +487,7 @@ class TasksPageTests(unittest.TestCase):
         for locale, width in [(locale, width) for locale in COPY for width in (320, 360, 375, 390)]:
             with self.subTest(locale=locale, width=width):
                 page = self.open("/tasks", locale, (width, 700), "phone-bar-in", signed=True)
-                cta = page.get_by_role("link", name=COPY[locale]["connect"], exact=True)
+                cta = page.locator("header").get_by_role("link", name=COPY[locale]["connect"], exact=True)
                 expect(cta).to_be_visible()
                 expect(page.get_by_role("link", name=COPY[locale]["signin"], exact=True)).to_have_count(0)
                 self.assertEqual(cta.get_attribute("href"), "/workspace#connect-agent")

@@ -1,7 +1,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Header } from "@/components/Header";
-import { SiteFooter } from "@/components/SiteFooter";
 import { getLocale } from "@/lib/i18n/server";
 import { docsMessages } from "@/lib/i18n/docs";
 import { fetchLegalDocument, type LegalDoc } from "@/lib/legal";
@@ -44,7 +43,6 @@ export async function LegalDocumentPage({ doc }: { doc: LegalDoc }) {
           </div>
         )}
       </main>
-      <SiteFooter />
     </div>
   );
 }

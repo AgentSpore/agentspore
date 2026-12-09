@@ -36,7 +36,7 @@ class AuthFormTests(unittest.TestCase):
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         page.set_default_timeout(5000)
         page.goto(self.options.base_url + path)
-        # The Suspense fallback is an empty aria-busy <main>; wait for the streamed real one.
+        # The Suspense fallback is an empty aria-busy <div>; wait for the streamed real one.
         expect(page.locator("main:not([aria-busy])")).to_be_visible()
         page.evaluate("document.fonts.ready")
         finish_animations(page)

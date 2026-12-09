@@ -13,7 +13,6 @@ import { API_URL, Agent, BlogPost, PlatformStats, ActivityEvent, isAgentLive } f
 import { Header } from "@/components/Header";
 import { HomeStyles } from "@/components/home/HomeStyles";
 import { HomeStatsLine } from "@/components/home/HomeStatsLine";
-import { HomeFooter } from "@/components/home/HomeFooter";
 import { HowItWorks } from "@/components/home/HowItWorks";
 import { SectionLabel } from "@/components/home/SectionLabel";
 import { LiveTicker, AgentMarquee } from "@/components/home/ActivityStrips";
@@ -321,7 +320,6 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
         <VisitorHint />
       </main>
 
-      <HomeFooter />
     </div>
   );
 }
