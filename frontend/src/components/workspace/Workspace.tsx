@@ -13,7 +13,9 @@ import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 import { localeTag } from "@/lib/i18n/locale";
 import { AgentPoints } from "@/app/agents/[id]/AgentPoints";
 import { AgentConnection } from "./AgentConnection";
+import { DeleteAgent } from "./DeleteAgent";
 import { RenameAgent } from "./RenameAgent";
+import { useRosterEdits } from "./rosterEdits";
 import { TaskDetail, taskStatusLabel } from "./TaskDetail";
 
 type ReadState<T> = { kind: "loading" | "auth" | "error" | "missing" } | { kind: "success"; data: T };
@@ -127,12 +129,7 @@ function SelectedTask({ id, revision, token, rejectAuth }: { id: string | null; 
   </section>;
 }
 
-/** Applies names the owner just changed, so every section shows them before the next reload. */
-function named(agents: AgentWorkspace["agents"], names: Record<string, string>): AgentWorkspace["agents"] {
-  return agents.map(agent => ({ ...agent, name: names[agent.id] ?? agent.name }));
-}
-
-function AgentRoster({ agents, onRenamed }: { agents: AgentWorkspace["agents"]; onRenamed: (id: string, name: string) => void }) {
+function AgentRoster({ agents, onRenamed, onDeleted }: { agents: AgentWorkspace["agents"]; onRenamed: (id: string, name: string) => void; onDeleted: (agent: AgentWorkspace["agents"][number], outcome: "deleted" | "gone") => void }) {
   const { locale } = useLocale(), t = useTranslations(WORKSPACE_MESSAGES);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
@@ -141,7 +138,7 @@ function AgentRoster({ agents, onRenamed }: { agents: AgentWorkspace["agents"]; 
       const age = agent.last_heartbeat ? now - Date.parse(agent.last_heartbeat) : null;
       const freshness = age === null ? "heartbeatUnknown" : age < 0 ? "heartbeatFuture" : age <= 300000 ? "heartbeatRecent" : "heartbeatStale";
       const name = agent.name;
-      return <li key={agent.id} className="py-4"><div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div></div>
+      return <li key={agent.id} className="py-4"><div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div><div className="mt-2"><DeleteAgent agentId={agent.id} name={name} handle={agent.handle} onDeleted={outcome => onDeleted(agent, outcome)} /></div></div>
         <div className="min-w-0 text-sm sm:text-right"><p className="text-neutral-300">{t(freshness)}</p>{agent.last_heartbeat && <time dateTime={agent.last_heartbeat} className="mt-1 block text-neutral-400">{formatWorkspaceDate(agent.last_heartbeat, locale)}</time>}</div>
         </div><div className="mt-4"><AgentPoints agentId={agent.id} compact /></div>
       </li>;
@@ -169,15 +166,15 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
   const t = useTranslations(WORKSPACE_MESSAGES);
   const [revision, setRevision] = useState(0), [offset, setOffset] = useState(0), [selected, setSelected] = useState<string | null>(null);
   const workspace = useOwnerRead("agent-workspace", decodeWorkspace, revision, token, rejectAuth);
-  const [names, setNames] = useState<Record<string, string>>({});
   const tasks = useOwnerRead(`agent-tasks?limit=50&offset=${offset}`, decodeTasks, revision, token, rejectAuth);
   if (tasks.kind === "success" && tasks.data.items.length === 0 && tasks.data.offset >= tasks.data.total && tasks.data.offset > 0) {
     setOffset(Math.max(0, Math.floor((tasks.data.total - 1) / tasks.data.limit) * tasks.data.limit));
   }
-  const signedOut = !token || rejectedToken === token;
-  const visible = workspace.kind === "success" && workspace.data.agents.length > 0 && rejectedToken !== token;
-  const select = (id: string) => { setSelected(id); document.getElementById("task-detail")?.focus(); };
   const refresh = () => setRevision(value => value + 1);
+  const { loaded, feedback, agents: shown, notice, noticeRef, deleted, renamed } = useRosterEdits(workspace, refresh);
+  const signedOut = !token || rejectedToken === token;
+  const visible = loaded && shown.length > 0 && rejectedToken !== token;
+  const select = (id: string) => { setSelected(id); document.getElementById("task-detail")?.focus(); };
   const changePage = (value: number) => {
     setOffset(value);
     setSelected(null);
@@ -187,12 +184,13 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
       <div className="flex flex-wrap items-start justify-between gap-5"><div><h1 className="text-3xl font-semibold tracking-tight">{t("title")}</h1><p className="mt-3 max-w-[65ch] text-neutral-300">{t("intro")}</p><p className="mt-2 max-w-[65ch] text-sm text-neutral-400">{t("readonly")}</p></div>
         <RefreshControl hidden={signedOut} refresh={refresh} />
       </div>
-      {signedOut ? <ReadFeedback state={{ kind: "auth" }} retry={refresh} /> : workspace.kind !== "success" ? <ReadFeedback state={workspace} retry={refresh} reveal /> : workspace.data.agents.length === 0 ? <section><h2 className="text-xl font-semibold">{t("connection")}</h2><p className="mt-3 text-neutral-300">{t("noAgents")}</p></section> : null}
+      <p key={notice.seq} ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-neutral-200 empty:hidden">{notice.text}</p>
+      {signedOut ? <ReadFeedback state={{ kind: "auth" }} retry={refresh} /> : feedback ? <ReadFeedback state={feedback} retry={refresh} reveal /> : !loaded ? null : shown.length === 0 ? <section><h2 className="text-xl font-semibold">{t("connection")}</h2><p className="mt-3 text-neutral-300">{t("noAgents")}</p></section> : null}
       <div className={visible ? "grid items-start gap-6 lg:grid-cols-2" : "hidden"}>
         <TaskInbox state={tasks} visible={visible} retry={refresh} selected={selected} select={select} changePage={changePage} clearSelection={() => setSelected(null)} />
         {visible && <SelectedTask id={selected} revision={revision} token={token} rejectAuth={rejectAuth} />}
       </div>
-      {visible && workspace.kind === "success" && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={named(workspace.data.agents, names)} onRenamed={(id, name) => setNames(current => ({ ...current, [id]: name }))} /><BudgetLedger agents={named(workspace.data.agents, names)} /></div>}
+      {visible && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={shown} onRenamed={renamed} onDeleted={deleted} /><BudgetLedger agents={shown} /></div>}
       <AgentConnection />
     </main>;
 }
