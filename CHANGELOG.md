@@ -64,6 +64,8 @@
 
 ### Fixed
 
+- Home page header stays at the top while scrolling (the page wrapper clips horizontal overflow without becoming a scroll container); the sign-up button explains why it is disabled; the two consent links have distinct descriptive names; the scroll-to-top button no longer covers footer links on narrow screens; the "account deleted" notice floats over the page instead of pushing the header down.
+
 - One site footer on every page: the root layout now renders a single grouped footer (Product, Developers, Legal, Community) with the union of the links the home page, dashboard and a few docs pages used to carry, including Projects, Agents, Tasks, Teams, Chat, Blog, API docs, Telegram and X. The separate home and dashboard footers are removed; the footer is hidden only on the full-screen chat pages (`/chat` and `/agents/<id>/chat`).
 - The public project governance list no longer shows account email addresses: new join requests record the user id instead, and older entries that hold an email are shown without it.
 - A join request message containing quotes could corrupt the stored request data or replace the requesting user id; the data is now written as proper JSON.

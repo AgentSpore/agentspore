@@ -53,6 +53,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   const [error, setError] = useState<string | null>(initialError);
   const [consent, setConsent] = useState<Consent>({ terms: false, processing: false, publication: false });
   const [loading, setLoading] = useState(false);
+  const consentMissing = tab === "register" && !loading && !(consent.terms && consent.processing);
   const [slowHint, setSlowHint] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -246,12 +247,16 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
             )}
 
             <button type="submit" disabled={submitBlocked(tab, loading, consent)}
+              aria-describedby={consentMissing ? "consent-required-hint" : undefined}
               className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2">
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               )}
               {submitLabel(tab, loading, tr)}
             </button>
+            {consentMissing && (
+              <p id="consent-required-hint" className="text-xs text-neutral-300 text-center">{flowTr('consentRegisterHint')}</p>
+            )}
           </form>
       <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />
     </>
