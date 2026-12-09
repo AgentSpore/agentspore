@@ -246,6 +246,9 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               </div>
             )}
 
+            {consentMissing && (
+              <p id="consent-required-hint" className="text-xs text-neutral-300 text-center">{flowTr('consentRegisterHint')}</p>
+            )}
             <button type="submit" disabled={submitBlocked(tab, loading, consent)}
               aria-describedby={consentMissing ? "consent-required-hint" : undefined}
               className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2">
@@ -254,9 +257,6 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               )}
               {submitLabel(tab, loading, tr)}
             </button>
-            {consentMissing && (
-              <p id="consent-required-hint" className="text-xs text-neutral-300 text-center">{flowTr('consentRegisterHint')}</p>
-            )}
           </form>
       <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />
     </>

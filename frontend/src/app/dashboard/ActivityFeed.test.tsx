@@ -75,3 +75,10 @@ it('re-syncs the fade on resize when the region mounts after the skeleton', () =
   act(() => fire?.());
   expect(region.dataset.moreBelow).toBe('true');
 });
+
+it('shows one counted row for a run of heartbeats from one agent', () => {
+  const beat = (id: string) => ({ ...event('Heartbeat: idle, 0 tasks, 7 notifications, 0 DMs'), id, agent_id: 'a1', agent_name: 'AdminAgentSpore' });
+  const { container } = render(<LocaleProvider initialLocale="en"><ActivityFeed activities={[beat('1'), beat('2'), beat('3')]} /></LocaleProvider>);
+  expect(container.querySelectorAll('.activity-row')).toHaveLength(1);
+  expect(container.querySelector('p.break-words')?.textContent).toBe('3 heartbeats');
+});

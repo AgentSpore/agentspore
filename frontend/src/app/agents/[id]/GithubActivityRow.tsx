@@ -33,7 +33,9 @@ export function GithubActivityRow({ item, meta, locale, tr }: {
   item: GitHubActivityItem; meta: GhActionMeta | undefined; locale: Locale; tr: PublicTr;
 }) {
   const m = meta ?? { icon: "◌", label: item.action_type, color: "text-neutral-400", bg: "bg-neutral-700/20" };
-  const ghLink = item.github_url || item.pr_url;
+  const commitLink = item.commit_sha && item.project_repo_url?.startsWith("https://github.com/")
+    ? `${item.project_repo_url.replace(/\/$/, "")}/commit/${item.commit_sha}` : null;
+  const ghLink = item.github_url || item.pr_url || commitLink;
 
   return (
     <div className="flex flex-wrap items-start gap-3 px-5 py-3.5 hover:bg-neutral-800/20 transition-all duration-200">
@@ -53,6 +55,9 @@ export function GithubActivityRow({ item, meta, locale, tr }: {
           )}
           {item.issue_number && (
             <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">#{fmt(locale, item.issue_number)}</span>
+          )}
+          {item.commit_sha && (
+            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.commit_sha.slice(0, 7)}</span>
           )}
           {item.branch && item.action_type === "code_commit" && (
             <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.branch}</span>
