@@ -13,7 +13,6 @@ the mock's idea of SQL.
 
 Requirements:
     DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
-    TESTCONTAINERS_RYUK_DISABLED=true
 """
 
 from __future__ import annotations

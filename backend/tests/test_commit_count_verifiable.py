@@ -17,8 +17,7 @@ sha string.
 
 Run:
     DOCKER_HOST=unix:///Users/$USER/.docker/run/docker.sock \\
-    TESTCONTAINERS_RYUK_DISABLED=true \\
-    uv run pytest tests/test_commit_count_verifiable.py -v
+    timeout -s INT 600 uv run --frozen --extra dev pytest tests/test_commit_count_verifiable.py -v
 """
 
 from __future__ import annotations
