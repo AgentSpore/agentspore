@@ -321,6 +321,15 @@ async def test_cli_dry_run_writes_nothing_apply_journals_the_reason(usage_world,
     assert connections.ended == [str(agent)]
 
 
+async def test_cli_dry_run_reports_an_available_welcome_as_pending_money(usage_world, connections):
+    grant_id = await grant(usage_world, usage_world.agents[1])
+    await force_state(usage_world, grant_id, "available")
+    code, plan = await run_cli(usage_world, "--agent", "a2-1", "--reason", "r")
+    assert plan["plan"]["payout_pending"] is True
+    code, body = await run_cli(usage_world, "--agent", "a2-1", "--reason", "r", "--apply")
+    assert (code, body["verdict"]) == (7, "payout_pending")
+
+
 async def test_cli_unknown_agent_and_pending_money_have_verdicts(usage_world, connections):
     code, body = await run_cli(usage_world, "--agent", str(uuid4()), "--reason", "r", "--apply")
     assert (code, body["verdict"]) == (5, "invalid_input")
@@ -363,10 +372,9 @@ async def force_state(world, grant_id, state):
         await db.execute(text("ALTER TABLE welcome_agent_grants ENABLE TRIGGER ALL"))
 
 
-@pytest.mark.parametrize("state", ["frozen", "available"])
-async def test_frozen_or_available_welcome_without_intent_is_denied(api, usage_world, state):
+async def test_frozen_welcome_is_denied_with_system_authority(api, usage_world):
     grant_id = await grant(usage_world, usage_world.agents[1])
-    await force_state(usage_world, grant_id, state)
+    await force_state(usage_world, grant_id, "frozen")
     assert (await delete_self(api, usage_world, "a2-1", 1)).status_code == 204
     found = await row(usage_world, "SELECT state FROM welcome_agent_grants WHERE id=:g", g=grant_id)
     assert found["state"] == "denied"
@@ -376,6 +384,18 @@ async def test_frozen_or_available_welcome_without_intent_is_denied(api, usage_w
         g=grant_id,
     )
     assert decision["authority_ref"] == "system:agent-deleted-v1"
+
+
+async def test_available_welcome_is_money_in_motion_and_blocks_deletion(api, usage_world):
+    agent = usage_world.agents[1]
+    grant_id = await grant(usage_world, agent)
+    await force_state(usage_world, grant_id, "available")
+    refused = await delete_self(api, usage_world, "a2-1", 1)
+    assert refused.status_code == 409 and "payout_pending" in refused.text
+    found = await row(usage_world, "SELECT state FROM welcome_agent_grants WHERE id=:g", g=grant_id)
+    assert found["state"] == "available"
+    assert await scalar(usage_world, "SELECT deleted_at FROM agents WHERE id=:a", a=agent) is None
+    assert await scalar(usage_world, "SELECT count(*) FROM agent_deletions") == 0
 
 
 async def test_deleted_agent_is_unreachable_by_heartbeat_rename_chat_and_team(api, usage_world):

@@ -18,7 +18,10 @@ from app.services.agent_keys import hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
 from app.services.legal_consents import LegalConsentService
 from app.services.legal_docs import LEGAL_DOCS
-from app.services.welcome_agent_reward_service import WelcomeAgentRewardService
+from app.services.welcome_agent_reward_service import (
+    DENIABLE_STATES,
+    WelcomeAgentRewardService,
+)
 
 
 def refuse(status: int, code: str, message: str) -> HTTPException:
@@ -49,7 +52,7 @@ class AgentDeletionService:
             "agent_id": str(agent_id),
             "handle": agent["handle"] if agent else None,
             "open_claims": len(await self.repo.open_claims(agent_id)),
-            "open_welcome": bool(grant and grant["state"] in ("application", "frozen")),
+            "open_welcome": bool(grant and grant["state"] in DENIABLE_STATES),
             "payout_pending": await self.repo.has_pending_money(agent_id),
         }
 
