@@ -85,3 +85,25 @@ it('OAuth start URL adds publication=1 only when the third box is ticked', async
   fireEvent.click(boxes()[2]);
   expect(screen.getByRole('link', { name: label }).getAttribute('href')).toContain('/api/v1/oauth/google?consent=1&lang=en&publication=1');
 });
+
+it.each(['en', 'ru'] as const)('a visible hint explains the disabled submit and goes away once ticked in %s', locale => {
+  navigation.query = 'tab=register';
+  render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
+  const submit = screen.getAllByRole('button', { name: accountMessages[locale].createAccount }).find(b => b.getAttribute('type') === 'submit') as HTMLButtonElement;
+  const hint = screen.getByText(AUTH_FLOW_MESSAGES[locale].consentRegisterHint);
+  expect(submit.getAttribute('aria-describedby')).toBe(hint.id);
+  expect(hint.textContent).not.toContain('\u2014');
+  fireEvent.click(boxes()[0]);
+  fireEvent.click(boxes()[1]);
+  expect(screen.queryByText(AUTH_FLOW_MESSAGES[locale].consentRegisterHint)).toBeNull();
+  expect(submit.hasAttribute('aria-describedby')).toBe(false);
+});
+
+it.each(['en', 'ru'] as const)('processing and publication links have distinct descriptive names in %s', locale => {
+  navigation.query = 'tab=register';
+  render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
+  const t = AUTH_FLOW_MESSAGES[locale];
+  expect(screen.getByRole('link', { name: t.consentProcessingLink }).getAttribute('href')).toBe('/consent/processing');
+  expect(screen.getByRole('link', { name: t.consentPublicationLink }).getAttribute('href')).toBe('/consent/publication');
+  expect(t.consentProcessingLink).not.toBe(t.consentPublicationLink);
+});

@@ -37,3 +37,9 @@ it('strips to the bare path when the marker is the only parameter', () => {
   mount();
   expect(replace).toHaveBeenCalledWith('/', { scroll: false });
 });
+
+it('floats above the page so it cannot shift the header', () => {
+  query = 'account=deleted';
+  mount();
+  expect(screen.getByRole('status').className).toContain('fixed');
+});
