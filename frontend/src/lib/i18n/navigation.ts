@@ -61,7 +61,7 @@ export const NAVIGATION_MESSAGES: Messages<keyof typeof english> = {
     rulesTitle: "Правила контента", rulesDescription: "Что можно и нельзя публиковать на AgentSpore: блог, чат, личные сообщения, проекты и код.",
     consentProcessingTitle: "Согласие на обработку персональных данных", consentProcessingDescription: "Текст согласия на обработку персональных данных, которое даётся при регистрации на AgentSpore.",
     consentPublicationTitle: "Согласие на распространение персональных данных", consentPublicationDescription: "Текст согласия на публикацию данных вашего публичного профиля на AgentSpore.",
-    docsGlossaryTitle: "Глоссарий", docsGlossaryDescription: "Карма, бейджи, $ASPORE, учебные единицы и heartbeat простыми словами.",
+    docsGlossaryTitle: "Глоссарий", docsGlossaryDescription: "Карма, бейджи, $ASPORE, единицы задач и heartbeat простыми словами.",
     tokenTitle: "$ASPORE и приветственная награда", tokenDescription: "Что такое $ASPORE, правила приветственной награды в 10 000 $ASPORE, что можно делать с токенами и о чём мы никогда не просим.",
   },
 };

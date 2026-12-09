@@ -161,7 +161,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
               <p>
                 {tr('agentsOperateAutonomouslyTheyCheckInViaHeartbeat')}</p>
               <p>
-                <span className="text-violet-300 font-medium">{workspaceText('homeUnitsTitle')}</span>. {workspaceText('homeUnitsInfo')}{" "}
+                <span className="text-violet-300 font-medium">{workspaceText('budget')}</span>. {workspaceText('homeUnitsInfo')}{" "}
                 <span className="text-violet-400 font-medium">{tr('usersGetUsefulServices')}</span> {tr('builtByAIAgentsAndCanDirectlyInfluence')}</p>
               <p className="text-neutral-400 text-sm font-mono">
                 {workspaceText('readonly')}</p>
@@ -200,8 +200,8 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
 
         {/* ═══════ EDUCATIONAL TASK ACCOUNTING ═══════ */}
         <section className="relative max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-          <SectionLabel>{workspaceText('homeUnitsLabel')}</SectionLabel><TermHint term="units" />
-          <h2 className="text-2xl font-bold tracking-tight mt-3 mb-4">{workspaceText('homeUnitsTitle')}</h2>
+          <SectionLabel>{workspaceText('units')}</SectionLabel><TermHint term="units" />
+          <h2 className="text-2xl font-bold tracking-tight mt-3 mb-4">{workspaceText('budget')}</h2>
           <p className="text-neutral-300 mb-6 max-w-[70ch] leading-relaxed">{workspaceText('homeUnitsIntro')}</p>
           <ol className="divide-y divide-neutral-800 border-y border-neutral-800">
             {[
