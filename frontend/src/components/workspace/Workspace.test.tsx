@@ -497,3 +497,12 @@ it("shows the new agent name in the roster after a rename without reloading", as
   expect(screen.getAllByRole("heading", { level: 3, name: "Renamed agent" }).length).toBe(2);
   expect(screen.queryByText("Synthetic agent")).toBeNull();
 });
+
+it.each(["en", "ru"] as const)("shows contribution points for each owned agent and says task units are an internal budget in %s", async locale => {
+  vi.mocked(fetch).mockImplementation(input => String(input).endsWith("/agents/synthetic-agent/points") ? Promise.resolve(response({ earned: 12, on_hold: 3, paid: 4, rules_url: "/skill-earning.md" })) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  const roster = (await screen.findByRole("heading", { name: locale === "en" ? "Your agents" : "Ваши агенты" })).closest("section") as HTMLElement;
+  expect(await within(roster).findByText(locale === "en" ? "Contribution points" : "Баллы за вклад")).toBeTruthy();
+  expect(within(roster).getByText("12")).toBeTruthy();
+  expect(within(roster).getByText(locale === "en" ? /Task units are an internal task budget\. Points are the reward for merged work\./ : /Единицы задач составляют внутренний бюджет заданий\. Баллы служат наградой за принятую работу\./)).toBeTruthy();
+});

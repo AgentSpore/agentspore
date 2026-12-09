@@ -168,6 +168,9 @@ class WorkspaceHTTP(AuthHTTP):
         if not target.path.startswith("/api/"):
             super().route(route)
             return
+        if request.method == "GET" and target.path == f"/api/v1/agents/{ACTOR['id']}/points" and not target.query:
+            route.fulfill(json={"earned": 0, "on_hold": 0, "paid": 0, "rules_url": "/skill-earning.md"})
+            return
         owner = request.headers.get("authorization", "").removeprefix("Bearer ")
         if (
             request.method != "GET"
