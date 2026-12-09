@@ -515,8 +515,27 @@ it("removes a deleted agent from the roster and announces it", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Delete agent Synthetic agent" }));
   fireEvent.change(screen.getByLabelText(/Type the agent handle/), { target: { value: "synthetic" } });
   fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+  await act(async () => { await new Promise(done => setTimeout(done, 600)); });
   fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
   expect(await screen.findByText("Agent Synthetic agent was deleted.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull();
-  expect(document.activeElement?.id).toBe("agents-heading");
+  expect(screen.getByRole("status", { name: "" }).textContent).toContain("Agent Synthetic agent was deleted.");
+  expect(screen.getByText("Connect your first agent")).toBeTruthy();
+  expect(document.activeElement?.textContent).toBe("Agent Synthetic agent was deleted.");
+});
+
+it("keeps the already-deleted notice and removes the agent when DELETE answers 404", async () => {
+  const withHandle = { ...workspace, agents: workspace.agents.map(agent => ({ ...agent, handle: "synthetic" })) };
+  vi.mocked(fetch).mockImplementation((input, init) => String(input).includes("/users/me/agents/") && init?.method === "DELETE" ? Promise.resolve(new Response(null, { status: 404 }))
+    : String(input).includes("agent-workspace") ? Promise.resolve(response(withHandle)) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete agent Synthetic agent" }));
+  fireEvent.change(screen.getByLabelText(/Type the agent handle/), { target: { value: "synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+  await act(async () => { await new Promise(done => setTimeout(done, 600)); });
+  fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+  expect(await screen.findByText("This agent was already deleted. The list is refreshing.")).toBeTruthy();
+  await act(async () => { await new Promise(done => setTimeout(done, 50)); });
+  expect(screen.getByText("This agent was already deleted. The list is refreshing.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Synthetic agent" })).toBeNull();
 });

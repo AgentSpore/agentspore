@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WORKSPACE_MESSAGES as m } from "@/lib/i18n/agentWorkspace";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 import { DeleteAgent } from "./DeleteAgent";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+let clock = 1000;
+beforeEach(() => { clock = 1000; vi.spyOn(Date, "now").mockImplementation(() => clock); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const reply = (status: number, body: unknown = null) => new Response(status === 204 ? null : JSON.stringify(body), { status });
 
 function setup(fetchMock: ReturnType<typeof vi.fn>, locale: "en" | "ru" = "en", handle: string | null = "Synth-Bot") {
@@ -19,7 +21,7 @@ const L = m.en;
 const trigger = () => screen.getByRole("button", { name: L.deleteOpenAria.replace("{name}", "Synth Bot") });
 const field = () => screen.getByLabelText(/Type the agent handle/) as HTMLInputElement;
 const submit = () => fireEvent.click(screen.getByRole("button", { name: L.deleteContinue }));
-const finish = () => fireEvent.click(screen.getByRole("button", { name: L.deleteFinal }));
+const finish = () => { clock += 600; fireEvent.click(screen.getByRole("button", { name: L.deleteFinal })); };
 async function run(status: number) {
   const onDeleted = setup(vi.fn(async () => reply(status, { code: "x", detail: "raw server text" })));
   fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } }); submit(); finish();
@@ -62,6 +64,38 @@ it("reports 404 as already gone", async () => {
   await waitFor(() => expect(onDeleted).toHaveBeenCalledWith("gone"));
 });
 
+it("ignores a final click right after entering the confirm step", async () => {
+  const fetchMock = vi.fn<typeof fetch>(async () => reply(204));
+  const onDeleted = setup(fetchMock);
+  fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } }); submit();
+  fireEvent.click(screen.getByRole("button", { name: L.deleteFinal }));
+  fireEvent.click(screen.getByRole("button", { name: L.deleteFinal }));
+  expect(fetchMock).not.toHaveBeenCalled();
+  finish();
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledWith("deleted"));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("focuses the final button on entering the confirm step, linked to the question, and the input again after Back", () => {
+  setup(vi.fn());
+  fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } });
+  fireEvent.submit(field().closest("form") as HTMLFormElement);
+  const final = screen.getByRole("button", { name: L.deleteFinal });
+  expect(document.activeElement).toBe(final);
+  expect(document.getElementById(final.getAttribute("aria-describedby") ?? "")?.textContent).toBe(L.deleteSure.replace("{handle}", "Synth-Bot"));
+  fireEvent.click(screen.getByRole("button", { name: L.deleteBack }));
+  expect(document.activeElement).toBe(field());
+});
+
+it.each([409, 422])("returns focus to the input after a %i failure", async status => {
+  setup(vi.fn(async () => reply(status)));
+  fireEvent.click(trigger()); fireEvent.change(field(), { target: { value: "synth-bot" } }); submit();
+  (document.activeElement as HTMLElement).blur();
+  finish();
+  await screen.findByRole("alert");
+  expect(document.activeElement).toBe(field());
+});
+
 it("returns focus to the trigger on cancel and Escape", () => {
   setup(vi.fn());
   fireEvent.click(trigger());
@@ -82,4 +116,7 @@ it("renders Russian copy", () => {
   setup(vi.fn(), "ru");
   fireEvent.click(screen.getByRole("button", { name: m.ru.deleteOpenAria.replace("{name}", "Synth Bot") }));
   expect(screen.getByText(m.ru.deleteEffect4)).toBeTruthy();
+  expect(screen.getByLabelText("Введите адрес агента Synth-Bot для подтверждения")).toBeTruthy();
+  expect(m.ru.deleteNoHandle.startsWith("Адрес агента")).toBe(true);
+  expect(m.ru.deleteMismatch.startsWith("Адрес агента")).toBe(true);
 });
