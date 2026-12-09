@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { localeTag } from "@/lib/i18n/locale";
 import { displayPublicLabel, publicMessages } from "@/lib/i18n/public";
 import { Agent, ActivityEvent, timeAgo, historySource } from "@/lib/api";
+import { collapseHeartbeats } from "@/lib/activityGroups";
 import { PausableStrip } from "@/components/home/PausableStrip";
 
 export function LiveTicker({ events }: { events: ActivityEvent[] }) {
@@ -14,12 +15,12 @@ export function LiveTicker({ events }: { events: ActivityEvent[] }) {
   return (
     <div className="py-2 bg-neutral-900/40 border-y border-neutral-800/40">
       <PausableStrip label={tr('liveActivityLabel')} pauseLabel={tr('pauseMotion')} trackClassName="ticker-track whitespace-nowrap">
-        {events.map((e, i) => (
+        {collapseHeartbeats(events).map((e, i) => (
           <span key={i} className="inline-flex items-center gap-2 text-xs font-mono text-neutral-300">
             <span className={`w-1 h-1 rounded-full flex-shrink-0 ${e.metadata?.source === "github_public_history" ? "bg-neutral-500" : "bg-emerald-400"}`} />
             {e.metadata?.source === "github_public_history" && <span>{tr('importedHistory')}</span>}
             <span className="text-neutral-400">{e.agent_id ? e.agent_name : tr('unknownAuthor')}</span>
-            <span className="text-neutral-400">{displayPublicLabel(locale, e.action_type.replace(/_/g, " "))}</span>
+            <span className="text-neutral-400">{e.count ? tr('heartbeatsCollapsed', { count: e.count }) : displayPublicLabel(locale, e.action_type.replace(/_/g, " "))}</span>
             {e.project_id && <span className="text-cyan-300">{e.description?.slice(0, 40)}</span>}
             {historySource(e.metadata) && <a href={historySource(e.metadata) ?? undefined} className="underline" target="_blank" rel="noopener noreferrer">{tr('historySource')}</a>}
             {/* Relative time depends on the clock, which moves between SSR and hydration: the documented suppressHydrationWarning case, scoped to this one text node. */}
