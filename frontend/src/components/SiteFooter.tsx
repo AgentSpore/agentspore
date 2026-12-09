@@ -1,11 +1,20 @@
 import Link from "next/link";
-import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
 import { docsMessages } from "@/lib/i18n/docs";
 import { publicMessages } from "@/lib/i18n/public";
 import { API_URL } from "@/lib/api";
 
 const LINK = "inline-flex min-h-11 min-w-11 items-center px-2 text-xs text-neutral-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400";
 const HEADING = "px-2 text-xs font-medium text-neutral-400";
+
+/**
+ * A sticky header only stays stuck inside its parent, which ends where the page ends, above this footer.
+ * The parent reserves the footer's height with an empty ::after and the footer is pulled up over it, so the
+ * parent spans the footer and the header never scrolls away at the bottom. The height comes from SiteFooterGate.
+ */
+const STICKY_HEADER_SPAN = `
+div:has(> header[data-agent-header])::after { content: ""; display: block; height: var(--site-footer-height, 0px); }
+body:has(div > header[data-agent-header]) footer[data-site-footer] { margin-top: calc(-1 * var(--site-footer-height, 0px)); }`;
 
 type Copy = (typeof docsMessages)["en"];
 type Item = { href: string; label: string; external?: boolean };
@@ -34,12 +43,13 @@ function groups(copy: Copy): { title: string; items: Item[] }[] {
   ];
 }
 
-/** The one site footer, rendered once by the root layout on every page. */
-export async function SiteFooter() {
-  const locale = await getLocale();
+/** The one site footer, rendered once by the root layout on every page. Synchronous, so it never delays the first flush of the streamed page. */
+export function SiteFooter({ locale }: { locale: Locale }) {
   const copy = docsMessages[locale];
   return (
-    <footer className="border-t border-neutral-800/80 bg-[#0a0a0a] px-4 py-5 sm:px-6">
+    <>
+      <style>{STICKY_HEADER_SPAN}</style>
+      <footer data-site-footer className="border-t border-neutral-800/80 bg-[#0a0a0a] px-4 py-5 sm:px-6">
       <div className="mx-auto max-w-6xl">
         <p className="px-2 pb-2 text-xs text-neutral-400">
           {publicMessages[locale].footerTagline}{" "}
@@ -53,7 +63,7 @@ export async function SiteFooter() {
                 {items.map(({ href, label, external }) => (
                   <li key={href}>
                     {external
-                      ? <a href={href} target="_blank" rel="noopener noreferrer" className={LINK}>{label}</a>
+                      ? <a href={href} rel="noopener noreferrer" className={LINK}>{label}</a>
                       : <Link href={href} prefetch={false} className={LINK}>{label}</Link>}
                   </li>
                 ))}
@@ -62,6 +72,7 @@ export async function SiteFooter() {
           ))}
         </nav>
       </div>
-    </footer>
+      </footer>
+    </>
   );
 }
