@@ -12,6 +12,7 @@ from app.schemas.welcome_agent_rewards import WelcomeAgentReviewRow, WelcomeAgen
 from app.schemas.welcome_reward_decisions import WelcomeRewardDecisionResult
 
 AUTHORITY_REF = "operator:agent-v1"
+DELETED_AUTHORITY_REF = "system:agent-deleted-v1"
 # Wallet pause (72 h) plus room for the manual link step; user decisions live 1 day.
 DECISION_TTL = timedelta(days=7)
 SCAN_LIMIT = 200
@@ -180,6 +181,33 @@ class WelcomeAgentRewardService:
         if not allow:
             await self.repo.deny(grant["id"])
         return WelcomeRewardDecisionResult.receipt("recorded", row)
+
+    async def deny_for_deleted_agent(self, agent_id: UUID) -> None:
+        """Deny the agent's open grant (waiting, approved, frozen or available) and free its funds.
+
+        The caller holds the agent row lock. A grant with a payout intent is refused before this
+        point, so `available` here has no intent and its reservation is released.
+        """
+        await self.repo.begin_mutation()
+        _, program, grant = await self.repo.context(agent_id, lock=True)
+        if grant is None or grant["state"] not in ("application", "frozen", "available"):
+            return
+        latest = await self.repo.decision(grant["id"])
+        if latest is None or latest["outcome"] != "deny":
+            revision = latest["revision"] if latest else 0
+            await self.repo.insert_decision(
+                {
+                    "grant_id": grant["id"],
+                    "agent_id": agent_id,
+                    "policy_version": grant["tariff_version"] or program["tariff_version"],
+                    "outcome": "deny",
+                    "beneficiary_key": None,
+                    "authority_ref": DELETED_AUTHORITY_REF,
+                    "evidence_ref": f"{DELETED_AUTHORITY_REF}:{grant['id']}:r{revision}",
+                    "ttl": DECISION_TTL,
+                }
+            )
+        await self.repo.deny(grant["id"])
 
 
 def get_welcome_agent_reward_service(db: AsyncSession) -> WelcomeAgentRewardService:
