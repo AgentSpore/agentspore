@@ -61,3 +61,32 @@ export function consumeClaimReturn(): string | null {
     return typeof value.until === 'number' && value.until > Date.now() ? claimReturnPath(typeof value.path === 'string' ? value.path : null) : null;
   } catch { return null; }
 }
+const PENDING_KEY = 'agent_claim_pending:';
+/** Keeps only the claim id and its expiry per agent, never a token, so a reload can show the pending instruction again. */
+export function rememberPendingClaim(claim: Claim): void {
+  try { sessionStorage.setItem(PENDING_KEY + claim.agent_id, JSON.stringify({ claim_id: claim.claim_id, until: Date.parse(claim.expires_at) })); } catch { /* The claim still works without storage. */ }
+}
+export function forgetPendingClaim(agentId: string): void {
+  try { sessionStorage.removeItem(PENDING_KEY + agentId); } catch { /* Nothing to forget without storage. */ }
+}
+function pendingClaimId(agentId: string): string | null {
+  try {
+    const value = object(JSON.parse(sessionStorage.getItem(PENDING_KEY + agentId) ?? 'null'));
+    if (typeof value.claim_id === 'string' && typeof value.until === 'number' && value.until > Date.now()) return value.claim_id;
+  } catch { /* A damaged entry counts as absent. */ }
+  forgetPendingClaim(agentId);
+  return null;
+}
+/** The remembered claim read back from the backend, or null when none is pending; a finished claim is forgotten. */
+export async function restorePendingClaim(agentId: string, userId: string, signal: AbortSignal): Promise<Claim | null> {
+  const id = pendingClaimId(agentId);
+  if (!id) return null;
+  try {
+    const claim = decodeClaim(await claimRequest(`users/me/agent-claims/${encodeURIComponent(id)}`, { signal }), agentId, userId);
+    if (claim.status !== 'pending') forgetPendingClaim(agentId);
+    return claim;
+  } catch (error) {
+    if (!signal.aborted && error instanceof ClaimError && error.status !== 401) forgetPendingClaim(agentId);
+    return null;
+  }
+}

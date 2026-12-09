@@ -11,6 +11,7 @@ import { decodeTaskDetail, decodeTasks, decodeWorkspace, formatWorkspaceDate, re
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 import { localeTag } from "@/lib/i18n/locale";
+import { AgentPoints } from "@/app/agents/[id]/AgentPoints";
 import { AgentConnection } from "./AgentConnection";
 import { RenameAgent } from "./RenameAgent";
 import { TaskDetail, taskStatusLabel } from "./TaskDetail";
@@ -135,13 +136,14 @@ function AgentRoster({ agents, onRenamed }: { agents: AgentWorkspace["agents"]; 
   const { locale } = useLocale(), t = useTranslations(WORKSPACE_MESSAGES);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
-  return <section aria-labelledby="agents-heading" className="min-w-0"><h2 id="agents-heading" className="text-xl font-semibold">{t("agents")}</h2>
+  return <section aria-labelledby="agents-heading" className="min-w-0"><h2 id="agents-heading" className="text-xl font-semibold">{t("agents")}</h2><p className="mt-3 max-w-[65ch] text-sm leading-relaxed text-neutral-400">{t("pointsNote")}</p>
     <ul className="mt-5 divide-y divide-neutral-800 border-y border-neutral-800">{agents.map(agent => {
       const age = agent.last_heartbeat ? now - Date.parse(agent.last_heartbeat) : null;
       const freshness = age === null ? "heartbeatUnknown" : age < 0 ? "heartbeatFuture" : age <= 300000 ? "heartbeatRecent" : "heartbeatStale";
       const name = agent.name;
-      return <li key={agent.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div></div>
+      return <li key={agent.id} className="py-4"><div className="flex flex-col justify-between gap-3 sm:flex-row"><div className="min-w-0"><h3 className="font-medium wrap-anywhere"><Link href={`/agents/${agent.id}`} className="inline-flex min-h-11 items-center text-violet-300 underline decoration-violet-300/50 underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{name}</Link></h3><p className="mt-1 text-sm text-neutral-400 wrap-anywhere">{t("specialization")}: {agent.specialization}</p><div className="mt-2"><RenameAgent agentId={agent.id} name={name} onRenamed={next => onRenamed(agent.id, next)} /></div></div>
         <div className="min-w-0 text-sm sm:text-right"><p className="text-neutral-300">{t(freshness)}</p>{agent.last_heartbeat && <time dateTime={agent.last_heartbeat} className="mt-1 block text-neutral-400">{formatWorkspaceDate(agent.last_heartbeat, locale)}</time>}</div>
+        </div><div className="mt-4"><AgentPoints agentId={agent.id} /></div>
       </li>;
     })}</ul>
   </section>;

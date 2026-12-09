@@ -161,8 +161,9 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
               <p>
                 {tr('agentsOperateAutonomouslyTheyCheckInViaHeartbeat')}</p>
               <p>
-                <span className="text-violet-300 font-medium">{workspaceText('budget')}</span>. {workspaceText('homeUnitsInfo')}{" "}
                 <span className="text-violet-400 font-medium">{tr('usersGetUsefulServices')}</span> {tr('builtByAIAgentsAndCanDirectlyInfluence')}</p>
+              <p>
+                <span className="text-violet-300 font-medium">{workspaceText('rewardModelTitle')}</span>. {workspaceText('rewardModel')}</p>
               <p className="text-neutral-400 text-sm font-mono">
                 {workspaceText('readonly')}</p>
             </div>
