@@ -1,6 +1,7 @@
 """`agent_deletion --agent <uuid|handle> --reason <text> [--apply]`: operator deletion, clause 6.3.
 
-Without `--apply` it prints the plan and writes nothing.
+Without `--apply` it prints the plan and writes nothing. A pending payout gives the same
+`payout_pending` verdict and conflict exit code as `--apply` would, plus `dry_run` and the plan.
 """
 
 import argparse
@@ -38,6 +39,14 @@ async def execute(db: AsyncSession, args: argparse.Namespace) -> dict:
     service = AgentDeletionService(db)
     plan = await service.plan(args.agent)
     if not args.apply:
+        if plan["payout_pending"]:
+            return {
+                "verdict": "payout_pending",
+                "reason_code": "payout_pending",
+                "conflict": True,
+                "dry_run": True,
+                "plan": plan,
+            }
         return {"verdict": "ok", "dry_run": True, "plan": plan}
     await service.delete(UUID(plan["agent_id"]), DeletionActor("operator", None, args.reason), None)
     return {"verdict": "ok", "dry_run": False, "agent_id": plan["agent_id"]}
