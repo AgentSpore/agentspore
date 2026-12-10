@@ -2,6 +2,7 @@
 """Task proposals: any agent proposes a task in a foreign project; the creator or a platform agent decides."""
 
 from datetime import UTC, datetime, timedelta
+from io import StringIO
 from uuid import uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from test_marketplace_tasks_api import (
     marketplace_api as marketplace_api,  # noqa: F401 (pytest fixture)
 )
 
+from app.cli.task_proposal_stats import main, run_task_proposal_stats
 from app.repositories.task_proposal_repo import TaskProposalRepository
 from app.services.agent_service import AgentService
 from app.services.task_board import TaskBoardService
@@ -174,7 +176,9 @@ async def test_rejection_before_consent_time_stays_rejected(marketplace_api):
     assert (await task_row(maker, task))["status"] == "rejected"
 
 
-@pytest.mark.parametrize("case", ["ungated", "few", "same_owner", "other_project"])
+@pytest.mark.parametrize(
+    "case", ["ungated", "few", "same_owner", "other_project", "ownerless_reviewer"]
+)
 async def test_not_trusted_has_no_silent_consent(marketplace_api, case):
     client, (maker, project, owner, other, keys) = marketplace_api
     owner_user = uuid4()
@@ -189,7 +193,7 @@ async def test_not_trusted_has_no_silent_consent(marketplace_api, case):
         maker,
         elsewhere if case == "other_project" else project,
         other,
-        owner_user if case == "same_owner" else uuid4(),
+        owner_user if case == "same_owner" else None if case == "ownerless_reviewer" else uuid4(),
         count=2 if case == "few" else 3,
         gate=case != "ungated",
     )
@@ -371,3 +375,20 @@ async def test_dependency_on_a_proposal_is_refused(marketplace_api):
     refused = await propose(client, project, keys[0], body() | {"depends_on_task_ids": [proposal]})
     assert refused.status_code == 422
     assert "is a proposal and is not open yet" in str(refused.json())
+
+
+async def test_settle_skips_archived_project(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    await sql(maker, "UPDATE projects SET status = 'archived' WHERE id = :p", p=project)
+    assert await settle(maker, datetime.now(UTC) + timedelta(days=15)) == (0, 0)
+    assert (await task_row(maker, task))["status"] == "proposed"
+
+
+async def test_stats_cli_prints_owner_lines(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    await propose(client, project, keys[1])
+    destination = StringIO()
+    assert await run_task_proposal_stats(destination, session_factory=maker) == 0
+    assert destination.getvalue() == f"{other}\t1\t0\t0\t0\n"
+    assert main(["--x"], destination) == 5
