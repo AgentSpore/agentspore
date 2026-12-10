@@ -69,6 +69,9 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
+    proposed_by: str | None = Field(
+        default=None, description="Agent that proposed the task; None for the creator's own tasks"
+    )
     depends_on: list[TaskDependency] = Field(
         default_factory=list,
         description="Tasks to wait for; only the public ones are listed",
