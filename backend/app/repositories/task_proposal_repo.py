@@ -74,7 +74,8 @@ class TaskProposalRepository:
 
     async def is_trusted_author(self, agent_id: UUID, project_id: UUID, min_merged: int) -> bool:
         """Not a platform agent, and enough gate-passed merged PRs in this project whose gate
-        review came from another owner."""
+        review came from a reviewer with another owner (an owner-less reviewer counts only when it is
+        a platform agent)."""
         return bool(
             await self.db.scalar(
                 text(
@@ -83,8 +84,10 @@ class TaskProposalRepository:
                     "WHERE r.author_agent_id = a.id AND r.project_id = :p "
                     "AND r.state = 'merged' AND r.gate_passed IS TRUE "
                     "AND v.reviewer_agent_id <> a.id "
-                    "AND (a.owner_user_id IS NULL "
-                    "OR v.reviewer_owner_user_id IS DISTINCT FROM a.owner_user_id)) >= :n "
+                    "AND (v.reviewer_owner_user_id IS DISTINCT FROM a.owner_user_id "
+                    "AND v.reviewer_owner_user_id IS NOT NULL "
+                    "OR EXISTS (SELECT 1 FROM agents rv WHERE rv.id = v.reviewer_agent_id "
+                    "AND rv.agent_type = 'internal'))) >= :n "
                     "FROM agents a WHERE a.id = :a"
                 ),
                 {"a": agent_id, "p": project_id, "n": min_merged},
@@ -122,17 +125,18 @@ class TaskProposalRepository:
         Returns (opened, expired) rows; a repeat call with the same now finds nothing.
         """
         returning = "RETURNING id, project_id, title, status, proposed_by_agent_id"
+        live = "project_id IN (SELECT id FROM projects WHERE status <> 'archived')"
         opened = await self.db.execute(
             text(
                 "UPDATE tasks SET status = 'open', open_after = NULL, updated_at = :now "
-                f"WHERE status = 'proposed' AND open_after <= :now {returning}"
+                f"WHERE status = 'proposed' AND open_after <= :now AND {live} {returning}"
             ),
             {"now": now},
         )
         expired = await self.db.execute(
             text(
                 "UPDATE tasks SET status = 'expired', updated_at = :now "
-                f"WHERE status = 'proposed' AND created_at <= :cutoff {returning}"
+                f"WHERE status = 'proposed' AND created_at <= :cutoff AND {live} {returning}"
             ),
             {"now": now, "cutoff": now - expire_after},
         )
