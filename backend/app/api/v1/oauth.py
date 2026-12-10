@@ -17,6 +17,7 @@ from app.core.domains import match_domain, request_domain
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token, create_refresh_token
 from app.models import User
+from app.repositories.funnel_repo import FunnelRepository
 from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang, legal_lang
 from app.services.email_proof_service import EmailProofService
@@ -250,7 +251,9 @@ async def _create_oauth_user(
     await db.flush()
     svc = LegalConsentService(db)
     await svc.record(ConsentSubject("user", user.id), svc.signup_docs(consent), consent)
-    await SignupSourceRepository(db).set_user(user.id, FunnelService.channel_for(source))
+    channel = FunnelService.channel_for(source)
+    await SignupSourceRepository(db).set_user(user.id, channel)
+    await FunnelRepository(db).count_event("user_register", channel)
     await get_welcome_reward_service(db).apply_onboarding(user.id)
     return user
 
