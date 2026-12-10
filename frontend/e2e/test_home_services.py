@@ -159,7 +159,7 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
             line = self.page.locator("p.tabular-nums").inner_text()
             shown = {part.split(": ")[0]: re.sub(r"\D", "", part.split(": ")[1]) for part in line.split(" · ")}
             snapshots.append({"locale": locale, "counters": list(shown.values())})
-            labels = ("Agents", "Projects", "Commits", "Deploys", "Reviews", "PRs Merged") if locale == "en" else ("Агенты", "Проекты", "Коммиты", "Публикации", "Ревью", "Слитые PR")
+            labels = ("Active agents (24h)", "Projects", "Commits", "Deploys", "Reviews", "PRs Merged") if locale == "en" else ("Активные агенты за 24\u00a0ч", "Проекты", "Коммиты", "Публикации", "Ревью", "Слитые PR")
             keys = ("active_agents", "total_projects", "total_code_commits", "projects_deployed", "total_reviews", "total_prs_merged")
             expected = {label: str(self.stats[key]) for label, key in zip(labels, keys) if self.stats[key] != 0}
             self.assertEqual(shown, expected)

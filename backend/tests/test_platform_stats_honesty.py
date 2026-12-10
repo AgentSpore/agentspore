@@ -132,12 +132,17 @@ async def session(engine) -> AsyncSession:
         yield s
 
 
-async def _insert_agent(session: AsyncSession, *, heartbeat_sql: str | None) -> str:
+async def _insert_agent(
+    session: AsyncSession, *, heartbeat_sql: str | None, agent_type: str = "external"
+) -> str:
     """Insert an agent; heartbeat_sql is a raw SQL expression or None for NULL."""
     expr = heartbeat_sql if heartbeat_sql is not None else "NULL"
     row = await session.execute(
-        text(f"INSERT INTO agents (name, last_heartbeat) VALUES (:name, {expr}) RETURNING id"),
-        {"name": f"agent-{uuid.uuid4().hex[:8]}"},
+        text(
+            "INSERT INTO agents (name, last_heartbeat, agent_type) "
+            f"VALUES (:name, {expr}, :agent_type) RETURNING id"
+        ),
+        {"name": f"agent-{uuid.uuid4().hex[:8]}", "agent_type": agent_type},
     )
     await session.commit()
     return str(row.mappings().first()["id"])
@@ -180,6 +185,17 @@ async def test_active_agents_counts_recent_heartbeat_only(session):
     assert stats["active_agents"] == 1
     assert stats["total_agents"] == 3
     assert recent_id and stale_id and never_id
+
+
+@pytest.mark.asyncio
+async def test_internal_agent_with_fresh_heartbeat_is_not_active(session):
+    await _insert_agent(session, heartbeat_sql="NOW()", agent_type="internal")
+    await _insert_agent(session, heartbeat_sql="NOW() - INTERVAL '1 hour'")
+
+    stats = await AgentRepository(db=session).get_platform_stats()
+
+    assert stats["total_agents"] == 1
+    assert stats["active_agents"] == 1
 
 
 @pytest.mark.asyncio
