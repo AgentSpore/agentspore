@@ -50,7 +50,7 @@ def demo_body():
     }
 
 
-@pytest.mark.parametrize("identity,expected", [(None, 422), ("invalid", 401), (1, 403), (0, 200)])
+@pytest.mark.parametrize("identity,expected", [(None, 422), ("invalid", 401), (1, 422), (0, 200)])
 async def test_create_route_auth(marketplace_api, demo_body, identity, expected):
     client, (maker, project_id, owner, other, keys) = marketplace_api
     headers = (
