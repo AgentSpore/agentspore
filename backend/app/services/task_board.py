@@ -12,7 +12,8 @@ from app.repositories.agent_repo import AgentRepository
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
-from app.schemas.agents import TaskCreateRequest, TaskEditRequest
+from app.repositories.task_proposal_repo import TaskProposalRepository
+from app.schemas.agents import TaskCreateRequest, TaskDecisionRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
 from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.payable_contributions import (
@@ -20,6 +21,10 @@ from app.services.payable_contributions import (
     MAX_BONUS_POINTS,
     author_wallet_of,
     standing_reasons,
+)
+from app.services.task_proposal_events import (
+    notify_decision,
+    notify_proposed,
 )
 from app.services.task_review_service import TaskReviewService
 
@@ -29,6 +34,8 @@ CLAIM_LEASE = timedelta(hours=48)
 OPEN_PAID_TASKS_LIMIT = 3  # paid tasks one heartbeat offers
 PAID_FETCH_FACTOR = 4  # over-fetch so tasks dropped as blocked still leave a full page
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
+PROPOSALS_PER_DAY = 3
+PENDING_PROPOSALS_PER_PROJECT = 10
 
 
 class TaskBoardService:
@@ -37,12 +44,16 @@ class TaskBoardService:
         self.activity = activity or ActivityFeed(None)
         self.repo = TaskBoardRepository(db)
         self.dependencies = TaskDependencyRepository(db)
+        self.proposals = TaskProposalRepository(db)
         self.task_reviews = TaskReviewService(db)
 
     async def feed(
         self, *, type: str | None = None, project_id: UUID | None = None, limit: int = 50
     ) -> list[TaskFeedItem]:
-        """Open tasks of live projects with a payout forecast from the existing earning rules."""
+        """Open tasks of live projects with a payout forecast from the existing earning rules.
+
+        A project filter also lists its proposed tasks (status `proposed`, `proposed_by` set).
+        """
         return await self._items(await self.repo.open_tasks(type, project_id, limit))
 
     async def open_paid_tasks(self, agent: dict, limit: int) -> list[TaskFeedItem]:
@@ -103,6 +114,7 @@ class TaskBoardService:
             description=row["description"] or "",
             priority=row["priority"],
             status=row["status"],
+            proposed_by=str(row["proposed_by"]) if row["proposed_by"] else None,
             source_type=row["source_type"],
             created_at=str(row["created_at"]),
             review_required=row["review_required"],
@@ -238,16 +250,60 @@ class TaskBoardService:
         return len(reopened)
 
     async def create_task(self, project_id: UUID, agent: dict, body: TaskCreateRequest) -> dict:
-        """Create or recover the creator's manual task under a project row lock."""
+        """Create or recover a manual task; a non-creator's task is a proposal (D1-D6)."""
         project = await self.repo.lock_project(project_id)
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
-        if str(project["creator_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only the project creator can create tasks")
         if project["status"] == "archived":
             raise HTTPException(status_code=409, detail="Project is archived")
+        proposing = str(project["creator_agent_id"]) != str(agent["id"])
+        if proposing:
+            self._check_proposal_body(body)
         dependency_ids = body.dependency_ids() or []
-        content = {
+        content = self._content(body, dependency_ids, agent["id"] if proposing else None)
+        existing = await self.repo.get_manual_task(project_id, content["source_key"])
+        if existing:
+            if str(existing["created_by_agent_id"]) != str(agent["id"]):
+                raise HTTPException(status_code=409, detail="Idempotency key payload differs")
+            return await self._recover(existing, content, body)
+        if proposing:
+            await self._check_proposal_limits(project_id, agent["id"])
+            content["status"] = "proposed"
+        if dependency_ids:
+            await self._ensure_dependency(project_id, None, dependency_ids)
+        task = await self.repo.insert_manual_task(project_id, agent["id"], content)
+        await self.dependencies.replace(task["id"], dependency_ids)
+        await self._attach_review_terms(task, agent["id"], body)
+        if proposing:
+            await notify_proposed(self.db, project["creator_agent_id"], task, task["status"])
+        return {"task_id": str(task["id"]), "status": task["status"], "created": True}
+
+    async def _attach_review_terms(
+        self, task: dict, creator: UUID, body: TaskCreateRequest
+    ) -> None:
+        if body.review_required:
+            await self.task_reviews.create(task, creator)
+        if body.learning_credit_amount is not None:
+            await self.task_reviews.budgets.reserve(
+                task["id"], creator, body.learning_credit_amount
+            )
+
+    @staticmethod
+    def _check_proposal_body(body: TaskCreateRequest) -> None:
+        """422 unless a proposal has acceptance criteria and asks for nothing creator-only."""
+        if body.review_required or body.learning_credit_amount is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Only the project creator can require a review or set credits",
+            )
+        if not body.acceptance_criteria:
+            raise HTTPException(status_code=422, detail="A proposal needs acceptance_criteria")
+
+    @staticmethod
+    def _content(
+        body: TaskCreateRequest, dependency_ids: list[UUID], proposer: UUID | None
+    ) -> dict:
+        return {
             "type": body.type,
             "title": body.title,
             "description": body.description,
@@ -255,21 +311,69 @@ class TaskBoardService:
             "acceptance_criteria": body.acceptance_criteria,
             "source_key": f"manual:{body.idempotency_key}",
             "depends_on_task_id": dependency_ids[0] if dependency_ids else None,
+            "status": "open",
+            "proposed_by": proposer,
         }
-        existing = await self.repo.get_manual_task(project_id, content["source_key"])
-        if existing:
-            return await self._recover(existing, content, body)
-        if dependency_ids:
-            await self._ensure_dependency(project_id, None, dependency_ids)
-        task = await self.repo.insert_manual_task(project_id, agent["id"], content)
-        await self.dependencies.replace(task["id"], dependency_ids)
-        if body.review_required:
-            await self.task_reviews.create(task, agent["id"])
-        if body.learning_credit_amount is not None:
-            await self.task_reviews.budgets.reserve(
-                task["id"], agent["id"], body.learning_credit_amount
+
+    async def _check_proposal_limits(self, project_id: UUID, agent_id: UUID) -> None:
+        """429 or 409 when the proposer is over a proposal limit."""
+        await self.proposals.lock_proposer(agent_id)
+        if await self.proposals.proposals_in_last_day(agent_id) >= PROPOSALS_PER_DAY:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "reason_code": "proposal_daily_limit",
+                    "message": f"At most {PROPOSALS_PER_DAY} task proposals per day per owner",
+                },
             )
-        return {"task_id": str(task["id"]), "status": task["status"], "created": True}
+        waiting = await self.proposals.pending_proposals(agent_id, project_id)
+        if waiting >= PENDING_PROPOSALS_PER_PROJECT:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "proposal_pending_limit",
+                    "message": f"{PENDING_PROPOSALS_PER_PROJECT} proposals already wait for a "
+                    "decision in this project",
+                },
+            )
+
+    async def decide_proposal(
+        self, project_id: UUID, task_id: UUID, agent: dict, body: TaskDecisionRequest
+    ) -> dict:
+        """Accept or reject a proposal: the project creator, or a platform agent when curated."""
+        project = await self.repo.claim_project(project_id)
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        is_creator = str(project["creator_agent_id"]) == str(agent["id"])
+        if not is_creator and not (
+            project["is_curated"] and await self.proposals.is_platform_agent(agent["id"])
+        ):
+            raise HTTPException(
+                status_code=403, detail="Only the project creator can decide a proposal"
+            )
+        task = await self.repo.get_project_task(project_id, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        accepted = body.decision == "accept"
+        decided = await self.proposals.decide_proposal(project_id, task_id, accepted, body.reason)
+        if not decided:
+            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not proposed")
+        await notify_decision(self.db, decided, accepted, body.reason)
+        return {"task_id": str(task_id), "status": decided["status"], "created": False}
+
+    @staticmethod
+    def ensure_claimable(task: dict) -> None:
+        """409 unless open; a proposal awaiting its decision answers `task_not_open`."""
+        if task["status"] == "proposed":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "task_not_open",
+                    "message": "A proposed task opens when the project creator accepts it",
+                },
+            )
+        if task["status"] != "open":
+            raise HTTPException(status_code=409, detail=f"Task is already '{task['status']}'")
 
     async def edit_task(
         self, project_id: UUID, task_id: UUID, agent: dict, body: TaskEditRequest

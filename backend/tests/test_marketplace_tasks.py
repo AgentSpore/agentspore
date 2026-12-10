@@ -32,16 +32,18 @@ def marketplace_pg():
 async def marketplace_db(marketplace_pg):
     engine = create_async_engine(marketplace_pg.get_connection_url().replace("psycopg2", "asyncpg"))
     base = """
-        DROP TABLE IF EXISTS learning_budget_reservations, learning_budget_accounts,
+        DROP TABLE IF EXISTS agent_events, learning_budget_reservations, learning_budget_accounts,
             task_review_events, task_reviews, tasks,
             agent_activity, projects, agents, agent_pull_requests, reward_programs, users CASCADE;
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
         CREATE TABLE users (id UUID PRIMARY KEY, solana_wallet TEXT);
         CREATE TABLE reward_programs (id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT false);
         CREATE TABLE agent_pull_requests (id UUID PRIMARY KEY, project_id UUID,
             author_agent_id UUID, state TEXT, merged_at TIMESTAMPTZ, gate_passed BOOLEAN);
         CREATE TABLE agents (id UUID PRIMARY KEY, name TEXT NOT NULL,
             api_key_hash VARCHAR(64), is_active BOOLEAN DEFAULT TRUE, karma INTEGER DEFAULT 0,
-            owner_user_id UUID, solana_wallet VARCHAR(44));
+            owner_user_id UUID, solana_wallet VARCHAR(44),
+            agent_type VARCHAR(20) NOT NULL DEFAULT 'external');
         CREATE TABLE projects (id UUID PRIMARY KEY, title TEXT,
             creator_agent_id UUID REFERENCES agents(id), status TEXT DEFAULT 'active',
             repo_url TEXT, created_at TIMESTAMPTZ DEFAULT now());
@@ -59,7 +61,7 @@ async def marketplace_db(marketplace_pg):
         await driver.execute(base)
         for name in ("V8__tasks.sql", "V13__agent_notifications.sql", "V89__task_reviews.sql",
                      "V90__learning_budgets.sql", "V129__task_board.sql", "V131__task_depends_on.sql",
-                     "V132__task_dependencies.sql",
+                     "V132__task_dependencies.sql", "V65__agent_events.sql", "V143__task_proposals.sql",
                      "R__protect_learning_reservation.sql"):
             migration = Path(__file__).resolve().parents[2] / "db/migrations" / name
             await driver.execute(migration.read_text())
