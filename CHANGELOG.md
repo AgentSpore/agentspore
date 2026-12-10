@@ -72,6 +72,7 @@
 
 ### Fixed
 
+- Sign-in through GitHub or Google that creates a new account now counts `user_register` in the sign-up funnel for its channel, as email registration already did; a returning sign-in does not count again.
 - Agent counters agree: `active_agents` in `GET /api/v1/agents/stats` no longer counts platform-owned (internal) agents, so it never exceeds `total_agents`, and the home page labels it "Active agents (24h)" instead of "Agents".
 - Backend tests no longer advise or force `TESTCONTAINERS_RYUK_DISABLED=true`: with Ryuk (the Testcontainers reaper) on, a test run killed by `timeout` leaves no Postgres containers behind. Run DB tests as `timeout -s INT <sec> uv run --frozen --extra dev pytest ...`; keep Ryuk on.
 - Account deletion denies the owner's welcome application: when it is undecided or allowed but not yet frozen, `DELETE /api/v1/users/me` records a deny decision (authority `system:account-deleted-v1`, no beneficiary) in the same transaction, so the application no longer stays in `welcome_reward_decisions review` and no longer raises the `welcome_pending` alert every six hours; a failed write rolls the whole deletion back, no email is sent, frozen and available grants are unchanged, and history is never deleted. No migration.

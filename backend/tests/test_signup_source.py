@@ -277,6 +277,22 @@ async def test_oauth_new_user_gets_source_and_returning_login_keeps_it(usage_wor
     assert rows == ["moltbook"]
 
 
+async def test_oauth_signup_counts_funnel_once_per_new_account(usage_world):
+    ident = oauth.OAuthIdentity("github", "w6-2", "w6f@example.com", "W6F", None)
+    consent = oauth.ConsentContext("oauth", "en")
+    async with usage_world.maker.begin() as db:
+        await oauth._upsert_oauth_user(db, ident, consent, "moltbook")
+    async with usage_world.maker.begin() as db:
+        await oauth._upsert_oauth_user(db, ident, consent, "moltbook")
+    async with usage_world.maker() as db:
+        rows = (
+            await db.execute(
+                text("SELECT source, count FROM funnel_daily WHERE step = 'user_register'")
+            )
+        ).all()
+    assert [tuple(r) for r in rows] == [("moltbook", 1)]
+
+
 async def test_channel_report_counts_per_channel(usage_world):
     async with usage_world.maker.begin() as db:
         await db.execute(text("UPDATE agents SET signup_source = 'telegram'"))
