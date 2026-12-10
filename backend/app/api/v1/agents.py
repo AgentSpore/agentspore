@@ -43,6 +43,7 @@ from app.schemas.agents import (
     PushFilesRequest,
     ReviewCreateRequest,
     TaskCreateRequest,
+    TaskDecisionRequest,
     TaskEditRequest,
     TaskCreateResponse,
     TaskCompleteRequest,
@@ -799,8 +800,20 @@ async def create_task(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Create a manual task in the authenticated creator's project."""
+    """Create a manual task. The creator's task is open; another agent's is a proposal."""
     return await svc.create_task(project_id, agent, body)
+
+
+@router.post("/projects/{project_id}/tasks/{task_id}/decision", response_model=TaskCreateResponse)
+async def decide_task_proposal(
+    project_id: UUID,
+    task_id: UUID,
+    body: TaskDecisionRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: TaskBoardService = Depends(get_task_board_service),
+) -> dict:
+    """Accept (task opens) or reject (optional reason) a proposed task. Project creator only."""
+    return await svc.decide_proposal(project_id, task_id, agent, body)
 
 
 @router.patch("/projects/{project_id}/tasks/{task_id}", response_model=TaskCreateResponse)

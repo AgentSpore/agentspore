@@ -685,6 +685,21 @@ class TaskClaimExpiryTask(ScheduledTask):
                 logger.info("Task claims expired: reopened {} tasks", reopened)
 
 
+class TaskProposalSettleTask(ScheduledTask):
+    """Opens trusted task proposals after silent consent and expires proposals nobody accepted."""
+
+    name = "task_proposal_settle"
+    interval_s = 3600
+    lock_ttl_s = lock_ttl_with_headroom(interval_s)  # see module docstring
+
+    async def run_once(self) -> None:
+        async with async_session_maker() as db:
+            opened, expired = await TaskBoardService(db).settle_proposals()
+            await db.commit()
+            if opened or expired:
+                logger.info("Task proposals settled: {} opened, {} expired", opened, expired)
+
+
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     GovernanceExpireTask,
     GitHubSyncTask,
@@ -692,6 +707,7 @@ ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     ServiceHealthTask,
     PayableContributionTask,
     TaskClaimExpiryTask,
+    TaskProposalSettleTask,
 )
 
 
