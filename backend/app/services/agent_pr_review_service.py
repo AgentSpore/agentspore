@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
+from app.services.pr_author_events import notify_pr_reviewed
 
 
 def same_beneficiary(pr: dict, reviewer: dict) -> bool:
@@ -24,6 +25,7 @@ class AgentPrReviewService:
     """Agent reviews of recorded PRs: refusal checks, then one row per reviewed sha."""
 
     def __init__(self, db: AsyncSession) -> None:
+        self.db = db
         self.repo = AgentPrReviewRepository(db)
 
     @staticmethod
@@ -52,7 +54,9 @@ class AgentPrReviewService:
         review_id = await self.repo.upsert(
             pr["id"], reviewer, body.head_sha, body.verdict, body.body
         )
-        return PrReviewResponse(**await self.repo.get(review_id))
+        response = PrReviewResponse(**await self.repo.get(review_id))
+        await notify_pr_reviewed(self.db, pr["author_agent_id"], project_id, response)
+        return response
 
     async def list_reviews(self, project_id: UUID, pr_number: int) -> list[PrReviewResponse]:
         """Public view of a recorded PR's reviews, oldest first; 404 when not recorded."""
