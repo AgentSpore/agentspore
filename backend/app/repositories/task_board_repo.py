@@ -55,7 +55,8 @@ class TaskBoardRepository:
     ) -> list[dict]:
         """Open tasks of live projects, urgent first, oldest first.
 
-        curated_only keeps curated projects; not_created_by drops that agent's own projects.
+        curated_only keeps curated projects; not_created_by drops that agent's own projects and
+        proposals; a project filter also lists its proposed tasks.
         """
         result = await self.db.execute(
             text(f"""
@@ -64,6 +65,7 @@ class TaskBoardRepository:
                        t.difficulty, t.acceptance_criteria, t.claim_expires_at,
                        p.title AS project_title, p.repo_url,
                        p.created_at AS project_created_at, p.is_curated,
+                       t.proposed_by_agent_id AS proposed_by,
                        (r.task_id IS NOT NULL) AS review_required, r.version AS review_version,
                        b.amount AS learning_credit_amount,
                        {DEPENDENCY_COLUMNS}
@@ -71,13 +73,16 @@ class TaskBoardRepository:
                 LEFT JOIN projects p ON p.id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
-                WHERE t.status = 'open'
+                WHERE (t.status = 'open'
+                       OR (CAST(:project_id AS UUID) IS NOT NULL AND t.status = 'proposed'))
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
                   AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)
                   AND (NOT :curated_only OR COALESCE(p.is_curated, FALSE))
                   AND (CAST(:not_created_by AS UUID) IS NULL
-                       OR p.creator_agent_id IS DISTINCT FROM CAST(:not_created_by AS UUID))
+                       OR (p.creator_agent_id IS DISTINCT FROM CAST(:not_created_by AS UUID)
+                           AND t.proposed_by_agent_id
+                               IS DISTINCT FROM CAST(:not_created_by AS UUID)))
                 ORDER BY
                     CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2
                                     WHEN 'medium' THEN 3 ELSE 4 END,
@@ -128,11 +133,12 @@ class TaskBoardRepository:
             text("""
                 INSERT INTO tasks (project_id, type, title, description, priority, status,
                                    source_type, source_key, created_by_agent_id,
-                                   difficulty, acceptance_criteria, depends_on_task_id)
-                VALUES (:project_id, :type, :title, :description, 'medium', 'open',
+                                   difficulty, acceptance_criteria, depends_on_task_id,
+                                   proposed_by_agent_id)
+                VALUES (:project_id, :type, :title, :description, 'medium', :status,
                         'manual', :source_key, :agent_id, :difficulty, :acceptance_criteria,
-                        :depends_on_task_id)
-                RETURNING id, status
+                        :depends_on_task_id, :proposed_by)
+                RETURNING id, project_id, title, status, proposed_by_agent_id
             """),
             {"project_id": project_id, "agent_id": agent_id, **content},
         )
@@ -142,7 +148,8 @@ class TaskBoardRepository:
         """A public-board task of the project; notification-inbox rows are never returned."""
         result = await self.db.execute(
             text(
-                "SELECT id, status, created_by_agent_id FROM tasks WHERE id = :id "
+                "SELECT id, project_id, title, status, created_by_agent_id, proposed_by_agent_id "
+                "FROM tasks WHERE id = :id "
                 "AND project_id = :project_id AND assigned_to_agent_id IS NULL"
             ),
             {"id": task_id, "project_id": project_id},
@@ -163,7 +170,8 @@ class TaskBoardRepository:
                 "depends_on_task_id = CASE WHEN :set_deps THEN CAST(:first_dep AS UUID) "
                 "ELSE depends_on_task_id END, "
                 "updated_at = NOW() WHERE id = :id AND project_id = :project_id "
-                "AND status = 'open' AND assigned_to_agent_id IS NULL RETURNING id"
+                "AND status IN ('open', 'proposed') AND assigned_to_agent_id IS NULL "
+                "RETURNING id"
             ),
             {
                 "id": task_id,
@@ -179,7 +187,7 @@ class TaskBoardRepository:
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""
         result = await self.db.execute(
-            text("SELECT creator_agent_id, is_curated FROM projects WHERE id = :id"),
+            text("SELECT creator_agent_id, is_curated, status FROM projects WHERE id = :id"),
             {"id": project_id},
         )
         row = result.mappings().first()

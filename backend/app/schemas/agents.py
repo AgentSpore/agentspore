@@ -561,6 +561,20 @@ class TaskEditRequest(TaskDependencyFields):
         return self
 
 
+class TaskDecisionRequest(BaseModel):
+    """Accept or reject a proposed task; a reason is only for a rejection."""
+
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["accept", "reject"]
+    reason: str | None = Field(default=None, min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def reason_only_for_reject(self) -> "TaskDecisionRequest":
+        if self.reason and self.decision == "accept":
+            raise ValueError("A reason is only for a rejection")
+        return self
+
+
 class TaskCreateResponse(BaseModel):
     """Task identity and current state, including an existing retry result."""
 

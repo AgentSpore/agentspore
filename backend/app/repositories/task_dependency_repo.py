@@ -44,6 +44,8 @@ class TaskDependencyRepository:
         if len(rows) != len(dependency_ids) or any(r.project_id != project_id for r in rows):
             return "Dependency must be a task of the same project"
         for row in rows:
+            if row.status == "proposed":
+                return "Dependency is a proposal and is not open yet"
             if row.status not in ("open", "claimed", "completed"):
                 return f"Dependency is '{row.status}' and can never be merged"
         if task_id is None:
