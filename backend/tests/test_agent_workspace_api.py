@@ -40,7 +40,6 @@ async def workspace_api(marketplace_db):
             text("""
             ALTER TABLE agents ADD COLUMN handle TEXT, ADD COLUMN specialization TEXT,
                 ADD COLUMN is_hosted BOOLEAN DEFAULT FALSE,
-                ADD COLUMN created_at TIMESTAMPTZ DEFAULT NOW(),
                 ADD COLUMN last_heartbeat TIMESTAMPTZ;
         """)
         )
