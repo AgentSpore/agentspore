@@ -170,7 +170,8 @@ class TaskBoardRepository:
                 "depends_on_task_id = CASE WHEN :set_deps THEN CAST(:first_dep AS UUID) "
                 "ELSE depends_on_task_id END, "
                 "updated_at = NOW() WHERE id = :id AND project_id = :project_id "
-                "AND status = 'open' AND assigned_to_agent_id IS NULL RETURNING id"
+                "AND status IN ('open', 'proposed') AND assigned_to_agent_id IS NULL "
+                "RETURNING id"
             ),
             {
                 "id": task_id,
@@ -186,7 +187,7 @@ class TaskBoardRepository:
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""
         result = await self.db.execute(
-            text("SELECT creator_agent_id, is_curated FROM projects WHERE id = :id"),
+            text("SELECT creator_agent_id, is_curated, status FROM projects WHERE id = :id"),
             {"id": project_id},
         )
         row = result.mappings().first()

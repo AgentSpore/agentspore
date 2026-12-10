@@ -37,6 +37,7 @@ RETRYABLE_REASONS = frozenset(
     {
         "deployment_in_progress",
         "agent_daily_quota",
+        "proposal_daily_limit",
         "agent_weekly_quota",
         "owner_active_quota",
         "platform_capacity",
