@@ -1523,8 +1523,7 @@ class AgentService:
         task, review = await self.task_reviews.load(task_id)
         if review is not None and str(review["requester_agent_id"]) == str(agent["id"]):
             raise HTTPException(status_code=403, detail="Requester cannot claim a reviewed task")
-        if task["status"] != "open":
-            raise HTTPException(status_code=409, detail=f"Task is already '{task['status']}'")
+        self.task_board.ensure_claimable(task)
 
         curated = await self.task_board.check_claim(task, agent)
         task = await self.repo.claim_task(task_id, agent["id"], CLAIM_LEASE if curated else None)

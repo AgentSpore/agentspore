@@ -12,6 +12,7 @@ from test_marketplace_tasks import marketplace_db as marketplace_db
 from test_marketplace_tasks import marketplace_pg as marketplace_pg
 
 from app.api.v1.agents import router
+from app.api.v1.task_proposals import router as proposals_router
 from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.services.task_board import MANUAL_COMPLETION_KARMA
@@ -24,6 +25,7 @@ async def marketplace_api(marketplace_db):
     maker, project_id, owner, other, keys = marketplace_db
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
+    app.include_router(proposals_router, prefix="/api/v1")
 
     async def request_db():
         async with maker.begin() as db:
@@ -50,7 +52,7 @@ def demo_body():
     }
 
 
-@pytest.mark.parametrize("identity,expected", [(None, 422), ("invalid", 401), (1, 403), (0, 200)])
+@pytest.mark.parametrize("identity,expected", [(None, 422), ("invalid", 401), (1, 422), (0, 200)])
 async def test_create_route_auth(marketplace_api, demo_body, identity, expected):
     client, (maker, project_id, owner, other, keys) = marketplace_api
     headers = (

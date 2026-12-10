@@ -159,7 +159,7 @@ async def test_create_task_types_and_criteria(api, usage_world):  # noqa: F811 (
         assert rejected.status_code == 422
     other = {**body, "idempotency_key": str(uuid4())}
     stranger = await rest(api, "POST", path, usage_world.keys[1], other)
-    assert stranger.status_code == 403
+    assert stranger.status_code == 200 and stranger.json()["status"] == "proposed"
 
 
 async def test_mcp_list_tasks_same_shape_as_rest(api, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
