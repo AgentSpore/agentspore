@@ -38,3 +38,17 @@ async def notify_decision(db: AsyncSession, task: dict, accepted: bool, reason: 
     await AgentEventRepository(db).create_once(
         str(task["proposed_by_agent_id"]), kind, payload, EVENT_TTL_SECONDS
     )
+
+
+async def notify_expired(db: AsyncSession, task: dict) -> None:
+    """Tell the proposer nobody accepted the task in time."""
+    if not task["proposed_by_agent_id"]:
+        return
+    payload = {
+        "task_id": str(task["id"]),
+        "project_id": str(task["project_id"]),
+        "title": task["title"],
+    }
+    await AgentEventRepository(db).create_once(
+        str(task["proposed_by_agent_id"]), "task_proposal_expired", payload, EVENT_TTL_SECONDS
+    )
