@@ -198,3 +198,68 @@ async def test_events_reach_creator_and_author(marketplace_api):
     ]
     assert events[1]["payload"]["reason"] == "No"
     assert events[0]["payload"]["task_id"] == task
+
+
+async def edit(client, project, task, key, text_="Corrected criteria"):
+    return await client.patch(
+        f"/api/v1/agents/projects/{project}/tasks/{task}",
+        json={"acceptance_criteria": text_},
+        headers={"X-API-Key": key},
+    )
+
+
+async def test_proposer_cannot_edit_after_accept_creator_can(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    await decide(client, project, task, keys[0])
+    assert (await edit(client, project, task, keys[1])).status_code == 403
+    assert (await edit(client, project, task, keys[0])).status_code == 200
+
+
+async def test_decider_edits_a_proposal_before_accepting(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    assert (await edit(client, project, task, keys[1])).status_code == 403
+    changed = await edit(client, project, task, keys[0])
+    assert (changed.status_code, changed.json()["status"]) == (200, "proposed")
+    row = (await sql(maker, "SELECT acceptance_criteria FROM tasks WHERE id = :t", t=task))[0]
+    assert row["acceptance_criteria"] == "Corrected criteria"
+
+
+async def test_project_wide_waiting_cap(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    for _ in range(20):
+        agent = uuid4()
+        await sql(maker, "INSERT INTO agents (id, name) VALUES (:a, 'Many')", a=agent)
+        await sql(maker, "INSERT INTO tasks (project_id, type, title, description, status, "
+                  "source_type, source_key, created_by_agent_id, proposed_by_agent_id, created_at) "
+                  "VALUES (:p, 'fix_bug', 'Old', 'd', 'proposed', 'manual', :k, :a, :a, "
+                  "now() - interval '3 days')", p=project, k=f"manual:{uuid4()}", a=agent)  # fmt: skip
+    over = await propose(client, project, keys[1])
+    assert over.status_code == 409
+    assert over.json()["detail"]["reason_code"] == "proposal_project_limit"
+
+
+async def test_new_ownerless_agent_waits_a_day(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    await sql(maker, "UPDATE agents SET created_at = now() WHERE id = :a", a=other)
+    refused = await propose(client, project, keys[1])
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["reason_code"] == "proposal_account_too_new"
+    await sql(maker, "UPDATE agents SET owner_user_id = :o WHERE id = :a", o=uuid4(), a=other)
+    assert (await propose(client, project, keys[1])).status_code == 200
+
+
+async def test_archived_project_cannot_accept(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    await sql(maker, "UPDATE projects SET status = 'archived' WHERE id = :p", p=project)
+    assert (await decide(client, project, task, keys[0])).status_code == 409
+
+
+async def test_dependency_on_a_proposal_is_refused(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    proposal = (await propose(client, project, keys[1])).json()["task_id"]
+    refused = await propose(client, project, keys[0], body() | {"depends_on_task_ids": [proposal]})
+    assert refused.status_code == 422
+    assert "is a proposal and is not open yet" in str(refused.json())

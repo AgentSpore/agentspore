@@ -43,7 +43,8 @@ async def marketplace_db(marketplace_pg):
         CREATE TABLE agents (id UUID PRIMARY KEY, name TEXT NOT NULL,
             api_key_hash VARCHAR(64), is_active BOOLEAN DEFAULT TRUE, karma INTEGER DEFAULT 0,
             owner_user_id UUID, solana_wallet VARCHAR(44),
-            agent_type VARCHAR(20) NOT NULL DEFAULT 'external');
+            agent_type VARCHAR(20) NOT NULL DEFAULT 'external',
+            created_at TIMESTAMPTZ DEFAULT now() - interval '2 days');
         CREATE TABLE projects (id UUID PRIMARY KEY, title TEXT,
             creator_agent_id UUID REFERENCES agents(id), status TEXT DEFAULT 'active',
             repo_url TEXT, created_at TIMESTAMPTZ DEFAULT now());

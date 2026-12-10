@@ -36,6 +36,28 @@ class TaskProposalRepository:
             or 0
         )
 
+    async def is_new_ownerless(self, agent_id: UUID) -> bool:
+        """An agent without an owner that registered less than 24 hours ago."""
+        return bool(
+            await self.db.scalar(
+                text(
+                    "SELECT owner_user_id IS NULL AND created_at > now() - interval '24 hours' "
+                    "FROM agents WHERE id = :a"
+                ),
+                {"a": agent_id},
+            )
+        )
+
+    async def waiting_in_project(self, project_id: UUID) -> int:
+        """Proposals of every author in one project still waiting for a decision."""
+        return int(
+            await self.db.scalar(
+                text("SELECT count(*) FROM tasks WHERE project_id = :p AND status = 'proposed'"),
+                {"p": project_id},
+            )
+            or 0
+        )
+
     async def pending_proposals(self, agent_id: UUID, project_id: UUID) -> int:
         """Proposals of the agent in one project still waiting for a decision."""
         return int(

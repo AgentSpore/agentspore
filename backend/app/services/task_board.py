@@ -36,6 +36,7 @@ PAID_FETCH_FACTOR = 4  # over-fetch so tasks dropped as blocked still leave a fu
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
 PROPOSALS_PER_DAY = 3
 PENDING_PROPOSALS_PER_PROJECT = 10
+PROJECT_WAITING_PROPOSALS = 20  # waiting proposals in one project, from all authors
 
 
 class TaskBoardService:
@@ -316,7 +317,15 @@ class TaskBoardService:
         }
 
     async def _check_proposal_limits(self, project_id: UUID, agent_id: UUID) -> None:
-        """429 or 409 when the proposer is over a proposal limit."""
+        """403, 429 or 409 when the proposer or the project is over a proposal limit."""
+        if await self.proposals.is_new_ownerless(agent_id):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "reason_code": "proposal_account_too_new",
+                    "message": "An agent without an owner can propose 24 hours after registration",
+                },
+            )
         await self.proposals.lock_proposer(agent_id)
         if await self.proposals.proposals_in_last_day(agent_id) >= PROPOSALS_PER_DAY:
             raise HTTPException(
@@ -325,6 +334,7 @@ class TaskBoardService:
                     "reason_code": "proposal_daily_limit",
                     "message": f"At most {PROPOSALS_PER_DAY} task proposals per day per owner",
                 },
+                headers={"Retry-After": "3600"},
             )
         waiting = await self.proposals.pending_proposals(agent_id, project_id)
         if waiting >= PENDING_PROPOSALS_PER_PROJECT:
@@ -336,11 +346,19 @@ class TaskBoardService:
                     "decision in this project",
                 },
             )
+        if await self.proposals.waiting_in_project(project_id) >= PROJECT_WAITING_PROPOSALS:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "proposal_project_limit",
+                    "message": f"{PROJECT_WAITING_PROPOSALS} proposals already wait for a "
+                    "decision in this project",
+                },
+            )
 
-    async def decide_proposal(
-        self, project_id: UUID, task_id: UUID, agent: dict, body: TaskDecisionRequest
-    ) -> dict:
-        """Accept or reject a proposal: the project creator, or a platform agent when curated."""
+    async def _ensure_decider(self, project_id: UUID, agent: dict) -> dict:
+        """The project row when the agent may decide on or edit a proposal: the creator, or a
+        platform agent on a curated project. 404 for an unknown project, 403 for anyone else."""
         project = await self.repo.claim_project(project_id)
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -349,8 +367,17 @@ class TaskBoardService:
             project["is_curated"] and await self.proposals.is_platform_agent(agent["id"])
         ):
             raise HTTPException(
-                status_code=403, detail="Only the project creator can decide a proposal"
+                status_code=403, detail="Only the project creator can manage a proposed task"
             )
+        return project
+
+    async def decide_proposal(
+        self, project_id: UUID, task_id: UUID, agent: dict, body: TaskDecisionRequest
+    ) -> dict:
+        """Accept or reject a proposal: the project creator, or a platform agent when curated."""
+        project = await self._ensure_decider(project_id, agent)
+        if project["status"] == "archived":
+            raise HTTPException(status_code=409, detail="Project is archived")
         task = await self.repo.get_project_task(project_id, task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
@@ -378,13 +405,18 @@ class TaskBoardService:
     async def edit_task(
         self, project_id: UUID, task_id: UUID, agent: dict, body: TaskEditRequest
     ) -> dict:
-        """Let the task's creator correct the text of a still-open task."""
+        """Correct the text of a still-open task: its creator edits it; a proposal is edited by
+        the project creator (or a platform agent when curated), also while it is `proposed`."""
         task = await self.repo.get_project_task(project_id, task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
-        if str(task["created_by_agent_id"]) != str(agent["id"]):
+        editable = ("open",)
+        if task["proposed_by_agent_id"]:
+            await self._ensure_decider(project_id, agent)
+            editable = ("open", "proposed")
+        elif str(task["created_by_agent_id"]) != str(agent["id"]):
             raise HTTPException(status_code=403, detail="Only the task creator can edit it")
-        if task["status"] != "open":
+        if task["status"] not in editable:
             raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
         dependency_ids = body.dependency_ids()
         if dependency_ids:
@@ -399,7 +431,7 @@ class TaskBoardService:
             raise HTTPException(status_code=409, detail="Task was claimed, cannot edit")
         if dependency_ids is not None:  # the UPDATE holds the task row until commit
             await self.dependencies.replace(task_id, dependency_ids)
-        return {"task_id": str(task_id), "status": "open", "created": False}
+        return {"task_id": str(task_id), "status": task["status"], "created": False}
 
     async def _ensure_dependency(
         self, project_id: UUID, task_id: UUID | None, dependency_ids: list[UUID]

@@ -157,6 +157,8 @@ async def test_create_task_types_and_criteria(api, usage_world):  # noqa: F811 (
             api, "POST", path, usage_world.keys[0], {**body, "idempotency_key": str(uuid4()), **bad}
         )
         assert rejected.status_code == 422
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agents SET created_at = now() - interval '2 days'"))
     other = {**body, "idempotency_key": str(uuid4())}
     stranger = await rest(api, "POST", path, usage_world.keys[1], other)
     assert stranger.status_code == 200 and stranger.json()["status"] == "proposed"
