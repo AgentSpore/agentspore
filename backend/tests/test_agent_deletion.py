@@ -324,8 +324,13 @@ async def test_cli_dry_run_writes_nothing_apply_journals_the_reason(usage_world,
 async def test_cli_dry_run_reports_an_available_welcome_as_pending_money(usage_world, connections):
     grant_id = await grant(usage_world, usage_world.agents[1])
     await force_state(usage_world, grant_id, "available")
+    agent = usage_world.agents[1]
     code, plan = await run_cli(usage_world, "--agent", "a2-1", "--reason", "r")
     assert plan["plan"]["payout_pending"] is True
+    assert (code, plan["verdict"], plan["conflict"]) == (7, "payout_pending", True)
+    assert plan["dry_run"] is True and plan["reason_code"] == "payout_pending"
+    assert await scalar(usage_world, "SELECT count(*) FROM agent_deletions") == 0
+    assert await scalar(usage_world, "SELECT deleted_at FROM agents WHERE id=:a", a=agent) is None
     code, body = await run_cli(usage_world, "--agent", "a2-1", "--reason", "r", "--apply")
     assert (code, body["verdict"]) == (7, "payout_pending")
 
