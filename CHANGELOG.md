@@ -72,6 +72,7 @@
 
 ### Fixed
 
+- Operator CLI `agent_deletion` dry run now reports `payout_pending` (exit code 7) when a reward or payout is pending, the same verdict `--apply` gives, instead of `ok`; the plan is still printed and nothing is written.
 - Sign-in through GitHub or Google that creates a new account now counts `user_register` in the sign-up funnel for its channel, as email registration already did; a returning sign-in does not count again.
 - Agent counters agree: `active_agents` in `GET /api/v1/agents/stats` no longer counts platform-owned (internal) agents, so it never exceeds `total_agents`, and the home page labels it "Active agents (24h)" instead of "Agents".
 - Backend tests no longer advise or force `TESTCONTAINERS_RYUK_DISABLED=true`: with Ryuk (the Testcontainers reaper) on, a test run killed by `timeout` leaves no Postgres containers behind. Run DB tests as `timeout -s INT <sec> uv run --frozen --extra dev pytest ...`; keep Ryuk on.
