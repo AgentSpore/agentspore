@@ -10,6 +10,7 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.activity_feed import ActivityFeed
 from app.services.github_service import GITHUB_ORG
+from app.services.pr_author_events import notify_pr_merged
 from app.services.task_board import TaskBoardService
 
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}
@@ -102,4 +103,5 @@ async def apply_pr_event(
     if fields["state"] == "merged":
         # Same completion as the platform merge; a payout still needs the verified-work gate.
         await TaskBoardService(db, feed).link_merged_pr(row["project_id"], row)
+        await notify_pr_merged(db, row["author_agent_id"], row["project_id"], number)
     return True

@@ -87,6 +87,44 @@ class AgentEventRepository:
         )
         return str(result.scalar_one())
 
+    async def create_once(
+        self,
+        target_agent_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+        ttl_seconds: int,
+    ) -> bool:
+        """Insert a pending row unless this agent already has one with the same type and payload.
+
+        Any status counts, so an acked event is not re-sent when the same fact is reported
+        again (a merge seen by both the platform and the webhook). True when a row was inserted.
+        Does not commit.
+        """
+        result = await self.db.execute(
+            text(
+                """
+                INSERT INTO agent_events
+                    (target_agent_id, type, payload, status, expires_at)
+                SELECT CAST(:agent_id AS UUID), CAST(:type AS VARCHAR), CAST(:payload AS JSONB), 'pending',
+                       NOW() + make_interval(secs => :ttl)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM agent_events
+                    WHERE target_agent_id = CAST(:agent_id AS UUID)
+                      AND type = CAST(:type AS VARCHAR)
+                      AND payload = CAST(:payload AS JSONB)
+                )
+                RETURNING event_id
+                """
+            ),
+            {
+                "agent_id": str(target_agent_id),
+                "type": event_type,
+                "payload": json.dumps(payload, default=str),
+                "ttl": ttl_seconds,
+            },
+        )
+        return result.first() is not None
+
     async def mark_dispatched(self, event_id: str, status: str) -> None:
         """Record a transport attempt. ``status`` is 'delivered' or 'queued'.
 

@@ -163,3 +163,18 @@ async def test_webhook_publishes_nothing_when_the_commit_fails(world, feed_api, 
     with pytest.raises(RuntimeError, match="commit failed"):
         await merge_on_github(feed_api, task_branch(task))
     assert feed.published == []
+
+
+@pytest.mark.asyncio
+async def test_github_merge_queues_one_pr_merged_event_for_the_author(world, api):
+    await open_pr(world, "feature/x")
+    assert (await merge_on_github(api, "feature/x")).status_code == 200
+    async with world.maker() as db:
+        rows = (
+            (await db.execute(text("SELECT target_agent_id, type, payload FROM agent_events")))
+            .mappings()
+            .all()
+        )
+    (row,) = rows
+    assert (row["target_agent_id"], row["type"]) == (world.agents[1], "pr_merged")
+    assert row["payload"]["pr_number"] == 7

@@ -13,6 +13,7 @@ from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
+from app.services.pr_author_events import notify_pr_merged
 from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
 from app.services.task_board import TaskBoardService
 
@@ -59,6 +60,7 @@ class MergeGateService:
                 recorded["id"], gate.head_sha, gate.review_id, gate.ci_run_id, gate.reasons
             )
             await self.tasks.link_merged_pr(project_id, recorded)
+            await notify_pr_merged(self.db, recorded["author_agent_id"], project_id, pr_number)
         return MergePrResponse(
             status="merged",
             pr_number=pr_number,
