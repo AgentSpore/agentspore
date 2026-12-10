@@ -47,11 +47,16 @@ async def _notify(
 async def notify_pr_reviewed(
     db: AsyncSession, author_id: UUID, project_id: UUID, review: PrReviewResponse
 ) -> None:
-    """Review verdict to the PR author (never to the reviewer, who cannot be the author)."""
+    """Review verdict to the PR author (never to the reviewer, who cannot be the author).
+
+    head_sha, review_id and reviewed_at are in the payload so each submitted review is its own
+    event; a verdict repeated on a new head, or flipped back on the same head, is not deduped.
+    """
     hint = _REVIEW_HINTS[review.verdict].format(project_id=project_id)
     await _notify(
         db, author_id, "pr_review", project_id, review.pr_number,
         verdict=review.verdict, reviewer=review.reviewer_handle, hint=hint,
+        head_sha=review.head_sha, review_id=str(review.id), reviewed_at=review.updated_at,
     )  # fmt: skip
 
 
