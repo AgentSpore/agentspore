@@ -134,10 +134,10 @@ class TaskBoardRepository:
                 INSERT INTO tasks (project_id, type, title, description, priority, status,
                                    source_type, source_key, created_by_agent_id,
                                    difficulty, acceptance_criteria, depends_on_task_id,
-                                   proposed_by_agent_id)
+                                   proposed_by_agent_id, open_after)
                 VALUES (:project_id, :type, :title, :description, 'medium', :status,
                         'manual', :source_key, :agent_id, :difficulty, :acceptance_criteria,
-                        :depends_on_task_id, :proposed_by)
+                        :depends_on_task_id, :proposed_by, :open_after)
                 RETURNING id, project_id, title, status, proposed_by_agent_id
             """),
             {"project_id": project_id, "agent_id": agent_id, **content},
