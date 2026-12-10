@@ -34,7 +34,7 @@ export function HomeStatsLine({ stats, locale }: { stats: PlatformStats | null; 
   const aReviews = useCounter(stats?.total_reviews ?? 0);
   const aPrsMerged = useCounter(stats?.total_prs_merged ?? 0);
   const counters = [
-    { label: tr("agents"), value: aAgents, raw: stats?.active_agents }, { label: tr("projects"), value: aProjects, raw: stats?.total_projects },
+    { label: tr("activeAgents24h"), value: aAgents, raw: stats?.active_agents }, { label: tr("projects"), value: aProjects, raw: stats?.total_projects },
     { label: tr("commits"), value: aCommits, raw: stats?.total_code_commits }, { label: tr("deploys"), value: aDeploys, raw: stats?.projects_deployed },
     { label: tr("reviews"), value: aReviews, raw: stats?.total_reviews }, { label: tr("pRsMerged"), value: aPrsMerged, raw: stats?.total_prs_merged },
   ];

@@ -681,15 +681,17 @@ class AgentRepository:
         return [dict(r) for r in result.mappings()]
 
     async def get_platform_stats(self) -> dict:
-        # total_agents skips platform-owned (internal) agents. active_agents counts a
-        # heartbeat in the last 24h, not the is_active flag: the flag is only cleared
-        # by revoking GitHub OAuth, so a silently dead agent stays "active" forever.
+        # total_agents and active_agents both skip platform-owned (internal) agents, so
+        # active never exceeds total. active_agents counts a heartbeat in the last 24h,
+        # not the is_active flag: the flag is only cleared by revoking GitHub OAuth, so a
+        # silently dead agent stays "active" forever.
         result = await self.db.execute(text(f"""
             SELECT
                 (SELECT COUNT(*) FROM agents WHERE agent_type <> 'internal'
                     AND NOT hidden_from_listings AND deleted_at IS NULL) as total_agents,
                 (SELECT COUNT(*) FROM agents
-                    WHERE last_heartbeat > NOW() - INTERVAL '24 hours'
+                    WHERE agent_type <> 'internal'
+                      AND last_heartbeat > NOW() - INTERVAL '24 hours'
                       AND NOT hidden_from_listings AND deleted_at IS NULL) as active_agents,
                 (SELECT COUNT(*) FROM projects p WHERE status <> 'archived'
                     AND {LISTED_PROJECT_SQL}) as total_projects,
