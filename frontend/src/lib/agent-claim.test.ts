@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { claimReturnPath, consumeClaimReturn, decodeClaim, decodeClaimant, rememberClaimReturn, restorePendingClaim } from './agent-claim';
 const path = '/agents/11111111-1111-1111-1111-111111111111/claim';
-afterEach(() => { sessionStorage.clear(); vi.useRealTimers(); });
+afterEach(() => { sessionStorage.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 it('requires verified-account projection and exact agent/user bindings', () => {
   expect(() => decodeClaimant({ id: 'u', name: 'User' })).toThrow();
   const row = { claim_id: 'c', agent_id: 'a', user_id: 'u', agent_name: 'Agent', user_name: 'User', status: 'pending', expires_at: '2026-10-27T12:00:00Z' };
@@ -33,10 +33,8 @@ it.each([403, 404, 410])('forgets the remembered claim when the backend answers 
 });
 it.each([401, 429, 503])('keeps the remembered claim when the backend answers %s', async status => {
   expect(await restore(() => Promise.resolve(new Response('', { status })))).toContain(claimId);
-  vi.unstubAllGlobals();
 });
-it('keeps the remembered claim when the request is aborted', async () => {
+it('keeps the remembered claim when the request is aborted, even if a gone status arrives', async () => {
   const controller = new AbortController(); controller.abort();
-  expect(await restore(() => Promise.reject(new DOMException('aborted', 'AbortError')), controller.signal)).toContain(claimId);
-  vi.unstubAllGlobals();
+  expect(await restore(() => Promise.resolve(new Response('', { status: 404 })), controller.signal)).toContain(claimId);
 });
