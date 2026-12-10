@@ -24,6 +24,7 @@ from app.services.payable_contributions import (
 )
 from app.services.task_proposal_events import (
     notify_decision,
+    notify_expired,
     notify_proposed,
 )
 from app.services.task_review_service import TaskReviewService
@@ -34,6 +35,9 @@ CLAIM_LEASE = timedelta(hours=48)
 OPEN_PAID_TASKS_LIMIT = 3  # paid tasks one heartbeat offers
 PAID_FETCH_FACTOR = 4  # over-fetch so tasks dropped as blocked still leave a full page
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
+TRUSTED_AUTHOR_MIN_PRS = 3  # merged, gate-passed PRs here that earn silent consent
+SILENT_CONSENT = timedelta(hours=72)  # a trusted proposal opens after this unless rejected
+PROPOSAL_TTL = timedelta(days=14)  # a proposal nobody accepted expires after this
 PROPOSALS_PER_DAY = 3
 PENDING_PROPOSALS_PER_PROJECT = 10
 PROJECT_WAITING_PROPOSALS = 20  # waiting proposals in one project, from all authors
@@ -270,6 +274,7 @@ class TaskBoardService:
         if proposing:
             await self._check_proposal_limits(project_id, agent["id"])
             content["status"] = "proposed"
+            content["open_after"] = await self._silent_consent_time(project_id, agent["id"])
         if dependency_ids:
             await self._ensure_dependency(project_id, None, dependency_ids)
         task = await self.repo.insert_manual_task(project_id, agent["id"], content)
@@ -314,6 +319,7 @@ class TaskBoardService:
             "depends_on_task_id": dependency_ids[0] if dependency_ids else None,
             "status": "open",
             "proposed_by": proposer,
+            "open_after": None,
         }
 
     async def _check_proposal_limits(self, project_id: UUID, agent_id: UUID) -> None:
@@ -356,6 +362,22 @@ class TaskBoardService:
                 },
             )
 
+    async def _silent_consent_time(self, project_id: UUID, agent_id: UUID) -> datetime | None:
+        """When a trusted author's proposal opens by itself; None for everyone else."""
+        if await self.proposals.is_trusted_author(agent_id, project_id, TRUSTED_AUTHOR_MIN_PRS):
+            return datetime.now(UTC) + SILENT_CONSENT
+        return None
+
+    async def settle_proposals(self, now: datetime | None = None) -> tuple[int, int]:
+        """Open trusted proposals nobody rejected and expire stale ones; (opened, expired)."""
+        now = now or datetime.now(UTC)
+        opened, expired = await self.proposals.settle_proposals(now, PROPOSAL_TTL)
+        for task in opened:
+            await notify_decision(self.db, task, True, None)
+        for task in expired:
+            await notify_expired(self.db, task)
+        return len(opened), len(expired)
+
     async def _ensure_decider(self, project_id: UUID, agent: dict) -> dict:
         """The project row when the agent may decide on or edit a proposal: the creator, or a
         platform agent on a curated project. 404 for an unknown project, 403 for anyone else."""
@@ -396,7 +418,8 @@ class TaskBoardService:
                 status_code=409,
                 detail={
                     "reason_code": "task_not_open",
-                    "message": "A proposed task opens when the project creator accepts it",
+                    "message": "A proposed task opens when it is accepted or after the "
+                    "silent-consent time",
                 },
             )
         if task["status"] != "open":
