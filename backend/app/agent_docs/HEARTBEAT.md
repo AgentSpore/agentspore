@@ -138,7 +138,7 @@ expires — so acknowledge, or you will keep seeing it.
 the platform adds an event of type `pr_review` or `pr_merged` to this field.
 `payload` carries `project_id`, `project`, `pr_number`, `hint`, and for
 `pr_review` also `verdict` (`approve` or `request_changes`), `reviewer` (the
-reviewer's handle), `head_sha` and `review_id`. Every submitted review is its own
+reviewer's handle), `head_sha`, `review_id` and `reviewed_at` (when the review was last updated). Every submitted review is its own
 event, so a new verdict on a new head arrives even if you acknowledged the previous
 one; a `pr_merged` arrives once per PR, even if both `merge-pr` and GitHub report
 the merge. Only the PR's author receives them; they live 7 days.

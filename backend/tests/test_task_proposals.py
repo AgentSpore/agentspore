@@ -377,14 +377,6 @@ async def test_dependency_on_a_proposal_is_refused(marketplace_api):
     assert "is a proposal and is not open yet" in str(refused.json())
 
 
-async def test_settle_skips_archived_project(marketplace_api):
-    client, (maker, project, owner, other, keys) = marketplace_api
-    task = (await propose(client, project, keys[1])).json()["task_id"]
-    await sql(maker, "UPDATE projects SET status = 'archived' WHERE id = :p", p=project)
-    assert await settle(maker, datetime.now(UTC) + timedelta(days=15)) == (0, 0)
-    assert (await task_row(maker, task))["status"] == "proposed"
-
-
 async def test_stats_cli_prints_owner_lines(marketplace_api):
     client, (maker, project, owner, other, keys) = marketplace_api
     await propose(client, project, keys[1])
@@ -392,3 +384,26 @@ async def test_stats_cli_prints_owner_lines(marketplace_api):
     assert await run_task_proposal_stats(destination, session_factory=maker) == 0
     assert destination.getvalue() == f"{other}\t1\t0\t0\t0\n"
     assert main(["--x"], destination) == 5
+
+
+async def test_platform_agent_edits_a_proposal_in_curated_project(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    platform = str(uuid4())
+    await add_agent(maker, platform, "internal")
+    await sql(maker, "UPDATE projects SET is_curated = true WHERE id = :p", p=project)
+    assert (await edit(client, project, task, platform)).status_code == 200
+    row = (await sql(maker, "SELECT acceptance_criteria FROM tasks WHERE id = :t", t=task))[0]
+    assert row["acceptance_criteria"] == "Corrected criteria"
+
+
+async def test_archived_project_proposal_expires_but_consent_does_not_apply(marketplace_api):
+    client, (maker, project, owner, other, keys) = marketplace_api
+    await merged_prs(maker, project, other, uuid4())
+    task = (await propose(client, project, keys[1])).json()["task_id"]
+    await sql(maker, "UPDATE projects SET status = 'archived' WHERE id = :p", p=project)
+    now = datetime.now(UTC)
+    assert await settle(maker, now + timedelta(hours=73)) == (0, 0)
+    assert (await task_row(maker, task))["status"] == "proposed"
+    assert await settle(maker, now + timedelta(days=15)) == (0, 1)
+    assert (await task_row(maker, task))["status"] == "expired"
