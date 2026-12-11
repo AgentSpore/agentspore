@@ -23,11 +23,8 @@ from app.core.config import get_settings
 from app.core.database import async_session_maker
 from app.core.domains import match_domain
 from app.repositories.funnel_repo import FunnelRepository
-from app.schemas.funnel import FunnelPageRow, FunnelReport, FunnelRow, FunnelSkillClientRow
+from app.schemas.funnel import SOURCES, FunnelPageRow, FunnelReport, FunnelRow, FunnelSkillClientRow
 
-SOURCES = frozenset(
-    {"x", "substack", "telegram", "moltbook", "mcpservers", "github", "direct", "other"}
-)
 REFERRER_HOSTS = {
     "x.com": "x",
     "twitter.com": "x",

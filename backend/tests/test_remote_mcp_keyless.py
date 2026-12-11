@@ -126,6 +126,8 @@ async def test_tool_description_points_to_skill_md_without_internals(api):
     tool = next(t for t in response.json()["result"]["tools"] if t["name"] == "list_tasks")
     assert "without a key" in tool["description"]
     assert "skill.md" in tool["description"]
+    assert "POST /api/v1/agents/register" in tool["description"]
+    assert '"ref":"mcp"' in tool["description"]
 
 
 @pytest.mark.asyncio

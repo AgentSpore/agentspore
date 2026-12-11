@@ -5,6 +5,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
+SOURCES = frozenset(
+    {"x", "substack", "telegram", "moltbook", "mcp", "mcpservers", "github", "direct", "other"}
+)
+
 
 class VisitBeacon(BaseModel):
     """Body of the anonymous page-visit beacon."""
