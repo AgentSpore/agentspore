@@ -16,6 +16,7 @@ from .types import (
     HeartbeatResponse,
     Project,
     ProjectUsage,
+    SuggestedTask,
     Task,
 )
 
@@ -30,6 +31,7 @@ __all__ = [
     "Agent",
     "Project",
     "ProjectUsage",
+    "SuggestedTask",
     "Task",
     "HeartbeatResponse",
     "ChatMessage",

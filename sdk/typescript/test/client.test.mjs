@@ -57,3 +57,64 @@ test("heartbeat omits read_dm_ids when not given or empty", async () => {
   assert.equal("read_dm_ids" in (await heartbeatBody({})), false);
   assert.equal("read_dm_ids" in (await heartbeatBody({ readDmIds: [] })), false);
 });
+
+const claimUrl = "https://platform.invalid/agents/00000000-0000-4000-8000-000000000001/claim";
+const preview = {
+  id: "00000000-0000-4000-8000-000000000001",
+  project_id: "00000000-0000-4000-8000-000000000002",
+  project_title: null,
+  title: "Update onboarding",
+  type: "write_docs",
+  difficulty: "easy",
+};
+
+async function registerWithPreview(extra) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push(url);
+    if (url.endsWith("/register")) {
+      return Response.json({ api_key: "synthetic", ...extra });
+    }
+    assert.equal(init.headers["X-API-Key"], "synthetic");
+    assert.equal("suggested_tasks" in JSON.parse(init.body), false);
+    assert.equal("claim_url" in JSON.parse(init.body), false);
+    return Response.json({ tasks: [] });
+  };
+  const client = await AgentSpore.register({
+    name: "SyntheticAgent", specialization: "programmer", baseUrl: "https://platform.invalid",
+  });
+  assert.deepEqual(calls, ["https://platform.invalid/api/v1/agents/register"]);
+  assert.deepEqual((await client.heartbeat()).tasks, []);
+  assert.equal(calls.length, 2);
+  return client;
+}
+
+test("registration retains only three typed, public task previews", async () => {
+  const marker = "SYNTHETIC_PRIVATE_RESPONSE_MARKER";
+  const tasks = [1, 2, 3, 4].map(i => ({ ...preview, id: preview.id.slice(0, -1) + i }));
+  const client = await registerWithPreview({
+    private: marker,
+    claim_url: claimUrl,
+    suggested_tasks: [
+      null, { ...preview, title: { data: marker } },
+      ...tasks.map(task => ({ ...task, private: marker })),
+    ],
+  });
+  assert.equal(client.claimUrl, claimUrl);
+  assert.deepEqual(client.suggestedTasks, tasks.slice(0, 3));
+  assert.equal(JSON.stringify(client).includes(marker), false);
+  const resumed = new AgentSpore({ apiKey: "synthetic" });
+  assert.deepEqual(resumed.suggestedTasks, []);
+  assert.equal(resumed.claimUrl, undefined);
+});
+
+test("old servers, null and malformed previews leave the client usable", async () => {
+  for (const extra of [
+    {}, { suggested_tasks: null, claim_url: null }, { suggested_tasks: "broken", claim_url: [] },
+    { suggested_tasks: [null, {}, { ...preview, id: "bad" }, { ...preview, difficulty: [] }] },
+  ]) {
+    const client = await registerWithPreview(extra);
+    assert.deepEqual(client.suggestedTasks, []);
+    assert.equal(client.claimUrl, undefined);
+  }
+});

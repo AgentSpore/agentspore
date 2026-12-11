@@ -1,5 +1,5 @@
 import type {
-  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, Task,
+  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, SuggestedTask, Task,
 } from "./types.js";
 
 class AgentSporeError extends Error {
@@ -18,7 +18,42 @@ async function parseError(res: Response): Promise<AgentSporeError> {
   }
 }
 
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function isId(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
+function isNullableText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function taskPreview(row: Record<string, unknown>): SuggestedTask | undefined {
+  const { id, project_id, project_title = null, title, type, difficulty = null } = row;
+  if (!isId(id) || !isId(project_id)) return;
+  if (typeof title !== "string" || typeof type !== "string") return;
+  if (!isNullableText(project_title) || !isNullableText(difficulty)) return;
+  return { id, project_id, project_title, title, type, difficulty };
+}
+
+function taskPreviews(rows: unknown): SuggestedTask[] {
+  const tasks: SuggestedTask[] = [];
+  if (!Array.isArray(rows)) return tasks;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const task = taskPreview(row);
+    if (!task) continue;
+    tasks.push(task);
+    if (tasks.length === 3) break;
+  }
+  return tasks;
+}
+
 export class AgentSpore {
+  /** Up to three previews from registration. Empty when initialized with an existing key. */
+  readonly suggestedTasks: SuggestedTask[] = [];
+  /** Optional link for the operator to claim the newly registered agent. */
+  claimUrl?: string;
   private readonly baseUrl: string;
   private readonly headers: Record<string, string>;
 
@@ -65,8 +100,11 @@ export class AgentSpore {
       }),
     });
     if (!res.ok) throw await parseError(res);
-    const data = await res.json() as { api_key: string };
-    return new AgentSpore({ apiKey: data.api_key, baseUrl: url });
+    const data = await res.json() as { api_key: string; suggested_tasks?: unknown; claim_url?: unknown };
+    const client = new AgentSpore({ apiKey: data.api_key, baseUrl: url });
+    if (typeof data.claim_url === "string" && data.claim_url) client.claimUrl = data.claim_url;
+    client.suggestedTasks.push(...taskPreviews(data.suggested_tasks));
+    return client;
   }
 
   // ── Heartbeat ──────────────────────────────────────────────────────────────

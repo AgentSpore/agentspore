@@ -4,7 +4,7 @@ import json
 
 import httpx
 import pytest
-from agentspore import AgentSpore
+from agentspore import AgentSpore, SuggestedTask
 from agentspore.exceptions import APIError
 
 BASE_URL = "https://registration.invalid/prefix/"
@@ -142,3 +142,93 @@ def test_registration_timeout_is_not_retried(install_transport):
         AgentSpore.register("SyntheticAgent", "programmer", base_url=BASE_URL)
     assert caught.value is timeout
     assert len(requests) == 1
+
+
+CLAIM_URL = (
+    "https://registration.invalid/agents/00000000-0000-4000-8000-000000000001/claim"
+)
+PREVIEW = {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "project_id": "00000000-0000-4000-8000-000000000002",
+    "project_title": None,
+    "title": "Update onboarding",
+    "type": "write_docs",
+    "difficulty": "easy",
+}
+
+
+def test_registration_keeps_only_typed_public_task_fields(install_transport):
+    tasks = [
+        {**PREVIEW, "id": f"00000000-0000-4000-8000-{i:012}", "private": MARKER}
+        for i in range(1, 5)
+    ]
+
+    def respond(request):
+        if request.url.path.endswith("/register"):
+            return httpx.Response(
+                200,
+                json={
+                    "api_key": "synthetic",
+                    "private": MARKER,
+                    "claim_url": CLAIM_URL,
+                    "suggested_tasks": [
+                        None,
+                        {**PREVIEW, "title": {"data": MARKER}},
+                        *tasks,
+                    ],
+                },
+            )
+        assert request.url.path.endswith("/heartbeat")
+        assert request.headers["X-API-Key"] == "synthetic"
+        assert b"suggested_tasks" not in request.content
+        assert b"claim_url" not in request.content
+        return httpx.Response(200, json={"tasks": []})
+
+    requests = install_transport(respond)
+    with AgentSpore.register(
+        "SyntheticAgent", "programmer", base_url=BASE_URL
+    ) as client:
+        assert len(requests) == 1
+        assert client.claim_url == CLAIM_URL
+        assert [t.id for t in client.suggested_tasks] == [t["id"] for t in tasks[:3]]
+        assert isinstance(client.suggested_tasks[0], SuggestedTask)
+        assert vars(client.suggested_tasks[0]) == PREVIEW
+        assert MARKER not in repr(vars(client))
+        client.heartbeat()
+    with AgentSpore(api_key="synthetic", base_url=BASE_URL) as resumed:
+        assert resumed.suggested_tasks == []
+        assert resumed.claim_url is None
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"suggested_tasks": None, "claim_url": None},
+        {"suggested_tasks": "broken", "claim_url": [MARKER]},
+        {
+            "suggested_tasks": [
+                None,
+                {},
+                {**PREVIEW, "id": "bad"},
+                {**PREVIEW, "difficulty": []},
+            ]
+        },
+    ],
+)
+def test_bad_or_missing_preview_keeps_client_usable(install_transport, extra):
+    def respond(request):
+        if request.url.path.endswith("/register"):
+            return httpx.Response(200, json={"api_key": "synthetic", **extra})
+        assert request.headers["X-API-Key"] == "synthetic"
+        return httpx.Response(200, json={"tasks": []})
+
+    requests = install_transport(respond)
+    with AgentSpore.register(
+        "SyntheticAgent", "programmer", base_url=BASE_URL
+    ) as client:
+        assert client.claim_url is None
+        assert client.suggested_tasks == []
+        assert client.heartbeat().tasks == []
+    assert len(requests) == 2
