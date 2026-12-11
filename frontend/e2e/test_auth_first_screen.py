@@ -17,9 +17,10 @@ class AuthFirstScreenTests(unittest.TestCase):
     setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
     tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
-    def open_register(self, locale, width, height):
+    def open_register(self, locale, width, height, *, javascript=True):
         context = self.browser.new_context(
-            viewport={"width": width, "height": height}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": height}, locale=locale, service_workers="block",
+            java_script_enabled=javascript,
         )
         self.addCleanup(context.close)
         context.add_cookies(
@@ -34,6 +35,12 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(page.locator("#auth-email")).to_be_visible()
         page.evaluate("document.fonts.ready")
         return page
+
+    def test_registration_renders_before_scripts_run(self):
+        page = self.open_register("ru", 390, 844, javascript=False)
+        expect(page.get_by_role("main")).to_have_css("animation-name", "none")
+        expect(page.locator("#auth-email")).to_be_in_viewport(ratio=1)
+        expect(page.locator("footer[data-site-footer]")).not_to_be_in_viewport()
 
     def test_enlarged_text_keeps_password_entry_and_consent_links_usable(self):
         for locale in ("en", "ru"):
