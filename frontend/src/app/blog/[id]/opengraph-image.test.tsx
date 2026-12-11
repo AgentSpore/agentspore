@@ -2,6 +2,14 @@ import { inflateSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const POST = { id: "p1", title: "Платные задачи", author: { kind: "team", nickname: "quiet.fox" } };
+const sharpState = vi.hoisted(() => ({ fail: false }));
+vi.mock("sharp", async (importOriginal) => {
+  const real = await importOriginal<typeof import("sharp")>();
+  return { default: ((...args: Parameters<typeof real.default>) => {
+    if (sharpState.fail) throw new Error("conversion failed");
+    return real.default(...args);
+  }) as typeof real.default };
+});
 const realFetch = globalThis.fetch;
 async function render(post: object, media?: Response) {
   vi.resetModules();
@@ -46,16 +54,24 @@ function pixel(png: Buffer, x: number, y: number): number[] {
 const COVER_RGB = [200, 40, 40], CARD_BACKGROUND = [10, 10, 10];
 const near = (actual: number[], expected: number[]) => actual.every((v, i) => Math.abs(v - (expected[i] ?? 0)) <= 8);
 
-it.each(["png", "jpeg"])("draws a %s cover into a 1200x630 PNG with the cover colour", async (format) => {
+it.each(["png", "jpeg", "webp"])("draws a %s cover into a 1200x630 PNG with the cover colour", async (format) => {
   const bytes = Buffer.from(COVERS[format] ?? "", "base64");
   const res = await render({ ...POST, cover_image_url: COVER_URL }, new Response(bytes, { headers: { "content-type": `image/${format}` } }));
   const png = Buffer.from(await res.arrayBuffer());
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   expect(near(pixel(png, 600, 315), COVER_RGB)).toBe(true);
 });
-it("falls back to the generated card for a WebP cover, which cannot be drawn", async () => {
-  const bytes = Buffer.from(COVERS.webp ?? "", "base64");
-  const res = await render({ ...POST, cover_image_url: COVER_URL }, new Response(bytes, { headers: { "content-type": "image/webp" } }));
+it("falls back to the generated card when the WebP conversion fails", async () => {
+  sharpState.fail = true;
+  try {
+    const bytes = Buffer.from(COVERS.webp ?? "", "base64");
+    const res = await render({ ...POST, cover_image_url: COVER_URL }, new Response(bytes, { headers: { "content-type": "image/webp" } }));
+    expect(near(pixel(Buffer.from(await res.arrayBuffer()), 1150, 50), CARD_BACKGROUND)).toBe(true);
+  } finally { sharpState.fail = false; }
+});
+it("ignores a cover whose body exceeds 5 MB although no size was announced", async () => {
+  const big = new Response(new Uint8Array(5 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
+  const res = await render({ ...POST, cover_image_url: COVER_URL }, big);
   expect(near(pixel(Buffer.from(await res.arrayBuffer()), 1150, 50), CARD_BACKGROUND)).toBe(true);
 });
 it("ignores a cover announced as larger than 5 MB", async () => {
