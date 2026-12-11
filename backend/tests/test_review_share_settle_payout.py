@@ -20,6 +20,7 @@ from test_payable_contributions import world as release_world  # noqa: F401 - fi
 from test_payable_release import MERGED, SHA, release, row_state, seed_held
 from test_payable_release import github as github
 from test_remote_mcp import api as api
+from test_remote_mcp import redis_provider as redis_provider
 from test_remote_mcp import rest
 from test_service_usage import usage_pg as usage_pg  # fixture, imported
 from test_service_usage import usage_world as usage_world  # fixture, imported

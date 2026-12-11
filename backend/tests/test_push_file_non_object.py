@@ -7,6 +7,7 @@ from tests.test_remote_mcp import rest
 
 pytest_plugins = ["tests.test_service_usage"]
 api = test_remote_mcp.api
+redis_provider = test_remote_mcp.redis_provider
 github = test_remote_mcp_publish.github
 
 GOOD = {"path": "ok.txt", "content": "x"}

@@ -14,6 +14,7 @@ from tests.test_remote_mcp import mcp_session, rest, tool_json
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 api = test_remote_mcp.api
+redis_provider = test_remote_mcp.redis_provider
 SLUG = "mcp-repo"
 MAIN_SHA = "1" * 40
 COMMIT_SHA = "c" * 40
