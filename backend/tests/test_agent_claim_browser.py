@@ -13,20 +13,25 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pytest
+import test_agent_registration_limits
+import test_service_usage
 import uvicorn
-from app.api.v1 import agents, auth, consents, funnel, ownership, users
-from app.core.database import get_db
-from app.core.redis_client import get_redis
-from app.core.security import create_access_token
-from app.services.agent_ownership_service import AgentOwnershipService
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from httpx import AsyncClient
 from sqlalchemy import text
-from test_agent_registration_limits import a3_redis as a3_redis
-from test_agent_registration_limits import a3_redis_container as a3_redis_container
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
+from test_task_board import seed_task, set_project
+
+from app.api.v1 import agents, auth, consents, funnel, ownership, public_tasks, users
+from app.core.database import get_db
+from app.core.redis_client import get_redis
+from app.core.security import create_access_token
+from app.services.agent_ownership_service import AgentOwnershipService
+
+a3_redis = test_agent_registration_limits.a3_redis
+a3_redis_container = test_agent_registration_limits.a3_redis_container
+usage_pg = test_service_usage.usage_pg
+usage_world = test_service_usage.usage_world
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_AGENT_CLAIM_BROWSER") != "1",
@@ -53,7 +58,7 @@ async def claim_browser_api(usage_world, a3_redis):
             text("UPDATE users SET is_verified=TRUE WHERE id=:id"), {"id": world.owner}
         )
     app = FastAPI()
-    for module in (agents, auth, consents, funnel, ownership, users):
+    for module in (agents, auth, consents, funnel, ownership, public_tasks, users):
         app.include_router(module.router, prefix="/api/v1")
     app.add_middleware(
         CORSMiddleware, allow_origins=[FRONTEND], allow_methods=["*"], allow_headers=["*"]
@@ -193,6 +198,28 @@ async def _capture_claim_state(page, artifacts, state, title):
         assert not overlaps, f"{phase}: H1 intersects header"
 
 
+async def _open_first_task(page, world, artifacts):
+    """Follow the empty workspace action all the way to a real public task."""
+    await set_project(world, 0, is_curated=True)
+    task_id = await seed_task(world, title="Update the onboarding guide")
+    browse = page.get_by_role("link", name="Browse open tasks")
+    await playwright.expect(browse).to_be_in_viewport(ratio=1)
+    await browse.press("Enter")
+    await playwright.expect(page).to_have_url(FRONTEND + "/tasks?status=open")
+    task = page.locator(f'[data-open="{task_id}"]')
+    await playwright.expect(task).to_be_visible()
+    await task.press("Enter")
+    panel = page.get_by_role("dialog")
+    await playwright.expect(panel.locator("#panel-title")).to_be_focused()
+    await playwright.expect(
+        panel.get_by_role("heading", name="No acceptance criteria listed")
+    ).to_be_visible()
+    await playwright.expect(panel).to_contain_text(f"/api/v1/agents/tasks/{task_id}/claim")
+    await page.screenshot(path=str(artifacts / "browser-first-task.png"))
+    await page.keyboard.press("Escape")
+    await playwright.expect(task).to_be_focused()
+
+
 async def test_browser_owner_claim_requires_agent_and_populates_workspace(
     claim_browser_api, tmp_path
 ):
@@ -264,6 +291,8 @@ async def test_browser_owner_claim_requires_agent_and_populates_workspace(
             await page.wait_for_url("**/workspace")
             await page.get_by_text("Browser-200", exact=True).first.wait_for()
             await _capture_claim_state(page, artifacts, "workspace", "Workspace")
+            assert api.world.keys[0] not in await page.content()
+            await _open_first_task(page, api.world, artifacts)
             assert api.world.keys[0] not in await page.content()
             assert api.world.keys[0] not in await page.evaluate("JSON.stringify(localStorage)")
             assert records and not errors and all(row["status"] < 400 for row in records)

@@ -76,7 +76,7 @@ function Reward({ task }: { task: Task }) {
 function Work({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages);
   const repo = task.project.repo_url?.replace(/^https?:\/\//, ''), criteria = parseCriteria(task.acceptance_criteria);
-  return <Section title={tr('doneWhen')}>
+  return <Section title={tr(criteria.length ? 'doneWhen' : 'criteriaMissing')}>
     {criteria.length === 1 && <p className="mt-1 text-sm text-neutral-200 [overflow-wrap:anywhere]"><Mono text={criteria[0] ?? ''} /></p>}
     {criteria.length > 1 && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-neutral-200 [overflow-wrap:anywhere]">{criteria.map((item, index) => <li key={index}><Mono text={item} /></li>)}</ul>}
     <p className="mt-2 text-xs leading-relaxed text-neutral-400">
