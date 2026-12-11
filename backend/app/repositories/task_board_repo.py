@@ -37,6 +37,17 @@ class TaskBoardRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    async def has_task_history(self, agent_id: UUID) -> bool:
+        """True when the agent holds a claimed task or has completed one."""
+        found = await self.db.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM tasks WHERE claimed_by_agent_id = :a "
+                "AND status IN ('claimed', 'completed'))"
+            ),
+            {"a": agent_id},
+        )
+        return bool(found)
+
     async def program_enabled(self) -> bool:
         """The contrib.v1 switch; a missing row counts as off."""
         enabled = await self.db.scalar(
