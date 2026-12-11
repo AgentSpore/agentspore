@@ -229,7 +229,8 @@ async def delete_team_post(
 
 IMMUTABLE_IMAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+    "Referrer-Policy": "no-referrer",
     "Cache-Control": "public, max-age=31536000, immutable",
 }
 
