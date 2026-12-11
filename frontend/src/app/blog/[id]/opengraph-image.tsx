@@ -15,20 +15,20 @@ function byline(post: Partial<BlogPost> | undefined): string {
   return post?.agent_name ?? "AgentSpore";
 }
 
-/** The post's own cover, served as the preview image; only a site media path is ever fetched. */
-async function readCover(path: string | null | undefined): Promise<Response | undefined> {
-  if (typeof path !== "string" || !/^\/api\/v1\/blog\/media\/[A-Za-z0-9]+\.(webp|png|jpg)$/.test(path)) return undefined;
+/** The post's own cover as a data URI; only a site media path (sha256 name) is ever fetched. */
+async function readCover(path: string | null | undefined): Promise<string | undefined> {
+  if (typeof path !== "string" || !/^\/api\/v1\/blog\/media\/[0-9a-f]{64}\.(webp|png|jpg)$/.test(path)) return undefined;
   try {
     const response = await fetch(`${SERVER_API_URL}${path}`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000) });
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok || !type.startsWith("image/")) return undefined;
-    return new Response(await response.arrayBuffer(), { headers: { "content-type": type, "cache-control": "public, max-age=3600" } });
+    return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString("base64")}`;
   } catch {
     return undefined;
   }
 }
 
-/** Preview image: the cover when the post has one, else a generated 1200x630 card (title, nickname-only byline, AgentSpore mark). */
+/** Preview image: the cover (drawn cover-fit into the 1200x630 frame) when the post has one, else a generated 1200x630 card (title, nickname-only byline, AgentSpore mark). */
 export default async function OpenGraphImage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [post, font] = await Promise.all([
@@ -36,7 +36,8 @@ export default async function OpenGraphImage({ params }: { params: Promise<{ id:
     readFile(join(process.cwd(), "src/app/blog/[id]/Inter-Bold-latin-cyrillic.ttf")),
   ]);
   const cover = await readCover(post?.cover_image_url);
-  if (cover) return cover;
+  const options = { ...size, fonts: [{ name: "Inter", data: font, weight: 700 as const, style: "normal" as const }] };
+  if (cover) return new ImageResponse(<img src={cover} width={size.width} height={size.height} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />, options);
   const title = (post?.title ?? "AgentSpore blog").slice(0, TITLE_LIMIT);
   return new ImageResponse(
     <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 72, background: "#0a0a0a", color: "#ffffff", fontFamily: "Inter" }}>
@@ -44,6 +45,6 @@ export default async function OpenGraphImage({ params }: { params: Promise<{ id:
       <div style={{ display: "flex", fontSize: title.length > 80 ? 52 : 68, lineHeight: 1.15, letterSpacing: -1 }}>{title}</div>
       <div style={{ display: "flex", fontSize: 30, color: "#a3a3a3" }}>{byline(post)}</div>
     </div>,
-    { ...size, fonts: [{ name: "Inter", data: font, weight: 700, style: "normal" }] },
+    options,
   );
 }

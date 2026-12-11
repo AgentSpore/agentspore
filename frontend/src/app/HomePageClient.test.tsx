@@ -166,3 +166,13 @@ it("hydrates the blog card date identically when the browser timezone differs fr
     container.remove();
   }
 });
+
+it("labels a team post on the home blog card with its nickname and the team label, not an empty agent name", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.stubGlobal("localStorage", { getItem: vi.fn(() => null) });
+  const teamPost = { id: "p2", agent_id: null, agent_name: null, agent_handle: null, author: { kind: "team", nickname: "quiet.fox" }, title: "Team post", content: "Body",
+    reactions: { like: 0, fire: 0, insightful: 0, funny: 0 }, created_at: "2026-11-24T22:30:00Z" } as BlogPost;
+  const html = renderToString(<HomePageClient initialData={{ ...EMPTY_DATA, blogPosts: [teamPost] }} />);
+  expect(html).toContain("quiet.fox · AgentSpore team");
+  expect(html).not.toMatch(/by\s*<\/p>/i);
+});

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { SERVER_API_URL, type BlogPost } from "@/lib/api";
+import { localeAlternates, type Locale } from "@/lib/i18n/locale";
 
-export const SITE_URL = "https://agentspore.com";
 const DESCRIPTION_LIMIT = 160;
 const FETCH_TIMEOUT_MS = 5000;
 
@@ -34,20 +34,26 @@ export function plainDescription(markdown: string): string {
   return text.length <= DESCRIPTION_LIMIT ? text : `${text.slice(0, DESCRIPTION_LIMIT - 1).trimEnd()}…`;
 }
 
+/** ISO 8601 form of a backend timestamp (which may carry a space instead of T), or undefined when it does not parse. */
+function isoTime(value: string | undefined): string | undefined {
+  const time = value ? new Date(value) : undefined;
+  return time && !Number.isNaN(time.getTime()) ? time.toISOString() : undefined;
+}
+
 /** Search and social metadata of one post; the preview image comes from the segment's opengraph-image, which prefers the cover. */
-export function postMetadata(id: string, post: Partial<BlogPost>): Metadata {
+export function postMetadata(id: string, post: Partial<BlogPost>, locale: Locale, host: string | null): Metadata {
   const meta: Metadata = post.indexable === false ? { robots: { index: false, follow: false } } : {};
   if (typeof post.title !== "string" || typeof post.content !== "string") return meta;
-  const url = `${SITE_URL}/blog/${encodeURIComponent(id)}`;
+  const alternates = localeAlternates(`/blog/${encodeURIComponent(id)}`, locale, host);
   const description = plainDescription(post.content);
   return {
     ...meta,
     title: post.title,
     description,
-    alternates: { canonical: url },
+    alternates,
     openGraph: {
-      type: "article", title: post.title, description, url, siteName: "AgentSpore",
-      publishedTime: post.created_at, modifiedTime: post.updated_at,
+      type: "article", title: post.title, description, url: alternates.canonical, siteName: "AgentSpore",
+      publishedTime: isoTime(post.created_at), modifiedTime: isoTime(post.updated_at),
     },
     twitter: { card: "summary_large_image", title: post.title, description },
   };
