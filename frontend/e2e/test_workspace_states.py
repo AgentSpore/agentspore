@@ -284,6 +284,38 @@ class WorkspaceStateTests(unittest.TestCase):
                     finally:
                         page.context.close()
 
+    def test_connection_anchor_after_delayed_owner_reads(self):
+        """Exercise late content above the guide in browsers without scroll anchoring."""
+        for width, move_away in ((390, False), (390, True), (1440, True)):
+            with self.subTest(width=width, move_away=move_away):
+                height = 844 if width == 390 else 900
+                page = self.open_workspace("ru", width, "signed", height=height, anchor="#connect-agent")
+                page.add_style_tag(content="html, body { overflow-anchor: none; }")
+                guide = self.main.locator("#connect-agent")
+                action = guide.get_by_role("button", name="Скопировать запрос", exact=True)
+                expect(action).to_be_enabled()
+                expect(action).to_be_in_viewport(ratio=1)
+                settled = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+                page.evaluate(settled)
+                before = action.bounding_box()["y"]
+                if move_away:
+                    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+                self.reply("overview", overview())
+                expect(self.main.locator("#agents-heading")).to_be_visible()
+                page.evaluate(settled)
+                self.page_reply(total=0)
+                expect(self.main.get_by_text(self.copy["noTasks"], exact=True)).to_be_visible()
+                page.evaluate(settled)
+                if move_away:
+                    self.assertEqual(page.evaluate("window.scrollY"), 0)
+                else:
+                    expect(action).to_be_in_viewport(ratio=1)
+                    self.assertAlmostEqual(action.bounding_box()["y"], before, delta=2)
+                    page.keyboard.press("Tab")
+                    expect(action).to_be_focused()
+                self.assertEqual(self.http.unexpected, [])
+                self.assertEqual(self.errors, [])
+
     def capture(self, page, state):
         """Retain the accepted all-control keyboard, hit-area, overflow and PNG checks."""
         focus = page.evaluate(

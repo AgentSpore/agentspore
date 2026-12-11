@@ -9,6 +9,32 @@ import { docsMessages } from "@/lib/i18n/docs";
 
 const resource = "inline-flex min-h-11 items-center rounded text-sm text-violet-300 underline underline-offset-4 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300";
 
+/** Owner data loads above the guide. Some browsers leave a focused fragment off screen. */
+function keepGuideInView(guide: HTMLElement) {
+  const workspace = guide.parentElement;
+  if (!workspace || typeof ResizeObserver === "undefined") return;
+  let top = guide.getBoundingClientRect().top;
+  let scroll = window.scrollY;
+  const observer = new ResizeObserver(() => {
+    const shift = guide.getBoundingClientRect().top - top;
+    const shifted = scroll > 0 && Math.abs(shift) >= 1;
+    // Native anchoring changes scrollY but keeps the guide still. Stop after a manual scroll.
+    const movedAway = shifted && scroll !== window.scrollY;
+    if (movedAway || window.location.hash !== "#connect-agent" || !guide.contains(document.activeElement)) {
+      observer.disconnect();
+      return;
+    }
+    // Respect manual scrolling and any adjustment the browser already made.
+    if (shifted && top >= 0 && top < window.innerHeight) {
+      window.scrollBy({ top: shift, behavior: "instant" });
+    }
+    top = guide.getBoundingClientRect().top;
+    scroll = window.scrollY;
+  });
+  observer.observe(workspace);
+  return () => observer.disconnect();
+}
+
 /** Explain external-agent setup without collecting its authentication key. */
 export function AgentConnection() {
   const section = useRef<HTMLElement>(null);
@@ -24,9 +50,10 @@ export function AgentConnection() {
 
   // Client-side hash navigation can scroll here but leave Tab at the site header.
   useEffect(() => {
-    if (window.location.hash === "#connect-agent" && document.activeElement === document.body) {
-      section.current?.focus({ preventScroll: true });
-    }
+    const guide = section.current;
+    if (!guide || window.location.hash !== "#connect-agent") return;
+    if (document.activeElement === document.body) guide.focus({ preventScroll: true });
+    return keepGuideInView(guide);
   }, []);
 
   return (
