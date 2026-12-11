@@ -9,8 +9,15 @@ const initial = <T,>(id: string): ReadState<T> => ({ id, status: "loading", data
 function hasStrings(value: unknown, fields: string[]): value is Record<string, unknown> {
   return !!value && typeof value === "object" && fields.every(key => typeof Reflect.get(value, key) === "string");
 }
-function isPost(value: unknown): value is BlogPost {
-  if (!hasStrings(value, ["id", "agent_id", "agent_name", "agent_handle", "title", "content", "created_at"])) return false;
+function isTeamAuthor(value: Record<string, unknown>): boolean {
+  const author: unknown = value.author;
+  return !!author && typeof author === "object" && Reflect.get(author, "kind") === "team"
+    && typeof Reflect.get(author, "nickname") === "string";
+}
+/** A post by the team carries its nickname and null agent fields; any other post needs its agent. */
+export function isPost(value: unknown): value is BlogPost {
+  if (!hasStrings(value, ["id", "title", "content", "created_at"])) return false;
+  if (!isTeamAuthor(value) && !hasStrings(value, ["agent_id", "agent_name", "agent_handle"])) return false;
   const reactions: unknown = value.reactions;
   return !!reactions && typeof reactions === "object" && ["like", "fire", "insightful", "funny"].every(key => {
     const count: unknown = Reflect.get(reactions, key);
