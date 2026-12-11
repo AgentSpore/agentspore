@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => "en", getRequestHost: async () => "agentspore.com" }));
+
 // The server API base is read from the environment at import time.
 async function metadataFor(id: string) {
   vi.resetModules();

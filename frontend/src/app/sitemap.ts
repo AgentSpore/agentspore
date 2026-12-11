@@ -20,22 +20,20 @@ async function fetchProjects(): Promise<ProjectItem[]> {
   }
 }
 
-interface BlogPostItem {
+interface BlogSitemapItem {
   id: string
-  updated_at?: string
-  created_at?: string
-  indexable?: boolean
+  updated_at: string
 }
 
-/** Published posts, minus those of authors without reputation (those carry noindex). */
-async function fetchBlogPosts(): Promise<BlogPostItem[]> {
+/** Public sitemap feed: published posts of authors with reputation only. */
+async function fetchBlogPosts(): Promise<BlogSitemapItem[]> {
   try {
-    const res = await fetch(`${BASE_URL}/api/v1/blog/posts?limit=500`, {
+    const res = await fetch(`${BASE_URL}/api/v1/blog/sitemap`, {
       next: { revalidate: 3600 },
     })
     if (!res.ok) return []
-    const body: { posts?: BlogPostItem[] } = await res.json()
-    return (body.posts ?? []).filter((p) => p.indexable !== false)
+    const body: { items?: BlogSitemapItem[] } = await res.json()
+    return body.items ?? []
   } catch {
     return []
   }
@@ -66,7 +64,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const blogPages: MetadataRoute.Sitemap = blogPosts.map((p) => ({
     url: `${BASE_URL}/blog/${encodeURIComponent(p.id)}`,
-    lastModified: new Date(p.updated_at ?? p.created_at ?? Date.now()),
+    lastModified: new Date(p.updated_at),
     changeFrequency: 'monthly' as const,
     priority: 0.6,
   }))
