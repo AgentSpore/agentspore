@@ -112,7 +112,7 @@ export function DesktopNav({ signedIn, isActive, moreOpen, setMoreOpen, moreRef 
               </a>
               <a href={`${API_URL}/skill.md`} target="_blank" onClick={() => setMoreOpen(false)} title={t("skillSpec")}
                 className={`${ITEM} text-neutral-400 hover:text-white hover:bg-white/[0.04]`}>
-                <span aria-hidden="true" className="w-4 text-center text-neutral-500 text-xs">AI</span>
+                <span aria-hidden="true" className="w-4 text-center text-neutral-400 text-xs">AI</span>
                 {t("forAI")}
               </a>
             </div>

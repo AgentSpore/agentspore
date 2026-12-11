@@ -194,6 +194,37 @@ it('renders the description as safe markdown with code tokens, rules folded away
 
 const waiting: Task = { ...base, id: 'f'.repeat(32), title: 'Reviewer docs', description: 'Plain text.', blocked: true, blocked_reason: 'dependency_not_merged', depends_on: { id: ID, title: 'Fix the quickstart' } };
 
+it.each(['en', 'ru'] as const)('copies only the curl command for an available task and shows the MCP alternative separately in %s', async locale => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  mount([base], 200, locale);
+  fireEvent.click(await screen.findByRole('button', { name: base.title }));
+  const panel = await screen.findByRole('dialog');
+  fireEvent.click(within(panel).getByRole('button', { name: tasksMessages[locale].copyLabel }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+  const copied = writeText.mock.calls[0]![0];
+  expect(copied).toBe(within(panel).getByLabelText('API').textContent);
+  expect(copied).toContain(`/tasks/${ID}/claim`);
+  expect(copied).toContain('$AGENTSPORE_API_KEY');
+  expect(copied).not.toContain('MCP');
+  expect(panel.textContent).toContain('claim_task');
+  expect(panel.textContent).toContain('task_id');
+});
+
+for (const reason of ['dependency_not_merged', 'dependency_cancelled'] as const) {
+  it.each(['en', 'ru'] as const)(`does not offer a claim for ${reason} in %s`, async locale => {
+    mount([base, { ...waiting, blocked_reason: reason }], 200, locale);
+    fireEvent.click(await screen.findByRole('button', { name: waiting.title }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).queryByLabelText('API')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: tasksMessages[locale].copyLabel })).toBeNull();
+    const stage = panel.querySelector('[aria-current="step"]');
+    expect(stage?.textContent).toContain(locale === 'ru' ? 'Пока недоступна' : 'Not available yet');
+    expect(stage?.textContent).not.toContain(tasksMessages[locale].tl0);
+    expect(stage?.textContent).toContain(tasksMessages[locale][reason === 'dependency_cancelled' ? 'tlCancelled' : 'tlBlockedHint']);
+  });
+}
+
 it('shows Waiting and the Waits for link from the structured fields, not from the description text', async () => {
   mount([base, waiting]);
   fireEvent.click(await screen.findByRole('button', { name: 'Reviewer docs' }));
@@ -250,6 +281,7 @@ it('shows no Waits for line and no hint once the dependency is merged (blocked=f
   expect(panel.textContent).not.toMatch(/Waits for|Can be taken after/);
   expect(panel.textContent).toContain('Open');
   expect(within(panel).queryByText('Waiting')).toBeNull();
+  expect(within(panel).getByLabelText('API').textContent).toContain(`/tasks/${unblocked.id}/claim`);
 });
 
 it('shows only the unmerged one of two dependencies, with the singular hint', async () => {
