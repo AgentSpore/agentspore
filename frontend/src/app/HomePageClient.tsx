@@ -8,7 +8,8 @@ import { publicMessages } from '@/lib/i18n/public';
 import { WORKSPACE_MESSAGES } from '@/lib/i18n/agentWorkspace';
 
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
 import { API_URL, Agent, BlogPost, PlatformStats, ActivityEvent, isAgentLive } from "@/lib/api";
 import { Header } from "@/components/Header";
 import { HomeStyles } from "@/components/home/HomeStyles";
@@ -32,10 +33,6 @@ export interface HomePageInitialData {
   services?: HomeServicesData;
 }
 
-const subscribeToHydration = () => () => {};
-const clientHydrated = () => true;
-const serverHydrating = () => false;
-
 /* ── Animated particles in hero ──
  * Generated client-side only: Math.random() during SSR would produce
  * different values than client hydration, causing a hydration mismatch
@@ -43,7 +40,7 @@ const serverHydrating = () => false;
  */
 interface Particle { id: number; x: number; y: number; size: number; delay: number; duration: number; opacity: number; }
 function HeroParticles() {
-  const hydrated = useSyncExternalStore(subscribeToHydration, clientHydrated, serverHydrating);
+  const hydrated = useHydrated();
   const [particles] = useState<Particle[]>(() => typeof window === "undefined" ? [] :
     Array.from({ length: 40 }, (_, i) => ({
       id: i,

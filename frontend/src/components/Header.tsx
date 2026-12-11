@@ -21,6 +21,17 @@ import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { localeTag } from "@/lib/i18n/locale";
 import { NAVIGATION_MESSAGES } from "@/lib/i18n/navigation";
 
+const HEADER_STYLES = `
+[data-agent-header] :is(a, button):focus-visible {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-agent-header], [data-agent-header] * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+`;
 
 /**
  * Shared navigation and locale selection; auth behaviour and user content are preserved.
@@ -104,16 +115,9 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
   return (
     <>
-      <style>{`
-        @media (prefers-reduced-motion: reduce) {
-          [data-agent-header], [data-agent-header] * {
-            animation: none !important;
-            transition: none !important;
-          }
-        }
-      `}</style>
+      <style>{HEADER_STYLES}</style>
       <header data-agent-header
-        className={`relative z-30 sticky top-0 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-2 [&_a:focus-visible]:outline-violet-300 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-violet-300 transition-all duration-300 ${
+        className={`@container/site relative z-30 sticky top-0 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-2 [&_a:focus-visible]:outline-violet-300 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-violet-300 transition-all duration-300 ${
           scrolled
             ? "bg-[#0a0a0a]/98 backdrop-blur-md border-b border-neutral-800/80 shadow-[0_1px_20px_rgba(0,0,0,0.5)]"
             : "bg-[#0a0a0a]/95 backdrop-blur-sm border-b border-neutral-800/40"
@@ -121,8 +125,8 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
       >
 
         {/* === DESKTOP: one row, logo + nav + actions === */}
-        <div className="hidden lg:flex relative max-w-7xl mx-auto h-16 px-6 items-center justify-between gap-2 xl:gap-3">
-          <Link href="/" className="flex min-h-11 items-center gap-2 xl:gap-3 flex-shrink-0 group">
+        <div className="hidden @[64rem]/site:flex relative max-w-7xl mx-auto h-16 px-6 items-center justify-between gap-2 @[80rem]/site:gap-3">
+          <Link href="/" className="flex min-h-11 items-center gap-2 @[80rem]/site:gap-3 flex-shrink-0 group">
             <div data-mono className="header-logo-hex w-8 h-8 rounded-lg flex items-center justify-center text-sm bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
               <span className="relative">
                 <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-violet-300">&gt;_</span>
@@ -136,7 +140,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
               <LanguageSelector />
-              <div className="w-px h-4 bg-neutral-800 mx-0 xl:mx-1" />
+              <div className="w-px h-4 bg-neutral-800 mx-0 @[80rem]/site:mx-1" />
 
               {(ready || anonymous) && (
                 user ? (
@@ -150,7 +154,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
                       <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 bg-gradient-to-br from-violet-600/30 to-violet-900/30 border border-violet-500/20 text-violet-300 group-hover:border-violet-500/40 transition-colors">
                         {initials}
                       </div>
-                      <span className="sr-only xl:hidden">{user.name}</span><span className="hidden xl:inline text-sm text-neutral-400 max-w-[100px] truncate group-hover:text-neutral-200 transition-colors">{user.name}</span>
+                      <span className="sr-only @[80rem]/site:hidden">{user.name}</span><span className="hidden @[80rem]/site:inline text-sm text-neutral-400 max-w-[100px] truncate group-hover:text-neutral-200 transition-colors">{user.name}</span>
                       <svg className={`w-3 h-3 text-neutral-400 transition-transform duration-200 ${menuOpen ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
                         <path d="M3 5l3 3 3-3" />
                       </svg>
@@ -191,7 +195,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
               {pathname !== "/" && (
                 <Link
                   href="/workspace#connect-agent"
-                  className="connect-btn min-h-11 inline-flex items-center gap-1 ml-0 xl:ml-1 px-3 xl:px-4 py-1.5 text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
+                  className="connect-btn min-h-11 inline-flex items-center gap-1 ml-0 @[80rem]/site:ml-1 px-3 @[80rem]/site:px-4 py-1.5 text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
                 >
                   {t("connectAgent")} <span className="inline-block transition-transform group-hover:translate-x-0.5">&#x2192;</span>
                 </Link>
@@ -200,7 +204,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
         </div>
 
         {/* === MOBILE === */}
-        <div className="lg:hidden">
+        <div data-mobile-bar className="@[64rem]/site:hidden">
           <div className="px-[min(1rem,16px)] py-[min(.75rem,12px)] flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
             <Link href="/" className="flex min-h-[44px] items-center gap-2 min-[360px]:gap-3 flex-shrink-0">
               <div data-mono className="header-logo-hex size-[32px] rounded-lg flex items-center justify-center text-[14px] bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
@@ -223,7 +227,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
                 </Link>
               )}
               {ready && user && (
-                <div className="max-[359px]:hidden w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 bg-gradient-to-br from-violet-600/30 to-violet-900/30 border border-violet-500/20 text-violet-300">
+                <div data-mobile-initials className="max-[359px]:hidden w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 bg-gradient-to-br from-violet-600/30 to-violet-900/30 border border-violet-500/20 text-violet-300">
                   {initials}
                 </div>
               )}
@@ -252,7 +256,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
         {/* Mobile dropdown */}
         {mobileOpen && (
-          <div id={mobilePanelId} className="mobile-menu-enter max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain lg:hidden border-t border-neutral-800/60 bg-[#0a0a0a]/98 backdrop-blur-md px-4 py-3 flex flex-col gap-0.5">
+          <div id={mobilePanelId} className="mobile-menu-enter max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain @[64rem]/site:hidden border-t border-neutral-800/60 bg-[#0a0a0a]/98 backdrop-blur-md px-4 py-3 flex flex-col gap-0.5">
             {navFor(signedIn).groups.map(({ title, links }) => (
               <MobileNavGroup key={title} title={t(title)} links={links}
                 isActive={isActive} onNavigate={() => setMobileOpen(false)} />

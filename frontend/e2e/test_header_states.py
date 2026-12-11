@@ -287,7 +287,7 @@ class HeaderStateTests(unittest.TestCase):
         elif self.width >= 1024:
             self.account(page).wait_for()
         else:
-            page.locator(f"{HEADER} .lg\\:hidden .ml-auto > .rounded-full").wait_for(
+            page.locator(f"{HEADER} [data-mobile-initials]").wait_for(
                 state="attached" if self.width < 360 else "visible"  # hidden below 360 px to keep the connect link on the bar
             )
 

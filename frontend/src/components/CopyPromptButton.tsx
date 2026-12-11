@@ -1,19 +1,16 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
 import { useTranslations } from "@/lib/i18n/LocaleProvider";
 import { docsMessages } from "@/lib/i18n/docs";
 
 type CopyState = "idle" | "copied" | "failed";
 
-const subscribeToHydration = () => () => {};
-const clientHydrated = () => true;
-const serverHydrating = () => false;
-
 /** Copies `text`; the outcome is announced to screen readers through a polite live region. */
 export function CopyPromptButton({ text }: { text: string }) {
   const tr = useTranslations(docsMessages);
-  const hydrated = useSyncExternalStore(subscribeToHydration, clientHydrated, serverHydrating);
+  const hydrated = useHydrated();
   const [state, setState] = useState<CopyState>("idle");
   const preview = useRef<HTMLDetailsElement>(null);
 

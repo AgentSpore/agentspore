@@ -42,6 +42,36 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(page.locator("#auth-email")).to_be_in_viewport(ratio=1)
         expect(page.locator("footer[data-site-footer]")).not_to_be_in_viewport()
 
+    def test_native_submit_disabled_until_the_login_handler_is_ready(self):
+        for locale in ("en", "ru"):
+            with self.subTest(locale=locale):
+                page = self.open_register(locale, 390, 844, javascript=False)
+                for path in ("/login?tab=register", "/login?next=/workspace"):
+                    if not page.url.endswith(path):
+                        page.goto(self.options.base_url + path)
+                    expect(page.locator("#auth-email")).to_be_disabled(timeout=1000)
+                    expect(page.locator('form button[type="submit"]')).to_be_disabled()
+                    notice = page.locator("fieldset noscript p")
+                    expect(notice).to_be_visible()
+                    self.assertIn("JavaScript", notice.text_content())
+                    self.assertTrue(page.url.endswith(path))
+
+    def test_scrolling_does_not_cover_the_password_control(self):
+        page = self.open_register("ru", 320, 640)
+        page.emulate_media(reduced_motion="reduce")
+        page.add_style_tag(content="html { font-size: 200% }")
+        toggle = page.locator('button[aria-controls="auth-password"]')
+        toggle.evaluate("""el => {
+            const box = el.getBoundingClientRect();
+            window.scrollBy(0, box.top + box.height / 2 - (innerHeight - 204));
+        }""")
+        self.assertGreater(page.evaluate("window.scrollY"), 400)
+        page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        self.assertTrue(toggle.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.right - 12, r.top + r.height / 2));
+        }"""))
+
     def test_enlarged_text_keeps_password_entry_and_consent_links_usable(self):
         for locale in ("en", "ru"):
             for width, height in ((320, 640), (390, 844)):
