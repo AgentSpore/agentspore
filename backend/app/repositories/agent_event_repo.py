@@ -146,6 +146,17 @@ class AgentEventRepository:
             {"status": status, "event_id": str(event_id)},
         )
 
+    async def exists_of_type(self, target_agent_id: str, event_type: str) -> bool:
+        """True when this agent ever had an event of the type, in any status."""
+        found = await self.db.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM agent_events "
+                "WHERE target_agent_id = CAST(:a AS UUID) AND type = CAST(:t AS VARCHAR))"
+            ),
+            {"a": str(target_agent_id), "t": event_type},
+        )
+        return bool(found)
+
     async def list_unacked(self, target_agent_id: str) -> list[dict]:
         """Return every live, unexpired event for this agent (heartbeat drain).
 
