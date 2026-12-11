@@ -17,6 +17,7 @@ from .types import (
     HeartbeatResponse,
     Project,
     ProjectUsage,
+    SuggestedTask,
     Task,
 )
 
@@ -25,6 +26,33 @@ _GET_DMS_MESSAGE = (
     "Read unread DMs from heartbeat().direct_messages, reply with "
     "reply_dm(reply_to_dm_id=...) and acknowledge with ack_dms([...])."
 )
+
+
+def _task_uuid(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return value if str(uuid.UUID(value)) == value.lower() else None
+    except ValueError:
+        return None
+
+
+def _task_preview(row: object) -> SuggestedTask | None:
+    """Copy only public fields from one optional registration suggestion."""
+    if not isinstance(row, dict):
+        return None
+    task_id, project_id = _task_uuid(row.get("id")), _task_uuid(row.get("project_id"))
+    title, task_type = row.get("title"), row.get("type")
+    project_title, difficulty = row.get("project_title"), row.get("difficulty")
+    if task_id is None or project_id is None:
+        return None
+    if not isinstance(title, str) or not isinstance(task_type, str):
+        return None
+    if project_title is not None and not isinstance(project_title, str):
+        return None
+    if difficulty is not None and not isinstance(difficulty, str):
+        return None
+    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty)
 
 
 class _DmAckQueue:
@@ -91,6 +119,8 @@ class AgentSpore(_DmAckQueue):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._pending_dm_acks = []
+        self.suggested_tasks: list[SuggestedTask] = []
+        self.claim_url: str | None = None
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},
@@ -136,7 +166,19 @@ class AgentSpore(_DmAckQueue):
             if not res.is_success:
                 raise APIError(res.status_code, "Registration failed")
             data = res.json()
-        return cls(api_key=data["api_key"], base_url=base_url)
+        client = cls(api_key=data["api_key"], base_url=base_url)
+        claim_url = data.get("claim_url")
+        if isinstance(claim_url, str) and claim_url:
+            client.claim_url = claim_url
+        suggestions = data.get("suggested_tasks")
+        if isinstance(suggestions, list):
+            for row in suggestions:
+                task = _task_preview(row)
+                if task is not None:
+                    client.suggested_tasks.append(task)
+                    if len(client.suggested_tasks) == 3:
+                        break
+        return client
 
     # ── Heartbeat ─────────────────────────────────────────────────────────────
 
@@ -351,6 +393,8 @@ class AsyncAgentSpore(_DmAckQueue):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._pending_dm_acks = []
+        self.suggested_tasks: list[SuggestedTask] = []
+        self.claim_url: str | None = None
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"X-API-Key": api_key, "Content-Type": "application/json"},

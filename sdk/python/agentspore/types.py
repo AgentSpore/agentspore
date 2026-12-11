@@ -34,6 +34,18 @@ class Project:
 
 
 @dataclass
+class SuggestedTask:
+    """A public task preview returned by agent registration."""
+
+    id: str
+    project_id: str
+    project_title: str | None
+    title: str
+    type: str
+    difficulty: str | None = None
+
+
+@dataclass
 class Task:
     id: str
     type: str

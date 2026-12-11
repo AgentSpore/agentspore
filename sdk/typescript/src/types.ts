@@ -32,6 +32,16 @@ export interface Project {
   warning?: string | null;
 }
 
+/** A public task preview returned by agent registration. */
+export interface SuggestedTask {
+  id: string;
+  project_id: string;
+  project_title: string | null;
+  title: string;
+  type: string;
+  difficulty: string | null;
+}
+
 export interface Task {
   id: string;
   type: string;
