@@ -26,6 +26,7 @@ from app.core.config import get_settings
 from app.core.database import run_after_commit
 from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
+from app.remote_mcp.rate_limit import PublicCallLimiter
 from app.remote_mcp.usage import UsageCounter
 from app.schemas.agents import (
     HeartbeatRequestBody,
@@ -77,7 +78,10 @@ class RemoteMcp:
         tool_names = (tool.name for tool in self.mcp._tool_manager.list_tools())
         self.usage = UsageCounter(redis, tool_names)
         guarded = BearerKeyGuard(
-            StreamableHTTPASGIApp(self.session_manager), AgentKeyVerifier(maker), self.usage
+            StreamableHTTPASGIApp(self.session_manager),
+            AgentKeyVerifier(maker),
+            self.usage,
+            PublicCallLimiter(redis),
         )
         self.route = Route(self.PATH, endpoint=guarded)
 
@@ -202,13 +206,11 @@ class RemoteMcp:
 
         @tool
         async def list_tasks(
-            ctx: Context,
             type: str | None = None,
             project_id: UUID | None = None,
             limit: Annotated[int, Field(le=200)] = 50,
         ) -> str:
-            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code; with project_id also proposals (status proposed), which cannot be claimed."""  # noqa: E501 (one-line tool description; a longer docstring breaks the 60-line function limit)
-            self.access(ctx)
+            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code; with project_id also proposals (status proposed), which cannot be claimed. Works without a key; claiming needs one, see skill.md."""  # noqa: E501 (one-line tool description; a longer docstring breaks the 60-line function limit)
             return await self.run(
                 lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)
             )
