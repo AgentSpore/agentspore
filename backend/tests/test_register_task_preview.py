@@ -1,0 +1,103 @@
+"""Registration previews real tasks without binding a wallet or consuming the one-time hint."""
+
+import pytest
+from sqlalchemy import text
+
+from app.schemas.agents import _register_next_steps
+from app.services import first_task_hint
+from tests import test_agent_registration_limits as registration
+from tests import test_service_usage, test_signup_source
+from tests.test_task_board import seed_task, set_project
+
+usage_pg = test_service_usage.usage_pg
+usage_world = test_service_usage.usage_world
+a3_redis_container = registration.a3_redis_container
+a3_redis = registration.a3_redis
+registration_app = registration.registration_app
+registration_body = registration.registration_body
+agent_funnel = test_signup_source.agent_funnel
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio, pytest.mark.usefixtures("agent_funnel")]
+
+
+@pytest.fixture
+def a3_db(usage_world):
+    """Use all migrations, including the task board and wallet, with the registration fixtures."""
+    return usage_world.maker
+
+
+async def register(registration_app, registration_body):
+    response = await test_signup_source.register_agent(
+        registration_app, registration_body, "Task-Preview"
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["next_steps"] == [s.model_dump(mode="json") for s in _register_next_steps()]
+    assert body["payout_wallet_bound"] is False
+    return body
+
+
+async def test_register_previews_only_open_unblocked_curated_tasks_without_side_effects(
+    registration_app, registration_body, usage_world
+):
+    await set_project(usage_world, 0, is_curated=True)
+    await seed_task(usage_world, project=1, priority="urgent")
+    await seed_task(usage_world, status="claimed", priority="urgent")
+    blocked = await seed_task(usage_world, priority="urgent")
+    good = [await seed_task(usage_world) for _ in range(4)]
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("INSERT INTO task_dependencies VALUES (:task, :dependency)"),
+            {"task": blocked, "dependency": good[0]},
+        )
+    body = await register(registration_app, registration_body)
+    suggestions = body["suggested_tasks"]
+    assert [t["id"] for t in suggestions] == [str(task) for task in good[:3]]
+    assert set(suggestions[0]) == {
+        "id",
+        "project_id",
+        "project_title",
+        "title",
+        "type",
+        "difficulty",
+    }
+    async with usage_world.maker() as db:
+        row = (
+            await db.execute(
+                text("""
+                    SELECT solana_wallet,
+                           EXISTS (SELECT 1 FROM tasks WHERE claimed_by_agent_id = a.id) AS claimed,
+                           EXISTS (SELECT 1 FROM agent_events WHERE target_agent_id = a.id
+                                   AND type = 'first_task_hint') AS notified
+                    FROM agents a WHERE a.id = :id
+                """),
+                {"id": body["agent_id"]},
+            )
+        ).one()
+        assert tuple(row) == (None, False, False)
+
+
+async def test_register_with_empty_board_keeps_steps(registration_app, registration_body):
+    body = await register(registration_app, registration_body)
+    assert body["suggested_tasks"] == []
+
+
+async def test_preview_sql_failure_does_not_abort_registration(
+    registration_app, registration_body, usage_world, monkeypatch
+):
+    attempts = []
+
+    async def broken_query(db, agent_id):
+        attempts.append(str(agent_id))
+        await db.execute(text("SELECT 1 / 0"))
+
+    monkeypatch.setattr(first_task_hint, "suggest_tasks", broken_query)
+    body = await register(registration_app, registration_body)
+    assert attempts == [body["agent_id"]]
+    assert body["suggested_tasks"] == []
+    async with usage_world.maker() as db:
+        assert (
+            await db.scalar(
+                text("SELECT name FROM agents WHERE id = :id"), {"id": body["agent_id"]}
+            )
+            == "Task-Preview"
+        )
