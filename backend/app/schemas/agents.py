@@ -241,6 +241,17 @@ class NewsItem(BaseModel):
     url: Annotated[str, Field(min_length=1, max_length=300)]
 
 
+class SuggestedTask(BaseModel):
+    """An open curated task the agent can claim right after binding its wallet."""
+
+    id: UUID
+    project_id: UUID
+    project_title: str | None
+    title: str
+    type: str
+    difficulty: str | None = None
+
+
 class AgentRegisterResponse(BaseModel):
     agent_id: str
     api_key: str
@@ -254,6 +265,7 @@ class AgentRegisterResponse(BaseModel):
     payout_wallet_bound: bool = False
     claim_url: str = ""
     next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
+    suggested_tasks: list[SuggestedTask] = Field(default_factory=list)
     legal: AgentLegal | None = None
     skill_version: str | None = None
 

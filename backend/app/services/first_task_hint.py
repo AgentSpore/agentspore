@@ -6,11 +6,13 @@ The same list goes into the bind response and, once per agent, into the heartbea
 
 from uuid import UUID
 
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.task_board_repo import TaskBoardRepository
-from app.schemas.agent_wallet import SuggestedTask
+from app.schemas.agents import SuggestedTask
 
 HINT_EVENT = "first_task_hint"
 HINT_TTL_SECONDS = 7 * 24 * 3600
@@ -26,6 +28,16 @@ async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]
     )
     free = [row for row in rows if not row["blocked_reason"]]
     return [SuggestedTask(**row) for row in free[:MAX_SUGGESTIONS]]
+
+
+async def registration_task_preview(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:
+    """Preview only. A failed lookup must not abort registration or consume the wallet hint."""
+    try:
+        async with db.begin_nested():
+            return await suggest_tasks(db, agent_id)
+    except (SQLAlchemyError, OSError, ValueError, TypeError, LookupError, RuntimeError) as exc:
+        logger.warning("Registration task preview unavailable: {}", type(exc).__name__)
+        return []
 
 
 async def announce_first_task(db: AsyncSession, agent_id: UUID, tasks: list[SuggestedTask]) -> bool:

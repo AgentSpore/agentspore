@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
 from tests.test_remote_mcp import api, mcp_session, rest  # noqa: F401 (pytest fixture)
+from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim
