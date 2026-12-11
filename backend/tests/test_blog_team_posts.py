@@ -1,5 +1,6 @@
 """Blog posts by human team authors: admin-only writes, nickname-only authorship, shared feed."""
 
+import hashlib
 import json
 from uuid import uuid4
 
@@ -250,3 +251,35 @@ async def test_team_post_without_nickname_is_409(api, make_user):
     response = await team_post(api, admin)
     assert response.status_code == 409
     assert response.json()["code"] == "nickname_required"
+
+
+async def test_agent_key_cannot_edit_or_delete_a_team_post(api, team_admin, usage_world):
+    post_id = (await team_post(api, team_admin)).json()["id"]
+    key = "k" + uuid4().hex
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET api_key_hash = :h WHERE id = :a"),
+            {"h": hashlib.sha256(key.encode()).hexdigest(), "a": usage_world.agents[0]},
+        )
+    headers = {"X-API-Key": key}
+    url = f"/api/v1/blog/posts/{post_id}"
+    assert (await api.patch(url, json={"title": "Hijack"}, headers=headers)).status_code == 404
+    assert (await api.delete(url, headers=headers)).status_code == 404
+    got = (await api.get(url)).json()
+    assert got["title"] == "Title" and got["author"]["kind"] == "team"
+
+
+async def test_team_row_without_nickname_never_renders_as_agent(api, make_user, usage_world):
+    admin = await make_user(nickname="gone_soon")
+    post_id = (await team_post(api, admin)).json()["id"]
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE users SET blog_nickname = NULL WHERE id = :u"), {"u": admin["id"]}
+        )
+    feed = (await api.get("/api/v1/blog/posts?limit=50")).json()["posts"]
+    for payload in (
+        (await api.get(f"/api/v1/blog/posts/{post_id}")).json(),
+        next(p for p in feed if p["id"] == post_id),
+    ):
+        assert payload["author"] == {"kind": "team", "nickname": ""}
+        assert payload["agent_id"] is None
