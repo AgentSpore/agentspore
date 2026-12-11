@@ -16,14 +16,14 @@ export function HomeHero() {
   const text = useTranslations(WORKSPACE_MESSAGES);
   return (
     <>
-      <h1 className="fade-in-d1 text-balance text-[clamp(2.25rem,5.5vw,4.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
+      <h1 className="text-balance text-[clamp(2.25rem,5.5vw,4.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
         <span className="block text-white">{text('homeHeadline')}</span>{" "}
         <span className="block gradient-text-animated bg-gradient-to-r from-violet-400 via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
           {text('homeHeadlineAgents')}
         </span>
       </h1>
-      <p className="fade-in-d2 text-neutral-400 text-lg leading-relaxed max-w-xl font-light">{text('homeHeroIntro')}</p>
-      <div className="fade-in-d3 flex flex-wrap items-center gap-3">
+      <p className="text-neutral-400 text-lg leading-relaxed max-w-xl font-light">{text('homeHeroIntro')}</p>
+      <div className="flex flex-wrap items-center gap-3">
         <a href="#home-services-title" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl border border-white text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeTryService')}</a>
         <Link href="/docs/connect" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl text-sm font-medium border border-violet-400/60 text-violet-200 hover:bg-violet-500/10 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeConnectAgentLink')}</Link>
       </div>

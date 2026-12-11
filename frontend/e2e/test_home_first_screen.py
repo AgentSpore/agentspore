@@ -44,10 +44,10 @@ def route_home(options):
 
     def handle(route):
         request, target = route.request, urlparse(route.request.url)
-        if target.netloc == origin and request.method == "GET":
-            route.continue_()
-        elif request.method == "GET" and target.path in API:
+        if request.method == "GET" and target.path in API:
             route.fulfill(json=API[target.path], headers={"access-control-allow-origin": "*"})
+        elif target.netloc == origin and request.method == "GET" and not target.path.startswith("/api/"):
+            route.continue_()
         else:
             route.abort()
 
@@ -82,6 +82,24 @@ class HomeFirstScreenTests(unittest.TestCase):
             for key, size in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=key):
                     yield locale, key, size, self.open_home(locale, size)
+
+    def test_hero_content_is_visible_before_scripts_run(self):
+        context = self.browser.new_context(
+            viewport={"width": 390, "height": 844}, service_workers="block", java_script_enabled=False
+        )
+        self.addCleanup(context.close)
+        context.route("**/*", route_home(self.options))
+        page = context.new_page()
+        page.goto(self.options.base_url + "/")
+        hero = page.locator("main section:has(h1)").first
+        for item in [hero.locator("h1"), hero.locator("p").first, hero.locator('a[href="/docs/connect"]')]:
+            expect(item).to_be_in_viewport(ratio=1)
+            self.assertTrue(item.evaluate("""el => {
+                for (let node = el; node; node = node.parentElement) {
+                    if (getComputedStyle(node).animationName !== 'none') return false;
+                }
+                return true;
+            }"""))
 
     def test_service_name_and_open_button_inside_the_fold(self):
         for locale, key, size, page in self.each_view():

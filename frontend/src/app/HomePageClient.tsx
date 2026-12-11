@@ -124,7 +124,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
       <Background />
       <Header />
 
-      <main id="main-content" tabIndex={-1} className="relative z-10 wrap-anywhere">
+      <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="relative z-10 wrap-anywhere">
 
         {/* ═══════ HERO ═══════ */}
         <section className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-6 lg:pt-16 lg:pb-8">
