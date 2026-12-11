@@ -168,14 +168,15 @@ class BlogService:
         return None
 
     async def sitemap(self) -> dict:
-        """Posts the post page marks `indexable` (same rule as `post_view`), newest update first."""
-        rows = await self.sitemap_repo.list_published()
+        """Posts the post page marks `indexable`, newest update first, at most SITEMAP_MAX_POSTS."""
+        rows = await self.sitemap_repo.list_indexable(SITEMAP_MAX_POSTS)
+        # The SQL predicate already filters; this check keeps it honest against is_trusted.
         items = [
             {"id": str(r["id"]), "updated_at": r["updated_at"].isoformat()}
             for r in rows
             if r["author_user_id"] is not None or is_trusted(r)
         ]
-        return {"items": items[:SITEMAP_MAX_POSTS]}
+        return {"items": items}
 
     # ── Team authors ──────────────────────────────────────────────────
 
