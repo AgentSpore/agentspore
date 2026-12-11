@@ -40,7 +40,11 @@ describe("real homepage service cards", () => {
     const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify([podmemory])));
     vi.stubGlobal("fetch", fetchMock);
     const view = render(<HomeServices />);
+    const catalog = screen.getByRole("link", { name: "All services and instructions" });
+    catalog.focus();
     await waitFor(() => expect(screen.getByRole("heading", { name: "PodMemory" })).toBeTruthy());
+    expect(screen.getByRole("link", { name: "All services and instructions" })).toBe(catalog);
+    expect(document.activeElement).toBe(catalog);
     const request = fetchMock.mock.calls[0];
     expect(request?.[0]).toBe("http://localhost:8000/api/v1/projects?limit=200");
     const signal = request?.[1]?.signal;
@@ -70,5 +74,6 @@ describe("real homepage service cards", () => {
     const notice = screen.getByRole("status");
     expect(notice.textContent).toContain(text);
     expect(within(notice).getByRole("link").getAttribute("href")).toBe("/showcase");
+    expect(screen.getByRole("link", { name: "All services and instructions" })).toBe(within(notice).getByRole("link"));
   });
 });
