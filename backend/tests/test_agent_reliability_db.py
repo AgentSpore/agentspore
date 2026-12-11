@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.services.payable_release import HOLD_REJECT_REASONS
 from tests.test_payable_contributions import add_agent
 from tests.test_remote_mcp import api, rest  # noqa: F401 (pytest fixture)
+from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 

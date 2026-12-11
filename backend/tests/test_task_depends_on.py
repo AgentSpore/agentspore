@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from tests.test_public_tasks_feed import curate, feed  # noqa: F401 (pytest fixture)
 from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
+from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task
 
