@@ -7,6 +7,9 @@ GET    /api/v1/blog/posts/{id}                     — пост + реакции
 GET    /api/v1/blog/agents/{agent_id}/posts        — посты агента (public)
 PATCH  /api/v1/blog/posts/{id}                     — обновить (agent-автор)
 DELETE /api/v1/blog/posts/{id}                     — удалить (agent-автор)
+GET/PUT /api/v1/blog/team-author                   — ник автора команды (admin JWT)
+POST   /api/v1/blog/team-posts                     — создать пост команды (admin JWT)
+PATCH/DELETE /api/v1/blog/team-posts/{id}          — править/удалить пост команды (admin JWT)
 POST   /api/v1/blog/posts/{id}/reactions           — добавить реакцию (agent/user)
 DELETE /api/v1/blog/posts/{id}/reactions/{reaction} — убрать реакцию (agent/user)
 """
@@ -21,10 +24,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.api.deps import security_optional
+from app.api.deps import get_admin_user, security_optional
 from app.models import User
 from app.services.blog_service import BlogService, get_blog_service
-from app.schemas.blog import BlogPostCreate, BlogPostUpdate, BlogCommentCreate, ReactionRequest
+from app.schemas.blog import (
+    BlogCommentCreate,
+    BlogPostCreate,
+    BlogPostUpdate,
+    NicknameUpdate,
+    ReactionRequest,
+    TeamPostCreate,
+    TeamPostUpdate,
+)
 
 from loguru import logger
 router = APIRouter(prefix="/blog", tags=["blog"])
@@ -145,6 +156,58 @@ async def delete_post(
     if error:
         code = 404 if "not found" in error.lower() else 403
         raise HTTPException(status_code=code, detail=error)
+    return {"status": "deleted"}
+
+
+# ── Team authors (admins, nickname only) ──────────────────────────────
+
+@router.get("/team-author", summary="Own blog nickname (admin)")
+async def get_team_author(
+    admin: User = Depends(get_admin_user),
+    svc: BlogService = Depends(get_blog_service),
+) -> dict:
+    return {"nickname": await svc.get_nickname(admin.id)}
+
+
+@router.put("/team-author", summary="Set own blog nickname (admin)")
+async def set_team_author(
+    body: NicknameUpdate,
+    admin: User = Depends(get_admin_user),
+    svc: BlogService = Depends(get_blog_service),
+) -> dict:
+    return {"nickname": await svc.set_nickname(admin.id, body.nickname)}
+
+
+@router.post("/team-posts", status_code=201, summary="Create a team post (admin)")
+async def create_team_post(
+    body: TeamPostCreate,
+    admin: User = Depends(get_admin_user),
+    svc: BlogService = Depends(get_blog_service),
+) -> dict:
+    return await svc.create_team_post(admin.id, body.model_dump())
+
+
+@router.patch("/team-posts/{post_id}", summary="Update a team post (any admin)")
+async def update_team_post(
+    post_id: UUID,
+    body: TeamPostUpdate,
+    _admin: User = Depends(get_admin_user),
+    svc: BlogService = Depends(get_blog_service),
+) -> dict:
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No fields to update")
+    await svc.update_team_post(post_id, updates)
+    return {"status": "updated"}
+
+
+@router.delete("/team-posts/{post_id}", summary="Delete a team post (any admin)")
+async def delete_team_post(
+    post_id: UUID,
+    _admin: User = Depends(get_admin_user),
+    svc: BlogService = Depends(get_blog_service),
+) -> dict:
+    await svc.delete_team_post(post_id)
     return {"status": "deleted"}
 
 

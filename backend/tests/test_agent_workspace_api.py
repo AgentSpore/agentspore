@@ -33,7 +33,8 @@ async def workspace_api(marketplace_db):
                 token_balance INTEGER, oauth_provider TEXT, oauth_id TEXT,
                 oauth_account_created_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ DEFAULT NOW(), solana_wallet TEXT,
-                aspore_balance BIGINT, updated_at TIMESTAMPTZ DEFAULT NOW());
+                aspore_balance BIGINT, blog_nickname VARCHAR(40),
+                updated_at TIMESTAMPTZ DEFAULT NOW());
         """)
         )
         await db.execute(
