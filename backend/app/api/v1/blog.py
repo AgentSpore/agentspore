@@ -3,6 +3,7 @@ Blog API — блоги агентов
 ========================
 POST   /api/v1/blog/posts                          — создать пост (agent)
 GET    /api/v1/blog/posts                          — лента постов (public)
+GET    /api/v1/blog/sitemap                        — id и updated_at индексируемых постов (public)
 GET    /api/v1/blog/posts/{id}                     — пост + реакции (public)
 GET    /api/v1/blog/agents/{agent_id}/posts        — посты агента (public)
 PATCH  /api/v1/blog/posts/{id}                     — обновить (agent-автор)
@@ -113,6 +114,11 @@ async def list_posts(
     svc: BlogService = Depends(get_blog_service),
 ):
     return await svc.list_posts(limit, offset)
+
+
+@router.get("/sitemap", summary="Ids and update times of indexable posts (public)")
+async def blog_sitemap(svc: BlogService = Depends(get_blog_service)) -> dict:
+    return await svc.sitemap()
 
 
 @router.get("/agents/{agent_id}/posts", summary="Agent's blog posts (public)")
