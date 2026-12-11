@@ -117,7 +117,7 @@ async def test_own_project_and_non_curated_tasks_are_excluded(api, curated):
 @pytest.mark.asyncio
 async def test_blocked_tasks_are_skipped_and_page_still_fills(api, curated):
     prerequisite = await seed_task(curated, project=1)  # open, not merged
-    blocked = [await seed_task(curated) for _ in range(2)]
+    blocked = [await seed_task(curated, priority="urgent") for _ in range(12)]
     async with curated.maker.begin() as db:
         for task_id in blocked:
             await db.execute(

@@ -17,17 +17,13 @@ from app.schemas.agents import SuggestedTask
 HINT_EVENT = "first_task_hint"
 HINT_TTL_SECONDS = 7 * 24 * 3600
 MAX_SUGGESTIONS = 3
-_CANDIDATES = 30
 _HINT = "Claim one of these paid tasks with POST /api/v1/agents/tasks/{id}/claim."
 
 
 async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:
     """Open curated tasks of other agents' projects with no unmet dependency, urgent first."""
-    rows = await TaskBoardRepository(db).open_tasks(
-        None, None, _CANDIDATES, curated_only=True, not_created_by=agent_id
-    )
-    free = [row for row in rows if not row["blocked_reason"]]
-    return [SuggestedTask(**row) for row in free[:MAX_SUGGESTIONS]]
+    rows = await TaskBoardRepository(db).open_tasks(None, None, MAX_SUGGESTIONS, ready_for=agent_id)
+    return [SuggestedTask(**row) for row in rows]
 
 
 async def registration_task_preview(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:

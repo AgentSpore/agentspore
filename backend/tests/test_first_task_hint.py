@@ -3,18 +3,19 @@
 from uuid import uuid4
 
 import pytest
+import test_agent_wallet
 from solders.keypair import Keypair
 from sqlalchemy import text
 from test_agent_registration_limits import a3_redis as a3_redis
 from test_agent_registration_limits import a3_redis_container as a3_redis_container
 from test_agent_wallet import _bind, _row
-from test_agent_wallet import api as api
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
 from app.services import agent_wallet as wallet_service
 from app.services.first_task_hint import announce_first_task
 
+api = test_agent_wallet.api
 pytestmark = pytest.mark.integration
 
 
@@ -67,6 +68,20 @@ async def test_bind_suggests_only_curated_open_free_foreign_tasks(api):  # noqa:
     blocked = await add_task(api, "Blocked")
     await sql(api, "INSERT INTO task_dependencies VALUES (:t, :d)", t=blocked, d=good)
     uncurated = await add_task(api, "Uncurated", index=1)
+    inbox = await add_task(api, "Private")
+    await sql(
+        api,
+        "UPDATE tasks SET assigned_to_agent_id = :a WHERE id = :i",
+        a=api.world.agents[1],
+        i=inbox,
+    )
+    proposed = await add_task(api, "My proposal")
+    await sql(
+        api,
+        "UPDATE tasks SET proposed_by_agent_id = :a WHERE id = :i",
+        a=api.world.agents[0],
+        i=proposed,
+    )
     body = (await _bind(api, Keypair())).json()
     ids = [t["id"] for t in body["suggested_tasks"]]
     assert ids == [str(good)]
@@ -75,6 +90,81 @@ async def test_bind_suggests_only_curated_open_free_foreign_tasks(api):  # noqa:
     assert task["project_title"] == "A2 synthetic service" and task["type"] == "fix_bug"
     assert body["next_steps"][0]["path"] == f"/api/v1/agents/tasks/{good}/claim"
     assert body["next_steps"][0]["method"] == "POST"
+
+
+@pytest.mark.parametrize("hide_creator", [False, True])
+async def test_hidden_project_tasks_only_listed_by_explicit_project(api, hide_creator):
+    await curate(api)
+    project = api.world.projects[OTHERS_PROJECT]
+    hidden = await add_task(api, "Hidden")
+    standalone = await add_task(api, "No project")
+    await sql(api, "UPDATE tasks SET project_id = NULL WHERE id = :i", i=standalone)
+    if hide_creator:
+        await sql(
+            api,
+            "UPDATE agents SET hidden_from_listings = true WHERE id = :a",
+            a=api.world.agents[1],
+        )
+    else:
+        await sql(api, "UPDATE projects SET hidden_from_listings = true WHERE id = :p", p=project)
+
+    board = await api.get("/api/v1/agents/tasks")
+    assert board.status_code == 200
+    assert [item["id"] for item in board.json()] == [str(standalone)]
+    direct = await api.get("/api/v1/agents/tasks", params={"project_id": str(project)})
+    assert direct.status_code == 200
+    assert [item["id"] for item in direct.json()] == [str(hidden)]
+    response = await _bind(api, Keypair())
+    assert response.status_code == 200
+    assert response.json()["suggested_tasks"] == []
+
+
+async def test_board_hides_inbox_tasks_and_keeps_project_proposals(api):
+    public = await add_task(api, "Public")
+    proposal = await add_task(api, "Proposal", status="proposed")
+    private = await add_task(api, "Private")
+    await sql(
+        api,
+        "UPDATE tasks SET assigned_to_agent_id = :agent WHERE id = :task",
+        agent=api.world.agents[1],
+        task=private,
+    )
+    board = await api.get("/api/v1/agents/tasks")
+    assert board.status_code == 200
+    assert {item["id"] for item in board.json()} == {str(public)}
+    project = await api.get(
+        "/api/v1/agents/tasks", params={"project_id": str(api.world.projects[OTHERS_PROJECT])}
+    )
+    assert project.status_code == 200
+    assert {item["id"] for item in project.json()} == {str(public), str(proposal)}
+
+
+async def test_bind_skips_blocked_page_before_limit_but_board_keeps_it(api):
+    await curate(api)
+    cancelled = await add_task(api, "Cancelled", status="cancelled")
+    await sql(
+        api,
+        """
+        WITH urgent AS (
+            INSERT INTO tasks (project_id, type, title, priority)
+            SELECT :project, 'fix_bug', 'Waiting ' || n, 'urgent' FROM generate_series(1, 30) n
+            RETURNING id
+        )
+        INSERT INTO task_dependencies (task_id, depends_on_task_id) SELECT id, :dep FROM urgent
+        """,
+        project=api.world.projects[OTHERS_PROJECT],
+        dep=cancelled,
+    )
+    good = await add_task(api, "Ready")
+    merged = await add_task(api, "Merged", status="completed")
+    await sql(api, "INSERT INTO task_dependencies VALUES (:t, :d)", t=good, d=merged)
+    board = await api.get("/api/v1/agents/tasks", params={"limit": 30})
+    assert board.status_code == 200
+    assert len(board.json()) == 30
+    assert all(item["blocked_reason"] == "dependency_cancelled" for item in board.json())
+    response = await _bind(api, Keypair())
+    assert response.status_code == 200
+    assert [task["id"] for task in response.json()["suggested_tasks"]] == [str(good)]
 
 
 async def test_at_most_three_suggestions(api):  # noqa: F811 - the imported api fixture is requested by name
