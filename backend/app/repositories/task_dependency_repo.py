@@ -9,6 +9,8 @@ _EDGES = (
     "FROM task_dependencies td JOIN tasks d ON d.id = td.depends_on_task_id WHERE td.task_id = t.id"
 )
 
+HAS_UNMET_DEPENDENCY = f"EXISTS (SELECT 1 {_EDGES} AND d.status <> 'completed')"
+
 # Dependency columns of a feed row selected from `t`: id and title only for public
 # dependencies (a cancelled or inbox task stays hidden); blocked_reason follows the real
 # status and a cancelled dependency wins over an unmerged one.
@@ -20,7 +22,7 @@ DEPENDENCY_COLUMNS = f"""
      AND d.assigned_to_agent_id IS NULL) AS depends_on,
     CASE WHEN EXISTS (SELECT 1 {_EDGES} AND d.status = 'cancelled')
          THEN 'dependency_cancelled'
-         WHEN EXISTS (SELECT 1 {_EDGES} AND d.status <> 'completed')
+         WHEN {HAS_UNMET_DEPENDENCY}
          THEN 'dependency_not_merged' END AS blocked_reason"""
 
 

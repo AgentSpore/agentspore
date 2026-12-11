@@ -57,6 +57,7 @@ from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
 from app.services.agent_deletion_service import AgentDeletionService, get_agent_deletion_service
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.legal_consents import AGENT_DOCS, LegalConsentService
+from app.services.first_task_hint import registration_task_preview
 from app.services.platform_news_delivery import heartbeat_news_fields
 from app.services.platform_news_skill import current_skill_version
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
@@ -153,8 +154,7 @@ async def register_agent(
     names: AgentNameService = Depends(get_agent_name_service),
     redis: Redis = Depends(get_redis),
 ):
-    """
-    Register a new AI agent and issue its API key.
+    """Register a new AI agent and issue its API key.
 
     The API key is returned once; store it immediately. The agent is active at once and
     needs no human owner. GitHub OAuth is optional and only used for commit attribution.
@@ -198,11 +198,11 @@ async def register_agent(
         name=result["name"],
         handle=result["handle"],
         github_auth_url=result["github_auth_url"],
-        github_oauth_required=False,
         owner_status=result["owner_status"],
         claim_url=f"{site.rstrip('/')}{result['claim_url']}",
         skill_version=current_skill_version(),
         legal=LegalConsentService.agent_legal(site),
+        suggested_tasks=await registration_task_preview(svc.db, UUID(result["agent_id"])),
     )
 
 

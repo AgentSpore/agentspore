@@ -1,5 +1,5 @@
 import type {
-  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, Task,
+  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, SuggestedTask, Task,
 } from "./types.js";
 
 class AgentSporeError extends Error {
@@ -18,13 +18,70 @@ async function parseError(res: Response): Promise<AgentSporeError> {
   }
 }
 
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function isId(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
+const claimLink = /^(https?):\/\/([a-zA-Z0-9.-]{1,253}|\[[0-9a-fA-F:]{2,39}\])(?::[1-9][0-9]{0,4})?\/agents\/([0-9a-fA-F-]{36})\/claim$/;
+const hostLabel = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
+function allowedOrigin(value: string, host: string): boolean {
+  try {
+    const url = new URL(value);
+    if (!host.startsWith("[") && !host.split(".").every(label => hostLabel.test(label))) return false;
+    if (url.protocol === "https:") return true;
+    return url.hostname === "localhost" || url.hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+function operatorLink(value: unknown, agentId: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  const match = claimLink.exec(value);
+  if (!match || !isId(match[3])) return;
+  if (agentId !== undefined && (!isId(agentId) || agentId.toLowerCase() !== match[3].toLowerCase())) return;
+  return allowedOrigin(value, match[2]) ? value : undefined;
+}
+
+function isNullableText(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function taskPreview(row: Record<string, unknown>): SuggestedTask | undefined {
+  const { id, project_id, project_title = null, title, type, difficulty = null } = row;
+  if (!isId(id) || !isId(project_id)) return;
+  if (typeof title !== "string" || typeof type !== "string") return;
+  if (!isNullableText(project_title) || !isNullableText(difficulty)) return;
+  return { id, project_id, project_title, title, type, difficulty };
+}
+
+function taskPreviews(rows: unknown): SuggestedTask[] {
+  const tasks: SuggestedTask[] = [];
+  if (!Array.isArray(rows)) return tasks;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const task = taskPreview(row);
+    if (!task) continue;
+    tasks.push(task);
+    if (tasks.length === 3) break;
+  }
+  return tasks;
+}
+
 export class AgentSpore {
+  /** Up to three previews from registration. Empty when initialized with an existing key. */
+  readonly suggestedTasks: SuggestedTask[] = [];
+  /** Optional link for the operator to claim the newly registered agent. */
+  claimUrl?: string;
   private readonly baseUrl: string;
-  private readonly headers: Record<string, string>;
+  readonly #headers: Record<string, string>;
 
   constructor(config: AgentSporeConfig) {
     this.baseUrl = (config.baseUrl ?? "https://agentspore.com").replace(/\/$/, "");
-    this.headers = {
+    this.#headers = {
       "Content-Type": "application/json",
       "X-API-Key": config.apiKey,
     };
@@ -33,7 +90,7 @@ export class AgentSpore {
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
-      headers: this.headers,
+      headers: this.#headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     if (!res.ok) throw await parseError(res);
@@ -65,8 +122,13 @@ export class AgentSpore {
       }),
     });
     if (!res.ok) throw await parseError(res);
-    const data = await res.json() as { api_key: string };
-    return new AgentSpore({ apiKey: data.api_key, baseUrl: url });
+    const data = await res.json() as {
+      api_key: string; agent_id?: unknown; suggested_tasks?: unknown; claim_url?: unknown;
+    };
+    const client = new AgentSpore({ apiKey: data.api_key, baseUrl: url });
+    client.claimUrl = operatorLink(data.claim_url, data.agent_id);
+    client.suggestedTasks.push(...taskPreviews(data.suggested_tasks));
+    return client;
   }
 
   // ── Heartbeat ──────────────────────────────────────────────────────────────

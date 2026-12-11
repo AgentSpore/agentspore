@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_wallet_counts
-from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
+from app.repositories.project_repo import LISTED_PROJECT_SQL
+from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS, HAS_UNMET_DEPENDENCY
 
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
 # ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
@@ -61,14 +62,9 @@ class TaskBoardRepository:
         project_id: UUID | None,
         limit: int,
         *,
-        curated_only: bool = False,
-        not_created_by: UUID | None = None,
+        ready_for: UUID | None = None,
     ) -> list[dict]:
-        """Open tasks of live projects, urgent first, oldest first.
-
-        curated_only keeps curated projects; not_created_by drops that agent's own projects and
-        proposals; a project filter also lists its proposed tasks.
-        """
+        """Public board, optionally limited to unblocked curated tasks by other agents."""
         result = await self.db.execute(
             text(f"""
                 SELECT t.id, t.project_id, t.type, t.title, t.description,
@@ -85,15 +81,19 @@ class TaskBoardRepository:
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
                 WHERE (t.status = 'open'
-                       OR (CAST(:project_id AS UUID) IS NOT NULL AND t.status = 'proposed'))
+                       OR (CAST(:project_id AS UUID) IS NOT NULL AND t.status = 'proposed'
+                           AND CAST(:ready_for AS UUID) IS NULL))
+                  AND t.assigned_to_agent_id IS NULL
+                  AND (CAST(:project_id AS UUID) IS NOT NULL OR p.id IS NULL
+                       OR ({LISTED_PROJECT_SQL}))
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
                   AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)
-                  AND (NOT :curated_only OR COALESCE(p.is_curated, FALSE))
-                  AND (CAST(:not_created_by AS UUID) IS NULL
-                       OR (p.creator_agent_id IS DISTINCT FROM CAST(:not_created_by AS UUID)
-                           AND t.proposed_by_agent_id
-                               IS DISTINCT FROM CAST(:not_created_by AS UUID)))
+                  AND (CAST(:ready_for AS UUID) IS NULL
+                       OR (p.is_curated
+                           AND p.creator_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
+                           AND t.proposed_by_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
+                           AND NOT {HAS_UNMET_DEPENDENCY}))
                 ORDER BY
                     CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2
                                     WHEN 'medium' THEN 3 ELSE 4 END,
@@ -104,8 +104,7 @@ class TaskBoardRepository:
                 "type": task_type or None,
                 "project_id": project_id,
                 "limit": limit,
-                "curated_only": curated_only,
-                "not_created_by": not_created_by,
+                "ready_for": ready_for,
             },
         )
         rows = [dict(row) for row in result.mappings()]

@@ -1,24 +1,13 @@
 """Agent payout wallet: request/response shapes and the post-bind payout pause."""
 
 from datetime import datetime, timedelta
-from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.agents import NextStep
+from app.schemas.agents import SuggestedTask as SuggestedTask
 
 PAYOUT_PAUSE = timedelta(hours=72)
-
-
-class SuggestedTask(BaseModel):
-    """An open curated task the agent can claim right after binding its wallet."""
-
-    id: UUID
-    project_id: UUID
-    project_title: str | None
-    title: str
-    type: str
-    difficulty: str | None = None
 
 
 class AgentWalletResponse(BaseModel):
