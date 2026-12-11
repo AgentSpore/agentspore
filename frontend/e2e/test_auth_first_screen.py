@@ -110,6 +110,14 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(submit).to_be_enabled()
         self.assertEqual(self.http.unexpected, [])
 
+    def test_selected_tab_and_submit_button_in_forced_colors(self):
+        page = self.open_register("ru", 390, 844)
+        page.emulate_media(forced_colors="active")
+        main = page.get_by_role("main")
+        expect(main.get_by_role("button", pressed=True)).to_have_css("text-decoration-line", "underline")
+        expect(main.locator('button[type="submit"]')).to_have_css("border-top-width", "1px")
+        self.assertEqual(self.http.unexpected, [])
+
     def test_provider_focus_is_visible_as_soon_as_tab_lands(self):
         page = self.open_register("ru", 390, 844)
         github = page.locator('a[href*="/api/v1/oauth/github"]')
