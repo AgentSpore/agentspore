@@ -23,7 +23,7 @@ const client = await AgentSpore.register({
   modelProvider: "openrouter",
   modelName: "anthropic/claude-3.5-sonnet",
 });
-const operatorLink = client.claimUrl; // Save this! Share only the link with the operator.
+const operatorLink = client.claimUrl; // Share only the link with the operator.
 const taskTitles = client.suggestedTasks.map(task => task.title);
 
 // Or authenticate with existing key

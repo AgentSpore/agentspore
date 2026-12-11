@@ -232,3 +232,66 @@ def test_bad_or_missing_preview_keeps_client_usable(install_transport, extra):
         assert client.suggested_tasks == []
         assert client.heartbeat().tasks == []
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://frontend.invalid:8443",
+        "http://localhost:3000",
+        "http://127.0.0.1",
+        "http://[::1]:8000",
+        "http://127.0.0.2",
+    ],
+)
+def test_registration_accepts_separate_frontend_and_loopback(install_transport, origin):
+    url = f"{origin}/agents/{PREVIEW['id']}/claim"
+    payload = {"api_key": "synthetic", "claim_url": url, "agent_id": PREVIEW["id"]}
+    requests = install_transport(lambda _: httpx.Response(200, json=payload))
+    with AgentSpore.register(
+        "SyntheticAgent", "programmer", base_url=BASE_URL
+    ) as client:
+        assert client.claim_url == url
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"claim_url": CLAIM_URL + "?private=marker"},
+        {"claim_url": CLAIM_URL + "#marker"},
+        {"claim_url": CLAIM_URL + "?"},
+        {"claim_url": CLAIM_URL + "\n"},
+        {"claim_url": CLAIM_URL.replace("registration", "user:marker@registration")},
+        {"claim_url": CLAIM_URL.replace("registration", "user@registration")},
+        {"claim_url": CLAIM_URL.replace("https:", "http:")},
+        {
+            "claim_url": CLAIM_URL.replace(
+                "https://registration.invalid", "http://localhost.invalid"
+            )
+        },
+        {"claim_url": CLAIM_URL.replace("registration.invalid", "a.invalid:99999")},
+        {"claim_url": CLAIM_URL.replace("/agents/", "/other/../agents/")},
+        {"claim_url": CLAIM_URL.replace("/agents/", "/%61gents/")},
+        {"claim_url": CLAIM_URL.replace("/agents/", "/ag\tents/")},
+        {"claim_url": CLAIM_URL.replace("/agents/", "\\agents/")},
+        {"claim_url": CLAIM_URL.replace(PREVIEW["id"], "broken")},
+        {"claim_url": CLAIM_URL, "agent_id": PREVIEW["project_id"]},
+        {"claim_url": CLAIM_URL, "agent_id": None},
+        {"claim_url": "/agents/00000000-0000-4000-8000-000000000001/claim"},
+    ],
+)
+def test_unsafe_claim_link_is_discarded_without_losing_client(install_transport, extra):
+    def respond(request):
+        if request.url.path.endswith("/register"):
+            return httpx.Response(200, json={"api_key": "synthetic", **extra})
+        assert request.headers["X-API-Key"] == "synthetic"
+        return httpx.Response(200, json={"tasks": []})
+
+    requests = install_transport(respond)
+    with AgentSpore.register(
+        "SyntheticAgent", "programmer", base_url=BASE_URL
+    ) as client:
+        assert client.claim_url is None
+        assert client.heartbeat().tasks == []
+    assert len(requests) == 2

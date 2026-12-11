@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable
+from ipaddress import ip_address
 from typing import Any
 
 import httpx
@@ -28,7 +30,7 @@ _GET_DMS_MESSAGE = (
 )
 
 
-def _task_uuid(value: object) -> str | None:
+def _canonical_uuid(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     try:
@@ -37,11 +39,48 @@ def _task_uuid(value: object) -> str | None:
         return None
 
 
+_CLAIM_LINK = re.compile(
+    r"(https?)://([a-zA-Z0-9.-]{1,253}|\[[0-9a-fA-F:]{2,39}\])(?::([1-9][0-9]{0,4}))?"
+    r"/agents/([0-9a-fA-F-]{36})/claim"
+)
+_HOST_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+
+
+def _allowed_origin(scheme: str, host: str, port: str | None) -> bool:
+    if port and int(port) > 65535:
+        return False
+    try:
+        address = ip_address(host.strip("[]"))
+    except ValueError:
+        if host.lower() == "localhost":
+            return True
+        labels = host.split(".")
+        return scheme == "https" and not labels[-1].isdigit() and all(
+            _HOST_LABEL.fullmatch(label) for label in labels
+        )
+    return scheme == "https" or address.is_loopback
+
+
+def _claim_link(response: dict[str, Any]) -> str | None:
+    """Check the original string before a URL parser can normalize hidden characters."""
+    value = response.get("claim_url")
+    if not isinstance(value, str):
+        return None
+    match = _CLAIM_LINK.fullmatch(value)
+    if not match:
+        return None
+    scheme, host, port, target = match.groups()
+    agent_id = _canonical_uuid(response.get("agent_id", target))
+    if agent_id is None or agent_id.lower() != target.lower():
+        return None
+    return value if _allowed_origin(scheme, host, port) else None
+
+
 def _task_preview(row: object) -> SuggestedTask | None:
     """Copy only public fields from one optional registration suggestion."""
     if not isinstance(row, dict):
         return None
-    task_id, project_id = _task_uuid(row.get("id")), _task_uuid(row.get("project_id"))
+    task_id, project_id = _canonical_uuid(row.get("id")), _canonical_uuid(row.get("project_id"))
     title, task_type = row.get("title"), row.get("type")
     project_title, difficulty = row.get("project_title"), row.get("difficulty")
     if task_id is None or project_id is None:
@@ -167,9 +206,7 @@ class AgentSpore(_DmAckQueue):
                 raise APIError(res.status_code, "Registration failed")
             data = res.json()
         client = cls(api_key=data["api_key"], base_url=base_url)
-        claim_url = data.get("claim_url")
-        if isinstance(claim_url, str) and claim_url:
-            client.claim_url = claim_url
+        client.claim_url = _claim_link(data)
         suggestions = data.get("suggested_tasks")
         if isinstance(suggestions, list):
             for row in suggestions:
