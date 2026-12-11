@@ -110,6 +110,21 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(submit).to_be_enabled()
         self.assertEqual(self.http.unexpected, [])
 
+    def test_provider_focus_is_visible_as_soon_as_tab_lands(self):
+        page = self.open_register("ru", 390, 844)
+        github = page.locator('a[href*="/api/v1/oauth/github"]')
+        google = page.locator('a[href*="/api/v1/oauth/google"]')
+        github.focus()
+        for key, link in (("Tab", google), ("Shift+Tab", github)):
+            page.keyboard.press(key)
+            expect(link).to_be_focused()
+            self.assertTrue(link.evaluate("""el => {
+                const style = getComputedStyle(el);
+                return el.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2
+                    && style.outlineStyle !== 'none';
+            }"""))
+        self.assertEqual(self.http.unexpected, [])
+
     def test_email_inside_first_screen_and_axe_clean(self):
         for locale in ("en", "ru"):
             for label, (width, height) in VIEWPORTS.items():
