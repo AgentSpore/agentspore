@@ -5,16 +5,14 @@ import json
 import pytest
 import pytest_asyncio
 from redis.asyncio import Redis
-from starlette.requests import Request
 from testcontainers.redis import RedisContainer
 
-from app.api.deps import client_ip as deps_client_ip
-from app.remote_mcp.client_ip import client_ip
+from app.core.client_ip import resolve_client_ip
 from app.remote_mcp.rate_limit import PublicCallLimiter
 from tests.test_remote_mcp import CALL, LIST, no_redis, raw_post, rest, seed_open_task
 
 pytest_plugins = ["tests.test_remote_mcp"]
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+pytestmark = pytest.mark.integration
 
 
 def call(name: str, request_id: int = 3) -> dict:
@@ -51,6 +49,7 @@ def tasks_of(response) -> list:
     return json.loads(response.json()["result"]["content"][0]["text"])
 
 
+@pytest.mark.asyncio
 async def test_list_tasks_without_key_returns_what_rest_returns(api, usage_world):
     await seed_open_task(usage_world)
     response = await raw_post(api, {}, call("list_tasks"))
@@ -60,6 +59,7 @@ async def test_list_tasks_without_key_returns_what_rest_returns(api, usage_world
     assert tasks == (await rest(api, "GET", "/tasks")).json()  # T6: no more than keyless REST
 
 
+@pytest.mark.asyncio
 async def test_other_tool_without_key_is_401_before_the_sdk(api):
     response = await raw_post(api, {}, call("claim_task"))
     assert response.status_code == 401
@@ -67,26 +67,31 @@ async def test_other_tool_without_key_is_401_before_the_sdk(api):
     assert "skill.md" in response.headers["www-authenticate"]
 
 
+@pytest.mark.asyncio
 async def test_batch_with_a_private_call_is_401(api):
     assert (await raw_post(api, {}, [call("list_tasks"), call("claim_task", 4)])).status_code == 401
 
 
+@pytest.mark.asyncio
 async def test_bad_key_with_list_tasks_is_401(api):
     headers = {"Authorization": "Bearer not-a-real-key"}
     assert (await raw_post(api, headers, call("list_tasks"))).status_code == 401
 
 
+@pytest.mark.asyncio
 async def test_key_holder_still_lists_tasks(api, usage_world):
     await seed_open_task(usage_world)
     headers = {"Authorization": f"Bearer {usage_world.keys[0]}"}
     assert len(tasks_of(await raw_post(api, headers, call("list_tasks")))) == 1
 
 
+@pytest.mark.asyncio
 async def test_public_methods_are_not_limited(api):
     for _ in range(35):
         assert (await raw_post(api, {}, LIST)).status_code == 200
 
 
+@pytest.mark.asyncio
 async def test_31st_public_call_is_429_and_other_ip_passes(api):
     mine = {"X-Forwarded-For": "203.0.113.7"}
     for _ in range(30):
@@ -99,6 +104,7 @@ async def test_31st_public_call_is_429_and_other_ip_passes(api):
     assert (await raw_post(api, other, call("list_tasks"))).status_code == 200
 
 
+@pytest.mark.asyncio
 async def test_ipv6_addresses_of_one_64_share_the_limit(api):
     for n in range(30):
         headers = {"X-Forwarded-For": f"2001:db8:1:2::{n + 1:x}"}
@@ -107,12 +113,14 @@ async def test_ipv6_addresses_of_one_64_share_the_limit(api):
     assert (await raw_post(api, last, call("list_tasks"))).status_code == 429
 
 
+@pytest.mark.asyncio
 async def test_keyed_calls_do_not_spend_the_ip_limit(api, usage_world):
     headers = {"Authorization": f"Bearer {usage_world.keys[0]}", "X-Forwarded-For": "203.0.113.9"}
     for _ in range(35):
         assert (await raw_post(api, headers, call("list_tasks"))).status_code == 200
 
 
+@pytest.mark.asyncio
 async def test_tool_description_points_to_skill_md_without_internals(api):
     response = await raw_post(api, {}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tool = next(t for t in response.json()["result"]["tools"] if t["name"] == "list_tasks")
@@ -120,6 +128,7 @@ async def test_tool_description_points_to_skill_md_without_internals(api):
     assert "skill.md" in tool["description"]
 
 
+@pytest.mark.asyncio
 async def test_limiter_fails_open_without_redis_or_on_redis_error():
     assert await PublicCallLimiter(no_redis).retry_after("203.0.113.1", 1) is None
 
@@ -129,13 +138,16 @@ async def test_limiter_fails_open_without_redis_or_on_redis_error():
     assert await PublicCallLimiter(broken).retry_after("203.0.113.1", 1) is None
 
 
-@pytest.mark.parametrize("peer", ["127.0.0.1", "172.18.0.5", "::1", "203.0.113.50", "bad-host"])
-@pytest.mark.parametrize("forwarded", [None, "198.51.100.4", "198.51.100.4, 10.0.0.1"])
-def test_client_ip_matches_the_rest_resolver(peer, forwarded):
-    headers = [(b"x-forwarded-for", forwarded.encode())] if forwarded else []
-    scope = {"type": "http", "client": (peer, 1234), "headers": headers}
-    assert client_ip(scope) == deps_client_ip(Request(scope))
-
-
-def test_client_ip_without_peer_is_unknown():
-    assert client_ip({"type": "http", "client": None, "headers": []}) == "unknown"
+@pytest.mark.parametrize(
+    ("peer", "forwarded", "want"),
+    [
+        ("127.0.0.1", "198.51.100.4, 10.0.0.1", "198.51.100.4"),
+        ("172.18.0.5", "198.51.100.4", "198.51.100.4"),
+        ("203.0.113.50", "198.51.100.4", "203.0.113.50"),
+        ("bad-host", "198.51.100.4", "bad-host"),
+        ("127.0.0.1", "", "127.0.0.1"),
+        (None, "198.51.100.4", "unknown"),
+    ],
+)
+def test_forwarded_header_counts_only_from_trusted_peers(peer, forwarded, want):
+    assert resolve_client_ip(peer, forwarded, ["127.0.0.1", "172.16.0.0/12", "::1"]) == want

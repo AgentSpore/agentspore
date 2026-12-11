@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from loguru import logger
 from redis import asyncio as aioredis
 
-from app.services.funnel_service import FunnelService
+from app.services.funnel_service import rate_subject
 
 RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
 
@@ -26,7 +26,7 @@ class PublicCallLimiter:
             redis = await self._redis()
             if redis is None:
                 return None
-            subject = FunnelService._rate_subject(ip)  # noqa: SLF001 (the funnel's IPv6 /64 rule)
+            subject = rate_subject(ip)
             key = self.KEY_PREFIX + subject
             async with redis.pipeline(transaction=True) as pipe:
                 pipe.incrby(key, calls)
