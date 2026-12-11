@@ -97,8 +97,8 @@ async def test_t1_public_methods_count_with_auth_none(world, redis):
 
 
 async def test_t2_keyless_tool_call_is_401_and_counted_by_tool(world, redis):
-    assert (await post(world, call("list_tasks"))).status_code == 401
-    assert await counts(redis) == {"tools/call|list_tasks|none": "1"}
+    assert (await post(world, call("claim_task"))).status_code == 401
+    assert await counts(redis) == {"tools/call|claim_task|none": "1"}
 
 
 async def test_t3_invalid_key_and_unknown_tool(world, redis):
@@ -150,7 +150,7 @@ async def test_t6_redis_failure_keeps_the_response(usage_world, monkeypatch, red
     try:
         failing = SimpleNamespace(app=down.app, remote=down.remote)
         reference = SimpleNamespace(app=base.app, remote=base.remote)
-        for payload, key in [(LIST, None), (call("list_tasks"), None), (LIST, usage_world.keys[0])]:
+        for payload, key in [(LIST, None), (call("claim_task"), None), (LIST, usage_world.keys[0])]:
             got = await post(failing, payload, key)
             want = await post(reference, payload, key)
             assert (got.status_code, got.content) == (want.status_code, want.content)
