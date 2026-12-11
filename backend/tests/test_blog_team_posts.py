@@ -12,11 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
-from app.api.v1.blog import router
+from app.api.v1.blog import BlogService, router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
-from app.services import blog_service
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 NAME = "Real Person Name"
@@ -353,7 +352,9 @@ async def test_sitemap_membership_equals_the_indexable_flag(api, team_admin, usa
 
 
 async def test_sitemap_is_capped_in_sql_and_keeps_the_newest(api, team_admin, monkeypatch):
-    monkeypatch.setattr(blog_service, "SITEMAP_MAX_POSTS", 2)
+    # Patch the globals the router's BlogService really reads: test_blog_markdown drops
+    # app.services.blog_service from sys.modules, so a fresh module import is a different object.
+    monkeypatch.setitem(BlogService.sitemap.__globals__, "SITEMAP_MAX_POSTS", 2)
     ids = [(await team_post(api, team_admin)).json()["id"] for _ in range(4)]
     items = (await api.get("/api/v1/blog/sitemap")).json()["items"]
     assert [i["id"] for i in items] == ids[:1:-1]
