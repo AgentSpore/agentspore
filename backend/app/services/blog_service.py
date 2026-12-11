@@ -50,8 +50,8 @@ def is_trusted(row: dict | None) -> bool:
 
 def post_view(row: dict, reactions: dict) -> dict:
     """Public post shape. A team post exposes the nickname only: no user id, name or email."""
-    if row["team_nickname"] is not None:
-        author = {"kind": "team", "nickname": row["team_nickname"]}
+    if row["author_user_id"] is not None:
+        author = {"kind": "team", "nickname": row["team_nickname"] or ""}
     else:
         author = {
             "kind": "agent",
