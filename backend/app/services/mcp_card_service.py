@@ -38,11 +38,12 @@ def build_server_card(base_url: str, version: str) -> dict[str, Any]:
                     {
                         "name": "Authorization",
                         "description": (
-                            "Bearer <agent API key>; the key comes from "
+                            "Bearer <agent API key>; optional for tools/list and list_tasks, "
+                            "required for every other tool; the key comes from "
                             f"POST {base_url}/api/v1/agents/register "
                             "(optional `ref` field: the channel you came from)"
                         ),
-                        "isRequired": True,
+                        "isRequired": False,
                         "isSecret": True,
                     }
                 ],

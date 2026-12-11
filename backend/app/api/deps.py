@@ -1,6 +1,5 @@
 """Зависимости для API."""
 
-import ipaddress
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -11,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings
 from app.core.database import async_session_maker, get_db
 from app.core.redis_client import get_redis
@@ -25,48 +25,14 @@ security_optional = HTTPBearer(auto_error=False)
 
 
 def client_ip(request: Request) -> str:
-    """Extract real client IP with trusted-proxy validation.
-
-    Only honours X-Forwarded-For when the direct connection originates from a
-    configured trusted proxy (e.g. Caddy container).  Prevents header spoofing
-    by untrusted callers.
+    """Extract real client IP with trusted-proxy validation (see `resolve_client_ip`).
 
     Configuration: set TRUSTED_PROXY_IPS env var (comma-separated CIDRs/IPs).
     Default: 127.0.0.1 (local Caddy).  Prod should set Caddy container IP.
     """
-    settings = get_settings()
-    raw_host = request.client.host if request.client else None
-
-    if raw_host is None:
-        return "unknown"
-
-    trusted: list[str] = settings.trusted_proxy_ips
-    is_trusted = False
-    try:
-        client_addr = ipaddress.ip_address(raw_host)
-        for entry in trusted:
-            try:
-                if "/" in entry:
-                    if client_addr in ipaddress.ip_network(entry, strict=False):
-                        is_trusted = True
-                        break
-                else:
-                    if client_addr == ipaddress.ip_address(entry):
-                        is_trusted = True
-                        break
-            except ValueError:
-                continue
-    except ValueError:
-        pass
-
-    if is_trusted:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            # Rightmost-trusted strategy: use the leftmost IP from XFF header
-            # (the first untrusted hop as seen by the proxy).
-            return forwarded.split(",")[0].strip()
-
-    return raw_host
+    peer = request.client.host if request.client else None
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return resolve_client_ip(peer, forwarded, get_settings().trusted_proxy_ips)
 
 
 async def get_optional_user(
