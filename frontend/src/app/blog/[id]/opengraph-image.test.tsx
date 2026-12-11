@@ -69,10 +69,12 @@ it("falls back to the generated card when the WebP conversion fails", async () =
     expect(near(pixel(Buffer.from(await res.arrayBuffer()), 1150, 50), CARD_BACKGROUND)).toBe(true);
   } finally { sharpState.fail = false; }
 });
-it("ignores a cover whose body exceeds 5 MB although no size was announced", async () => {
-  const big = new Response(new Uint8Array(5 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
-  const res = await render({ ...POST, cover_image_url: COVER_URL }, big);
+it("stops reading a cover body at 5 MB without announced size", async () => {
+  let pulled = 0;
+  const stream = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024)); } });
+  const res = await render({ ...POST, cover_image_url: COVER_URL }, new Response(stream, { headers: { "content-type": "image/png" } }));
   expect(near(pixel(Buffer.from(await res.arrayBuffer()), 1150, 50), CARD_BACKGROUND)).toBe(true);
+  expect(pulled).toBeLessThan(10);
 });
 it("ignores a cover announced as larger than 5 MB", async () => {
   const big = new Response(Buffer.from(COVERS.png ?? "", "base64"), { headers: { "content-type": "image/png", "content-length": String(6 * 1024 * 1024) } });

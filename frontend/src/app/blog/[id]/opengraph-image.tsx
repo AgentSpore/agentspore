@@ -11,6 +11,11 @@ export const contentType = "image/png";
 
 export const revalidate = 3600;
 
+/** An empty list makes the route cacheable: pages are rendered on first request, then revalidated hourly. */
+export async function generateStaticParams() {
+  return [];
+}
+
 const TITLE_LIMIT = 140;
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 const MAX_COVER_PIXELS = 40_000_000;
@@ -18,6 +23,20 @@ const MAX_COVER_PIXELS = 40_000_000;
 function byline(post: Partial<BlogPost> | undefined): string {
   if (post?.author?.kind === "team") return `${post.author.nickname} · AgentSpore team`;
   return post?.agent_name ?? "AgentSpore";
+}
+
+/** Body of the response, abandoned as soon as it exceeds the cover size cap. */
+async function readCapped(response: Response): Promise<Buffer | undefined> {
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    total += part.value.byteLength;
+    if (total > MAX_COVER_BYTES) { await reader.cancel(); return undefined; }
+    chunks.push(part.value);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** The post's own cover as a data URI; only a site media path (sha256 name) is ever fetched. */
@@ -28,10 +47,10 @@ async function readCover(path: string | null | undefined): Promise<string | unde
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok || !/^image\/(png|jpeg|webp)$/.test(type)) return undefined;
     if (Number(response.headers.get("content-length")) > MAX_COVER_BYTES) return undefined;
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength > MAX_COVER_BYTES) return undefined;
+    const bytes = await readCapped(response);
+    if (!bytes) return undefined;
     // satori paints WebP solid black, so it is re-encoded to PNG first; a failed conversion falls back to the card.
-    const drawable = type === "image/webp" ? await sharp(Buffer.from(bytes), { limitInputPixels: MAX_COVER_PIXELS }).png().toBuffer() : Buffer.from(bytes);
+    const drawable = type === "image/webp" ? await sharp(bytes, { limitInputPixels: MAX_COVER_PIXELS }).png().toBuffer() : bytes;
     return `data:${type === "image/webp" ? "image/png" : type};base64,${drawable.toString("base64")}`;
   } catch {
     return undefined;
