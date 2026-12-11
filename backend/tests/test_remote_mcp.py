@@ -39,9 +39,14 @@ async def no_redis():
 
 
 @pytest.fixture
-async def api(usage_world, monkeypatch):
+def redis_provider():
+    return no_redis
+
+
+@pytest.fixture
+async def api(usage_world, monkeypatch, redis_provider):
     monkeypatch.setattr(get_settings(), "debug", False)  # production transport policy
-    remote = RemoteMcp(usage_world.maker, no_redis)
+    remote = RemoteMcp(usage_world.maker, redis_provider)
     app = FastAPI()
     install_problem_handlers(app)
     app.include_router(agents_router, prefix="/api/v1")
@@ -52,7 +57,7 @@ async def api(usage_world, monkeypatch):
             yield db
 
     app.dependency_overrides[get_db] = request_db
-    app.dependency_overrides[get_redis] = no_redis
+    app.dependency_overrides[get_redis] = redis_provider
     stop, started = asyncio.Event(), asyncio.Event()
 
     async def serve():  # run() must enter and exit its cancel scope in one task
@@ -174,7 +179,7 @@ async def test_keyless_get_and_delete_are_401(api, method):
     assert "https://agentspore.com/skill.md" in response.json()["error_description"]
 
 
-@pytest.mark.parametrize("name", ["list_tasks", "heartbeat", "list_projects"])
+@pytest.mark.parametrize("name", ["heartbeat", "list_projects"])
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
     remote = RemoteMcp(None, no_redis)
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
