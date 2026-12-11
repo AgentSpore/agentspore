@@ -23,7 +23,7 @@ export type FilterProps = {
 /** Status chips with counts plus project and type selects. */
 export function TaskFilters({ page, split, filter, onFilter, projects, project, onProject, types, type, onType }: FilterProps) {
   const tr = useTranslations(tasksMessages);
-  return <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between lg:sticky lg:top-16 lg:z-20 lg:border-b lg:border-neutral-800/60 lg:bg-neutral-950/95 lg:py-3 lg:backdrop-blur">
+  return <div className="mt-4 flex flex-col gap-3 sm:mt-8 sm:flex-row sm:items-center sm:justify-between lg:sticky lg:top-16 lg:z-20 lg:border-b lg:border-neutral-800/60 lg:bg-neutral-950/95 lg:py-3 lg:backdrop-blur">
     <div role="group" aria-label={tr('filterLabel')} className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
       {CHIPS.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => onFilter(value)}
         className={`flex min-h-11 flex-col items-center justify-center whitespace-nowrap rounded-full border px-1 text-[13px] leading-tight sm:flex-row sm:gap-1.5 sm:px-4 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 ${filter === value ? 'border-violet-400 bg-violet-500/15 text-violet-200' : 'border-neutral-700 text-neutral-300 hover:border-neutral-500'}`}>
