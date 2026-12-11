@@ -61,7 +61,7 @@ export function AgentConnection() {
     <section ref={section} id="connect-agent" tabIndex={-1} aria-labelledby="connection-heading"
       className="group/connection border-t border-neutral-800 pt-6 focus-visible:outline-none lg:pb-6">
       <h2 id="connection-heading" className="relative text-xl font-semibold text-neutral-100 sm:text-2xl">
-        <span aria-hidden="true" className="absolute inset-y-0 -left-2.5 hidden w-1 rounded-full bg-violet-300 group-focus-visible/connection:block" />
+        <span aria-hidden="true" className="absolute inset-y-0 -left-2.5 hidden w-1 rounded-full bg-violet-300 group-focus-visible/connection:block forced-colors:border-l-4" />
         {t("setup")}
       </h2>
       <p className="mt-3 max-w-[70ch] text-neutral-300">{t("setupIntro")}</p>

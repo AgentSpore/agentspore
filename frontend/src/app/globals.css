@@ -224,3 +224,17 @@ main {
     scroll-padding-top: 4.5rem;
   }
 }
+
+/* Preserve selection when the system replaces backgrounds and border colours. */
+@media (forced-colors: active) {
+  header a[aria-current="page"],
+  header button[aria-pressed="true"],
+  main button[aria-pressed="true"]:not([aria-controls]) {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.15em;
+  }
+
+  #workspace-tasks button[aria-pressed="true"][aria-controls="task-detail"] {
+    border-inline-start: 4px solid ButtonText;
+  }
+}

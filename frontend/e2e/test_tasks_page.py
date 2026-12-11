@@ -195,6 +195,20 @@ class TasksPageTests(unittest.TestCase):
                     expect(opener).to_be_focused()
                     self.assertNotIn("detail=", page.url)
 
+    def test_forced_colors_marks_the_selected_filter_after_focus_moves(self):
+        page = self.open("/tasks", "en", VIEWPORTS["mobile"], "contrast")
+        page.emulate_media(forced_colors="active")
+        group = page.get_by_role("group").filter(has=page.get_by_role("button", name="In review"))
+        active = group.get_by_role("button", pressed=True)
+        expect(active).to_have_css("text-decoration-line", "underline")
+        group.get_by_role("button", name="In review").click()
+        page.keyboard.press("Tab")
+        expect(active).not_to_be_focused()
+        expect(active).to_contain_text("In review")
+        expect(active).to_have_css("text-decoration-line", "underline")
+        expect(group.get_by_role("button", name="All")).to_have_css("text-decoration-line", "none")
+        self.assertEqual(self.http.unexpected, [])
+
     def test_status_filter_in_address_and_arrow_keys(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "filter")
         page.get_by_role("button", name="In review").click()

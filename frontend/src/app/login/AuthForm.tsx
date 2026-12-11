@@ -267,7 +267,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
             )}
             <button type="submit" disabled={submitBlocked(tab, loading, consent)}
               aria-describedby={consentMissing ? "consent-required-hint" : undefined}
-              className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2">
+              className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2 forced-colors:border">
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               )}

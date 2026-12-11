@@ -284,6 +284,28 @@ class WorkspaceStateTests(unittest.TestCase):
                     finally:
                         page.context.close()
 
+    def test_copy_prompt_has_a_boundary_in_forced_colors(self):
+        page = self.open_workspace("en", 390, "anonymous", height=844, anchor="#connect-agent")
+        page.emulate_media(forced_colors="active")
+        action = self.main.get_by_role("button", name="Copy prompt")
+        expect(action).to_be_enabled()
+        expect(action).to_have_css("border-top-width", "1px")
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
+
+    def test_forced_colors_marks_the_selected_workspace_task(self):
+        page = self.open_workspace("en", 390, "signed", height=844)
+        page.emulate_media(forced_colors="active")
+        self.loaded(page)
+        selected = self.press(page, re.compile(r"^Synthetic task 0\b"), "detail")
+        self.reply("detail", detail())
+        expect(selected).to_have_attribute("aria-pressed", "true")
+        expect(selected).to_have_css("border-inline-start-width", "4px")
+        expect(self.main.locator("#task-detail")).to_be_visible()
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
+
     def test_connection_anchor_after_delayed_owner_reads(self):
         """Exercise late content above the guide in browsers without scroll anchoring."""
         for width, move_away in ((390, False), (390, True), (1440, True)):
