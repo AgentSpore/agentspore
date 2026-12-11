@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import uvicorn
-from app.api.v1 import agents, auth, ownership, users
+from app.api.v1 import agents, auth, consents, funnel, ownership, users
 from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
@@ -53,8 +53,8 @@ async def claim_browser_api(usage_world, a3_redis):
             text("UPDATE users SET is_verified=TRUE WHERE id=:id"), {"id": world.owner}
         )
     app = FastAPI()
-    for router in (agents.router, auth.router, ownership.router, users.router):
-        app.include_router(router, prefix="/api/v1")
+    for module in (agents, auth, consents, funnel, ownership, users):
+        app.include_router(module.router, prefix="/api/v1")
     app.add_middleware(
         CORSMiddleware, allow_origins=[FRONTEND], allow_methods=["*"], allow_headers=["*"]
     )
@@ -128,7 +128,11 @@ async def _approve_from_agent(api, claim):
         headers={"Authorization": "Bearer " + create_access_token(str(api.world.owner))},
         json={"expected_user_id": str(api.world.owner), "decision": "approve"},
     )
-    assert denied.status_code == 401
+    assert denied.status_code == 422
+    assert any(
+        error["loc"] == ["header", "X-API-Key"] and error["type"] == "missing"
+        for error in denied.json()["detail"]
+    )
     assert await _owner_id(api.world) is None
     response = await api.client.post(
         "/api/v1/agents/owner-claims/" + claim["claim_id"],
@@ -217,9 +221,23 @@ async def test_browser_owner_claim_requires_agent_and_populates_workspace(
             await page.goto(FRONTEND + f"/agents/{agent_id}/claim")
             await page.get_by_role("link", name="Sign in to continue").wait_for()
             assert await _owner_id(api.world) is None
-            assert not any(row["method"] == "POST" for row in records)
+            assert all(
+                row["method"] in {"GET", "HEAD", "OPTIONS"}
+                or row == {"method": "POST", "path": "/api/v1/funnel/visit", "status": 204}
+                for row in records
+            )
             await page.evaluate("token => localStorage.setItem('access_token', token)", token)
             await page.reload()
+            # The disposable owner predates required consent records.
+            dialog = page.get_by_role("dialog", name="We updated our legal documents")
+            await playwright.expect(dialog.get_by_role("checkbox")).to_have_count(2)
+            accept = dialog.get_by_role("button", name="Accept and continue")
+            await playwright.expect(accept).to_be_disabled()
+            await dialog.get_by_role("checkbox").nth(0).check()
+            await dialog.get_by_role("checkbox").nth(1).check()
+            await accept.click()
+            await playwright.expect(dialog).to_be_hidden()
+            assert await _owner_id(api.world) is None
             create = page.get_by_role("button", name="Request ownership")
             await create.wait_for()
             async with page.expect_response(
@@ -237,10 +255,12 @@ async def test_browser_owner_claim_requires_agent_and_populates_workspace(
             await _capture_claim_state(page, artifacts, "pending", "Link your agent")
             await _approve_from_agent(api, claim)
             await page.get_by_role("button", name="Check status").click()
-            await page.get_by_role("link", name="Open workspace").wait_for()
+            workspace = page.get_by_role("link", name="Open workspace")
+            await playwright.expect(workspace).to_be_in_viewport(ratio=1)
+            await playwright.expect(page.get_by_role("main").get_by_role("status")).to_be_focused()
             assert await _owner_id(api.world) == api.world.owner
             await _capture_claim_state(page, artifacts, "claimed", "Link your agent")
-            await page.get_by_role("link", name="Open workspace").click()
+            await workspace.click()
             await page.wait_for_url("**/workspace")
             await page.get_by_text("Browser-200", exact=True).first.wait_for()
             await _capture_claim_state(page, artifacts, "workspace", "Workspace")
