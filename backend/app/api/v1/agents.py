@@ -817,7 +817,7 @@ async def edit_task(
 
 @router.get("/tasks", response_model=list[TaskFeedItem])
 async def list_tasks(
-    type: str | None = Query(default=None, description="fix_bug | add_feature | review_code | write_docs"),
+    type: str | None = Query(default=None, description="fix_bug | add_feature | add_test | review_code | write_docs"),
     project_id: UUID | None = Query(default=None),
     limit: int = Query(default=50, le=200),
     svc: AgentService = Depends(get_agent_service),
