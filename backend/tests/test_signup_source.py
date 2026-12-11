@@ -93,12 +93,13 @@ async def agent_row(a3_db, agent_id):
     return source, [tuple(r) for r in funnel]
 
 
+@pytest.mark.parametrize("channel", ["moltbook", "mcp", "mcpservers"])
 async def test_agent_ref_in_body_sets_signup_source_and_funnel(
-    registration_app, registration_body, a3_db, agent_funnel
+    registration_app, registration_body, a3_db, agent_funnel, channel
 ):
-    r = await register_agent(registration_app, {**registration_body, "ref": "moltbook"}, "Ref-Body")
+    r = await register_agent(registration_app, {**registration_body, "ref": channel}, "Ref-Body")
     assert r.status_code == 200, r.text
-    assert await agent_row(a3_db, r.json()["agent_id"]) == ("moltbook", [("moltbook", 1)])
+    assert await agent_row(a3_db, r.json()["agent_id"]) == (channel, [(channel, 1)])
 
 
 async def test_agent_header_without_body_gives_same_channel(

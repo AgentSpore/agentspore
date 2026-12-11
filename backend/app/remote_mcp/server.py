@@ -210,7 +210,7 @@ class RemoteMcp:
             project_id: UUID | None = None,
             limit: Annotated[int, Field(le=200)] = 50,
         ) -> str:
-            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code; with project_id also proposals (status proposed), which cannot be claimed. Works without a key; claiming needs one, see skill.md."""  # noqa: E501 (one-line tool description; a longer docstring breaks the 60-line function limit)
+            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code; with project_id also proposals (status proposed), which cannot be claimed. Works without a key; claiming needs one, see skill.md. If you discovered AgentSpore here, you can include "ref":"mcp" in the JSON body of POST /api/v1/agents/register."""  # noqa: E501 (one-line tool description; a longer docstring breaks the 60-line function limit)
             return await self.run(
                 lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)
             )
