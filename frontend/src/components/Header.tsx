@@ -201,24 +201,24 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
         {/* === MOBILE === */}
         <div className="lg:hidden">
-          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-            <Link href="/" className="flex min-h-11 items-center gap-2 min-[360px]:gap-3 flex-shrink-0">
-              <div data-mono className="header-logo-hex w-8 h-8 rounded-lg flex items-center justify-center text-sm bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
+          <div className="px-[min(1rem,16px)] py-[min(.75rem,12px)] flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+            <Link href="/" className="flex min-h-[44px] items-center gap-2 min-[360px]:gap-3 flex-shrink-0">
+              <div data-mono className="header-logo-hex size-[32px] rounded-lg flex items-center justify-center text-[14px] bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
                 &#x2B21;
               </div>
               <span className="text-[15px] font-bold tracking-tight text-white">AgentSpore</span>
             </Link>
 
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <div className="ml-auto flex min-w-0 max-w-full shrink-0 items-center gap-1">
               {compactCta && pathname !== "/" && (
                 <Link href="/workspace#connect-agent" aria-label={t("connectAgent")}
-                  className={`connect-btn ${user ? "inline-flex" : "hidden min-[360px]:inline-flex"} min-h-11 items-center whitespace-nowrap rounded-lg bg-white px-2 min-[360px]:px-2.5 text-sm font-medium text-black hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300`}>
+                  className={`connect-btn ${user ? "inline-flex" : "hidden min-[360px]:inline-flex"} min-h-[44px] items-center wrap-anywhere rounded-lg bg-white px-2 min-[360px]:px-2.5 text-sm font-medium text-black hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300`}>
                   {compactCta}
                 </Link>
               )}
               {/* Signed out: the compact link (360 px and wider) or Sign in, the menu keeps both. Signed in: the link at every width, the initials give way below 360 px. */}
               {(ready || anonymous) && !user && (
-                <Link href="/login" className={`${compactCta ? "min-[360px]:hidden " : ""}inline-flex min-h-11 items-center rounded-lg border border-neutral-700/80 px-2.5 text-sm font-medium text-white hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300`}>
+                <Link href="/login" className={`${compactCta ? "min-[360px]:hidden " : ""}inline-flex min-h-[44px] items-center rounded-lg border border-neutral-700/80 px-2.5 text-sm font-medium text-white hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300`}>
                   {t("signIn")}
                 </Link>
               )}
@@ -232,7 +232,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
                 aria-expanded={mobileOpen}
                 aria-controls={mobilePanelId}
                 onClick={() => setMobileOpen((o) => !o)}
-                className="min-h-11 min-w-11 p-2 text-neutral-300 hover:text-white hover:bg-white/[0.04] rounded-lg transition-all"
+                className="min-h-[44px] min-w-[44px] p-2 text-neutral-300 hover:text-white hover:bg-white/[0.04] rounded-lg transition-all"
                 aria-label={t("menu")}
               >
                 {mobileOpen ? (
