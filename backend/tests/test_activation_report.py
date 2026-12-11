@@ -28,6 +28,10 @@ usage_world = test_service_usage.usage_world
         ["--private"],
         ["--days"],
         ["--days", "1", "extra"],
+        ["--first-task-hints", "--days"],
+        ["--days", "--first-task-hints", "1"],
+        ["--first-task-hints", "--first-task-hints"],
+        ["--days", "3651", "--first-task-hints"],
     ],
 )
 def test_bad_arguments_are_silent(args):

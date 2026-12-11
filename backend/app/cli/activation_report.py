@@ -1,8 +1,10 @@
-"""Read-only activation_report [--days N]. One JSON object, total plus signup channels.
+"""Read-only activation_report [--first-task-hints] [--days N]. One JSON object.
 
 Counts are unique accounts registered in the last N days (default 60), except
 all_time_* which include older accounts. Windowed percentages use only complete
 observation periods. D1/D7/D30 use heartbeat events. Claims and links are current.
+With --first-task-hints, select first wallet offers in the last N days and count
+historical claims by signup channel. An offer does not prove that it was read.
 Exit codes: 0 success, 5 invalid input, 8 storage error, 9 invalid configuration.
 """
 
@@ -35,6 +37,8 @@ async def run_activation_report(
     destination: TextIO,
     days: int,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
+    *,
+    first_task_hints: bool = False,
 ) -> int:
     """Emit nothing until the database snapshot has been fully read and closed."""
     if not 1 <= days <= MAX_DAYS:
@@ -43,7 +47,9 @@ async def run_activation_report(
         return EXIT_CODES["configuration_error"]
     try:
         async with storage(get_settings(), session_factory) as factory, factory() as db:
-            report = await ActivationService(db).report(days)
+            service = ActivationService(db)
+            read = service.first_task_hints if first_task_hints else service.report
+            report = await read(days)
     except REPORT_ERRORS:
         return EXIT_CODES["storage_error"]
     destination.write(json.dumps(report, allow_nan=False) + "\n")
@@ -53,13 +59,18 @@ async def run_activation_report(
 def main(arguments: list[str], destination: TextIO) -> int:
     """Validate before opening a database session; never echo arguments."""
     match arguments:
+        case ["--first-task-hints", *options] | [*options, "--first-task-hints"]:
+            first_task_hints = True
+        case options:
+            first_task_hints = False
+    match options:
         case []:
             days = DEFAULT_DAYS
         case ["--days", value] if len(value) <= 4 and value.isascii() and value.isdecimal():
             days = int(value)
         case _:
             return EXIT_CODES["invalid_input"]
-    return asyncio.run(run_activation_report(destination, days))
+    return asyncio.run(run_activation_report(destination, days, first_task_hints=first_task_hints))
 
 
 if __name__ == "__main__":
