@@ -26,7 +26,7 @@ from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.repositories.agent_repo import AgentRepository
 from app.services.email_service import get_email_service
-from app.services.funnel_service import CLIENT_CLASSES, FunnelService
+from app.services.funnel_service import CLIENT_CLASSES, FunnelService, rate_subject
 
 MIGRATION_DIR = Path(__file__).resolve().parents[2] / "db/migrations"
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -398,9 +398,9 @@ async def test_ipv6_addresses_in_one_64_stay_distinct_visitors(svc, sessions):
 
 
 def test_ipv4_mapped_addresses_keep_their_own_subject():
-    first = FunnelService._rate_subject("::ffff:192.0.2.1")
+    first = rate_subject("::ffff:192.0.2.1")
     assert first == "192.0.2.1"
-    assert first != FunnelService._rate_subject("::ffff:192.0.2.2")
+    assert first != rate_subject("::ffff:192.0.2.2")
 
 
 async def test_ipv6_addresses_in_one_64_share_daily_cap(svc, sessions):

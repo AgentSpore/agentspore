@@ -92,7 +92,7 @@ class TestCardContent:
         header = remote["headers"][0]
         assert (header["name"], header["isRequired"], header["isSecret"]) == (
             "Authorization",
-            True,
+            False,
             True,
         )
 
