@@ -34,6 +34,7 @@ PORTS = {"default": 3970, "unset": 3971, "prodapi": 3972, "showcase": 3973, "pix
 MODES = {
     "default": [
     "test_agent_blog",
+    "test_agent_claim",
     "test_agent_detail_states",
     "test_agent_empty",
     "test_agent_metadata",
