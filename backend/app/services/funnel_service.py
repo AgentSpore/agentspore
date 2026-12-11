@@ -93,6 +93,19 @@ SALT_GRACE = 3600
 IP_DAILY_CAP = 20
 
 
+def rate_subject(ip: str) -> str:
+    """IPv6 clients own a /64, so limit and cap key on the network, not the address."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
+    return ip
+
+
 class FunnelService:
     def __init__(self, redis: Redis, session_factory: Callable = async_session_maker) -> None:
         self.redis = redis
@@ -165,19 +178,6 @@ class FunnelService:
         except (SQLAlchemyError, OSError) as exc:
             logger.warning("funnel record failed: step={} err={}", step, type(exc).__name__)
 
-    @staticmethod
-    def _rate_subject(ip: str) -> str:
-        """IPv6 clients own a /64, so limit and cap key on the network, not the address."""
-        try:
-            addr = ipaddress.ip_address(ip)
-        except ValueError:
-            return ip
-        if addr.version == 6:
-            if addr.ipv4_mapped:
-                return str(addr.ipv4_mapped)
-            return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address)
-        return ip
-
     async def _salted(self, ip: str, ua: str) -> tuple[str, str, str] | None:
         """Return (day tag, HMAC(rate subject), HMAC(full IP+UA)) under today's salt.
 
@@ -193,7 +193,7 @@ class FunnelService:
         if not salt:
             return None
         key = salt.encode()
-        ip_hash = hmac.new(key, self._rate_subject(ip).encode(), hashlib.sha256).hexdigest()
+        ip_hash = hmac.new(key, rate_subject(ip).encode(), hashlib.sha256).hexdigest()
         visitor_hash = hmac.new(key, f"{ip}|{ua}".encode(), hashlib.sha256).hexdigest()
         return tag, ip_hash, visitor_hash
 

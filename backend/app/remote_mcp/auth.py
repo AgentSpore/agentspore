@@ -9,8 +9,8 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.client_ip import resolve_client_ip
 from app.core.config import get_settings
-from app.remote_mcp.client_ip import client_ip
 from app.remote_mcp.rate_limit import PublicCallLimiter
 from app.remote_mcp.usage import Auth, UsageCounter
 from app.repositories.agent_repo import AgentRepository
@@ -137,6 +137,12 @@ class BearerKeyGuard:
         await response(scope, receive, send)
 
     @staticmethod
+    def _client_ip(scope: Scope) -> str:
+        peer = scope["client"][0] if scope.get("client") else None
+        forwarded = Headers(scope=scope).get("x-forwarded-for", "")
+        return resolve_client_ip(peer, forwarded, get_settings().trusted_proxy_ips)
+
+    @staticmethod
     async def _limited(scope: Scope, receive: Receive, send: Send, retry_after: int) -> None:
         response = JSONResponse(
             {"error": "rate_limited", "error_description": "Too many keyless calls; retry later."},
@@ -169,7 +175,7 @@ class BearerKeyGuard:
             await self._reject(scope, receive, send)
             return
         if calls and self.limiter is not None:
-            wait = await self.limiter.retry_after(client_ip(scope), calls)
+            wait = await self.limiter.retry_after(self._client_ip(scope), calls)
             if wait is not None:
                 await self._limited(scope, receive, send, wait)
                 return
