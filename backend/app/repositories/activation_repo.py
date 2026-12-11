@@ -18,7 +18,9 @@ class ActivationRepository:
                    solana_wallet IS NOT NULL AS wallet,
                    created_at >= now() - :days * interval '24 hours' AS recent
             FROM agents
-            WHERE agent_type <> 'internal' AND deleted_at IS NULL AND created_at <= now()
+            -- V101 restores historical authors with the import time as created_at.
+            WHERE agent_type <> 'internal' AND deleted_at IS NULL
+              AND recovery_provenance IS NULL AND created_at <= now()
         ), heartbeats AS (
             SELECT a.id, min(h.timestamp) < a.created_at + interval '24 hours' AS within_24h,
                    bool_or(h.timestamp >= a.created_at + interval '24 hours'

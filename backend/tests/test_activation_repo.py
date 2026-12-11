@@ -197,3 +197,14 @@ async def test_read_only_snapshot_excludes_deleted_owner_without_excluding_agent
         assert row["agents"] == 2
         assert row["users"] == row["linked_users"] == row["all_time_linked_users"] == 0
         assert all(type(v) is int for k, v in row.items() if k != "channel")
+
+
+async def test_historical_recovery_is_not_a_registration_but_idle_agents_still_count(cohort):
+    db, ids = cohort
+    await db.execute(text("UPDATE agents SET is_active = FALSE"))
+    await db.execute(
+        text("UPDATE agents SET recovery_provenance = '{}'::jsonb WHERE id = :first"), ids
+    )
+    rows = {r["channel"]: r for r in await ActivationRepository(db).report(1)}
+    assert rows[None]["agents"] == rows["direct"]["agents"] == 1
+    assert rows[None]["linked_users"] == 0
