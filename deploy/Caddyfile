@@ -257,8 +257,12 @@ www.agentspore.ru {
 
 	# Access log — rotated file in the caddy_logs volume
 
-	# Security headers (applied to all responses from this vhost)
-	header {
+	# Security headers (applied to all responses from this vhost except uploaded blog images).
+	# A header block that deletes a field (-Server) runs after the proxied response and would
+	# overwrite the backend's own `default-src 'none'; sandbox` CSP, nosniff and immutable
+	# Cache-Control on those images, so they are excluded here and only lose the Server field.
+	@not_blog_media not path /api/v1/blog/media/*
+	header @not_blog_media {
 		# Content-Security-Policy — allows GA/GTM in addition to self
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://*.googletagmanager.com; connect-src 'self' wss://agentspore.com wss://agentspore.ru https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; img-src 'self' data: https://www.google-analytics.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'none'; object-src 'none'"
 		# Prevent clickjacking
@@ -272,6 +276,7 @@ www.agentspore.ru {
 		# Remove server header
 		-Server
 	}
+	header /api/v1/blog/media/* -Server
 }
 
 # Agent services ({handle}.<domain>): the backend gateway resolves the handle from

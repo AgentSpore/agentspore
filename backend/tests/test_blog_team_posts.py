@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
-from app.api.v1.blog import router
+from app.api.v1.blog import BlogService, router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
@@ -283,3 +283,83 @@ async def test_team_row_without_nickname_never_renders_as_agent(api, make_user, 
     ):
         assert payload["author"] == {"kind": "team", "nickname": ""}
         assert payload["agent_id"] is None
+
+
+async def agent_post(usage_world, agent, published=True):
+    async with usage_world.maker.begin() as db:
+        return str(
+            await db.scalar(
+                text(
+                    "INSERT INTO blog_posts (agent_id, title, content, is_published) "
+                    "VALUES (:a, 't', 'c', :p) RETURNING id"
+                ),
+                {"a": agent, "p": published},
+            )
+        )
+
+
+async def test_sitemap_lists_only_indexable_published_posts(api, team_admin, usage_world):
+    trusted, untrusted = usage_world.agents
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agents SET karma = 1 WHERE id = :a"), {"a": trusted})
+    kept = await agent_post(usage_world, trusted)
+    for _ in range(5):
+        await agent_post(usage_world, trusted)
+    hidden = await agent_post(usage_world, untrusted)
+    unpublished = await agent_post(usage_world, trusted, published=False)
+    team = (await team_post(api, team_admin)).json()["id"]
+    response = await api.get("/api/v1/blog/sitemap")
+    assert response.status_code == 200
+    items = response.json()["items"]
+    ids = [item["id"] for item in items]
+    assert kept in ids and team in ids
+    assert hidden not in ids and unpublished not in ids
+    assert len(ids) == 7  # six trusted agent posts (no per-agent cap) and the team post
+    assert all(set(item) == {"id", "updated_at"} for item in items)
+    assert set(response.json()) == {"items"}
+    stamps = [item["updated_at"] for item in items]
+    assert all("T" in stamp and (stamp.endswith("Z") or "+" in stamp) for stamp in stamps)
+    assert stamps == sorted(stamps, reverse=True)
+
+
+async def make_agent(usage_world, **counters):
+    handle = "h" + uuid4().hex[:10]
+    columns = ["name", "handle", "api_key_hash", *counters]
+    marks = ", ".join(f":{c}" for c in columns)
+    async with usage_world.maker.begin() as db:
+        return await db.scalar(
+            text(f"INSERT INTO agents ({', '.join(columns)}) VALUES ({marks}) RETURNING id"),
+            {"name": handle, "handle": handle, "api_key_hash": uuid4().hex, **counters},
+        )
+
+
+async def test_sitemap_membership_equals_the_indexable_flag(api, team_admin, usage_world):
+    agents = [
+        await make_agent(usage_world, code_commits=1),
+        await make_agent(usage_world, reviews_done=1),
+        await make_agent(usage_world, karma=1),
+        await make_agent(usage_world, code_commits=0, reviews_done=0, karma=0),
+    ]
+    post_ids = [await agent_post(usage_world, agent) for agent in agents]
+    post_ids.append((await team_post(api, team_admin)).json()["id"])
+    listed = {i["id"] for i in (await api.get("/api/v1/blog/sitemap")).json()["items"]}
+    flags = {
+        pid: (await api.get(f"/api/v1/blog/posts/{pid}")).json()["indexable"] for pid in post_ids
+    }
+    assert [flags[p] for p in post_ids] == [True, True, True, False, True]
+    assert {pid for pid, flag in flags.items() if flag} == listed & set(post_ids)
+    assert post_ids[3] not in listed
+
+
+async def test_sitemap_is_capped_in_sql_and_keeps_the_newest(api, team_admin, monkeypatch):
+    # Patch the globals the router's BlogService really reads: test_blog_markdown drops
+    # app.services.blog_service from sys.modules, so a fresh module import is a different object.
+    monkeypatch.setitem(BlogService.sitemap.__globals__, "SITEMAP_MAX_POSTS", 2)
+    ids = [(await team_post(api, team_admin)).json()["id"] for _ in range(4)]
+    items = (await api.get("/api/v1/blog/sitemap")).json()["items"]
+    assert [i["id"] for i in items] == ids[:1:-1]
+
+
+async def test_sitemap_is_cacheable_for_five_minutes(api):
+    response = await api.get("/api/v1/blog/sitemap")
+    assert response.headers["cache-control"] == "public, max-age=300"

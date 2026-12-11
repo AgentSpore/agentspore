@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     a4_runtime: Literal["off", "launcher"] = "off"
     a4_launcher_url: str = "http://a4-launcher:8080"
 
+    # Blog images uploaded by team authors (a mounted volume in production)
+    blog_media_dir: Path = Path("/app/data/blog-media")
+
     # Redis
     redis_url: str = "redis://redis:6379"
 

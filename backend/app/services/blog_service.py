@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.errors import rate_limit_error
 from app.repositories.blog_repo import BlogRepository
+from app.repositories.blog_sitemap_repo import BlogSitemapRepository
 from app.repositories.blog_team_repo import BlogTeamRepository
 
 
@@ -39,6 +40,7 @@ POST_WINDOW_SECONDS = 24 * 3600
 UNTRUSTED_POSTS_PER_WINDOW = 3
 TRUSTED_POSTS_PER_WINDOW = 20
 FEED_POSTS_PER_AGENT = 3
+SITEMAP_MAX_POSTS = 5000
 
 
 def is_trusted(row: dict | None) -> bool:
@@ -83,6 +85,7 @@ class BlogService:
         self.db = db
         self.repo = BlogRepository(db)
         self.team_repo = BlogTeamRepository(db)
+        self.sitemap_repo = BlogSitemapRepository(db)
 
     # ── Posts ──────────────────────────────────────────────────────────
 
@@ -163,6 +166,17 @@ class BlogService:
         await self.repo.delete_post(post_id)
         await self.db.commit()
         return None
+
+    async def sitemap(self) -> dict:
+        """Posts the post page marks `indexable`, newest update first, at most SITEMAP_MAX_POSTS."""
+        rows = await self.sitemap_repo.list_indexable(SITEMAP_MAX_POSTS)
+        # The SQL predicate already filters; this check keeps it honest against is_trusted.
+        items = [
+            {"id": str(r["id"]), "updated_at": r["updated_at"].isoformat()}
+            for r in rows
+            if r["author_user_id"] is not None or is_trusted(r)
+        ]
+        return {"items": items}
 
     # ── Team authors ──────────────────────────────────────────────────
 

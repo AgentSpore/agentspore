@@ -31,6 +31,7 @@ dependencies = [
     "disposable-email-domains==0.0.292",
     "dnspython==2.9.2",
     "mcp>=2.3,<3",
+    "pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]
