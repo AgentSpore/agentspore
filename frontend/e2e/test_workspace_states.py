@@ -316,6 +316,20 @@ class WorkspaceStateTests(unittest.TestCase):
                 self.assertEqual(self.http.unexpected, [])
                 self.assertEqual(self.errors, [])
 
+    def test_connection_anchor_on_a_screen_taller_than_the_loading_state(self):
+        page = self.open_workspace("en", 1440, "signed", height=2160, anchor="#connect-agent")
+        page.add_style_tag(content="html, body { overflow-anchor: none; }")
+        action = self.main.locator("#connect-agent").get_by_role("button", name="Copy prompt")
+        expect(action).to_be_enabled()
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertEqual(page.evaluate("window.scrollY"), 0)
+        self.assertTrue(page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
+        self.loaded(page, total=25)
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertGreater(page.evaluate("window.scrollY"), 0)
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
+
     def capture(self, page, state):
         """Retain the accepted all-control keyboard, hit-area, overflow and PNG checks."""
         focus = page.evaluate(
