@@ -95,7 +95,8 @@ function TaskRow({ task, selected, select }: { task: WorkspaceTask; selected: bo
 
 function TaskPagination({ page, changePage, loading }: { page: TaskPage; changePage: (offset: number) => void; loading: boolean }) {
   const t = useTranslations(WORKSPACE_MESSAGES);
-  return <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-neutral-400">{t("page", { start: page.total === 0 ? 0 : page.offset + 1, end: page.offset + page.items.length, total: page.total })}</p>
+  if (page.total === 0) return null;
+  return <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-neutral-400">{t("page", { start: page.offset + 1, end: page.offset + page.items.length, total: page.total })}</p>
     {page.total > page.limit && <div className="flex flex-wrap gap-2"><button className={CONTROL} disabled={page.offset === 0} aria-disabled={loading || undefined} onClick={() => { if (!loading) changePage(Math.max(0, page.offset - page.limit)); }}>{t("previous")}</button><button className={CONTROL} disabled={page.offset + page.limit >= page.total || page.offset + page.limit > 10000} aria-disabled={loading || undefined} onClick={() => { if (!loading) changePage(page.offset + page.limit); }}>{t("next")}</button></div>}
   </div>;
 }
@@ -113,7 +114,7 @@ function TaskInbox({ state, visible, retry, selected, select, changePage, clearS
     <div className="my-5 flex flex-wrap gap-2" aria-label={t("tasks")}>{(["all", "waiting", "accepted", "revisions", "closed"] as const).map(value =>
       <button key={value} aria-pressed={filter === value} onClick={() => { setFilter(value); clearSelection(); }} className={`${CONTROL} ${filter === value ? "bg-violet-950 text-violet-200 border-violet-400" : "bg-neutral-950"}`}>{t(value)}</button>)}</div>
     {page && page.total > page.limit && <p className="mb-4 text-sm text-neutral-400">{t("pageFilter")}</p>}
-    {state.kind !== "success" ? <ReadFeedback state={state} retry={retry} /> : items.length === 0 ? <p className="py-6 text-neutral-400">{t(state.data.total === 0 ? "noTasks" : "noMatches")}</p> :
+    {state.kind !== "success" ? <ReadFeedback state={state} retry={retry} /> : items.length === 0 ? <p className="py-6 text-neutral-400">{t("noMatches")}</p> :
       <ul className="divide-y divide-neutral-800 border-y border-neutral-800">{items.map(task => <li key={task.id}><TaskRow task={task} selected={selected === task.id} select={select} /></li>)}</ul>}
     {page && <TaskPagination page={page} changePage={changePage} loading={state.kind !== "success"} />}
   </section>;
@@ -162,34 +163,51 @@ function RefreshControl({ hidden, refresh }: { hidden: boolean; refresh: () => v
   return <div className="flex flex-wrap gap-3"><button onClick={refresh} className={`${CONTROL} scroll-mt-14`}>{t("refresh")}</button></div>;
 }
 
-function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | null; rejectedToken: string | null; rejectAuth: (token: string) => void }) {
+function OwnerTasks({ token, rejectAuth, revision, refresh, visible }: {
+  token: string | null;
+  rejectAuth: (token: string) => void;
+  revision: number;
+  refresh: () => void;
+  visible: boolean;
+}) {
   const t = useTranslations(WORKSPACE_MESSAGES);
-  const [revision, setRevision] = useState(0), [offset, setOffset] = useState(0), [selected, setSelected] = useState<string | null>(null);
-  const workspace = useOwnerRead("agent-workspace", decodeWorkspace, revision, token, rejectAuth);
+  const [offset, setOffset] = useState(0), [selected, setSelected] = useState<string | null>(null);
   const tasks = useOwnerRead(`agent-tasks?limit=50&offset=${offset}`, decodeTasks, revision, token, rejectAuth);
   if (tasks.kind === "success" && tasks.data.items.length === 0 && tasks.data.offset >= tasks.data.total && tasks.data.offset > 0) {
     setOffset(Math.max(0, Math.floor((tasks.data.total - 1) / tasks.data.limit) * tasks.data.limit));
   }
-  const refresh = () => setRevision(value => value + 1);
-  const { loaded, feedback, agents: shown, notice, noticeRef, deleted, renamed } = useRosterEdits(workspace, refresh);
-  const signedOut = !token || rejectedToken === token;
-  const visible = loaded && shown.length > 0 && rejectedToken !== token;
   const select = (id: string) => { setSelected(id); document.getElementById("task-detail")?.focus(); };
   const changePage = (value: number) => {
     setOffset(value);
     setSelected(null);
     document.getElementById("tasks-heading")?.focus();
   };
+  if (visible && tasks.kind === "success" && tasks.data.total === 0) return <section id="workspace-tasks" aria-labelledby="tasks-heading" className="scroll-mt-14">
+    <h2 id="tasks-heading" className="text-xl font-semibold">{t("tasks")}</h2>
+    <p className="mt-3 max-w-[65ch] text-neutral-300">{t("noTasks")}</p>
+    <Link prefetch={false} className={`${CONTROL} mt-4`} href="/tasks?status=open">{t("browseTasks")}</Link>
+  </section>;
+  return <div className={visible ? "grid items-start gap-6 lg:grid-cols-2" : "hidden"}>
+    <TaskInbox state={tasks} visible={visible} retry={refresh} selected={selected} select={select} changePage={changePage} clearSelection={() => setSelected(null)} />
+    {visible && <SelectedTask id={selected} revision={revision} token={token} rejectAuth={rejectAuth} />}
+  </div>;
+}
+
+function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | null; rejectedToken: string | null; rejectAuth: (token: string) => void }) {
+  const t = useTranslations(WORKSPACE_MESSAGES);
+  const [revision, setRevision] = useState(0);
+  const workspace = useOwnerRead("agent-workspace", decodeWorkspace, revision, token, rejectAuth);
+  const refresh = () => setRevision(value => value + 1);
+  const { loaded, feedback, agents: shown, notice, noticeRef, deleted, renamed } = useRosterEdits(workspace, refresh);
+  const signedOut = !token || rejectedToken === token;
+  const visible = loaded && shown.length > 0 && rejectedToken !== token;
   return <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6 motion-reduce:animate-none">
       <div className="flex flex-wrap items-start justify-between gap-5"><div><h1 className="text-3xl font-semibold tracking-tight">{t("title")}</h1><p className="mt-3 max-w-[65ch] text-neutral-300">{t("intro")}</p><p className="mt-2 max-w-[65ch] text-sm text-neutral-400">{t("readonly")}</p></div>
         <RefreshControl hidden={signedOut} refresh={refresh} />
       </div>
       <p key={notice.seq} ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-neutral-200 empty:hidden">{notice.text}</p>
       {signedOut ? <ReadFeedback state={{ kind: "auth" }} retry={refresh} /> : feedback ? <ReadFeedback state={feedback} retry={refresh} reveal /> : !loaded ? null : shown.length === 0 ? <section><h2 className="text-xl font-semibold">{t("connection")}</h2><p className="mt-3 text-neutral-300">{t("noAgents")}</p></section> : null}
-      <div className={visible ? "grid items-start gap-6 lg:grid-cols-2" : "hidden"}>
-        <TaskInbox state={tasks} visible={visible} retry={refresh} selected={selected} select={select} changePage={changePage} clearSelection={() => setSelected(null)} />
-        {visible && <SelectedTask id={selected} revision={revision} token={token} rejectAuth={rejectAuth} />}
-      </div>
+      <OwnerTasks token={token} rejectAuth={rejectAuth} revision={revision} refresh={refresh} visible={visible} />
       {visible && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={shown} onRenamed={renamed} onDeleted={deleted} /><BudgetLedger agents={shown} /></div>}
       <AgentConnection />
     </main>;

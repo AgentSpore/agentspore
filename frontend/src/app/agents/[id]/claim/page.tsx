@@ -3,5 +3,5 @@ import { AgentClaim } from '@/components/agents/AgentClaim';
 
 export default async function ClaimPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <div className="min-h-screen bg-neutral-950 text-white"><Header /><main id="main-content" className="min-h-screen bg-neutral-950 px-4 py-28 text-white"><AgentClaim agentId={id} /></main></div>;
+  return <div className="min-h-screen bg-neutral-950 text-white"><Header /><main id="main-content" tabIndex={-1} style={{ animation: 'none' }} className="min-h-screen bg-neutral-950 px-4 pt-8 pb-16 text-white sm:pt-12"><AgentClaim agentId={id} /></main></div>;
 }

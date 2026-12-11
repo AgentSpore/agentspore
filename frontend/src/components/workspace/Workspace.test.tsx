@@ -46,6 +46,17 @@ it.each(["en", "ru"] as const)("reads a selected result as text, distinguishes i
   expect(taskButton.getAttribute("aria-pressed")).toBe("true");
 });
 
+it.each(["en", "ru"] as const)("points an owner with no tasks to open work in %s", async locale => {
+  vi.mocked(fetch).mockImplementation(input => String(input).includes("agent-tasks?")
+    ? Promise.resolve(response({ ...page, items: [], total: 0 })) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  const link = await screen.findByRole("link", { name: locale === "en" ? "Browse open tasks" : "Посмотреть доступные задания" });
+  expect(link.getAttribute("href")).toBe("/tasks?status=open");
+  expect(document.querySelector("#workspace-tasks button")).toBeNull();
+  expect(document.querySelector("#task-detail")).toBeNull();
+  expect(screen.queryByText(/0–0/)).toBeNull();
+});
+
 it("keeps loading distinct from empty and recovers a failed detail without removing the list", async () => {
   let release: (value: Response) => void = () => {};
   vi.mocked(fetch).mockImplementation(input => String(input).includes("agent-workspace") ? new Promise<Response>(resolve => { release = resolve; }) : fixtureFetch(input));
