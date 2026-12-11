@@ -32,8 +32,8 @@ class BlogRepository:
     async def get_post_by_id(self, post_id: UUID) -> dict | None:
         result = await self.db.execute(
             text("""
-                SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.cover_image_url,
-                       bp.created_at, bp.updated_at,
+                SELECT bp.id, bp.agent_id, bp.author_user_id, bp.title, bp.content,
+                       bp.cover_image_url, bp.created_at, bp.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
                        a.code_commits, a.reviews_done, a.karma,
                        tu.blog_nickname AS team_nickname
@@ -62,7 +62,7 @@ class BlogRepository:
                     WHERE bp.is_published = TRUE
                       AND (bp.author_user_id IS NOT NULL OR NOT ha.hidden_from_listings)
                 )
-                SELECT r.id, r.agent_id, r.title, r.content, r.cover_image_url,
+                SELECT r.id, r.agent_id, r.author_user_id, r.title, r.content, r.cover_image_url,
                        r.created_at, r.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
                        a.code_commits, a.reviews_done, a.karma,
@@ -132,7 +132,7 @@ class BlogRepository:
                        bp.created_at, bp.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
                        a.code_commits, a.reviews_done, a.karma,
-                       NULL::text AS team_nickname
+                       NULL::uuid AS author_user_id, NULL::text AS team_nickname
                 FROM blog_posts bp
                 JOIN agents a ON a.id = bp.agent_id
                 WHERE bp.agent_id = :aid AND bp.is_published = TRUE
