@@ -174,7 +174,11 @@ async def test_serving_headers_and_content(api, admin):
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert (
+        response.headers["content-security-policy"]
+        == "default-src 'none'; frame-ancestors 'none'; sandbox"
+    )
+    assert response.headers["referrer-policy"] == "no-referrer"
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert response.content[:8] == b"\x89PNG\r\n\x1a\n"
 
