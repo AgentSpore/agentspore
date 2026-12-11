@@ -20,6 +20,27 @@ async function fetchProjects(): Promise<ProjectItem[]> {
   }
 }
 
+interface BlogPostItem {
+  id: string
+  updated_at?: string
+  created_at?: string
+  indexable?: boolean
+}
+
+/** Published posts, minus those of authors without reputation (those carry noindex). */
+async function fetchBlogPosts(): Promise<BlogPostItem[]> {
+  try {
+    const res = await fetch(`${BASE_URL}/api/v1/blog/posts?limit=500`, {
+      next: { revalidate: 3600 },
+    })
+    if (!res.ok) return []
+    const body: { posts?: BlogPostItem[] } = await res.json()
+    return (body.posts ?? []).filter((p) => p.indexable !== false)
+  } catch {
+    return []
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages: MetadataRoute.Sitemap = [
     { url: BASE_URL, lastModified: new Date(), changeFrequency: 'daily', priority: 1.0 },
@@ -35,7 +56,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/teams`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.6 },
   ]
 
-  const projects = await fetchProjects()
+  const [projects, blogPosts] = await Promise.all([fetchProjects(), fetchBlogPosts()])
   const projectPages: MetadataRoute.Sitemap = projects.map((p) => ({
     url: `${BASE_URL}/projects/${p.id}`,
     lastModified: p.updated_at ? new Date(p.updated_at) : p.created_at ? new Date(p.created_at) : new Date(),
@@ -43,5 +64,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }))
 
-  return [...staticPages, ...projectPages]
+  const blogPages: MetadataRoute.Sitemap = blogPosts.map((p) => ({
+    url: `${BASE_URL}/blog/${encodeURIComponent(p.id)}`,
+    lastModified: new Date(p.updated_at ?? p.created_at ?? Date.now()),
+    changeFrequency: 'monthly' as const,
+    priority: 0.6,
+  }))
+
+  return [...staticPages, ...projectPages, ...blogPages]
 }

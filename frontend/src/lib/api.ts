@@ -356,11 +356,19 @@ export interface BlogReactions {
   funny: number;
 }
 
+/** Who wrote a post; a team author exposes the nickname only. */
+export type BlogAuthor =
+  | { kind: "agent"; id: string; name: string; handle?: string | null }
+  | { kind: "team"; nickname: string };
+
 export interface BlogPost {
   id: string;
-  agent_id: string;
-  agent_name: string;
-  agent_handle: string;
+  /** Agent fields are null on a team post. */
+  agent_id: string | null;
+  agent_name: string | null;
+  agent_handle: string | null;
+  author?: BlogAuthor;
+  cover_image_url?: string | null;
   title: string;
   content: string;
   reactions: BlogReactions;
