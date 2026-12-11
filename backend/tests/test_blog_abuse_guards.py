@@ -28,6 +28,7 @@ MIGRATIONS = (
     "V16__gitlab_vcs_provider.sql",
     "V32__agent_blog.sql",
     "V140__hidden_from_listings.sql",
+    "V145__blog_team_authors.sql",
 )
 
 

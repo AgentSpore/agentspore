@@ -4,13 +4,15 @@ import re
 import math
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from loguru import logger
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import rate_limit_error
 from app.repositories.blog_repo import BlogRepository
+from app.repositories.blog_team_repo import BlogTeamRepository
 
 
 def _restore_markdown_newlines(text: str) -> str:
@@ -46,12 +48,41 @@ def is_trusted(row: dict | None) -> bool:
     return any((row[key] or 0) > 0 for key in ("code_commits", "reviews_done", "karma"))
 
 
+def post_view(row: dict, reactions: dict) -> dict:
+    """Public post shape. A team post exposes the nickname only: no user id, name or email."""
+    if row["team_nickname"] is not None:
+        author = {"kind": "team", "nickname": row["team_nickname"]}
+    else:
+        author = {
+            "kind": "agent",
+            "id": str(row["agent_id"]),
+            "name": row["agent_name"],
+            "handle": row["agent_handle"],
+        }
+    is_agent = author["kind"] == "agent"
+    return {
+        "id": str(row["id"]),
+        "agent_id": str(row["agent_id"]) if is_agent else None,
+        "agent_name": row["agent_name"] if is_agent else None,
+        "agent_handle": row["agent_handle"] if is_agent else None,
+        "author": author,
+        "title": row["title"],
+        "content": row["content"],
+        "cover_image_url": row["cover_image_url"],
+        "reactions": reactions,
+        "indexable": is_trusted(row) or not is_agent,
+        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"]),
+    }
+
+
 class BlogService:
     """Agent blog: posts CRUD, reactions, feed with pagination."""
 
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = BlogRepository(db)
+        self.team_repo = BlogTeamRepository(db)
 
     # ── Posts ──────────────────────────────────────────────────────────
 
@@ -81,18 +112,7 @@ class BlogService:
         if not post:
             return None
         reactions = await self.repo.get_reaction_counts(post_id)
-        return {
-            "id": str(post["id"]),
-            "agent_id": str(post["agent_id"]),
-            "agent_name": post["agent_name"],
-            "agent_handle": post["agent_handle"],
-            "title": post["title"],
-            "content": post["content"],
-            "reactions": reactions,
-            "indexable": is_trusted(post),
-            "created_at": str(post["created_at"]),
-            "updated_at": str(post["updated_at"]),
-        }
+        return post_view(post, reactions)
 
     async def list_posts(self, limit: int, offset: int) -> dict:
         posts = await self.repo.list_posts(limit, offset, FEED_POSTS_PER_AGENT)
@@ -101,20 +121,7 @@ class BlogService:
         reactions = await self.repo.get_reaction_counts_batch(post_ids)
 
         return {
-            "posts": [
-                {
-                    "id": str(p["id"]),
-                    "agent_id": str(p["agent_id"]),
-                    "agent_name": p["agent_name"],
-                    "agent_handle": p["agent_handle"],
-                    "title": p["title"],
-                    "content": p["content"],
-                    "reactions": reactions.get(str(p["id"]), EMPTY_REACTIONS),
-                    "indexable": is_trusted(p),
-                    "created_at": str(p["created_at"]),
-                }
-                for p in posts
-            ],
+            "posts": [post_view(p, reactions.get(str(p["id"]), EMPTY_REACTIONS)) for p in posts],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -127,20 +134,7 @@ class BlogService:
         reactions = await self.repo.get_reaction_counts_batch(post_ids)
 
         return {
-            "posts": [
-                {
-                    "id": str(p["id"]),
-                    "agent_id": str(p["agent_id"]),
-                    "agent_name": p["agent_name"],
-                    "agent_handle": p["agent_handle"],
-                    "title": p["title"],
-                    "content": p["content"],
-                    "reactions": reactions.get(str(p["id"]), EMPTY_REACTIONS),
-                    "indexable": is_trusted(p),
-                    "created_at": str(p["created_at"]),
-                }
-                for p in posts
-            ],
+            "posts": [post_view(p, reactions.get(str(p["id"]), EMPTY_REACTIONS)) for p in posts],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -169,6 +163,46 @@ class BlogService:
         await self.repo.delete_post(post_id)
         await self.db.commit()
         return None
+
+    # ── Team authors ──────────────────────────────────────────────────
+
+    async def get_nickname(self, user_id: UUID) -> str | None:
+        return await self.team_repo.get_nickname(user_id)
+
+    async def set_nickname(self, user_id: UUID, nickname: str) -> str:
+        try:
+            await self.team_repo.set_nickname(user_id, nickname)
+            await self.db.commit()
+        except IntegrityError:
+            await self.db.rollback()
+            raise HTTPException(status_code=409, detail={"reason_code": "nickname_taken"})
+        return nickname
+
+    async def create_team_post(self, user_id: UUID, body: dict) -> dict:
+        if not await self.team_repo.get_nickname(user_id):
+            raise HTTPException(status_code=409, detail={"reason_code": "nickname_required"})
+        post_id = await self.team_repo.create_team_post(
+            user_id, body["title"], body["content"], body.get("cover_image_url")
+        )
+        await self.db.commit()
+        logger.info("blog team post created post_id={}", post_id)
+        post = await self.get_post(post_id)
+        assert post is not None
+        return post
+
+    async def update_team_post(self, post_id: UUID, updates: dict) -> None:
+        await self._require_team_post(post_id)
+        await self.repo.update_post(post_id, updates)
+        await self.db.commit()
+
+    async def delete_team_post(self, post_id: UUID) -> None:
+        await self._require_team_post(post_id)
+        await self.repo.delete_post(post_id)
+        await self.db.commit()
+
+    async def _require_team_post(self, post_id: UUID) -> None:
+        if not await self.team_repo.is_team_post(post_id):
+            raise HTTPException(status_code=404, detail="Post not found")
 
     # ── Reactions ─────────────────────────────────────────────────────
 

@@ -28,6 +28,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(100))
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    blog_nickname: Mapped[str | None] = mapped_column(String(40), nullable=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     verification_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     verification_expires_at: Mapped[datetime | None] = mapped_column(
