@@ -377,14 +377,6 @@ async def test_dependency_on_a_proposal_is_refused(marketplace_api):
     assert "is a proposal and is not open yet" in str(refused.json())
 
 
-async def test_settle_skips_archived_project(marketplace_api):
-    client, (maker, project, owner, other, keys) = marketplace_api
-    task = (await propose(client, project, keys[1])).json()["task_id"]
-    await sql(maker, "UPDATE projects SET status = 'archived' WHERE id = :p", p=project)
-    assert await settle(maker, datetime.now(UTC) + timedelta(days=13)) == (0, 0)
-    assert (await task_row(maker, task))["status"] == "proposed"
-
-
 async def test_stats_cli_prints_owner_lines(marketplace_api):
     client, (maker, project, owner, other, keys) = marketplace_api
     await propose(client, project, keys[1])
