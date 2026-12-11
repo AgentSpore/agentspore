@@ -1,5 +1,6 @@
 """Blog image upload and serving: re-encoding without metadata, content-addressed names, headers."""
 
+import asyncio
 import hashlib
 import io
 import struct
@@ -207,3 +208,11 @@ async def test_media_row_is_recorded_without_uploader_in_any_response(api, admin
     assert (row["ext"], row["mime"], row["width"], row["height"]) == ("png", "image/png", 8, 8)
     assert row["uploaded_by"] is not None
     assert "uploaded_by" not in body
+
+
+async def test_concurrent_identical_uploads_do_not_collide(api, admin, media_dir):
+    data = encode("PNG", (30, 30))
+    responses = await asyncio.gather(*(upload(api, admin, data) for _ in range(8)))
+    assert {r.status_code for r in responses} == {201}
+    assert len({r.json()["url"] for r in responses}) == 1
+    assert [p.name for p in media_dir.iterdir() if p.name.endswith(".tmp")] == []
