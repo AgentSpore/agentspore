@@ -9,6 +9,7 @@ import hashlib
 import io
 import os
 import re
+import tempfile
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -107,9 +108,11 @@ class BlogMediaService:
         if target.exists():
             return
         directory.mkdir(parents=True, exist_ok=True)
-        temp = directory / f".{filename}.{os.getpid()}.tmp"
-        temp.write_bytes(content)
-        os.replace(temp, target)
+        with tempfile.NamedTemporaryFile(
+            dir=directory, prefix=".", suffix=".tmp", delete=False
+        ) as handle:
+            handle.write(content)
+        os.replace(handle.name, target)
 
     @staticmethod
     def locate(filename: str) -> tuple[Path, str] | None:
