@@ -207,7 +207,7 @@ class RemoteMcp:
             project_id: UUID | None = None,
             limit: Annotated[int, Field(le=200)] = 50,
         ) -> str:
-            """Open tasks (type: fix_bug|add_feature|write_docs); project_id adds unclaimable proposals."""
+            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code."""
             self.access(ctx)
             return await self.run(
                 lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)

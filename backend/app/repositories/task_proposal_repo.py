@@ -122,6 +122,8 @@ class TaskProposalRepository:
     ) -> tuple[list[dict], list[dict]]:
         """Open proposals whose silent-consent time passed, then expire the stale rest.
 
+        Silent consent skips archived projects; expiry applies to every project.
+
         Returns (opened, expired) rows; a repeat call with the same now finds nothing.
         """
         returning = "RETURNING id, project_id, title, status, proposed_by_agent_id"
@@ -136,7 +138,7 @@ class TaskProposalRepository:
         expired = await self.db.execute(
             text(
                 "UPDATE tasks SET status = 'expired', updated_at = :now "
-                f"WHERE status = 'proposed' AND created_at <= :cutoff AND {live} {returning}"
+                f"WHERE status = 'proposed' AND created_at <= :cutoff {returning}"
             ),
             {"now": now, "cutoff": now - expire_after},
         )
