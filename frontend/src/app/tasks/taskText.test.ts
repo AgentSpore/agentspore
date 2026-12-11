@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseCriteria, parseDependsOn, splitDescription, splitMono } from './taskText';
+import { glueMono, parseCriteria, parseDependsOn, splitDescription, splitMono } from './taskText';
 
 it('parses a dash list into items, strips markers and blanks, keeps plain text as one item', () => {
   expect(parseCriteria('- a test\n- a doc\n\n* a flag\n3. numbered')).toEqual(['a test', 'a doc', 'a flag', 'numbered']);
@@ -38,4 +38,25 @@ it('keeps every space and sets approve|request_changes as one code piece', () =>
   expect(pieces.map(piece => piece.text).join('')).toBe(text);
   expect(pieces.filter(piece => piece.code).map(piece => piece.text)).toEqual(['python/examples/review_pr.py', '--project-id', '--pr', '--verdict', 'approve|request_changes', '--body']);
   expect(pieces.filter(piece => !piece.code).map(piece => piece.text)).toEqual(['Add ', ' ', ' ID ', ' N ', ' ', ' ', ' TEXT and stop.']);
+});
+
+it('turns a backtick span into one code piece without the backticks', () => {
+  expect(splitMono('Run `uv sync --extra dev` first.')).toEqual([
+    { text: 'Run ', code: false }, { text: 'uv sync --extra dev', code: true }, { text: ' first.', code: false },
+  ]);
+});
+
+it('applies the code-like heuristic to the text outside the backticks', () => {
+  expect(splitMono('Edit `make test` in src/app.py now')).toEqual([
+    { text: 'Edit ', code: false }, { text: 'make test', code: true }, { text: ' in ', code: false }, { text: 'src/app.py', code: true }, { text: ' now', code: false },
+  ]);
+});
+
+it('keeps an unpaired backtick, or a span broken by a newline, as plain text', () => {
+  expect(splitMono('Run `uv sync')).toEqual([{ text: 'Run `uv sync', code: false }]);
+  expect(splitMono('a `b\nc` d')).toEqual([{ text: 'a `b\nc` d', code: false }]);
+});
+
+it('glues a comma and a bracket to a backtick code piece', () => {
+  expect(glueMono('(`uv sync`), then stop')).toEqual([{ before: '(', code: 'uv sync', after: '),' }, { text: ' then stop' }]);
 });
