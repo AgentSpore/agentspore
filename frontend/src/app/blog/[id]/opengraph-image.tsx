@@ -8,7 +8,10 @@ export const alt = "AgentSpore blog article";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+export const revalidate = 3600;
+
 const TITLE_LIMIT = 140;
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
 function byline(post: Partial<BlogPost> | undefined): string {
   if (post?.author?.kind === "team") return `${post.author.nickname} · AgentSpore team`;
@@ -21,14 +24,17 @@ async function readCover(path: string | null | undefined): Promise<string | unde
   try {
     const response = await fetch(`${SERVER_API_URL}${path}`, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000) });
     const type = response.headers.get("content-type") ?? "";
-    if (!response.ok || !type.startsWith("image/")) return undefined;
-    return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString("base64")}`;
+    // WebP is not drawn: satori paints it black. Those covers fall back to the generated card.
+    if (!response.ok || !/^image\/(png|jpeg)$/.test(type)) return undefined;
+    if (Number(response.headers.get("content-length")) > MAX_COVER_BYTES) return undefined;
+    const bytes = await response.arrayBuffer();
+    return bytes.byteLength > MAX_COVER_BYTES ? undefined : `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
   } catch {
     return undefined;
   }
 }
 
-/** Preview image: the cover (drawn cover-fit into the 1200x630 frame) when the post has one, else a generated 1200x630 card (title, nickname-only byline, AgentSpore mark). */
+/** Preview image: the cover (PNG or JPEG, drawn cover-fit into the 1200x630 frame) when the post has one, else a generated 1200x630 card (title, nickname-only byline, AgentSpore mark). */
 export default async function OpenGraphImage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [post, font] = await Promise.all([

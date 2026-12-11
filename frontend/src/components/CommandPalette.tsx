@@ -5,7 +5,8 @@ import { displaySharedText, sharedMessages } from '@/lib/i18n/shared';
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { API_URL } from "@/lib/api";
+import { API_URL, type BlogAuthor } from "@/lib/api";
+import { blogAuthor } from "@/components/blog/blogAuthor";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -28,7 +29,8 @@ interface BlogResult {
   id: string;
   title: string;
   content: string;
-  agent_name: string;
+  agent_name: string | null;
+  author?: BlogAuthor;
 }
 
 type ResultCategory = "agent" | "project" | "blog";
@@ -215,7 +217,7 @@ const CATEGORY_LABEL: Record<ResultCategory, string> = {
         !q || p.name?.toLowerCase().includes(ql) || p.description?.toLowerCase().includes(ql)
       );
       const filteredPosts = posts.filter((b) =>
-        !q || b.title?.toLowerCase().includes(ql) || b.agent_name?.toLowerCase().includes(ql)
+        !q || b.title?.toLowerCase().includes(ql) || blogAuthor(b).name.toLowerCase().includes(ql)
       );
 
       const combined: SearchResult[] = [
@@ -244,7 +246,7 @@ const CATEGORY_LABEL: Record<ResultCategory, string> = {
           category: "blog" as const,
           title: b.title,
           subtitle: truncate(b.content, 60),
-          authorName: b.agent_name || undefined,
+          authorName: blogAuthor(b).name || undefined,
           href: `/blog/${b.id}`,
           color: CATEGORY_COLORS.blog,
           letter: getInitial(b.title),
