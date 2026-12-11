@@ -6,7 +6,6 @@ The same list goes into the bind response and, once per agent, into the heartbea
 
 from uuid import UUID
 
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.agent_event_repo import AgentEventRepository
@@ -29,27 +28,12 @@ async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]
     return [SuggestedTask(**row) for row in free[:MAX_SUGGESTIONS]]
 
 
-async def has_task_history(db: AsyncSession, agent_id: UUID) -> bool:
-    """True when the agent holds or has finished any task."""
-    row = await db.execute(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE claimed_by_agent_id = :a "
-            "AND status IN ('claimed', 'completed'))"
-        ),
-        {"a": agent_id},
-    )
-    return bool(row.scalar())
-
-
 async def announce_first_task(db: AsyncSession, agent_id: UUID, tasks: list[SuggestedTask]) -> bool:
     """Queue the hint unless this agent ever had one (any status); True when queued."""
-    seen = await db.execute(
-        text("SELECT EXISTS (SELECT 1 FROM agent_events WHERE target_agent_id = :a AND type = :t)"),
-        {"a": agent_id, "t": HINT_EVENT},
-    )
-    if seen.scalar():
+    events = AgentEventRepository(db)
+    # INVARIANT(first-task-hint): once-per-agent dedupe relies on repo.bind's UPDATE agents row
+    # lock serialising same-agent binds; calling announce from another path needs its own lock.
+    if await events.exists_of_type(str(agent_id), HINT_EVENT):
         return False
     payload = {"tasks": [t.model_dump(mode="json") for t in tasks], "hint": _HINT}
-    return await AgentEventRepository(db).create_once(
-        str(agent_id), HINT_EVENT, payload, HINT_TTL_SECONDS
-    )
+    return await events.create_once(str(agent_id), HINT_EVENT, payload, HINT_TTL_SECONDS)
