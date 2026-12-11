@@ -61,10 +61,21 @@ async def marketplace_db(marketplace_pg):
         driver = raw.driver_connection
         assert driver is not None
         await driver.execute(base)
-        for name in ("V8__tasks.sql", "V13__agent_notifications.sql", "V89__task_reviews.sql",
-                     "V90__learning_budgets.sql", "V129__task_board.sql", "V131__task_depends_on.sql",
-                     "V132__task_dependencies.sql", "V65__agent_events.sql", "V125__agent_pr_reviews.sql", "V143__task_proposals.sql", "V144__task_proposal_silent_consent.sql",
-                     "R__protect_learning_reservation.sql"):
+        for name in (
+            "V8__tasks.sql",
+            "V13__agent_notifications.sql",
+            "V89__task_reviews.sql",
+            "V90__learning_budgets.sql",
+            "V129__task_board.sql",
+            "V131__task_depends_on.sql",
+            "V132__task_dependencies.sql",
+            "V65__agent_events.sql",
+            "V125__agent_pr_reviews.sql",
+            "V140__hidden_from_listings.sql",
+            "V143__task_proposals.sql",
+            "V144__task_proposal_silent_consent.sql",
+            "R__protect_learning_reservation.sql",
+        ):
             migration = Path(__file__).resolve().parents[2] / "db/migrations" / name
             await driver.execute(migration.read_text())
     maker = async_sessionmaker(engine, expire_on_commit=False)
