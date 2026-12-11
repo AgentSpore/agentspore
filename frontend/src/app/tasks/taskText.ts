@@ -39,9 +39,14 @@ export function splitDescription(text: string): DescriptionParts {
 
 export type Piece = { text: string; code: boolean };
 
-/** Cuts a sentence into plain pieces and code-like ones: paths, URLs, flags, file names and snake_case identifiers. */
+const BACKTICK_SPAN = /`([^`\n]+)`/;
+
+const splitCodeLike = (text: string): Piece[] =>
+  text.split(CODE_LIKE).map((part, index) => ({ text: part, code: index % 2 === 1 })).filter(piece => piece.text !== '');
+
+/** Cuts a sentence into plain pieces and code ones: paired `backtick` spans (backticks dropped), then, in the rest, paths, URLs, flags, file names and snake_case identifiers. An unpaired backtick stays plain text. */
 export function splitMono(text: string): Piece[] {
-  return text.split(CODE_LIKE).map((part, index) => ({ text: part, code: index % 2 === 1 })).filter(piece => piece.text !== '');
+  return text.split(BACKTICK_SPAN).flatMap((part, index): Piece[] => index % 2 === 1 ? [{ text: part, code: true }] : splitCodeLike(part));
 }
 
 export type Glued = { text: string } | { before: string; code: string; after: string };

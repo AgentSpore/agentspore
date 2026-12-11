@@ -477,3 +477,10 @@ it('keeps focus on the project select when it changes while Show more is loading
   await waitFor(() => expect(screen.queryByRole('button', { name: /Loading/ })).toBeNull());
   expect(document.activeElement).toBe(select);
 });
+
+it('renders a backtick span in the card criteria as code without the backticks', async () => {
+  mount([{ ...base, id: 'f'.repeat(32), title: 'Backtick card', acceptance_criteria: '- `uv sync --extra dev` passes' }]);
+  const card = (await screen.findByRole('button', { name: 'Backtick card' })).closest('article') as HTMLElement;
+  expect(codes(card)).toEqual(['uv sync --extra dev']);
+  expect(card.textContent).not.toContain('`');
+});
