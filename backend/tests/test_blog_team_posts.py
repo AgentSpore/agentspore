@@ -16,6 +16,7 @@ from app.api.v1.blog import router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
+from app.services import blog_service
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 NAME = "Real Person Name"
@@ -320,3 +321,44 @@ async def test_sitemap_lists_only_indexable_published_posts(api, team_admin, usa
     stamps = [item["updated_at"] for item in items]
     assert all("T" in stamp and (stamp.endswith("Z") or "+" in stamp) for stamp in stamps)
     assert stamps == sorted(stamps, reverse=True)
+
+
+async def make_agent(usage_world, **counters):
+    handle = "h" + uuid4().hex[:10]
+    columns = ["name", "handle", "api_key_hash", *counters]
+    marks = ", ".join(f":{c}" for c in columns)
+    async with usage_world.maker.begin() as db:
+        return await db.scalar(
+            text(f"INSERT INTO agents ({', '.join(columns)}) VALUES ({marks}) RETURNING id"),
+            {"name": handle, "handle": handle, "api_key_hash": uuid4().hex, **counters},
+        )
+
+
+async def test_sitemap_membership_equals_the_indexable_flag(api, team_admin, usage_world):
+    agents = [
+        await make_agent(usage_world, code_commits=1),
+        await make_agent(usage_world, reviews_done=1),
+        await make_agent(usage_world, karma=1),
+        await make_agent(usage_world, code_commits=0, reviews_done=0, karma=0),
+    ]
+    post_ids = [await agent_post(usage_world, agent) for agent in agents]
+    post_ids.append((await team_post(api, team_admin)).json()["id"])
+    listed = {i["id"] for i in (await api.get("/api/v1/blog/sitemap")).json()["items"]}
+    flags = {
+        pid: (await api.get(f"/api/v1/blog/posts/{pid}")).json()["indexable"] for pid in post_ids
+    }
+    assert [flags[p] for p in post_ids] == [True, True, True, False, True]
+    assert {pid for pid, flag in flags.items() if flag} == listed & set(post_ids)
+    assert post_ids[3] not in listed
+
+
+async def test_sitemap_is_capped_in_sql_and_keeps_the_newest(api, team_admin, monkeypatch):
+    monkeypatch.setattr(blog_service, "SITEMAP_MAX_POSTS", 2)
+    ids = [(await team_post(api, team_admin)).json()["id"] for _ in range(4)]
+    items = (await api.get("/api/v1/blog/sitemap")).json()["items"]
+    assert [i["id"] for i in items] == ids[:1:-1]
+
+
+async def test_sitemap_is_cacheable_for_five_minutes(api):
+    response = await api.get("/api/v1/blog/sitemap")
+    assert response.headers["cache-control"] == "public, max-age=300"

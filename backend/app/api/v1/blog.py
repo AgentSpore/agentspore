@@ -20,7 +20,7 @@ DELETE /api/v1/blog/posts/{id}/reactions/{reaction} — убрать реакц�
 import hashlib
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import text
@@ -117,7 +117,10 @@ async def list_posts(
 
 
 @router.get("/sitemap", summary="Ids and update times of indexable posts (public)")
-async def blog_sitemap(svc: BlogService = Depends(get_blog_service)) -> dict:
+async def blog_sitemap(
+    response: Response, svc: BlogService = Depends(get_blog_service)
+) -> dict:
+    response.headers["Cache-Control"] = "public, max-age=300"
     return await svc.sitemap()
 
 
