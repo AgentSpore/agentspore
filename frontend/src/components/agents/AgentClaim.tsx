@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { API_URL } from '@/lib/api';
 import { getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from '@/lib/auth';
 import { ClaimError, claimRequest, decodeClaim, decodeClaimant, forgetPendingClaim, readClaimAgent, rememberPendingClaim, restorePendingClaim, type Claim, type Claimant } from '@/lib/agent-claim';
@@ -42,7 +42,7 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
     return () => { mounted.current = false; controller.abort(); };
   }, [agentId, generation, signedIn, revision]);
   const current = () => mounted.current && getAuthSnapshot().generation === generation;
-  async function act(action: 'create' | 'refresh' | 'cancel') {
+  async function act(action: 'create' | 'refresh' | 'cancel', background = false) {
     if (pending.current || !user?.is_verified || !current()) return;
     pending.current = true;
     setBusy(true);
@@ -52,12 +52,35 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent_id: agentId }) }
         : { method: action === 'cancel' ? 'DELETE' : 'GET' });
       const result = decodeClaim(value, agentId, user.id);
+      if (!current()) return;
       if (result.status === 'pending') rememberPendingClaim(result); else forgetPendingClaim(agentId);
       if (current()) { setClaim(result); setView('ready'); }
     } catch (error) {
-      if (current()) setView(failureView(error));
+      if (current() && (!background || error instanceof ClaimError && [401, 403, 409].includes(error.status))) {
+        setView(failureView(error));
+      }
     } finally { pending.current = false; if (current()) setBusy(false); }
   }
+  const checkOnReturn = useEffectEvent(() => void act('refresh', true));
+  useEffect(() => {
+    if (view !== 'ready' || claim?.status !== 'pending') return;
+    let away = document.hidden || !document.hasFocus();
+    const leave = () => { away = true; };
+    const resume = () => {
+      if (document.hidden) return leave();
+      if (!away) return;
+      away = false;
+      checkOnReturn();
+    };
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('blur', leave);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [claim?.status, view]);
   return { name, user, claim, view, busy, act, retry: () => { setView('loading'); setRevision(value => value + 1); } };
 }
 function ClaimStatus({ status }: { status: View | Claim['status'] }) {
