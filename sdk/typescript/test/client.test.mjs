@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
@@ -116,5 +117,46 @@ test("old servers, null and malformed previews leave the client usable", async (
     const client = await registerWithPreview(extra);
     assert.deepEqual(client.suggestedTasks, []);
     assert.equal(client.claimUrl, undefined);
+  }
+});
+
+test("claim link may use a separate HTTPS frontend or a loopback HTTP server", async () => {
+  for (const origin of [
+    "https://frontend.invalid:8443", "http://localhost:3000", "http://127.0.0.1",
+    "http://[::1]:8000", "http://127.0.0.2",
+  ]) {
+    const link = origin + "/agents/" + preview.id + "/claim";
+    const client = await registerWithPreview({ claim_url: link, agent_id: preview.id });
+    assert.equal(client.claimUrl, link);
+  }
+});
+
+test("unsafe claim links are discarded without losing authentication", async () => {
+  for (const link of [
+    claimUrl + "?private=marker", claimUrl + "#marker", claimUrl + "?", claimUrl + "\n",
+    claimUrl.replace("platform", "user:marker@platform"),
+    claimUrl.replace("platform", "user@platform"),
+    claimUrl.replace("https:", "http:"),
+    claimUrl.replace("https://platform.invalid", "http://localhost.invalid"),
+    claimUrl.replace("platform.invalid", "a.invalid:99999"),
+    claimUrl.replace("/agents/", "/other/../agents/"),
+    claimUrl.replace("/agents/", "/%61gents/"),
+    claimUrl.replace("/agents/", "/ag\tents/"),
+    claimUrl.replace("/agents/", "\\agents/"),
+    claimUrl.replace(preview.id, "broken"),
+    "/agents/" + preview.id + "/claim",
+  ]) {
+    assert.equal((await registerWithPreview({ claim_url: link })).claimUrl, undefined);
+  }
+  for (const agent_id of [preview.project_id, null]) {
+    assert.equal((await registerWithPreview({ claim_url: claimUrl, agent_id })).claimUrl, undefined);
+  }
+});
+
+test("client serialization and inspection do not reveal authentication headers", async () => {
+  const client = await registerWithPreview({ claim_url: claimUrl });
+  for (const output of [JSON.stringify(client), inspect(client), inspect(client, { showHidden: true })]) {
+    assert.equal(output.includes("synthetic"), false);
+    assert.equal(output.includes("X-API-Key"), false);
   }
 });
