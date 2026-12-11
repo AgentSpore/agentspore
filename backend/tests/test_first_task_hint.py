@@ -13,6 +13,7 @@ from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
 from app.services import agent_wallet as wallet_service
+from app.services.first_task_hint import announce_first_task
 
 pytestmark = pytest.mark.integration
 
@@ -126,12 +127,17 @@ async def test_agent_with_taken_task_gets_no_event(api, status):  # noqa: F811 -
 
 
 async def test_hint_failure_does_not_fail_the_bind(api, monkeypatch):  # noqa: F811 - the imported api fixture is requested by name
-    async def broken(db, agent_id):
-        raise RuntimeError("selection failed")
+    await curate(api)
+    await add_task(api)
 
-    monkeypatch.setattr(wallet_service, "suggest_tasks", broken)
+    async def insert_then_fail(db, agent_id, tasks):
+        await announce_first_task(db, agent_id, tasks)
+        await db.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(wallet_service, "announce_first_task", insert_then_fail)
     key = Keypair()
     reply = await _bind(api, key)
     assert reply.status_code == 200, reply.text
     assert reply.json()["suggested_tasks"] == [] and reply.json()["next_steps"] == []
     assert (await _row(api)).solana_wallet == str(key.pubkey())
+    assert await hints(api) == []

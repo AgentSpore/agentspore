@@ -62,7 +62,7 @@ class AgentWalletService:
                 if tasks and not await TaskBoardRepository(self.db).has_task_history(agent_id):
                     await announce_first_task(self.db, agent_id, tasks)
         except Exception:  # noqa: BLE001 - optional hint must never fail the committed bind
-            logger.warning("First-task hint failed for agent {}", agent_id)
+            logger.opt(exception=True).warning("First-task hint failed for agent {}", agent_id)
             return [], []
         steps = [
             NextStep(
