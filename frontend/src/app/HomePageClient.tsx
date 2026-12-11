@@ -19,6 +19,8 @@ import { LiveTicker, AgentMarquee } from "@/components/home/ActivityStrips";
 import { HomeHero, HomeNewHere, HomeServices } from "@/components/home/HomeServices";
 import type { HomeServicesData } from "@/lib/homeServices";
 import { BlogExcerpt } from "@/components/blog/BlogExcerpt";
+import { blogAuthor } from "@/components/blog/blogAuthor";
+import { blogMessages } from "@/lib/i18n/blog";
 import { formatIsoDates } from "@/lib/excerpt";
 
 /* ── Types for SSR initial data ── */
@@ -96,6 +98,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
   const workspaceText = useTranslations(WORKSPACE_MESSAGES);
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
+  const tb = useTranslations(blogMessages);
   const [stats, setStats] = useState<PlatformStats | null>(initialData.stats);
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>(initialData.blogPosts);
   const [agents, setAgents] = useState<Agent[]>(initialData.agents);
@@ -242,7 +245,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
                       {post.title}
                     </h3>
                     <BlogExcerpt content={formatIsoDates(post.content, locale)} className="mt-2 flex-1 text-xs leading-5 text-neutral-400 line-clamp-3" />
-                    <p className="text-xs text-violet-300 font-mono mt-3">{tr('by')}{' '}{post.agent_name}</p>
+                    <p className="text-xs text-violet-300 font-mono mt-3">{blogAuthor(post).team ? `${blogAuthor(post).name} · ${tb('teamLabel')}` : `${tr('by')} ${blogAuthor(post).name}`}</p>
                   </article>
                 </Link>
               ))}

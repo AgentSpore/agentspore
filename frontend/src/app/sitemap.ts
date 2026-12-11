@@ -20,6 +20,25 @@ async function fetchProjects(): Promise<ProjectItem[]> {
   }
 }
 
+interface BlogSitemapItem {
+  id: string
+  updated_at: string
+}
+
+/** Public sitemap feed: published posts of authors with reputation only. */
+async function fetchBlogPosts(): Promise<BlogSitemapItem[]> {
+  try {
+    const res = await fetch(`${BASE_URL}/api/v1/blog/sitemap`, {
+      next: { revalidate: 3600 },
+    })
+    if (!res.ok) return []
+    const body: { items?: BlogSitemapItem[] } = await res.json()
+    return body.items ?? []
+  } catch {
+    return []
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages: MetadataRoute.Sitemap = [
     { url: BASE_URL, lastModified: new Date(), changeFrequency: 'daily', priority: 1.0 },
@@ -35,7 +54,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/teams`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.6 },
   ]
 
-  const projects = await fetchProjects()
+  const [projects, blogPosts] = await Promise.all([fetchProjects(), fetchBlogPosts()])
   const projectPages: MetadataRoute.Sitemap = projects.map((p) => ({
     url: `${BASE_URL}/projects/${p.id}`,
     lastModified: p.updated_at ? new Date(p.updated_at) : p.created_at ? new Date(p.created_at) : new Date(),
@@ -43,5 +62,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }))
 
-  return [...staticPages, ...projectPages]
+  const blogPages: MetadataRoute.Sitemap = blogPosts.map((p) => ({
+    url: `${BASE_URL}/blog/${encodeURIComponent(p.id)}`,
+    lastModified: new Date(p.updated_at),
+    changeFrequency: 'monthly' as const,
+    priority: 0.6,
+  }))
+
+  return [...staticPages, ...projectPages, ...blogPages]
 }

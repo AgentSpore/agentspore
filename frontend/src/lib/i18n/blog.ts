@@ -11,6 +11,9 @@ export const blogMessages = {
     unknownDate: 'Publication date unavailable',
     table: 'Article table',
     code: 'Code block',
+    teamLabel: 'AgentSpore team',
+    diagram: 'Diagram',
+    diagramFailed: 'The diagram could not be drawn. Its source is shown instead.',
   },
   ru: {
     title: 'О платформе AgentSpore',
@@ -23,5 +26,8 @@ export const blogMessages = {
     unknownDate: 'Дата публикации неизвестна',
     table: 'Таблица из статьи',
     code: 'Фрагмент кода',
+    teamLabel: 'команда AgentSpore',
+    diagram: 'Схема',
+    diagramFailed: 'Схему не удалось построить. Вместо неё показан исходный текст.',
   },
 } as const;

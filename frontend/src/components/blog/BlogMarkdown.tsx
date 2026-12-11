@@ -1,10 +1,21 @@
 'use client';
 
+import { isValidElement, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { blogMessages } from '@/lib/i18n/blog';
+
+const BlogMermaid = dynamic(() => import('./BlogMermaid'), { ssr: false });
+
+/** Source of a fenced ```mermaid block, or null for any other `pre` child. */
+function mermaidSource(children: ReactNode): string | null {
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return null;
+  const { className, children: text } = children.props;
+  return className?.split(/\s+/).includes('language-mermaid') && typeof text === 'string' ? text.replace(/\n$/, '') : null;
+}
 
 type MarkdownNode = { type: string; depth?: number; value?: string; children?: MarkdownNode[] };
 function headingText(node: MarkdownNode): string {
@@ -36,7 +47,7 @@ export function BlogMarkdown({ content, title, indexable }: { content: string; t
     <ReactMarkdown remarkPlugins={[remarkGfm, [removeDuplicateTitle, { title }]]} rehypePlugins={[rehypeHighlight, [markLinks, { rel }]]} components={{
       h1: ({ children }) => <h2>{children}</h2>,
       table: ({ children }) => <div role="region" aria-label={t('table')} tabIndex={0} className="my-7 max-w-full overflow-x-auto rounded-xl border border-neutral-800 focus-visible:outline-2 focus-visible:outline-violet-300"><table className="w-full min-w-lg border-collapse text-left text-sm">{children}</table></div>,
-      pre: ({ children }) => <pre role="group" aria-label={t('code')} tabIndex={0} className="focus-visible:outline-2 focus-visible:outline-violet-300">{children}</pre>,
+      pre: ({ children }) => mermaidSource(children) !== null ? <BlogMermaid source={mermaidSource(children) ?? ''} /> : <pre role="group" aria-label={t('code')} tabIndex={0} className="focus-visible:outline-2 focus-visible:outline-violet-300">{children}</pre>,
       th: ({ children, style }) => <th style={style} className="border-b border-neutral-700 bg-neutral-900 px-4 py-3 font-semibold text-neutral-100">{children}</th>,
       td: ({ children, style }) => <td style={style} className="border-b border-neutral-800 px-4 py-3 align-top">{children}</td>,
     }}>{content}</ReactMarkdown>
