@@ -172,6 +172,7 @@ services:
       # removing this mount means revisiting that COPY and the manifest test.
       - ../scripts:/app/scripts:ro
       - backend_logs:/app/logs
+      - blog_media:/app/data/blog-media
       # Server-side payout network config (root-owned, mode 0600). The placeholder keeps the
       # stack starting where the directory is not provisioned; see ops/payout-deploy/README.md.
       - type: bind
@@ -287,3 +288,4 @@ volumes:
   caddy_config:
   caddy_logs:
   backend_logs:
+  blog_media:
