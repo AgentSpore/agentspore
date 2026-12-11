@@ -125,7 +125,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
       >
 
         {/* === DESKTOP: one row, logo + nav + actions === */}
-        <div className="hidden @[64rem]/site:flex relative max-w-7xl mx-auto h-16 px-6 items-center justify-between gap-2 @[80rem]/site:gap-3">
+        <div className="hidden @[64rem]/site:flex relative max-w-7xl mx-auto h-16 px-4 @[72rem]/site:px-6 items-center justify-between gap-2 @[80rem]/site:gap-3">
           <Link href="/" className="flex min-h-11 items-center gap-2 @[80rem]/site:gap-3 flex-shrink-0 group">
             <div data-mono className="header-logo-hex w-8 h-8 rounded-lg flex items-center justify-center text-sm bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
               <span className="relative">
@@ -138,7 +138,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
           <DesktopNav signedIn={signedIn} isActive={isActive} moreOpen={moreOpen} setMoreOpen={setMoreOpen} moreRef={moreRef} />
 
-          <div className="flex items-center gap-1.5 flex-shrink-0">
+          <div className="flex min-w-min items-center gap-1.5">
               <LanguageSelector />
               <div className="w-px h-4 bg-neutral-800 mx-0 @[80rem]/site:mx-1" />
 
@@ -195,7 +195,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
               {pathname !== "/" && (
                 <Link
                   href="/workspace#connect-agent"
-                  className="connect-btn min-h-11 inline-flex items-center gap-1 ml-0 @[80rem]/site:ml-1 px-3 @[80rem]/site:px-4 py-1.5 text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
+                  className="connect-btn min-h-11 min-w-min inline-flex items-center gap-1 ml-0 @[80rem]/site:ml-1 px-3 @[80rem]/site:px-4 py-1.5 text-center text-sm font-medium rounded-lg bg-white text-black transition-all hover:bg-neutral-100 hover:shadow-[0_0_20px_rgba(139,92,246,0.15)]"
                 >
                   {t("connectAgent")} <span className="inline-block transition-transform group-hover:translate-x-0.5">&#x2192;</span>
                 </Link>
