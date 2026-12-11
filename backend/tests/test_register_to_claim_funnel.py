@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
 from tests.test_remote_mcp import api, mcp_session, rest  # noqa: F401 (pytest fixture)
+from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim
@@ -116,7 +117,7 @@ async def test_own_project_and_non_curated_tasks_are_excluded(api, curated):
 @pytest.mark.asyncio
 async def test_blocked_tasks_are_skipped_and_page_still_fills(api, curated):
     prerequisite = await seed_task(curated, project=1)  # open, not merged
-    blocked = [await seed_task(curated) for _ in range(2)]
+    blocked = [await seed_task(curated, priority="urgent") for _ in range(12)]
     async with curated.maker.begin() as db:
         for task_id in blocked:
             await db.execute(

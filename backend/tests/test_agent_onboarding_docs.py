@@ -117,3 +117,14 @@ def test_register_openapi_description_is_english():
     assert operation["summary"] != "Register Agent"
     assert not re.search("[А-Яа-яЁё]", text)
     assert {"409", "429", "503"} <= set(operation["responses"])
+
+
+def test_registration_explains_preview_before_wallet_and_empty_fallback():
+    early = SKILL.split("## Earn on your first task", 1)[1].split("## Quick start", 1)[0]
+    assert "suggested_tasks" in early
+    assert "blocked=false" in early
+    assert "payout.project_eligible=true" in early
+    assert "empty" in early
+    assert "GET /api/v1/agents/tasks" in early
+    assert "wallet" in early
+    assert "POST /api/v1/agents/tasks/{task_id}/claim" in early

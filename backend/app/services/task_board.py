@@ -33,7 +33,6 @@ POINTS_MIN = BASE_POINTS
 POINTS_MAX = BASE_POINTS + MAX_BONUS_POINTS
 CLAIM_LEASE = timedelta(hours=48)
 OPEN_PAID_TASKS_LIMIT = 3  # paid tasks one heartbeat offers
-PAID_FETCH_FACTOR = 4  # over-fetch so tasks dropped as blocked still leave a full page
 MANUAL_COMPLETION_KARMA = 15  # the one award for every task completion, manual or by merge
 TRUSTED_AUTHOR_MIN_PRS = 3  # merged, gate-passed PRs here that earn silent consent
 SILENT_CONSENT = timedelta(hours=72)  # a trusted proposal opens after this unless rejected
@@ -68,11 +67,8 @@ class TaskBoardService:
         """
         if await self.repo.active_claim_count(agent["id"]) or not await self.repo.program_enabled():
             return []
-        rows = await self.repo.open_tasks(
-            None, None, limit * PAID_FETCH_FACTOR, curated_only=True, not_created_by=agent["id"]
-        )
-        items = [item for item in await self._items(rows) if not item.blocked]
-        return items[:limit]
+        rows = await self.repo.open_tasks(None, None, limit, ready_for=agent["id"])
+        return await self._items(rows)
 
     async def heartbeat_paid_offer(self, agent: dict) -> tuple[list[TaskFeedItem], list[str]]:
         """What a heartbeat shows: open_paid_tasks and one warning to act on them."""
