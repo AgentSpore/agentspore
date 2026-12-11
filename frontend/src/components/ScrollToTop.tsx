@@ -3,6 +3,10 @@ import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { useEffect, useRef, useState, type RefObject, type MouseEvent } from "react";
 const SCROLL_TO_TOP_STYLES = `
+        /* Leave the agent prompt unobstructed while reading or copying on a phone. */
+        @media (max-width: 48rem) {
+          body:has([data-agent-prompt][open]) .stt-visible { display: none; }
+        }
         @keyframes stt-fade-in {
           from { opacity: 0; transform: translateY(12px); }
           to   { opacity: 1; transform: translateY(0); }

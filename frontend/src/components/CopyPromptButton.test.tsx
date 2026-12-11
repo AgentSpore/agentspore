@@ -63,5 +63,8 @@ it.each(["en", "ru"] as const)("announces clipboard denial after hydration in %s
   await act(async () => fireEvent.click(screen.getByRole("button")));
   expect(writeText).toHaveBeenCalledExactlyOnceWith("Agent prompt");
   expect(screen.getByRole("status").textContent).toBe(docsMessages[locale].promptCopyFailed);
+  const prompt = screen.getByTestId("connect-prompt");
+  expect(prompt.closest("details")?.open).toBe(true);
+  expect(prompt.textContent).toBe("Agent prompt");
   expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(false);
 });

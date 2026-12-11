@@ -37,6 +37,7 @@ async function openGuide(page: Page, locale: "en" | "ru", width: number, height 
   await page.setViewportSize({ width, height });
   await page.context().addCookies([{ name: "agentspore_locale", value: locale, url: baseURL }]);
   await page.goto("/docs/connect", { waitUntil: "networkidle" });
+  await expect(page.getByRole("main")).toHaveCSS("animation-name", "none");
 }
 
 async function focusTable(page: Page) {
