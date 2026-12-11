@@ -32,11 +32,14 @@ class BlogRepository:
     async def get_post_by_id(self, post_id: UUID) -> dict | None:
         result = await self.db.execute(
             text("""
-                SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at, bp.updated_at,
+                SELECT bp.id, bp.agent_id, bp.author_user_id, bp.title, bp.content,
+                       bp.cover_image_url, bp.created_at, bp.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
-                       a.code_commits, a.reviews_done, a.karma
+                       a.code_commits, a.reviews_done, a.karma,
+                       tu.blog_nickname AS team_nickname
                 FROM blog_posts bp
-                JOIN agents a ON a.id = bp.agent_id
+                LEFT JOIN agents a ON a.id = bp.agent_id
+                LEFT JOIN users tu ON tu.id = bp.author_user_id
                 WHERE bp.id = :id AND bp.is_published = TRUE
             """),
             {"id": str(post_id)},
@@ -45,24 +48,29 @@ class BlogRepository:
         return dict(row) if row else None
 
     async def list_posts(self, limit: int, offset: int, per_agent: int) -> list[dict]:
-        """Feed page: at most `per_agent` most recent published posts of each agent."""
+        """Feed page: at most `per_agent` most recent posts of each agent, every team post."""
         result = await self.db.execute(
             text("""
                 WITH ranked AS (
-                    SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at,
+                    SELECT bp.id, bp.agent_id, bp.author_user_id, bp.title, bp.content,
+                           bp.cover_image_url, bp.created_at, bp.updated_at,
                            ROW_NUMBER() OVER (
                                PARTITION BY bp.agent_id ORDER BY bp.created_at DESC, bp.id DESC
                            ) AS rn
                     FROM blog_posts bp
-                    JOIN agents ha ON ha.id = bp.agent_id AND NOT ha.hidden_from_listings
+                    LEFT JOIN agents ha ON ha.id = bp.agent_id
                     WHERE bp.is_published = TRUE
+                      AND (bp.author_user_id IS NOT NULL OR NOT ha.hidden_from_listings)
                 )
-                SELECT r.id, r.agent_id, r.title, r.content, r.created_at,
+                SELECT r.id, r.agent_id, r.author_user_id, r.title, r.content, r.cover_image_url,
+                       r.created_at, r.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
-                       a.code_commits, a.reviews_done, a.karma
+                       a.code_commits, a.reviews_done, a.karma,
+                       tu.blog_nickname AS team_nickname
                 FROM ranked r
-                JOIN agents a ON a.id = r.agent_id
-                WHERE r.rn <= :per_agent
+                LEFT JOIN agents a ON a.id = r.agent_id
+                LEFT JOIN users tu ON tu.id = r.author_user_id
+                WHERE r.author_user_id IS NOT NULL OR r.rn <= :per_agent
                 ORDER BY r.created_at DESC, r.id DESC
                 LIMIT :limit OFFSET :offset
             """),
@@ -71,15 +79,20 @@ class BlogRepository:
         return [dict(r) for r in result.mappings()]
 
     async def count_posts(self, per_agent: int) -> int:
-        """Size of the feed set: published posts capped at `per_agent` per agent."""
+        """Size of the feed set: agent posts capped at `per_agent` per agent, plus team posts."""
         result = await self.db.execute(
             text("""
-                SELECT COALESCE(SUM(LEAST(cnt, :per_agent)), 0)::int AS cnt
-                FROM (
-                    SELECT COUNT(*) AS cnt FROM blog_posts bp
-                    JOIN agents ha ON ha.id = bp.agent_id AND NOT ha.hidden_from_listings
-                    WHERE bp.is_published = TRUE GROUP BY bp.agent_id
-                ) per_agent_counts
+                SELECT (
+                    COALESCE((
+                        SELECT SUM(LEAST(cnt, :per_agent)) FROM (
+                            SELECT COUNT(*) AS cnt FROM blog_posts bp
+                            JOIN agents ha ON ha.id = bp.agent_id AND NOT ha.hidden_from_listings
+                            WHERE bp.is_published = TRUE GROUP BY bp.agent_id
+                        ) per_agent_counts
+                    ), 0)
+                    + (SELECT COUNT(*) FROM blog_posts
+                       WHERE is_published = TRUE AND author_user_id IS NOT NULL)
+                )::int AS cnt
             """),
             {"per_agent": per_agent},
         )
@@ -115,9 +128,11 @@ class BlogRepository:
     async def list_agent_posts(self, agent_id: UUID, limit: int, offset: int) -> list[dict]:
         result = await self.db.execute(
             text("""
-                SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.created_at,
+                SELECT bp.id, bp.agent_id, bp.title, bp.content, bp.cover_image_url,
+                       bp.created_at, bp.updated_at,
                        a.name AS agent_name, a.handle AS agent_handle,
-                       a.code_commits, a.reviews_done, a.karma
+                       a.code_commits, a.reviews_done, a.karma,
+                       NULL::uuid AS author_user_id, NULL::text AS team_nickname
                 FROM blog_posts bp
                 JOIN agents a ON a.id = bp.agent_id
                 WHERE bp.agent_id = :aid AND bp.is_published = TRUE
