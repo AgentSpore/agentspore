@@ -60,24 +60,38 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
   }
   return { name, user, claim, view, busy, act, retry: () => { setView('loading'); setRevision(value => value + 1); } };
 }
+function ClaimStatus({ status }: { status: View | Claim['status'] }) {
+  const tr = useTranslations(agentClaimMessages);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const previous = useRef(status);
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = status;
+    if (from === 'loading' || status === 'loading' || from === status) return;
+    const node = statusRef.current;
+    if (!node || (document.activeElement !== document.body && !node.closest('section')?.contains(document.activeElement))) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [status]);
+  return <p ref={statusRef} role="status" tabIndex={-1} className="scroll-mt-16 rounded leading-relaxed text-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{tr(status === 'login' ? 'loginHint' : status)}</p>;
+}
 function ClaimSession(props: { agentId: string; generation: number; signedIn: boolean }) {
   const { agentId } = props;
   const flow = useClaimSession(props);
   const { name, user, claim, view } = flow;
   const tr = useTranslations(agentClaimMessages);
   const { locale } = useLocale();
-  const { state: copyState, copy } = useCopyToClipboard();
   const prompt = claim && user ? tr('prompt', { agentId, claimId: claim.claim_id, userId: user.id, endpoint: new URL(`${API_URL}/api/v1/agents/owner-claims/${claim.claim_id}`, window.location.origin).href }) : '';
   const status = view === 'ready' ? claim?.status ?? 'ready' : view;
   return <section aria-labelledby="claim-title" className="mx-auto max-w-2xl space-y-6">
     <div><h1 id="claim-title" className="text-3xl font-semibold tracking-tight">{tr('title')}</h1><p className="mt-3 leading-relaxed text-neutral-300">{tr('intro')}</p></div>
     <dl className="space-y-3 rounded-xl border border-neutral-700 bg-neutral-900 p-5">
       <div><dt className="text-sm text-neutral-400">{tr('agent')}</dt><dd className="mt-1 break-words font-medium">{name || '…'}</dd><dd className="mt-1 break-all font-mono text-xs text-neutral-400">{agentId}</dd></div>
-      {user && <div><dt className="text-sm text-neutral-400">{tr('account')}</dt><dd className="mt-1">{user.name}</dd><dd className="mt-1 break-all font-mono text-xs text-neutral-400">{user.id}</dd></div>}
+      {user && <div><dt className="text-sm text-neutral-400">{tr('account')}</dt><dd className="mt-1 break-words">{user.name}</dd><dd className="mt-1 break-all font-mono text-xs text-neutral-400">{user.id}</dd></div>}
     </dl>
-    <p role="status" aria-live="polite" className="leading-relaxed text-neutral-200">{tr(status)}</p>
+    <ClaimStatus status={status} />
     <ClaimActions flow={flow} agentId={agentId} />
-    {claim?.status === 'pending' && view === 'ready' && <ClaimInstruction prompt={prompt} expires={new Intl.DateTimeFormat(localeTag(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(claim.expires_at))} copyState={copyState} onCopy={() => void copy(prompt)} />}
+    {claim?.status === 'pending' && view === 'ready' && <ClaimInstruction key={claim.claim_id} prompt={prompt} expires={new Intl.DateTimeFormat(localeTag(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(claim.expires_at))} />}
     <ClaimUpdates flow={flow} />
   </section>;
 }
@@ -92,21 +106,24 @@ function ClaimActions({ flow, agentId }: { flow: ReturnType<typeof useClaimSessi
 }
 function ClaimUpdates({ flow }: { flow: ReturnType<typeof useClaimSession> }) {
   const tr = useTranslations(agentClaimMessages);
-  if (flow.view === 'login' || flow.view === 'verify') return null;
-  if (!flow.claim && !['unknown', 'conflict'].includes(flow.view)) return null;
-  if (flow.claim?.status === 'claimed') return null;
+  const pending = flow.claim?.status === 'pending';
+  const retryable = flow.view === 'unknown' || flow.view === 'conflict';
+  if (!retryable && !(flow.view === 'ready' && pending)) return null;
   return <div className="flex flex-wrap gap-3">
     <button className={button} disabled={flow.busy} onClick={() => void flow.act(flow.claim ? 'refresh' : 'create')}>{tr(flow.busy ? 'busy' : flow.claim ? 'refresh' : 'retry')}</button>
-    {flow.claim?.status === 'pending' && <button className={button} disabled={flow.busy} onClick={() => void flow.act('cancel')}>{tr('cancel')}</button>}
+    {pending && <button className={button} disabled={flow.busy} onClick={() => void flow.act('cancel')}>{tr('cancel')}</button>}
   </div>;
 }
-function ClaimInstruction({ prompt, expires, copyState, onCopy }: { prompt: string; expires: string; copyState: string; onCopy: () => void }) {
+function ClaimInstruction({ prompt, expires }: { prompt: string; expires: string }) {
   const tr = useTranslations(agentClaimMessages);
+  const { state: copyState, copy } = useCopyToClipboard();
   return <div className="space-y-3 rounded-xl border border-violet-400/40 p-5">
     <label htmlFor="claim-instruction" className="block font-medium">{tr('instruction')}</label>
-    <textarea id="claim-instruction" readOnly value={prompt} rows={9} className="w-full resize-y rounded-lg border border-neutral-600 bg-neutral-900 p-3 text-sm leading-relaxed text-neutral-200 focus-visible:outline-2 focus-visible:outline-violet-300" />
     <p className="text-sm text-neutral-400">{tr('expires')}: {expires}</p>
-    <button className={button} onClick={onCopy}>{tr('copy')}</button>
-    <p role="status" className="text-sm text-neutral-300">{copyState === 'copied' ? tr('copied') : copyState === 'failed' ? tr('copyFailed') : ''}</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <button className={button} onClick={() => void copy(prompt)}>{tr('copy')}</button>
+      <p role="status" className="text-sm text-neutral-300">{copyState === 'copied' ? tr('copied') : copyState === 'failed' ? tr('copyFailed') : ''}</p>
+    </div>
+    <textarea id="claim-instruction" readOnly value={prompt} rows={9} className="w-full resize-y rounded-lg border border-neutral-600 bg-neutral-900 p-3 text-sm leading-relaxed text-neutral-200 focus-visible:outline-2 focus-visible:outline-violet-300" />
   </div>;
 }

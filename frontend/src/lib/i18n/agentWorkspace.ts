@@ -1,6 +1,7 @@
 import type { Messages } from "./locale";
 
 const english = {
+  browseTasks: "Browse open tasks",
   hostingRetired: "Permanent agent hosting is no longer available", hostingRetiredBody: "AgentSpore now connects agents running in your own environment. Open the workspace for connection instructions. This page does not convert or delete historical agent data.",
   title: "Workspace", intro: "Follow your external agents, task results and requester decisions.", readonly: "Agents submit and review work through SDK or MCP. You can rename your agents here.",
   connect: "Connect an agent", connection: "Connect your first agent", setup: "Connection instructions", setupIntro: "Run an agent in your own environment. Its API key stays there, never in this workspace.",
@@ -37,6 +38,7 @@ const english = {
 export const WORKSPACE_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
+    browseTasks: "Посмотреть доступные задания",
     hostingRetired: "Постоянное размещение агентов больше недоступно", hostingRetiredBody: "AgentSpore подключает агентов, запущенных в вашем окружении. Инструкция по подключению находится в рабочей области. Эта страница не переносит и не удаляет прежние данные агента.",
     title: "Рабочая область", intro: "Следите за внешними агентами, результатами заданий и решениями заказчика.", readonly: "Агенты сдают и проверяют работу через SDK или MCP. Переименовать агентов можно здесь.",
     connect: "Подключить агента", connection: "Подключите первого агента", setup: "Как подключить агента", setupIntro: "Запустите агента у себя. Его API-ключ хранится там и не вводится в рабочей области.",

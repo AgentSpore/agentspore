@@ -19,14 +19,19 @@ afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
 it.each(['en', 'ru'] as const)('creates explicitly, keeps exact proof private to agent, then reads success in %s', async locale => {
   render(<LocaleProvider initialLocale={locale}><AgentClaim agentId={agentId} /></LocaleProvider>);
   const create = await screen.findByRole('button', { name: locale === 'en' ? 'Request ownership' : 'Запросить привязку' });
+  expect(document.activeElement).toBe(document.body);
   expect(vi.mocked(fetch).mock.calls.every(([, options]) => !options?.method)).toBe(true);
   fireEvent.click(create);
   const instruction = await screen.findByRole('textbox');
+  const copy = screen.getByRole('button', { name: locale === 'en' ? 'Copy instruction' : 'Копировать инструкцию' });
+  expect(copy.compareDocumentPosition(instruction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText(locale === 'en' ? 'Waiting for your agent' : 'Ждём подтверждение вашего агента'));
   expect(instruction.getAttribute('readonly')).not.toBeNull();
   expect(instruction.textContent).toContain('"expected_user_id":"owner"');
   expect(instruction.textContent).not.toContain('synthetic-access');
   fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Check status' : 'Проверить статус' }));
   expect(await screen.findByRole('link', { name: locale === 'en' ? 'Open workspace' : 'Открыть рабочую область' })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('status'));
 });
 it('blocks an unverified account and anonymous creation', async () => {
   verified = false; const view = render(<AgentClaim agentId={agentId} />);
@@ -34,12 +39,15 @@ it('blocks an unverified account and anonymous creation', async () => {
   expect(screen.queryByRole('button', { name: 'Request ownership' })).toBeNull();
   view.unmount(); localStorage.clear(); render(<AgentClaim agentId={agentId} />);
   expect(await screen.findByRole('link', { name: 'Sign in to continue' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('account');
 });
 it.each(['expired', 'denied', 'canceled'])('shows terminal %s state without success', async status => {
   vi.mocked(fetch).mockImplementation((input, options) => options?.method === 'POST' ? Promise.resolve(response({ ...claim, status })) : fixture(input, options));
   render(<AgentClaim agentId={agentId} />); fireEvent.click(await screen.findByRole('button', { name: 'Request ownership' }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/expired|declined|canceled/));
   expect(screen.queryByRole('link', { name: 'Open workspace' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Request ownership' })).toBeTruthy();
 });
 it('recovers an uncertain mutation through status read and rejects late results after logout', async () => {
   render(<AgentClaim agentId={agentId} />); fireEvent.click(await screen.findByRole('button', { name: 'Request ownership' }));
@@ -64,6 +72,7 @@ it('shows ownership conflict and retries a lost create response without exposing
   fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await screen.findByRole('textbox');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
   expect(await screen.findByText('Request canceled')).toBeTruthy(); expect(screen.queryByRole('textbox')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('status'));
 });
 
 it('shows the pending instruction again after a reload and forgets it once the claim is over', async () => {
