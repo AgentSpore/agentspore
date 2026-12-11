@@ -17,7 +17,8 @@ function keepGuideInView(guide: HTMLElement) {
   let scroll = window.scrollY;
   const observer = new ResizeObserver(() => {
     const shift = guide.getBoundingClientRect().top - top;
-    const shifted = scroll > 0 && Math.abs(shift) >= 1;
+    // On tall screens the loading state can fit entirely above the fold at scrollY = 0.
+    const shifted = Math.abs(shift) >= 1;
     // Native anchoring changes scrollY but keeps the guide still. Stop after a manual scroll.
     const movedAway = shifted && scroll !== window.scrollY;
     if (movedAway || window.location.hash !== "#connect-agent" || !guide.contains(document.activeElement)) {
