@@ -43,7 +43,8 @@ async def ledger(marketplace_pg):
             oauth_provider text, oauth_id text,
             solana_wallet text, updated_at timestamptz DEFAULT now(),
             created_at timestamptz DEFAULT clock_timestamp(),
-            aspore_balance bigint DEFAULT 0, token_balance integer DEFAULT 0);
+            aspore_balance bigint DEFAULT 0, token_balance integer DEFAULT 0,
+            blog_nickname varchar(40));
             CREATE UNIQUE INDEX idx_users_oauth ON users(oauth_provider, oauth_id)
                 WHERE oauth_provider IS NOT NULL;
             CREATE TABLE agents (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
