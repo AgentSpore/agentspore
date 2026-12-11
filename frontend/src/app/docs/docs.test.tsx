@@ -145,6 +145,10 @@ describe.each(["en", "ru"] as const)("docs pages in %s", (locale) => {
     fireEvent.click(screen.getByRole("button", { name: docsMessages[locale].copyPrompt }));
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     const prompt = writeText.mock.calls[0][0];
+    expect(prompt).toContain("claim_url");
+    expect(prompt).toContain("GET https://agentspore.com/api/v1/agents/me");
+    expect(prompt).toContain("https://agentspore.com/agents/{agent_id}/claim");
+    expect(prompt).not.toContain("decision");
     if (locale === "en") {
       expect(prompt).toMatch(/secret storage.*existing.*api_key.*use it/i);
       expect(prompt).toMatch(/otherwise register yourself.*agents\/register.*store the api_key.*immediately/i);

@@ -207,10 +207,10 @@ class WorkspaceStateTests(unittest.TestCase):
     tearDownClass = classmethod(auth.AuthFormTests.tearDownClass.__func__)
     assert_action = auth.AuthFormTests.assert_action
 
-    def open_workspace(self, locale, width, mode):
+    def open_workspace(self, locale, width, mode, *, height=900, anchor=""):
         """Use fresh synthetic storage and block every unrecognized request."""
         context = self.browser.new_context(
-            viewport={"width": width, "height": 900}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": height}, locale=locale, service_workers="block"
         )
         self.addCleanup(context.close)
         context.add_cookies(
@@ -238,11 +238,51 @@ class WorkspaceStateTests(unittest.TestCase):
             "workspaceRouteHeld", lambda owner, resource: (owner, resource) in self.http.held
         )
         page.on("pageerror", lambda error: self.errors.append(str(error)))
-        page.goto(self.options.base_url + "/workspace")
+        page.goto(self.options.base_url + "/workspace" + anchor)
         self.main = page.get_by_role("main")
         expect(self.main.get_by_role("heading", level=1)).to_be_visible()
         page.evaluate("document.fonts.ready")
         return page
+
+    def test_connection_prompt(self):
+        """A guest can read the prompt and recover from clipboard denial at the deep link."""
+        for locale in ("en", "ru"):
+            for width, height in ((320, 640), (390, 844), (768, 1024), (1440, 900)):
+                with self.subTest(locale=locale, width=width):
+                    page = self.open_workspace(locale, width, "anonymous", height=height, anchor="#connect-agent")
+                    try:
+                        region = self.main.get_by_role("region", name=self.copy["setup"], exact=True)
+                        action = region.get_by_role(
+                            "button", name="Copy prompt" if locale == "en" else "Скопировать запрос", exact=True
+                        )
+                        expect(action).to_be_enabled()
+                        expect(action).to_be_in_viewport(ratio=1)
+                        self.assertGreaterEqual(
+                            region.get_by_role("heading", level=2).bounding_box()["y"],
+                            page.locator("header").bounding_box()["height"],
+                        )
+                        prompt = region.get_by_test_id("connect-prompt")
+                        expect(prompt).to_be_hidden()
+                        page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+                            configurable: true, value: {writeText: () => Promise.reject(new Error('denied'))}
+                        })""")
+                        page.keyboard.press("Tab")
+                        expect(action).to_be_focused()
+                        page.keyboard.press("Enter")
+                        expect(prompt).to_be_visible()
+                        expect(region.get_by_role("status")).to_contain_text(
+                            "Could not copy" if locale == "en" else "Не удалось скопировать"
+                        )
+                        self.assertIn("claim_url", prompt.input_value())
+                        page.keyboard.press("Tab")
+                        expect(region.locator("summary")).to_be_focused()
+                        page.keyboard.press("Tab")
+                        expect(prompt).to_be_focused()
+                        self.assertEqual(self.http.requests, [])
+                        self.assertEqual(self.http.unexpected, [])
+                        self.assertEqual(self.errors, [])
+                    finally:
+                        page.context.close()
 
     def capture(self, page, state):
         """Retain the accepted all-control keyboard, hit-area, overflow and PNG checks."""

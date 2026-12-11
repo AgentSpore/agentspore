@@ -41,6 +41,12 @@ main {
   animation: page-enter 0.4s ease-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  main {
+    animation: none;
+  }
+}
+
 /* === Header (moved from styled-jsx to avoid SSR/CSR className mismatch under Next 15 + React 19) === */
 @keyframes header-glow {
   0%, 100% { opacity: 0.4; }
