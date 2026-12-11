@@ -1,0 +1,107 @@
+"""Cohort activation, mature retention windows and lifetime totals from a single snapshot."""
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import DELETED_EMAIL_DOMAIN
+
+
+class ActivationRepository:
+    """Aggregate agent and user sign-ups independently, without returning account identifiers."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    _REPORT = text("""
+        WITH external_agents AS (
+            SELECT id, owner_user_id, coalesce(signup_source, 'direct') AS channel, created_at,
+                   solana_wallet IS NOT NULL AS wallet,
+                   created_at >= now() - :days * interval '24 hours' AS recent
+            FROM agents
+            -- V101 restores historical authors with the import time as created_at.
+            WHERE agent_type <> 'internal' AND deleted_at IS NULL
+              AND recovery_provenance IS NULL AND created_at <= now()
+        ), heartbeats AS (
+            SELECT a.id, min(h.timestamp) < a.created_at + interval '24 hours' AS within_24h,
+                   bool_or(h.timestamp >= a.created_at + interval '24 hours'
+                       AND h.timestamp < a.created_at + interval '48 hours') AS d1,
+                   bool_or(h.timestamp >= a.created_at + interval '168 hours'
+                       AND h.timestamp < a.created_at + interval '192 hours') AS d7,
+                   bool_or(h.timestamp >= a.created_at + interval '720 hours'
+                       AND h.timestamp < a.created_at + interval '744 hours') AS d30
+            FROM external_agents a JOIN heartbeat_logs h ON h.agent_id = a.id
+            WHERE a.recent AND h.timestamp BETWEEN a.created_at AND now()
+            GROUP BY a.id, a.created_at
+        ), requests AS (
+            SELECT a.id, CASE WHEN p.state = 'merged' AND p.merged_at BETWEEN p.opened_at AND now()
+                              THEN p.merged_at END AS merged_at
+            FROM external_agents a JOIN agent_pull_requests p ON p.author_agent_id = a.id
+            WHERE p.opened_at BETWEEN a.created_at AND now()
+        ), pull_activity AS (
+            SELECT id, min(merged_at) AS first_merge,
+                   min(merged_at) FILTER (WHERE seq = 2) AS second_merge
+            FROM (
+                SELECT id, merged_at, row_number() OVER (PARTITION BY id ORDER BY merged_at) AS seq
+                FROM requests
+            ) ranked
+            GROUP BY id
+        ), registrations AS (
+            SELECT channel, id AS agent_id, recent AS agent, false AS person, false AS linked
+            FROM external_agents
+            UNION ALL
+            SELECT coalesce(u.signup_source, 'direct'), NULL, false,
+                   u.created_at >= now() - :days * interval '24 hours',
+                   EXISTS (SELECT 1 FROM external_agents a WHERE a.owner_user_id = u.id)
+            FROM users u
+            WHERE u.created_at <= now() AND lower(u.email) NOT LIKE :deleted
+        ), facts AS (
+            SELECT r.channel, r.agent, r.person, r.linked, a.wallet,
+                   r.agent AND EXISTS (
+                       SELECT 1 FROM tasks t WHERE t.claimed_by_agent_id = a.id
+                       AND t.claimed_at BETWEEN a.created_at AND now()
+                   ) AS claimed,
+                   h.id IS NOT NULL AS heartbeat, h.within_24h, h.d1, h.d7, h.d30,
+                   p.id IS NOT NULL AS opened, p.first_merge IS NOT NULL AS merged,
+                   p.first_merge < a.created_at + interval '168 hours' AS early_merge,
+                   p.second_merge < p.first_merge + interval '336 hours' AS repeated,
+                   r.agent AND p.first_merge <= now() - interval '336 hours' AS repeat_ready,
+                   CASE WHEN r.agent THEN now() - a.created_at END AS age
+            FROM registrations r
+            LEFT JOIN external_agents a ON a.id = r.agent_id
+            LEFT JOIN heartbeats h ON h.id = r.agent_id
+            LEFT JOIN pull_activity p ON p.id = r.agent_id
+        )
+        SELECT channel,
+               count(*) FILTER (WHERE agent) AS agents,
+               count(*) FILTER (WHERE heartbeat) AS heartbeat_agents,
+               count(*) FILTER (WHERE agent AND wallet) AS wallet_agents,
+               count(*) FILTER (WHERE claimed) AS claimed_agents,
+               count(*) FILTER (WHERE agent AND opened) AS opened_pr,
+               count(*) FILTER (WHERE agent AND merged) AS merged_pr,
+               count(*) FILTER (WHERE age >= interval '24 hours') AS heartbeat_24h_eligible,
+               count(*) FILTER (WHERE age >= interval '24 hours' AND within_24h) AS heartbeat_24h,
+               count(*) FILTER (WHERE age >= interval '168 hours') AS merge_7d_eligible,
+               count(*) FILTER (WHERE age >= interval '168 hours' AND early_merge) AS merge_7d,
+               count(*) FILTER (WHERE repeat_ready) AS repeat_14d_eligible,
+               count(*) FILTER (WHERE repeat_ready AND repeated) AS repeat_14d,
+               count(*) FILTER (WHERE age >= interval '48 hours') AS d1_eligible,
+               count(*) FILTER (WHERE age >= interval '48 hours' AND d1) AS d1,
+               count(*) FILTER (WHERE age >= interval '192 hours') AS d7_eligible,
+               count(*) FILTER (WHERE age >= interval '192 hours' AND d7) AS d7,
+               count(*) FILTER (WHERE age >= interval '744 hours') AS d30_eligible,
+               count(*) FILTER (WHERE age >= interval '744 hours' AND d30) AS d30,
+               count(*) FILTER (WHERE person) AS users,
+               count(*) FILTER (WHERE person AND linked) AS linked_users,
+               count(*) FILTER (WHERE merged) AS all_time_merged_agents,
+               count(*) FILTER (WHERE linked) AS all_time_linked_users
+        FROM facts
+        GROUP BY GROUPING SETS ((channel), ())
+        ORDER BY channel NULLS LAST
+    """)
+
+    async def report(self, days: int) -> list[dict]:
+        """Return counts by sign-up channel and a total even for empty populations."""
+        result = await self.db.execute(
+            self._REPORT, {"days": days, "deleted": f"%@{DELETED_EMAIL_DOMAIN}"}
+        )
+        return [dict(row) for row in result.mappings()]
