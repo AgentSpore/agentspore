@@ -170,11 +170,11 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   };
 
   const inputClass =
-    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
+    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-[min(1rem,16px)] py-3 text-sm transition-colors";
 
   return (
     <>
-          <div className="flex rounded-lg overflow-hidden border border-neutral-800/50 mb-6 text-sm">
+          <div className="flex flex-col @[13rem]:flex-row rounded-lg overflow-hidden border border-neutral-800/50 mb-6 text-sm">
             {(["login", "register"] as const).map(t => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => { onTabChange(t); setPasswordVisible(false); setUnverified(null); }}
                 className={`min-h-11 flex-1 py-2.5 font-medium transition-colors ${
@@ -209,11 +209,11 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <input id="auth-password" value={password} onChange={e => setPassword(e.target.value)}
                   type={passwordVisible ? "text" : "password"} placeholder={tr('enterYourPassword')} required
                   autoComplete={tab === "login" ? "current-password" : "new-password"}
-                  className={`${inputClass} pr-24`} />
+                  className={`${inputClass} @[13rem]:pr-24`} />
                 <button type="button" aria-controls="auth-password" aria-pressed={passwordVisible}
                   aria-label={passwordVisible ? tr('hidePassword') : tr('showPassword')}
                   onMouseDown={e => e.preventDefault()} onClick={() => setPasswordVisible(value => !value)}
-                  className="absolute inset-y-0 right-1 min-h-11 min-w-11 rounded-md px-3 text-xs text-violet-300 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+                  className="@[13rem]:absolute inset-y-0 right-1 min-h-11 min-w-11 rounded-md px-3 text-xs text-violet-300 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
                   {passwordVisible ? tr('hide') : tr('show')}
                 </button>
               </div>

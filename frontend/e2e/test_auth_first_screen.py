@@ -35,6 +35,44 @@ class AuthFirstScreenTests(unittest.TestCase):
         page.evaluate("document.fonts.ready")
         return page
 
+    def test_enlarged_text_keeps_password_entry_and_consent_links_usable(self):
+        for locale in ("en", "ru"):
+            for width, height in ((320, 640), (390, 844)):
+                with self.subTest(locale=locale, width=width):
+                    self._check_enlarged_form(self.open_register(locale, width, height))
+
+    def _check_enlarged_form(self, page):
+        page.add_style_tag(content="html { font-size: 200% }")
+        field = page.locator("#auth-password")
+        self.assertGreaterEqual(field.evaluate("""el => {
+            const s = getComputedStyle(el);
+            return (el.clientWidth - parseFloat(s.paddingRight) - parseFloat(s.paddingLeft)) / parseFloat(s.fontSize);
+        }"""), 4)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        toggle = page.locator('button[aria-controls="auth-password"]')
+        toggle.click()
+        expect(field).to_have_attribute("type", "text")
+        form = page.locator("form").filter(has=field)
+        submit = form.locator('button[type="submit"]')
+        expect(submit).to_be_disabled()
+        for path in ("/terms", "/consent/processing", "/consent/publication"):
+            label = form.locator("label").filter(has=page.locator(f'a[href="{path}"]'))
+            link = label.get_by_role("link")
+            expect(link).to_be_visible()
+            self.assertTrue(link.evaluate("""el => [...el.getClientRects()]
+                .every(r => r.left >= 0 && r.right <= innerWidth && r.height > 0)"""))
+            box = label.get_by_role("checkbox")
+            expect(box).not_to_be_checked()
+            if path != "/consent/publication":
+                box.press("Space")
+                expect(box).to_be_checked()
+            else:
+                box.focus()
+            page.keyboard.press("Tab")
+            expect(link).to_be_focused()
+        expect(submit).to_be_enabled()
+        self.assertEqual(self.http.unexpected, [])
+
     def test_email_inside_first_screen_and_axe_clean(self):
         for locale in ("en", "ru"):
             for label, (width, height) in VIEWPORTS.items():

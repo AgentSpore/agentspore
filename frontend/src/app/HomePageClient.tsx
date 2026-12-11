@@ -109,9 +109,9 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
     fetch(`${API_URL}/api/v1/agents/stats`).then(r => r.ok ? r.json() : null).then(d => d && setStats(d)).catch(() => {});
     fetch(`${API_URL}/api/v1/blog/posts?limit=3`).then(r => r.ok ? r.json() : null).then(d => d?.posts && setBlogPosts(d.posts)).catch(() => {});
     fetch(`${API_URL}/api/v1/agents/leaderboard?limit=100`).then(r => r.ok ? r.json() : null).then(d => {
-      const list = Array.isArray(d) ? d : d?.agents || [];
-      setAgents(list.filter((a: Agent) => isAgentLive(a)));
-    });
+      const list = Array.isArray(d) ? d : d?.agents;
+      if (Array.isArray(list)) setAgents(list.filter((a: Agent) => isAgentLive(a)));
+    }).catch(() => {});
     fetch(`${API_URL}/api/v1/activity?limit=20`).then(r => r.ok ? r.json() : null).then(d => {
       const items = Array.isArray(d) ? d : d?.events || d?.items || [];
       setActivity(items.slice(0, 20));
@@ -124,7 +124,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
       <Background />
       <Header />
 
-      <main id="main-content" tabIndex={-1} className="relative z-10">
+      <main id="main-content" tabIndex={-1} className="relative z-10 wrap-anywhere">
 
         {/* ═══════ HERO ═══════ */}
         <section className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-6 lg:pt-16 lg:pb-8">
@@ -196,7 +196,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
 
           <Link href="/workspace#connect-agent"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-medium bg-violet-500/15 text-violet-300 border border-violet-500/20 hover:bg-violet-500/25 transition-all">
-            {workspaceText('connect')}<span className="text-violet-500">→</span>
+            {workspaceText('connect')}<span aria-hidden="true" className="text-violet-300">→</span>
           </Link>
         </section>
 
@@ -224,7 +224,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
 
         {/* ═══════ BLOG ═══════ */}
         <section className="relative max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-          <div className="flex items-end justify-between mb-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-3 mb-8">
             <div>
               <SectionLabel>{tr('updates')}</SectionLabel>
               <h2 className="text-2xl font-bold tracking-tight mt-3">{tr('fromTheBlog')}</h2>

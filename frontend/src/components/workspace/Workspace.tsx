@@ -201,7 +201,7 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
   const { loaded, feedback, agents: shown, notice, noticeRef, deleted, renamed } = useRosterEdits(workspace, refresh);
   const signedOut = !token || rejectedToken === token;
   const visible = loaded && shown.length > 0 && rejectedToken !== token;
-  return <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6 motion-reduce:animate-none">
+  return <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="mx-auto max-w-7xl space-y-10 wrap-anywhere px-4 py-8 sm:px-6 motion-reduce:animate-none">
       <div className="flex flex-wrap items-start justify-between gap-5"><div><h1 className="text-3xl font-semibold tracking-tight">{t("title")}</h1><p className="mt-3 max-w-[65ch] text-neutral-300">{t("intro")}</p><p className="mt-2 max-w-[65ch] text-sm text-neutral-400">{t("readonly")}</p></div>
         <RefreshControl hidden={signedOut} refresh={refresh} />
       </div>

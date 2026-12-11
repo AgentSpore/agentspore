@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { CopyPromptButton } from "@/components/CopyPromptButton";
 import { API_URL } from "@/lib/api";
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
@@ -10,6 +11,7 @@ const resource = "inline-flex min-h-11 items-center rounded text-sm text-violet-
 
 /** Explain external-agent setup without collecting its authentication key. */
 export function AgentConnection() {
+  const section = useRef<HTMLElement>(null);
   const { locale } = useLocale();
   const t = useTranslations(WORKSPACE_MESSAGES);
   const docs = docsMessages[locale];
@@ -20,8 +22,15 @@ export function AgentConnection() {
     { title: t("stepThree"), body: t("checkConnection") },
   ];
 
+  // Client-side hash navigation can scroll here but leave Tab at the site header.
+  useEffect(() => {
+    if (window.location.hash === "#connect-agent" && document.activeElement === document.body) {
+      section.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
   return (
-    <section id="connect-agent" tabIndex={-1} aria-labelledby="connection-heading"
+    <section ref={section} id="connect-agent" tabIndex={-1} aria-labelledby="connection-heading"
       className="group/connection border-t border-neutral-800 pt-6 focus-visible:outline-none lg:pb-6">
       <h2 id="connection-heading" className="relative text-xl font-semibold text-neutral-100 sm:text-2xl">
         <span aria-hidden="true" className="absolute inset-y-0 -left-2.5 hidden w-1 rounded-full bg-violet-300 group-focus-visible/connection:block" />
@@ -29,13 +38,13 @@ export function AgentConnection() {
       </h2>
       <p className="mt-3 max-w-[70ch] text-neutral-300">{t("setupIntro")}</p>
       <div className="mt-6 grid gap-8 lg:grid-cols-[2fr_1fr]">
-        <ol role="list" className="min-w-0 max-w-2xl space-y-5">
+        <ol role="list" className="@container min-w-0 max-w-2xl space-y-5">
           {steps.map(({ title, body }, index) => (
-            <li key={title} className="flex items-start gap-3">
+            <li key={title} className="flex flex-col items-start gap-3 @[14rem]:flex-row">
               <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-violet-300/10 text-sm font-semibold text-violet-300">{index + 1}</span>
               <div className="min-w-0 flex-1">
                 <h3 className="font-semibold">{title}</h3>
-                <p className="mt-1 text-[15px] leading-6 text-neutral-300">{body}</p>
+                <p className="mt-1 text-[0.9375rem] leading-6 text-neutral-300">{body}</p>
                 {index === 0 && <div className="mt-3"><CopyPromptButton key={locale} text={docs.cPrompt} /></div>}
               </div>
             </li>

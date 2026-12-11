@@ -134,6 +134,16 @@ class TasksPageTests(unittest.TestCase):
                 expect(opener).to_be_in_viewport(ratio=1)
                 self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
 
+    def test_enlarged_text_keeps_filters_readable_without_sideways_scrolling(self):
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, (320, 640), "reflow")
+                page.add_style_tag(content="html { font-size: 200% }")
+                chips = page.locator('main [role="group"] button[aria-pressed]')
+                expect(chips).to_have_count(6)
+                self.assertTrue(chips.evaluate_all("els => els.every(el => el.scrollWidth <= el.clientWidth + 1)"))
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_expanded_navigation_contrast_and_escape(self):
         for locale, name in (("en", "More"), ("ru", "Ещё")):
             with self.subTest(locale=locale):

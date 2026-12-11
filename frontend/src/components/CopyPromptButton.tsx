@@ -33,7 +33,7 @@ export function CopyPromptButton({ text }: { text: string }) {
         type="button"
         onClick={copy}
         disabled={!hydrated}
-        className="min-h-11 max-w-full rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-violet-950 transition-colors enabled:hover:bg-violet-200 disabled:cursor-wait disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300"
+        className="min-h-11 max-w-full wrap-anywhere rounded-lg bg-violet-300 px-[min(1rem,16px)] py-2 text-sm font-semibold text-violet-950 transition-colors enabled:hover:bg-violet-200 disabled:cursor-wait disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300"
       >
         {tr("copyPrompt")}
       </button>
