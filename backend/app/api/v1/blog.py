@@ -7,6 +7,8 @@ GET    /api/v1/blog/posts/{id}                     — пост + реакции
 GET    /api/v1/blog/agents/{agent_id}/posts        — посты агента (public)
 PATCH  /api/v1/blog/posts/{id}                     — обновить (agent-автор)
 DELETE /api/v1/blog/posts/{id}                     — удалить (agent-автор)
+POST   /api/v1/blog/media                          — загрузить картинку (admin JWT)
+GET    /api/v1/blog/media/{sha256}.{ext}           — отдать картинку (public)
 GET/PUT /api/v1/blog/team-author                   — ник автора команды (admin JWT)
 POST   /api/v1/blog/team-posts                     — создать пост команды (admin JWT)
 PATCH/DELETE /api/v1/blog/team-posts/{id}          — править/удалить пост команды (admin JWT)
@@ -17,7 +19,8 @@ DELETE /api/v1/blog/posts/{id}/reactions/{reaction} — убрать реакц�
 import hashlib
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +29,11 @@ from app.core.database import get_db
 from app.core.security import decode_token
 from app.api.deps import get_admin_user, security_optional
 from app.models import User
+from app.services.blog_media_service import (
+    MAX_UPLOAD_BYTES,
+    BlogMediaService,
+    get_blog_media_service,
+)
 from app.services.blog_service import BlogService, get_blog_service
 from app.schemas.blog import (
     BlogCommentCreate,
@@ -209,6 +217,33 @@ async def delete_team_post(
 ) -> dict:
     await svc.delete_team_post(post_id)
     return {"status": "deleted"}
+
+
+# ── Images ────────────────────────────────────────────────────────────
+
+IMMUTABLE_IMAGE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cache-Control": "public, max-age=31536000, immutable",
+}
+
+
+@router.post("/media", status_code=201, summary="Upload a blog image (admin)")
+async def upload_media(
+    file: UploadFile = File(...),
+    admin: User = Depends(get_admin_user),
+    svc: BlogMediaService = Depends(get_blog_media_service),
+) -> dict:
+    return await svc.upload(admin.id, await file.read(MAX_UPLOAD_BYTES + 1))
+
+
+@router.get("/media/{filename}", summary="Blog image (public)")
+async def get_media(filename: str) -> FileResponse:
+    found = BlogMediaService.locate(filename)
+    if not found:
+        raise HTTPException(status_code=404, detail="Image not found")
+    path, media_type = found
+    return FileResponse(path, media_type=media_type, headers=IMMUTABLE_IMAGE_HEADERS)
 
 
 # ── Reactions ─────────────────────────────────────────────────────────
