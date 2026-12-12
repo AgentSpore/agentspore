@@ -96,9 +96,19 @@ async def test_private_history_and_commands(sandbox, usage_world, monkeypatch):
     )
 
     async def send(headers, **fields):
+        action = fields.get("action", "reserve")
+        if action == "reserve":
+            fields.setdefault("criteria", "Run the suite")
+        if action == "submit":
+            fields.setdefault("evidence_url", "https://example.invalid/rev/123")
+            fields.setdefault("evidence_sha256", "a" * 64)
         return await sandbox.post(f"{BASE}/commands", headers=headers, json=body | fields)
 
     for invalid in (
+        {"criteria": " "},
+        {"criteria": "bad\x00text"},
+        {"criteria": None},
+        {"evidence_url": "https://example.invalid/rev/123"},
         {"agent_id": str(uuid4())},
         {"action": "resolve"},
         {"amount_cents": True},
@@ -111,6 +121,16 @@ async def test_private_history_and_commands(sandbox, usage_world, monkeypatch):
     assert receipt.status_code == 200 and receipt.json()["receipt_id"] > 0
     assert (await send(buyer)).json() == receipt.json()
     assert (await send(buyer, amount_cents=1)).status_code == 409
+    assert (await send(buyer, criteria="Replace the agreement")).status_code == 409
+    for url in (
+        "https://example.invalid/abc\x00",
+        "http://example.invalid/rev",
+        "https://example.invalid/?key=unsafe",
+    ):
+        invalid = await send(
+            seller, request_id=str(uuid4()), action="submit", amount_cents=0, evidence_url=url
+        )
+        assert invalid.status_code == 422
     assert (
         await send(buyer, request_id=str(uuid4()), action="submit", amount_cents=0)
     ).status_code == 409
@@ -138,6 +158,10 @@ async def test_concurrent_cancel_and_submit(sandbox, usage_world):
 
     async def command(actor, action, amount=0):
         payload = dict(order, action=action, request_id=str(uuid4()), amount_cents=amount)
+        if action == "reserve":
+            payload["criteria"] = "Build the app"
+        if action == "submit":
+            payload.update(evidence_url="https://example.invalid/commit", evidence_sha256="b" * 64)
         return await sandbox.post(f"{BASE}/commands", headers=actor, json=payload)
 
     assert (await command(buyer, "reserve", 1000)).status_code == 200
