@@ -78,6 +78,7 @@ async def deployment_engine(deployment_postgres) -> AsyncIterator[AsyncEngine]:
             "V146__sandbox_ledger.sql",
             "V147__sandbox_system_expiry.sql",
             "V148__sandbox_arbitration.sql",
+            "V149__sandbox_appeals.sql",
         )
         if (MIGRATIONS / name).is_file()
     ]

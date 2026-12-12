@@ -9,6 +9,9 @@ from app.core.database import get_db
 from app.repositories.sandbox_ledger_repo import SandboxLedgerError, SandboxLedgerRepository
 from app.repositories.sandbox_review_repo import SandboxReviewRepository
 from app.schemas.sandbox_ledger import (
+    SandboxAppeal,
+    SandboxAppealReceipt,
+    SandboxAppealStatus,
     SandboxCommand,
     SandboxDecision,
     SandboxReceipt,
@@ -67,6 +70,30 @@ class SandboxLedgerService:
     ) -> SandboxReceipt:
         try:
             receipt = await self.reviews.resolve(reviewer, order, decision)
+        except SandboxLedgerError as exc:
+            raise self._error(exc) from exc
+        return SandboxReceipt(receipt_id=receipt)
+
+    async def file_appeal(self, agent: UUID, body: SandboxAppeal) -> SandboxAppealReceipt:
+        try:
+            await self.reviews.file_appeal(agent, body)
+        except SandboxLedgerError as exc:
+            raise self._error(exc) from exc
+        return SandboxAppealReceipt(order_id=body.order_id, receipt_id=body.receipt_id)
+
+    async def appeal_status(self, agent: UUID, order: UUID) -> SandboxAppealStatus:
+        try:
+            return SandboxAppealStatus.model_validate(
+                await self.reviews.appeal_status(agent, order)
+            )
+        except SandboxLedgerError as exc:
+            raise self._error(exc) from exc
+
+    async def reconsider(
+        self, reviewer: UUID, order: UUID, decision: SandboxDecision
+    ) -> SandboxReceipt:
+        try:
+            receipt = await self.reviews.reconsider(reviewer, order, decision)
         except SandboxLedgerError as exc:
             raise self._error(exc) from exc
         return SandboxReceipt(receipt_id=receipt)

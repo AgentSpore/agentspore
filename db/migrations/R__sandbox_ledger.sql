@@ -16,16 +16,33 @@ CREATE OR REPLACE TRIGGER sandbox_transfer_immutable
     BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_order_transfers
     FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
 
+CREATE OR REPLACE TRIGGER sandbox_appeal_immutable
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_appeals
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
+
+CREATE OR REPLACE TRIGGER sandbox_reconsideration_immutable
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_reconsiderations
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
+
 -- Keep only changes during an open sandbox order, including transfers back.
+-- A settled order remains open for independence checks until reconsideration.
 CREATE OR REPLACE FUNCTION sandbox_record_transfer() RETURNS trigger AS $$
 BEGIN
     INSERT INTO sandbox_order_transfers (order_id, agent_id, previous_owner, next_owner)
-    SELECT r.order_id, NEW.id, OLD.owner_user_id, NEW.owner_user_id
+    -- After review retain only the first loss of continuous ownership per party.
+    SELECT r.order_id, NEW.id,
+           CASE WHEN c.seq IS NULL THEN OLD.owner_user_id END,
+           CASE WHEN c.seq IS NULL THEN NEW.owner_user_id END
     FROM sandbox_journal r
+    LEFT JOIN sandbox_reconsiderations c ON c.order_id = r.order_id
     WHERE r.action = 'reserve' AND NEW.id IN (r.buyer_id, r.seller_id)
       AND NOT EXISTS (SELECT 1 FROM sandbox_journal e WHERE e.order_id = r.order_id
                       AND e.action IN ('cancel', 'expire', 'accept'))
-      AND NOT EXISTS (SELECT 1 FROM sandbox_resolutions d WHERE d.order_id = r.order_id);
+      AND NOT EXISTS (SELECT 1 FROM sandbox_resolutions d WHERE d.order_id = r.order_id AND NOT d.appealable)
+      AND (c.seq IS NULL OR NOT EXISTS (
+          SELECT 1 FROM sandbox_order_transfers t
+          WHERE t.order_id = r.order_id AND t.agent_id = NEW.id
+      ));
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;

@@ -12,15 +12,44 @@ Action = Literal["reserve", "submit", "accept", "cancel", "expire", "dispute"]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Explanation = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"^[^\x00]*$"),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=2000,
+        pattern=r"^[^\x00]*[^\s\x00\uFEFF][^\x00]*$",
+    ),
 ]
+
+
+class SandboxAppealReceipt(BaseModel):
+    order_id: UUID
+    receipt_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+
+
+class SandboxAppeal(SandboxAppealReceipt):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    grounds: Explanation
+
+
+class SandboxAppealStatus(SandboxAppealReceipt):
+    status: Literal["pending", "upheld", "adjustment_proposed"]
+    recommended_cents: int | None
+
+
+class SandboxAppealContext(BaseModel):
+    receipt_id: int
+    original_cents: int
+    original_reason: str
+    grounds: str
 
 
 class SandboxReviewItem(BaseModel):
     order_id: UUID
     price_cents: int
     opened_at: datetime
-    target_at: datetime
+    target_at: datetime | None
+    appeal: bool = Field(default=False, exclude_if=lambda value: not value)
     overdue: bool
 
 
@@ -32,6 +61,9 @@ class SandboxReviewPage(BaseModel):
 
 
 class SandboxReview(BaseModel):
+    appeal: SandboxAppealContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     order_id: UUID
     result_id: UUID
     price_cents: int

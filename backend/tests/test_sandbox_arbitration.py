@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.repositories.sandbox_ledger_repo import SandboxLedgerError, SandboxLedgerRepository
 from app.repositories.sandbox_review_repo import SandboxReviewRepository
-from app.schemas.sandbox_ledger import SandboxDecision
+from app.schemas.sandbox_ledger import SandboxAppeal, SandboxDecision
 from tests import test_sandbox_ledger_repo as setup
 
 usage_pg = setup.usage_pg
@@ -176,3 +176,57 @@ async def test_inbox_uses_first_review_trigger_and_stable_order(ledger):
         assert [row["overdue"] for row in rows] == [True, True, False]
         assert (rows[0]["target_at"] - rows[0]["opened_at"]).total_seconds() == 72 * 3600
         assert await reviews.inbox(reviewer, 1, 3, 72) == ([], 3)
+
+
+async def test_transfer_after_resolution_blocks_returned_owner_and_interim_reviewer(ledger):
+    buyer, seller = ledger.agents
+    order = uuid4()
+    async with ledger.maker.begin() as db:
+        repo = SandboxLedgerRepository(db)
+        reviews = SandboxReviewRepository(db)
+        await repo.command(buyer, uuid4(), "reserve", order, seller, order, 1000, criteria="CLI")
+        await repo.command(
+            seller,
+            uuid4(),
+            "submit",
+            order,
+            seller,
+            order,
+            0,
+            evidence_url="https://example.invalid/a",
+            evidence_sha256="a" * 64,
+        )
+        await repo.command(buyer, uuid4(), "dispute", order, seller, order, 0)
+        first, interim = await make_user(db), await make_user(db)
+        await db.execute(
+            text("INSERT INTO sandbox_reviewers VALUES (:id,:user)"), {"id": order, "user": first}
+        )
+        decision = SandboxDecision(
+            request_id=uuid4(), reason="CLI", evidence_sha256="a" * 64, amount_cents=500
+        )
+        receipt = await reviews.resolve(first, order, decision)
+        for owner in (interim, ledger.owner):
+            await db.execute(
+                text("UPDATE agents SET owner_user_id=:owner WHERE id=:buyer"),
+                {"owner": owner, "buyer": buyer},
+            )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM sandbox_order_transfers WHERE order_id=:id"),
+                {"id": order},
+            )
+            == 2
+        )
+        filing = SandboxAppeal(
+            order_id=order, receipt_id=receipt, request_id=uuid4(), grounds="CLI missing"
+        )
+        with pytest.raises(SandboxLedgerError, match="ineligible"):
+            await reviews.file_appeal(buyer, filing)
+        await reviews.file_appeal(seller, filing)
+        await db.execute(
+            text("INSERT INTO sandbox_appeal_reviewers VALUES (:id,:user)"),
+            {"id": order, "user": interim},
+        )
+        assert await reviews.inbox(interim, 20, 0, 72) == ([], 0)
+        with pytest.raises(SandboxLedgerError, match="ineligible"):
+            await reviews.reconsider(interim, order, decision)
