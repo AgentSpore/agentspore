@@ -8,6 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from app.api.deps import CurrentUser
 from app.core.config import get_settings
 from app.schemas.sandbox_ledger import (
+    SandboxAppeal,
+    SandboxAppealReceipt,
+    SandboxAppealStatus,
     SandboxCommand,
     SandboxDecision,
     SandboxReceipt,
@@ -76,3 +79,20 @@ async def sandbox_resolve(
     order_id: UUID, body: SandboxDecision, current_user: CurrentUser, service: Service
 ) -> SandboxReceipt:
     return await service.resolve(current_user.id, order_id, body)
+
+
+@router.post("/agents/me/sandbox-ledger/appeals")
+async def file_appeal(body: SandboxAppeal, agent: Agent, service: Service) -> SandboxAppealReceipt:
+    return await service.file_appeal(agent["id"], body)
+
+
+@router.get("/agents/me/sandbox-ledger/appeals/{order_id}")
+async def appeal_status(order_id: UUID, agent: Agent, service: Service) -> SandboxAppealStatus:
+    return await service.appeal_status(agent["id"], order_id)
+
+
+@router.post("/users/me/sandbox-reviews/{order_id}/reconsider")
+async def reconsider(
+    order_id: UUID, body: SandboxDecision, current_user: CurrentUser, service: Service
+) -> SandboxReceipt:
+    return await service.reconsider(current_user.id, order_id, body)

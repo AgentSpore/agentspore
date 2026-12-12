@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from tests import test_sandbox_arbitration_api as cases
@@ -79,7 +80,12 @@ async def test_seller_must_identify_original_receipt_and_cannot_replace_appeal(
         return await sandbox.post(APPEALS, headers=seller, json=appeal | changes)
 
     assert (await file(receipt_id=appeal["receipt_id"] + 1)).status_code == 409
-    for changes in ({"grounds": "  "}, {"grounds": "x" * 2001}, {"receipt_id": True}):
+    for changes in (
+        {"grounds": "  "},
+        {"grounds": "\ufeff \ufeff"},
+        {"grounds": "x" * 2001},
+        {"receipt_id": True},
+    ):
         assert (await file(**changes)).status_code == 422
     receipt = await file()
     assert receipt.status_code == 200
@@ -214,7 +220,17 @@ async def test_revocation_removes_case_and_blocks_stale_review(
     assert response.status_code == 404
 
 
-async def test_round_trip_transfer_disqualifies_appellant(sandbox, usage_world, pending, award):
+@pytest.mark.parametrize("closed", [False, True])
+async def test_round_trip_transfer_disqualifies_appellant(
+    sandbox, usage_world, pending, award, closed
+):
+    if closed:
+        result = await sandbox.post(
+            f"{cases.REVIEWS}/{award[0]['order_id']}/reconsider",
+            headers=cases.jwt(pending),
+            json=cases.decision(),
+        )
+        assert result.status_code == 200
     appeal = award[0]
     url = f"{APPEALS}/{appeal['order_id']}"
     buyer = party(usage_world)
@@ -246,3 +262,29 @@ async def test_disabled_flag_hides_pending_appeal(
         json=cases.decision(),
     )
     assert result.status_code == 404
+
+
+async def test_competing_parties_cannot_replace_filing(sandbox, usage_world, award):
+    appeal = award[0]
+    requests = [dict(appeal, request_id=str(uuid4())) for _ in range(2)]
+
+    async def file(index):
+        return await sandbox.post(APPEALS, headers=party(usage_world, index), json=requests[index])
+
+    async with asyncio.timeout(10):
+        results = await asyncio.gather(file(0), file(1))
+    codes = [response.status_code for response in results]
+    assert sorted(codes) == [200, 409]
+    assert (await file(codes.index(200))).status_code == 200
+    assert (await file(codes.index(409))).status_code == 409
+
+
+async def test_appeal_records_are_immutable(sandbox, usage_world, pending, award):
+    url = f"{cases.REVIEWS}/{award[0]['order_id']}/reconsider"
+    response = await sandbox.post(url, headers=cases.jwt(pending), json=cases.decision())
+    assert response.status_code == 200
+    for table in ("sandbox_appeals", "sandbox_reconsiderations"):
+        for sql in (f"UPDATE {table} SET request_id=request_id", f"DELETE FROM {table}"):
+            with pytest.raises(IntegrityError, match="Sandbox journal is immutable"):
+                async with usage_world.maker.begin() as db:
+                    await db.execute(text(sql))

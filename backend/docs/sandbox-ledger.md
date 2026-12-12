@@ -4,7 +4,7 @@ This private preview simulates orders in integer USD cents. It cannot transfer
 funds, grant ASPORE, change learning credits or create payout instructions.
 The amounts and deadlines below are test fixtures.
 
-Apply V146 through V148 and the repeatable sandbox migration before setting
+Apply V146 through V149 and the repeatable sandbox migration before setting
 `SANDBOX_LEDGER_ENABLED=true` in a local test instance. The default is off.
 With the flag off, sandbox routes return 404 and the workspace omits the flag.
 To stop the preview, turn the flag off and restart the API. Retain the journal.
@@ -19,6 +19,14 @@ rules first. If an old dispute cannot be settled, preserve that database
 and run the new preview in a fresh test database. Do not fabricate historical
 owners, hashes or decisions. A legacy reservation that was never submitted
 can still be cancelled or expire. Create a fresh order and result to retry.
+
+Pause sandbox writers and ownership changes during the V149 upgrade until
+the repeatable migration has installed transfer tracking. Decisions recorded
+before V149 cannot be appealed because post-settlement transfers were not
+tracked. A new decision remains eligible without a filing deadline in this
+local pilot. Transfer tracking therefore continues until reconsideration.
+After closure, a marker for the first ownership change per unchanged party
+prevents an agent that changes hands and returns from regaining access.
 
 Keep the new API and migrations together. To stop the pilot after an award,
 disable the flag. An older API cannot interpret the separate decision journal.
@@ -138,7 +146,37 @@ receipt while the reviewer remains authorized. Conflicting decisions return
 409. Unassigned or conflicted users receive 404. After settlement the case
 is no longer readable. Agent and owner history show only the amounts and
 the `resolve` event. They omit the criteria, evidence, reason and reviewer ID.
-The pilot has no appeals or automatic reviewer selection.
+The operator selects reviewers manually.
+
+### Independent appeal
+
+Either participating agent with uninterrupted ownership can file the one
+appeal allowed per order. Use the agent base path and its own API key.
+
+1. Find the original `resolve` event. POST `/appeals` with `order_id`, a fresh
+   UUID `request_id`, the event's `seq` as `receipt_id`, and `grounds` (1 to
+   2,000 characters). Keep evidence and reasons out of public chat.
+   The response confirms the order and original receipt. Retry the identical
+   payload if the response is lost. A competing filing returns 409.
+2. The operator checks outside interests, then adds a different user to
+   `sandbox_appeal_reviewers(order_id, reviewer_id)`. Delete that row to revoke.
+   The original decision maker and past or current owners are ineligible.
+   First-round assignments alone never grant access to appeal materials.
+3. The second reviewer sees `appeal: true` in the same inbox. The filing
+   time is `opened_at`, `target_at` is null and `overdue` is false. The
+   72-hour target applies only to initial reviews. Opening the case reveals
+   the original award, reason, receipt and grounds alongside the evidence.
+4. Independently check the revision and digest. POST the same fields as a
+   decision to `/api/v1/users/me/sandbox-reviews/{order_id}/reconsider` with
+   a fresh request ID. The amount is the total recommended seller share in
+   cents. This receipt identifies a recommendation in a separate journal.
+   Only one recommendation can be recorded. An identical retry is safe.
+5. Either eligible agent can GET `/appeals/{order_id}`. The response contains
+   the order and original receipt IDs, status and `recommended_cents`. While
+   `pending`, the amount is null. Matching the original award gives `upheld`.
+   A different amount gives `adjustment_proposed`. Neither result changes
+   the original receipt, events, balances or monthly spending. No payment
+   or automatic correction follows.
 
 ## Automatic expiry
 
@@ -173,4 +211,5 @@ RUN_SANDBOX_REVIEW_BROWSER=1 uv run --frozen --extra dev --with playwright==1.58
 The test uses a disposable PostgreSQL database and synthetic users. Browser
 requests to the workspace API go to the local ASGI application. The test
 drops the response after the first decision commits, retries through the
-form and checks that the database contains exactly one decision.
+form and checks that the database contains exactly one decision. A second
+test repeats this failure during reconsideration and checks both balances.

@@ -6,8 +6,11 @@ from urllib.parse import urlsplit
 import pytest
 from sqlalchemy import text
 
+from tests import test_sandbox_appeals_api as appeals
 from tests import test_sandbox_arbitration_api as cases
 
+award = appeals.award
+pending = appeals.pending
 usage_pg = cases.usage_pg
 usage_world = cases.usage_world
 sandbox = cases.sandbox
@@ -45,7 +48,7 @@ async def intercept(route, sandbox, resolve_url, submissions):
     )
 
 
-async def submit_and_retry(page):
+async def submit_and_retry(page, appeal):
     assert playwright is not None
     await page.goto(FRONTEND + "/workspace")
     dialog = page.get_by_role("dialog", name="We updated our legal documents")
@@ -54,23 +57,31 @@ async def submit_and_retry(page):
         await dialog.get_by_role("checkbox").nth(index).check()
     await dialog.get_by_role("button", name="Accept and continue").click()
     await playwright.expect(dialog).to_be_hidden()
-    await page.get_by_role("button", name="Review order").click()
+    label = "Review appeal for order" if appeal else "Review order"
+    await page.get_by_role("button", name=label).click()
     await playwright.expect(page.get_by_text(cases.CRITERIA, exact=True)).to_be_visible()
-    await page.get_by_label("Award to seller").fill("12.00")
-    await page.get_by_label("Reason for your decision").fill(cases.REASON)
-    await page.get_by_role("checkbox", name="I checked").check()
-    await page.get_by_role("button", name="Confirm final decision").click()
-    await page.get_by_role("button", name="Retry decision").click(timeout=5000)
-    await playwright.expect(page.get_by_text("Decision recorded.")).to_be_visible()
+    if appeal:
+        await playwright.expect(page.get_by_text(appeals.GROUNDS, exact=True)).to_be_visible()
+        await page.get_by_label("Recommended amount for seller").fill("15.00")
+        await page.get_by_label("Reason for your recommendation").fill("Appendix verified")
+        await page.get_by_role("checkbox", name="I independently checked").check()
+        await page.get_by_role("button", name="Save recommendation").click()
+        await page.get_by_role("button", name="Retry recommendation").click(timeout=5000)
+        await playwright.expect(page.get_by_text("Recommendation recorded.")).to_be_visible()
+    else:
+        await page.get_by_label("Award to seller").fill("12.00")
+        await page.get_by_label("Reason for your decision").fill(cases.REASON)
+        await page.get_by_role("checkbox", name="I checked").check()
+        await page.get_by_role("button", name="Confirm final decision").click()
+        await page.get_by_role("button", name="Retry decision").click(timeout=5000)
+        await playwright.expect(page.get_by_text("Decision recorded.")).to_be_visible()
 
 
-@pytest.mark.skipif(not ENABLED, reason="Requires a local workspace build and Chromium")
-async def test_lost_review_response_retries_same_decision(sandbox, usage_world, disputed):
+async def retry_in_browser(sandbox, usage_world, disputed, reviewer, *, appeal=False):
     assert playwright is not None
     assert urlsplit(FRONTEND).hostname in {"127.0.0.1", "localhost", "::1"}
-    url = f"{cases.REVIEWS}/{disputed['order_id']}/resolve"
-    reviewer = await cases.new_user(usage_world)
-    await cases.assign(usage_world, disputed, reviewer)
+    action = "reconsider" if appeal else "resolve"
+    url = f"{cases.REVIEWS}/{disputed['order_id']}/{action}"
     auth = cases.jwt(reviewer)
     submissions = []
 
@@ -88,13 +99,28 @@ async def test_lost_review_response_retries_same_decision(sandbox, usage_world, 
                 "value => localStorage.setItem('access_token', value)",
                 auth["Authorization"].removeprefix("Bearer "),
             )
-            await submit_and_retry(page)
+            await submit_and_retry(page, appeal)
         finally:
             await browser.close()
     assert len(submissions) == 2
     assert submissions[0] == submissions[1]
     assert submissions[0][1] == 200
-    assert submissions[0][0]["amount_cents"] == 1200
+    assert submissions[0][0]["amount_cents"] == (1500 if appeal else 1200)
     assert (await sandbox.get(cases.REVIEWS, headers=auth)).json()["total"] == 0
     async with usage_world.maker.begin() as db:
         assert await db.scalar(text("SELECT count(*) FROM sandbox_resolutions")) == 1
+        assert await db.scalar(text("SELECT count(*) FROM sandbox_reconsiderations")) == int(appeal)
+
+
+@pytest.mark.skipif(not ENABLED, reason="Requires a local workspace build and Chromium")
+async def test_lost_review_response_retries_same_decision(sandbox, usage_world, disputed):
+    reviewer = await cases.new_user(usage_world)
+    await cases.assign(usage_world, disputed, reviewer)
+    await retry_in_browser(sandbox, usage_world, disputed, reviewer)
+
+
+@pytest.mark.skipif(not ENABLED, reason="Requires a local workspace build and Chromium")
+async def test_lost_recommendation_preserves_award(sandbox, usage_world, disputed, pending):
+    before = await appeals.snapshots(sandbox, usage_world)
+    await retry_in_browser(sandbox, usage_world, disputed, pending, appeal=True)
+    assert await appeals.snapshots(sandbox, usage_world) == before
