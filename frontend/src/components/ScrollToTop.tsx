@@ -3,20 +3,16 @@ import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { useEffect, useRef, useState, type RefObject, type MouseEvent } from "react";
 const SCROLL_TO_TOP_STYLES = `
-        @keyframes stt-fade-in {
-          from { opacity: 0; transform: translateY(12px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes stt-fade-out {
-          from { opacity: 1; transform: translateY(0); }
-          to   { opacity: 0; transform: translateY(12px); }
+        /* Leave the agent prompt unobstructed while reading or copying on a phone. */
+        @media (max-width: 48rem) {
+          body:has([data-agent-prompt][open], #auth-password) .stt-visible { display: none; }
         }
         .stt-visible {
-          animation: stt-fade-in 0.2s ease forwards;
           pointer-events: auto;
         }
         .stt-hidden {
-          animation: stt-fade-out 0.2s ease forwards;
+          opacity: 0;
+          transform: translateY(12px);
           pointer-events: none;
         }
       `;
@@ -85,7 +81,7 @@ export default function ScrollToTop() {
           "w-11 h-11 rounded-full",
           "bg-neutral-900/80 border border-neutral-800 backdrop-blur-sm",
           "text-violet-400",
-          "transition-[color,background-color,border-color,opacity,transform,scale] duration-200 ease-in-out",
+          "transition-[color,background-color,border-color,opacity,transform,scale] duration-200 ease-in-out motion-reduce:transition-none",
           "hover:bg-neutral-800 hover:border-violet-500/30 hover:scale-105",
           visible ? "stt-visible" : "stt-hidden",
         ].join(" ")}

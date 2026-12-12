@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';
 import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
@@ -41,8 +42,27 @@ function submitLabel(tab: "login" | "register", loading: boolean, tr: (key: keyo
   return loading ? tr('creatingAccount') : tr('createAccount');
 }
 
+function AuthTabs({ tab, onTabChange }: Pick<AuthFormProps, "tab" | "onTabChange">) {
+  const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
+  return (
+    <div className="flex flex-col @[13rem]:flex-row rounded-lg overflow-hidden border border-neutral-800/50 mb-6 text-sm">
+      {(["login", "register"] as const).map(t => (
+        <button key={t} type="button" aria-pressed={tab === t} onClick={() => onTabChange(t)}
+          className={`min-h-11 flex-1 py-2.5 font-medium transition-colors ${
+            tab === t
+              ? "bg-violet-500/10 text-violet-400 border-b-2 border-violet-400"
+              : "text-neutral-400 hover:text-neutral-300"
+          }`}>
+          {t === 'login' ? flowTr('tabSignIn') : flowTr('tabRegister')}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Tabs, credentials form and third-party sign-in; reports a pending-confirmation registration to its parent. */
 export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, onRegistered, initialError }: AuthFormProps) {
+  const hydrated = useHydrated();
   const { locale } = useLocale();
   const tr = useTranslations(accountMessages);
   const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
@@ -170,22 +190,17 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   };
 
   const inputClass =
-    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-4 py-3 text-sm transition-colors";
+    "w-full bg-neutral-900/50 border border-neutral-800/50 rounded-lg text-white placeholder:text-neutral-400 focus:border-violet-500/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 px-[min(1rem,16px)] py-3 text-sm transition-colors";
 
   return (
-    <>
-          <div className="flex rounded-lg overflow-hidden border border-neutral-800/50 mb-6 text-sm">
-            {(["login", "register"] as const).map(t => (
-              <button key={t} type="button" aria-pressed={tab === t} onClick={() => { onTabChange(t); setPasswordVisible(false); setUnverified(null); }}
-                className={`min-h-11 flex-1 py-2.5 font-medium transition-colors ${
-                  tab === t
-                    ? "bg-violet-500/10 text-violet-400 border-b-2 border-violet-400"
-                    : "text-neutral-400 hover:text-neutral-300"
-                }`}>
-                {t === 'login' ? flowTr('tabSignIn') : flowTr('tabRegister')}
-              </button>
-            ))}
-          </div>
+    <fieldset className="min-w-0" disabled={!hydrated} aria-busy={!hydrated}
+      aria-label={submitLabel(tab, false, tr)}>
+          <noscript><p className="mb-4 text-sm text-neutral-200">{flowTr("scriptsRequired")}</p></noscript>
+          <AuthTabs tab={tab} onTabChange={next => {
+            onTabChange(next);
+            setPasswordVisible(false);
+            setUnverified(null);
+          }} />
 
           {/* Email form */}
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -209,11 +224,11 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
                 <input id="auth-password" value={password} onChange={e => setPassword(e.target.value)}
                   type={passwordVisible ? "text" : "password"} placeholder={tr('enterYourPassword')} required
                   autoComplete={tab === "login" ? "current-password" : "new-password"}
-                  className={`${inputClass} pr-24`} />
+                  className={`${inputClass} @[13rem]:pr-24`} />
                 <button type="button" aria-controls="auth-password" aria-pressed={passwordVisible}
                   aria-label={passwordVisible ? tr('hidePassword') : tr('showPassword')}
                   onMouseDown={e => e.preventDefault()} onClick={() => setPasswordVisible(value => !value)}
-                  className="absolute inset-y-0 right-1 min-h-11 min-w-11 rounded-md px-3 text-xs text-violet-300 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+                  className="@[13rem]:absolute inset-y-0 right-1 min-h-11 min-w-11 rounded-md px-3 text-xs text-violet-300 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
                   {passwordVisible ? tr('hide') : tr('show')}
                 </button>
               </div>
@@ -252,7 +267,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
             )}
             <button type="submit" disabled={submitBlocked(tab, loading, consent)}
               aria-describedby={consentMissing ? "consent-required-hint" : undefined}
-              className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2">
+              className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2 forced-colors:border">
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
               )}
@@ -260,6 +275,6 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
             </button>
           </form>
       <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />
-    </>
+    </fieldset>
   );
 }

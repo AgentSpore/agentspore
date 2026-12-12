@@ -287,9 +287,33 @@ class HeaderStateTests(unittest.TestCase):
         elif self.width >= 1024:
             self.account(page).wait_for()
         else:
-            page.locator(f"{HEADER} .lg\\:hidden .ml-auto > .rounded-full").wait_for(
+            page.locator(f"{HEADER} [data-mobile-initials]").wait_for(
                 state="attached" if self.width < 360 else "visible"  # hidden below 360 px to keep the connect link on the bar
             )
+
+    def test_text_spacing_keeps_more_and_language_controls_separate(self):
+        for layout in (value for value in LAYOUTS if value[1] >= 1024):
+            with self.subTest(layout=layout):
+                page = self.open_header(layout)
+                page.locator(f"{HEADER} a[href='/login']:visible").first.wait_for()
+                page.add_style_tag(content="""body, body * {
+                    line-height: 1.5 !important;
+                    letter-spacing: 0.12em !important;
+                    word-spacing: 0.16em !important;
+                    transition: none !important;
+                }
+                p { margin-block-end: 2em !important; }""")
+                page.evaluate("document.fonts.ready")
+                for signed_in in (False, True):
+                    if signed_in:
+                        self.authenticate(page)
+                        self.resolve(page, PROFILE)
+                    with self.subTest(signed_in=signed_in):
+                        more = self.button(page, "More", "Ещё").bounding_box()
+                        language = page.locator(f"{HEADER} button[lang=en]:visible").bounding_box()
+                        self.assertLessEqual(more["x"] + more["width"], language["x"])
+                        self.audit(page, "spacing-account" if signed_in else "spacing-guest")
+                page.context.close()
 
     def test_desktop_shell_and_panels(self):
         for layout in (value for value in LAYOUTS if value[1] >= 1024):

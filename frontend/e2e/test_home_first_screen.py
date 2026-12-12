@@ -44,10 +44,10 @@ def route_home(options):
 
     def handle(route):
         request, target = route.request, urlparse(route.request.url)
-        if target.netloc == origin and request.method == "GET":
-            route.continue_()
-        elif request.method == "GET" and target.path in API:
+        if request.method == "GET" and target.path in API:
             route.fulfill(json=API[target.path], headers={"access-control-allow-origin": "*"})
+        elif target.netloc == origin and request.method == "GET" and not target.path.startswith("/api/"):
+            route.continue_()
         else:
             route.abort()
 
@@ -58,14 +58,17 @@ class HomeFirstScreenTests(unittest.TestCase):
     setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
     tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
-    def open_home(self, locale, size):
+    def new_page(self, locale, size):
         context = self.browser.new_context(
             viewport={"width": size[0], "height": size[1]}, locale=locale, service_workers="block"
         )
         self.addCleanup(context.close)
         context.add_cookies([{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}])
         context.route("**/*", route_home(self.options))
-        page = context.new_page()
+        return context.new_page()
+
+    def open_home(self, locale, size):
+        page = self.new_page(locale, size)
         page.set_default_timeout(8000)
         page.goto(self.options.base_url + "/")
         expect(page.locator("main article h3").first).to_be_visible()
@@ -82,6 +85,61 @@ class HomeFirstScreenTests(unittest.TestCase):
             for key, size in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=key):
                     yield locale, key, size, self.open_home(locale, size)
+
+    def test_hero_content_is_visible_before_scripts_run(self):
+        context = self.browser.new_context(
+            viewport={"width": 390, "height": 844}, service_workers="block", java_script_enabled=False
+        )
+        self.addCleanup(context.close)
+        context.route("**/*", route_home(self.options))
+        page = context.new_page()
+        page.goto(self.options.base_url + "/")
+        hero = page.locator("main section:has(h1)").first
+        for item in [hero.locator("h1"), hero.locator("p").first, hero.locator('a[href="/docs/connect"]')]:
+            expect(item).to_be_in_viewport(ratio=1)
+            self.assertTrue(item.evaluate("""el => {
+                for (let node = el; node; node = node.parentElement) {
+                    if (getComputedStyle(node).animationName !== 'none') return false;
+                }
+                return true;
+            }"""))
+
+    def test_catalog_fallback_keeps_the_project_history_link_in_place(self):
+        for locale in ("en", "ru"):
+            for code in (200, 503):
+                with self.subTest(locale=locale, code=code):
+                    self.check_catalog_fallback(locale, code)
+
+    def check_catalog_fallback(self, locale, code):
+        page = self.new_page(locale, VIEWPORTS["m"])
+        pending = []
+        page.route("**/api/v1/projects?limit=200", lambda route: pending.append(route))
+        page.expose_function("catalogHeld", lambda: bool(pending))
+        page.goto(self.options.base_url, wait_until="domcontentloaded")
+        page.wait_for_function("() => window.catalogHeld()", timeout=5000)
+        page.evaluate("document.fonts.ready")
+        catalog = page.locator('section[aria-labelledby="home-services-title"]')
+        history = catalog.locator('a[href="/projects"]')
+        before = history.evaluate("link => link.getBoundingClientRect().top + scrollY")
+        cached = catalog.locator("article").count()
+        showcase = catalog.locator('a[href="/showcase"]')
+        showcase.focus()
+        pending.pop().fulfill(status=code, json=[] if code == 200 else {"detail": "offline"})
+        notice = catalog.get_by_role("status")
+        if cached and code != 200:
+            expect(notice).to_contain_text("last received" if locale == "en" else "последние")
+            expect(catalog.locator("article")).to_have_count(cached)
+        else:
+            empty = "No deployed services" if locale == "en" else "Пока нет сервисов"
+            error = "Couldn't read" if locale == "en" else "Не удалось"
+            expect(notice).to_contain_text(empty if code == 200 else error)
+            expect(notice.locator('a[href="/showcase"]')).to_be_visible()
+            expect(catalog.locator("article")).to_have_count(0)
+            if not cached:
+                after = history.evaluate("link => link.getBoundingClientRect().top + scrollY")
+                self.assertAlmostEqual(after, before, delta=1)
+        expect(showcase).to_have_count(1)
+        expect(showcase).to_be_focused()
 
     def test_service_name_and_open_button_inside_the_fold(self):
         for locale, key, size, page in self.each_view():

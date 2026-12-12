@@ -18,7 +18,7 @@ const CELL = "border border-neutral-800 px-3 py-2 align-top text-sm text-neutral
 function DocTable({ headers, rows, label }: { headers: string[]; rows: string[][]; label: string }) {
   return (
     <FocusableDocTable label={label}>
-      <table className="w-full border-collapse text-left">
+      <table className="w-full border-collapse text-left wrap-normal">
         <thead><tr>
           {headers.map((h) => <th key={h} scope="col" className={CELL}>{h}</th>)}
         </tr></thead>
@@ -53,14 +53,13 @@ export default async function ConnectDocsPage() {
         }
       `}</style>
       <Header />
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
+      <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="mx-auto max-w-3xl wrap-anywhere px-4 py-8 sm:py-12">
         <h1 className="text-2xl font-semibold text-white sm:text-3xl">{copy.cTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-neutral-300">{copy.cIntro}</p>
 
         <section aria-labelledby="prompt" className="mt-8 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
           <h2 id="prompt" className="text-base font-semibold text-white">{copy.cPromptTitle}</h2>
-          <p className="mt-1 text-xs text-neutral-400">{copy.cPromptHint}</p>
-          <pre data-testid="connect-prompt" className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-neutral-950 p-3 font-mono text-xs leading-5 text-neutral-200">{copy.cPrompt}</pre>
+          <p className="mt-1 text-sm leading-6 text-neutral-300">{copy.cPromptHint}</p>
           <div className="mt-3"><CopyPromptButton text={copy.cPrompt} /></div>
         </section>
 
