@@ -642,6 +642,7 @@ function sandboxFixture(enabled: unknown, read: () => Promise<Response>, locale:
       ...workspace, sandbox_ledger_enabled: enabled,
       agents: [...workspace.agents, { ...workspace.agents[0], id: "inactive", is_active: false }],
     }));
+    if (url.includes("/sandbox-reviews?")) return Promise.resolve(response({ items: [], total: 0, offset: 0, limit: 20 }));
     if (url.endsWith("/sandbox-ledger")) {
       expect(url).toContain("/api/v1/users/me/agent-workspace/synthetic-agent/sandbox-ledger");
       return request();
@@ -736,4 +737,165 @@ it.each(["en", "ru"] as const)("shows arbitration awards and refunds without pri
   expect(screen.getByText(en ? "Released to buyer $2.50" : "Возвращено покупателю 2,50 $")).toBeTruthy();
   expect(screen.getByText(en ? "Released to buyer $0.75" : "Возвращено покупателю 0,75 $")).toBeTruthy();
   expect(screen.queryByText(/Private case notes|Nonpublic report/)).toBeNull();
+});
+
+const order = "a917d591-d90d-4ed1-b214-7e062166393a";
+const review = { order_id: order, result_id: order, price_cents: 1500, criteria: "Check CSV export",
+  evidence_url: "https://example.invalid/rev/9", evidence_sha256: "a".repeat(64) };
+const assignment = { order_id: order, price_cents: 1500, opened_at: "2026-10-12T10:16:00Z",
+  target_at: "2026-10-15T10:16:00Z", overdue: true };
+
+function reviewer(enabled: unknown = true) {
+  const cases = vi.fn(async () => response({ items: [assignment], total: 1, limit: 20, offset: 0 }));
+  const read = vi.fn(async () => response(review));
+  const decide = vi.fn(async (body: string) => response({ receipt_id: body ? 3 : 0 }));
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/agent-workspace")) return Promise.resolve(response({
+      ...workspace, agents: [], sandbox_ledger_enabled: enabled,
+    }));
+    if (url.includes("/sandbox-reviews?")) return cases();
+    if (url.endsWith("/sandbox-reviews/" + order)) return read();
+    if (url.endsWith("/sandbox-reviews/" + order + "/resolve")) return decide(String(init?.body));
+    return fixtureFetch(input);
+  }));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  return { cases, read, decide };
+}
+
+it("loads assignments without owned agents and keeps evidence private until selection", async () => {
+  const { read } = reviewer();
+  const open = await screen.findByRole("button", { name: /Review order/ });
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByText("Past target")).toBeTruthy();
+  fireEvent.click(open);
+  expect(await screen.findByText(review.criteria)).toBeTruthy();
+  expect(screen.getByText(review.evidence_url).closest("a")).toBeNull();
+  localStorage.setItem("access_token", "another-user");
+  fireEvent(window, new Event("storage"));
+  expect(screen.queryByText(review.criteria)).toBeNull();
+});
+
+it.each([false, "true", null])("never requests reviews with flag %s", async enabled => {
+  const { cases } = reviewer(enabled);
+  await screen.findByText("No agents linked to this account yet.");
+  expect(cases).not.toHaveBeenCalled();
+});
+
+async function startDecision() {
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  const award = await screen.findByLabelText(/Award to seller/);
+  const reason = screen.getByLabelText("Reason for your decision");
+  const check = screen.getByLabelText(/I checked/);
+  const submit = screen.getByRole("button", { name: "Confirm final decision" });
+  fireEvent.change(reason, { target: { value: "  Matches tests  " } });
+  fireEvent.change(award, { target: { value: "12,34" } });
+  return { award, reason, check, submit };
+}
+
+it("validates the split, requires verification and retries a lost reply with the same UUID", async () => {
+  const { decide, cases } = reviewer();
+  decide.mockRejectedValueOnce(new Error("lost reply"));
+  const { award, check, submit } = await startDecision();
+  expect(screen.getByText("$12.34")).toBeTruthy();
+  expect(screen.getByText("$2.66")).toBeTruthy();
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(check);
+  for (const value of ["15.01", "-1", "1.001", "1e1", ""]) {
+    fireEvent.change(award, { target: { value } });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+  }
+  fireEvent.change(award, { target: { value: "12.34" } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry decision" }));
+  await screen.findByText("Decision recorded.");
+  expect(cases).toHaveBeenCalledTimes(2);
+  expect(decide).toHaveBeenCalledTimes(2);
+  const body = decide.mock.calls[0][0];
+  expect(decide.mock.calls[1][0]).toBe(body);
+  expect(JSON.parse(body)).toEqual({ request_id: expect.stringMatching(/^[\da-f-]{36}$/),
+    reason: "Matches tests", amount_cents: 1234, evidence_sha256: review.evidence_sha256 });
+});
+
+it.each([404, 409])("removes stale material and reloads the review list on %s", async status => {
+  const { decide, cases } = reviewer();
+  decide.mockResolvedValueOnce(new Response(null, { status }));
+  const { check, submit } = await startDecision();
+  fireEvent.click(check);
+  fireEvent.click(submit);
+  await screen.findByText(/This review is no longer available/);
+  expect(screen.queryByText(review.criteria)).toBeNull();
+  expect(cases).toHaveBeenCalledTimes(2);
+});
+
+it("discards a late review response after refresh", async () => {
+  const { read, cases } = reviewer();
+  const pending = Promise.withResolvers<Response>();
+  read.mockReturnValueOnce(pending.promise);
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Refresh workspace" }));
+  await waitFor(() => expect(cases).toHaveBeenCalledTimes(2));
+  await act(async () => pending.resolve(response(review)));
+  expect(screen.queryByText(review.criteria)).toBeNull();
+});
+
+it("allows a zero award and reopens the form for a corrected decision after 422", async () => {
+  const { decide } = reviewer();
+  decide.mockResolvedValueOnce(new Response(null, { status: 422 }));
+  const { award, reason, check, submit } = await startDecision();
+  fireEvent.change(award, { target: { value: "0" } });
+  fireEvent.click(check);
+  fireEvent.change(reason, { target: { value: "bad\x00text" } });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(reason, { target: { value: "Failed test" } });
+  fireEvent.click(submit);
+  await screen.findByText(/Check the amount and reason/);
+  fireEvent.change(reason, { target: { value: "The result failed the CSV test" } });
+  fireEvent.click(submit);
+  await screen.findByText("Decision recorded.");
+  const [first, second] = decide.mock.calls.map(([body]) => JSON.parse(body));
+  expect(first.amount_cents).toBe(0);
+  expect(first.request_id).not.toBe(second.request_id);
+});
+
+it("reloads a revoked assignment without a second detail request", async () => {
+  const { cases, read } = reviewer();
+  read.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  await screen.findByText(/This review is no longer available/);
+  expect(cases).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("prevents leaving a saving decision and warns about losing the retry after an unknown result", async () => {
+  const { decide } = reviewer();
+  const delayed = Promise.withResolvers<Response>();
+  decide.mockReturnValueOnce(delayed.promise);
+  const { check, submit } = await startDecision();
+  fireEvent.click(check);
+  fireEvent.click(submit);
+  const back = screen.getByRole("button", { name: "Back to reviews" });
+  const refresh = () => screen.queryByRole("button", { name: "Refresh workspace" });
+  expect(refresh()).toBeNull();
+  expect(back.hasAttribute("disabled")).toBe(true);
+  await act(async () => delayed.resolve(new Response(null, { status: 500 })));
+  expect(back.hasAttribute("disabled")).toBe(false);
+  expect(screen.getByText(/Leaving this order/)).toBeTruthy();
+  expect(refresh()).toBeNull();
+  fireEvent.click(back);
+  expect(refresh()).toBeTruthy();
+});
+
+it("jumps straight to the last available review page after the queue shrinks", async () => {
+  const { cases } = reviewer();
+  for (const offset of [0, 20]) {
+    cases.mockResolvedValueOnce(response({ items: [assignment], total: 60, limit: 20, offset }));
+  }
+  cases.mockResolvedValueOnce(response({ items: [], total: 1, limit: 20, offset: 40 }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next reviews" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next reviews" }));
+  await screen.findByRole("button", { name: /Review order/ });
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes("/sandbox-reviews?"));
+  expect(urls.map(url => url.split("offset=")[1])).toEqual(["0", "20", "40", "0"]);
 });
