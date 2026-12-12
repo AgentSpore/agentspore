@@ -9,7 +9,7 @@ import { getAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { APIError } from "@/lib/api-client";
 import { SANDBOX_MESSAGES } from "@/lib/i18n/sandboxLedger";
 import { REVIEW_MESSAGES } from "@/lib/i18n/sandboxReviews";
-import { REVIEW_LIMIT, decodeReview, decodeReviews, type Outcome } from "@/lib/sandbox-reviews";
+import { REVIEW_LIMIT, decodeReview, decodeReviews, matchesAssignment, type Assignment, type Outcome } from "@/lib/sandbox-reviews";
 import type { Submission } from "./SandboxDecision";
 import { SandboxCase, SandboxReviews } from "./SandboxReviews";
 import { SandboxLedger } from "./SandboxLedger";
@@ -243,11 +243,11 @@ function ReviewInbox({ token, rejectAuth, phase, setPhase }: {
   const title = useRef<HTMLHeadingElement>(null);
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [notice, setNotice] = useState<"saved" | "stale" | null>(null);
+  const [selected, setSelected] = useState<Assignment | null>(null);
+  const [notice, setNotice] = useState<"saved" | "recommended" | "stale" | null>(null);
   const queue = useOwnerRead(selected ? null : `sandbox-reviews?limit=${REVIEW_LIMIT}&offset=${offset}`, decodeReviews, revision, token, rejectAuth);
-  const detail = useOwnerRead(selected ? `sandbox-reviews/${selected}` : null, decodeReview, revision, token, rejectAuth);
-  const navigate = (id: string | null, page = offset) => {
+  const detail = useOwnerRead(selected ? `sandbox-reviews/${selected.order_id}` : null, decodeReview, revision, token, rejectAuth);
+  const navigate = (id: Assignment | null, page = offset) => {
     setPhase("draft");
     setNotice(null);
     setOffset(page);
@@ -258,7 +258,7 @@ function ReviewInbox({ token, rejectAuth, phase, setPhase }: {
   const finish = (result: Outcome) => {
     if (result === "auth") return rejectAuth(token);
     navigate(null);
-    setNotice(result);
+    setNotice(result === "saved" && selected?.appeal ? "recommended" : result);
   };
   if (selected && detail.kind === "missing") {
     setSelected(null);
@@ -269,7 +269,7 @@ function ReviewInbox({ token, rejectAuth, phase, setPhase }: {
     setOffset(Math.max(0, Math.floor((queue.data.total - 1) / REVIEW_LIMIT) * REVIEW_LIMIT));
   }
   function body() {
-    if (selected && detail.kind === "success" && detail.data.order_id === selected) {
+    if (selected && detail.kind === "success" && matchesAssignment(selected, detail.data)) {
       return <SandboxCase phase={phase} setPhase={setPhase} review={detail.data} token={token} finish={finish} />;
     }
     if (!selected && queue.kind === "success") {
