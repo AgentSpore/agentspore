@@ -140,7 +140,7 @@ export function formatWorkspaceDate(value: string, locale: Locale): string {
   return new Intl.DateTimeFormat(localeTag(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-const LEDGER_ACTIONS = ["activate", "reserve", "submit", "accept", "cancel", "expire", "dispute"] as const;
+const LEDGER_ACTIONS = ["activate", "reserve", "submit", "accept", "cancel", "expire", "dispute", "resolve"] as const;
 function sandboxEvent(value: unknown) {
   const row = record(value);
   return {

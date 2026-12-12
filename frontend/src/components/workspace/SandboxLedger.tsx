@@ -30,8 +30,9 @@ export function SandboxLedger({ data }: { data: ReturnType<typeof decodeSandboxL
           </div>
           <p className="tabular-nums text-neutral-300">
             {event.action === "activate" ? amount(event.amount_cents) :
-              <>{t(event.direction)}{event.amount_cents > 0 && ` · ${amount(event.amount_cents)}`}</>}
+              <>{t(event.direction)}{event.action !== "resolve" && event.amount_cents > 0 && ` · ${amount(event.amount_cents)}`}</>}
           </p>
+          {event.action === "resolve" && <p>{t("awarded", { amount: amount(event.amount_cents) })}</p>}
           {event.released_cents > 0 && <p>{t("released", { amount: amount(event.released_cents) })}</p>}
           {event.order_id && <p className="text-neutral-400">{t("order", { id: event.order_id })}</p>}
         </li>)}
