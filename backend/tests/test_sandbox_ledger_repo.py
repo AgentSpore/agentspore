@@ -220,3 +220,32 @@ async def test_buyer_can_cancel_after_seller_owner_changes(ledger):
         assert not await db.scalar(
             text("SELECT seq FROM sandbox_entries GROUP BY seq HAVING SUM(delta_cents) <> 0")
         )
+
+
+async def test_last_month_settlement_stays_in_balance_but_not_in_spending(ledger):
+    buyer, seller = ledger.agents
+    async with ledger.maker.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO sandbox_journal
+                (actor_id, request_id, action, order_id, seller_id, result_id,
+                 buyer_id, amount_cents, created_at)
+            SELECT CASE WHEN action = 'submit' THEN CAST(:seller AS uuid) ELSE :buyer END,
+                   gen_random_uuid(), action, :oid, :seller, :result, :buyer,
+                   CASE WHEN action = 'submit' THEN 0 ELSE 1000 END,
+                   date_trunc('month', now(), 'UTC') - delay
+            FROM (VALUES ('reserve', interval '3 hours'), ('submit', interval '2 hours'),
+                         ('accept', interval '1 hour')) AS history(action, delay)
+            ORDER BY delay DESC
+            """),
+            {"buyer": buyer, "seller": seller, "oid": uuid4(), "result": uuid4()},
+        )
+        repo = SandboxLedgerRepository(db)
+        snapshot = await repo.snapshot(buyer)
+        assert snapshot is not None
+        assert snapshot["available_cents"] == 4015
+        assert snapshot["spent_cents"] == 0
+        for amount in (3000, 1000):
+            await repo.command(buyer, uuid4(), "reserve", uuid4(), seller, uuid4(), amount)
+        with pytest.raises(SandboxLedgerError, match="limit"):
+            await repo.command(buyer, uuid4(), "reserve", uuid4(), seller, uuid4(), 1)
