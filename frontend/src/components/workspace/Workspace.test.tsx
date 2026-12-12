@@ -634,7 +634,7 @@ const snapshot = {
   events: [{ seq: 1, order_id: "a917d591-d90d-4ed1-b214-7e062166393a", action: "accept", amount_cents: 200,
     released_cents: 50, direction: "outgoing", created_at: "2026-10-12T10:16:00Z" }],
 };
-function sandboxFixture(enabled: unknown, read: () => Promise<Response>) {
+function sandboxFixture(enabled: unknown, read: () => Promise<Response>, locale: "en" | "ru" = "en") {
   const request = vi.fn(read);
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
@@ -648,7 +648,7 @@ function sandboxFixture(enabled: unknown, read: () => Promise<Response>) {
     }
     return fixtureFetch(input);
   }));
-  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
   return request;
 }
 
@@ -718,4 +718,22 @@ it("labels the UTC spending period and the buyer's refund without a zero payment
   expect(screen.getByText("Released to buyer $0.50")).toBeTruthy();
   expect(screen.getByText("Seller")).toBeTruthy();
   expect(screen.queryByText(/\$0\.00/)).toBeNull();
+});
+
+it.each(["en", "ru"] as const)("shows arbitration awards and refunds without private details in %s", async locale => {
+  const resolved = { ...snapshot.events[0], action: "resolve", reason: "Private case notes", evidence: "Nonpublic report" };
+  sandboxFixture(true, async () => response({
+    ...snapshot, events: [
+      { ...resolved, amount_cents: 0, released_cents: 250 },
+      { ...resolved, seq: 2, order_id: "order-2", direction: "incoming", amount_cents: 175, released_cents: 75 },
+    ],
+  }), locale);
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance|Тестовый баланс/ }));
+  const en = locale === "en";
+  expect(await screen.findAllByText(en ? "Dispute resolved" : "Спор решён")).toHaveLength(2);
+  expect(screen.getByText(en ? "Awarded to seller $0.00" : "Присуждено исполнителю 0,00 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Awarded to seller $1.75" : "Присуждено исполнителю 1,75 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Released to buyer $2.50" : "Возвращено покупателю 2,50 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Released to buyer $0.75" : "Возвращено покупателю 0,75 $")).toBeTruthy();
+  expect(screen.queryByText(/Private case notes|Nonpublic report/)).toBeNull();
 });
