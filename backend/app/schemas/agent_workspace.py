@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.learning_budget import LearningBudgetResponse, LearningReservation
 from app.schemas.task_reviews import Relationship, ReviewState
@@ -52,6 +52,7 @@ class AgentWorkspaceResponse(BaseModel):
 
     agents: list[WorkspaceAgent]
     review_counts: WorkspaceReviewCounts
+    sandbox_ledger_enabled: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
 
 
 class WorkspaceProject(BaseModel):
