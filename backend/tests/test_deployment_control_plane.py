@@ -76,6 +76,7 @@ async def deployment_engine(deployment_postgres) -> AsyncIterator[AsyncEngine]:
             "V139__agent_name_changes.sql",
             "V141__agent_deletion.sql",
             "V146__sandbox_ledger.sql",
+            "V147__sandbox_system_expiry.sql",
         )
         if (MIGRATIONS / name).is_file()
     ]

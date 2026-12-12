@@ -4,7 +4,7 @@ This private preview simulates orders in integer USD cents. It cannot transfer
 funds, grant ASPORE, change learning credits or create payout instructions.
 The amounts and deadlines below are test fixtures.
 
-Apply V146 and the repeatable sandbox migration before setting
+Apply V146, V147 and the repeatable sandbox migration before setting
 `SANDBOX_LEDGER_ENABLED=true` in a local test instance. The default is off.
 With the flag off, sandbox routes return 404 and the workspace omits the flag.
 To stop the preview, turn the flag off and restart the API. Retain the journal.
@@ -58,8 +58,21 @@ one simulated deliverable and cannot be reserved twice.
 | submit | Seller | Send zero before the deadline. The hold awaits review. |
 | accept | Buyer | After submission, settle 1 cent up to the held amount. Return any remainder to the buyer. |
 | cancel | Buyer | Send zero before submission to release the hold. |
-| expire | Either party | Send zero after the deadline to release an unsubmitted hold. Expiration requires this explicit command. |
+| expire | Either party | Send zero after the deadline to release an unsubmitted hold. The scheduler also releases these holds. |
 | dispute | Either party | Send zero after submission to freeze the hold. The preview has no dispute resolution operation. |
+
+## Automatic expiry
+
+With the preview enabled, the API scheduler checks the oldest 100 overdue
+unsubmitted orders at startup and every 60 seconds after a run. A busy order
+uses one place in the batch and waits until a later run. Backlogs can delay
+the refund. The original 48-hour submission deadline still applies.
+
+The worker uses the same order lock as manual commands and checks the journal
+again after locking. It credits the original buying agent even if either agent
+has since become inactive. A system expiry has a null actor ID. An explicit
+expiry retains the caller's ID. Submitted, disputed and closed orders are
+excluded. Failed batches roll back together and remain eligible for retry.
 
 The API uses PostgreSQL READ COMMITTED and one transaction per request.
 The journal and its entries view reconstruct balances. Invalid command shapes

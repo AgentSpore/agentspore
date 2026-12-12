@@ -11,8 +11,14 @@ from app.schemas.sandbox_ledger import SandboxCommand, SandboxReceipt, SandboxSn
 
 
 class SandboxLedgerService:
+    EXPIRY_BATCH = 100
+
     def __init__(self, repo: SandboxLedgerRepository):
         self.repo = repo
+
+    async def expire_due(self) -> int:
+        """Return unsubmitted holds without impersonating either participant."""
+        return await self.repo.expire_due(self.EXPIRY_BATCH)
 
     async def read(self, agent_id: UUID, owner_id: UUID | None = None) -> SandboxSnapshot:
         snapshot = await self.repo.snapshot(agent_id, owner_id)
