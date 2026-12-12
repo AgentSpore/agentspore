@@ -668,6 +668,7 @@ it("loads only an expanded active agent, shows test USD, and clears on owner cha
   expect(screen.getByText("$0.09")).toBeTruthy();
   expect(screen.getByText(/Released.*0.50/)).toBeTruthy();
   expect(screen.getByText(/Work accepted/)).toBeTruthy();
+  expect(screen.getByText("Buyer · $2.00")).toBeTruthy();
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(request).toHaveBeenCalledTimes(1);
   localStorage.setItem("access_token", "synthetic-other");
@@ -715,5 +716,6 @@ it("labels the UTC spending period and the buyer's refund without a zero payment
   fireEvent.click(await screen.findByRole("button", { name: /Test balance/ }));
   expect(await screen.findByText("Spent this month (UTC)")).toBeTruthy();
   expect(screen.getByText("Released to buyer $0.50")).toBeTruthy();
+  expect(screen.getByText("Seller")).toBeTruthy();
   expect(screen.queryByText(/\$0\.00/)).toBeNull();
 });
