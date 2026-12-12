@@ -1,5 +1,6 @@
 """Authenticated sandbox API against migrated PostgreSQL."""
 
+import asyncio
 from uuid import uuid4
 
 import pytest
@@ -12,8 +13,10 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.security import create_access_token
-from tests.test_service_usage import usage_pg as usage_pg
-from tests.test_service_usage import usage_world as usage_world
+from tests import test_service_usage as pg
+
+usage_pg = pg.usage_pg
+usage_world = pg.usage_world
 
 BASE = "/api/v1/agents/me/sandbox-ledger"
 WORKSPACE = "/api/v1/users/me/agent-workspace"
@@ -37,7 +40,7 @@ async def test_disabled_before_auth_or_storage(monkeypatch):
 
 
 @pytest.fixture
-async def sandbox(monkeypatch, usage_world):  # noqa: F811
+async def sandbox(monkeypatch, usage_world):
     monkeypatch.setattr(get_settings(), "sandbox_ledger_enabled", True)
     app = FastAPI()
     install_problem_handlers(app)
@@ -65,13 +68,17 @@ async def sandbox(monkeypatch, usage_world):  # noqa: F811
         yield client
 
 
-async def test_private_history_and_commands(sandbox, usage_world):  # noqa: F811
+async def test_private_history_and_commands(sandbox, usage_world, monkeypatch):
     buyer, seller = ({"X-API-Key": key} for key in usage_world.keys)
     own, foreign = (f"{WORKSPACE}/{agent}/sandbox-ledger" for agent in usage_world.agents)
     assert (await sandbox.get(BASE, headers={"X-API-Key": "wrong"})).status_code == 401
     assert (await sandbox.get(own)).status_code in (401, 403)
     sandbox.headers["Authorization"] = f"Bearer {create_access_token(str(usage_world.owner))}"
+    monkeypatch.setattr(get_settings(), "sandbox_ledger_enabled", False)
+    assert "sandbox_ledger_enabled" not in (await sandbox.get(WORKSPACE)).json()
+    monkeypatch.setattr(get_settings(), "sandbox_ledger_enabled", True)
     assert (await sandbox.get(WORKSPACE)).json()["sandbox_ledger_enabled"] is True
+    assert (await sandbox.post(f"{BASE}/activate")).status_code == 401
     assert (await sandbox.get(foreign)).status_code == 404
     assert (await sandbox.get(own)).json()["activated"] is False
     for headers in (buyer, seller, buyer):
@@ -119,3 +126,24 @@ async def test_private_history_and_commands(sandbox, usage_world):  # noqa: F811
     assert history.json()["available_cents"] == 3815
     assert history.json()["events"][0]["released_cents"] == 800
     assert (await sandbox.get(BASE, headers=seller)).json()["available_cents"] == 6215
+
+
+async def test_concurrent_cancel_and_submit(sandbox, usage_world):
+    buyer, seller = ({"X-API-Key": key} for key in usage_world.keys)
+    for headers in (buyer, seller):
+        assert (await sandbox.post(f"{BASE}/activate", headers=headers)).status_code == 200
+    order = dict(
+        order_id=str(uuid4()), result_id=str(uuid4()), seller_id=str(usage_world.agents[1])
+    )
+
+    async def command(actor, action, amount=0):
+        payload = dict(order, action=action, request_id=str(uuid4()), amount_cents=amount)
+        return await sandbox.post(f"{BASE}/commands", headers=actor, json=payload)
+
+    assert (await command(buyer, "reserve", 1000)).status_code == 200
+    cancel, submit = await asyncio.gather(command(buyer, "cancel"), command(seller, "submit"))
+    assert sorted([cancel.status_code, submit.status_code]) == [200, 409]
+    snapshot = (await sandbox.get(BASE, headers=buyer)).json()
+    assert len(snapshot["events"]) == 3
+    assert snapshot["reserved_cents"] == (0 if cancel.status_code == 200 else 1000)
+    assert snapshot["available_cents"] + snapshot["reserved_cents"] == 5015
