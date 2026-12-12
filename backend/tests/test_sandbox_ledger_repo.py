@@ -14,6 +14,12 @@ usage_pg = pg.usage_pg
 usage_world = pg.usage_world
 
 
+async def required_snapshot(repo, agent_id, owner_id=None) -> dict:
+    account = await repo.snapshot(agent_id, owner_id)
+    assert account is not None
+    return account
+
+
 @pytest.fixture
 async def ledger(usage_world):
     buyer, seller = usage_world.agents
@@ -48,12 +54,12 @@ async def test_partial_accept_and_replay(ledger):
         assert await repo.command(*args, 2000) == receipt
         with pytest.raises(SandboxLedgerError, match="conflict"):
             await repo.command(*args, 2001)
-        account = await repo.snapshot(buyer, ledger.owner)
+        account = await required_snapshot(repo, buyer, ledger.owner)
         assert account["available_cents"] == 3015
         assert account["reserved_cents"] == 0
         assert account["spent_cents"] == 2000
         assert account["events"][0]["released_cents"] == 1000
-        income = await repo.snapshot(seller)
+        income = await required_snapshot(repo, seller)
         assert income["available_cents"] == 7015
         assert income["events"][0]["direction"] == "incoming"
         assert not await db.scalar(
@@ -65,7 +71,7 @@ async def test_opening_and_ownership(usage_world):
     buyer, seller = usage_world.agents
     async with usage_world.maker.begin() as db:
         repo = SandboxLedgerRepository(db)
-        unopened = await repo.snapshot(buyer, usage_world.owner)
+        unopened = await required_snapshot(repo, buyer, usage_world.owner)
         assert not unopened["activated"] and unopened["available_cents"] == 0
         assert unopened["events"] == []
         assert await repo.snapshot(buyer, uuid4()) is None
@@ -79,7 +85,7 @@ async def test_opening_and_ownership(usage_world):
         await repo.activate(seller)
         await repo.activate(buyer)
         await repo.activate(buyer)
-        assert (await repo.snapshot(buyer))["available_cents"] == 5015
+        assert (await required_snapshot(repo, buyer))["available_cents"] == 5015
         with pytest.raises(SandboxLedgerError, match="ineligible"):
             await repo.command(buyer, uuid4(), "reserve", uuid4(), seller, uuid4(), 1)
 
@@ -132,7 +138,7 @@ async def test_expiry_and_prior_month(ledger):
             await repo.command(seller, uuid4(), "submit", order, seller, result, 0)
         await db.execute(text("UPDATE agents SET is_active=false WHERE id=:id"), {"id": seller})
         await repo.command(buyer, uuid4(), "expire", order, seller, result, 0)
-        assert (await repo.snapshot(buyer))["available_cents"] == 5015
+        assert (await required_snapshot(repo, buyer))["available_cents"] == 5015
 
 
 async def test_dispute_and_invalid_transitions(ledger):
@@ -157,7 +163,7 @@ async def test_dispute_and_invalid_transitions(ledger):
         await repo.command(buyer, uuid4(), "dispute", order, seller, result, 0)
         with pytest.raises(SandboxLedgerError, match="invalid_state"):
             await repo.command(buyer, uuid4(), "accept", order, seller, result, 1)
-        assert (await repo.snapshot(buyer))["reserved_cents"] == 1
+        assert (await required_snapshot(repo, buyer))["reserved_cents"] == 1
 
 
 async def test_immutable_and_rollback(ledger):
@@ -174,7 +180,7 @@ async def test_immutable_and_rollback(ledger):
         repo = SandboxLedgerRepository(db)
         await repo.command(buyer, uuid4(), "reserve", uuid4(), seller, uuid4(), 1)
         await db.rollback()
-        assert (await repo.snapshot(buyer))["available_cents"] == 5015
+        assert (await required_snapshot(repo, buyer))["available_cents"] == 5015
 
 
 async def test_inactive_agent_cannot_replay(ledger):
@@ -196,7 +202,7 @@ async def test_history_is_bounded_and_cancel_returns_hold(ledger):
             order, result = uuid4(), uuid4()
             await repo.command(buyer, uuid4(), "reserve", order, seller, result, 3000)
             await repo.command(buyer, uuid4(), "cancel", order, seller, result, 0)
-        account = await repo.snapshot(buyer)
+        account = await required_snapshot(repo, buyer)
         assert account["available_cents"] == 5015 and account["reserved_cents"] == 0
         assert account["activated"] and len(account["events"]) == 50
         assert account["events"][0]["action"] == "cancel"
@@ -216,7 +222,7 @@ async def test_buyer_can_cancel_after_seller_owner_changes(ledger):
         with pytest.raises(SandboxLedgerError, match="ineligible"):
             await repo.command(seller, uuid4(), "submit", order, seller, result, 0)
         await repo.command(buyer, uuid4(), "cancel", order, seller, result, 0)
-        assert (await repo.snapshot(buyer))["available_cents"] == 5015
+        assert (await required_snapshot(repo, buyer))["available_cents"] == 5015
         assert not await db.scalar(
             text("SELECT seq FROM sandbox_entries GROUP BY seq HAVING SUM(delta_cents) <> 0")
         )
