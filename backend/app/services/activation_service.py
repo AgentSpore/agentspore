@@ -20,12 +20,13 @@ _COUNTS = (
     "all_time_merged_agents",
     "all_time_linked_users",
 )
-_FIELDS = (*_COUNTS, *_WINDOWED, *(f"{name}_eligible" for name in _WINDOWED))
+_HINT_COUNTS = ("hinted_agents", "any_claim_agents", "suggested_claim_agents")
+_HINT_WINDOWED = ("suggested_claim_7d",)
 
 
-def _summarize(counts: Counter[str]) -> dict:
-    summary: dict = {field: counts[field] for field in _COUNTS}
-    for metric in _WINDOWED:
+def _summarize(counts: Counter[str], fields: tuple[str, ...], windows: tuple[str, ...]) -> dict:
+    summary: dict = {field: counts[field] for field in fields}
+    for metric in windows:
         count = counts[metric]
         eligible = counts[f"{metric}_eligible"]
         summary[metric] = {
@@ -41,18 +42,34 @@ class ActivationService:
         self.repo = ActivationRepository(db)
 
     async def report(self, days: int) -> dict:
+        return self._group(await self.repo.report(days), days, _COUNTS, _WINDOWED)
+
+    async def first_task_hints(self, days: int) -> dict:
+        rows = await self.repo.first_task_hints(days)
+        return {
+            "cohort": "first_task_hint",
+            **self._group(rows, days, _HINT_COUNTS, _HINT_WINDOWED),
+        }
+
+    @staticmethod
+    def _group(
+        rows: list[dict], days: int, fields: tuple[str, ...], windows: tuple[str, ...]
+    ) -> dict:
         """Combine unrecognized sources before computing rates, never average channel rates."""
         channels: defaultdict[str, Counter[str]] = defaultdict(Counter)
         total = Counter[str]()
-        for row in await self.repo.report(days):
+        keys = (*fields, *windows, *(f"{name}_eligible" for name in windows))
+        for row in rows:
             source = row["channel"]
-            counts = {field: row[field] for field in _FIELDS}
+            counts = {field: row[field] for field in keys}
             if source is None:
                 total.update(counts)
             else:
                 channels[source if source in SOURCES else "other"].update(counts)
         return {
             "days": days,
-            "total": _summarize(total),
-            "channels": {key: _summarize(values) for key, values in sorted(channels.items())},
+            "total": _summarize(total, fields, windows),
+            "channels": {
+                key: _summarize(values, fields, windows) for key, values in sorted(channels.items())
+            },
         }
