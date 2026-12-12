@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core import background
+from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_service import AgentService
 from app.services.project_write_access import ProjectWriteAccess, task_branch
@@ -285,3 +286,23 @@ async def test_legacy_reviewed_claim_without_lease_is_not_a_live_claim(curated, 
     monkeypatch.setattr(background, "async_session_maker", curated.maker)
     await background.TaskClaimExpiryTask().run_once()
     assert (await task_row(curated, task_id))["status"] == "claimed"
+
+
+async def test_only_pr_author_can_reclaim_released_branch(api, curated):
+    task = await seed_task(curated)
+    author, key = await add_agent(curated)
+    _, other = await add_agent(curated)
+    assert (await claim(api, key, task)).status_code == 200
+    async with curated.maker.begin() as db:
+        await AgentPullRequestRepository(db).insert_opened(
+            curated.projects[0], author, 20, {"ref": task_branch(task)}, {"ref": "main"}
+        )
+        await TaskBoardRepository(db).record_pr_link(curated.projects[0], author, 20)
+    original = (await task_row(curated, task))["pull_request_id"]
+    assert original is not None
+    assert (await rest(api, "POST", f"/tasks/{task}/unclaim", key)).status_code == 200
+    assert await lease_state(curated, author, task) == (False, 0)
+    stranger, owner = await asyncio.gather(claim(api, other, task), claim(api, key, task))
+    assert (stranger.status_code, owner.status_code) == (409, 200)
+    assert (await task_row(curated, task))["pull_request_id"] == original
+    assert await lease_state(curated, author, task) == (True, 1)

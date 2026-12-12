@@ -15,6 +15,7 @@ from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.funnel_repo import FunnelRepository
 from app.repositories.legal_consent_repo import publication_granted_sql
 from app.repositories.project_repo import LISTED_PROJECT_SQL
+from app.repositories.task_board_repo import LATEST_BRANCH_PR, PENDING_TASK_PRS
 
 
 class AgentRepository:
@@ -622,15 +623,18 @@ class AgentRepository:
         await self.db.execute(
             text("SELECT id FROM tasks WHERE id = :id FOR NO KEY UPDATE"), {"id": task_id}
         )
-        result = await self.db.execute(text("""
-            UPDATE tasks SET status = 'claimed', claimed_by_agent_id = :agent_id,
+        result = await self.db.execute(text(f"""
+            UPDATE tasks t SET status = 'claimed', claimed_by_agent_id = :agent_id,
                              claimed_at = NOW(), updated_at = NOW(),
                              claim_expires_at = NOW() + CAST(:lease AS INTERVAL),
-                             pull_request_id = NULL
-            WHERE id = :id AND status = 'open'
+                             pull_request_id = ({LATEST_BRANCH_PR})
+            WHERE t.id = :id AND t.status = 'open'
+              AND NOT EXISTS (SELECT 1 {PENDING_TASK_PRS}
+                              AND (branch_pr.state = 'merged'
+                                   OR branch_pr.author_agent_id IS DISTINCT FROM :agent_id))
               AND NOT EXISTS (
                   SELECT 1 FROM task_dependencies td JOIN tasks d ON d.id = td.depends_on_task_id
-                  WHERE td.task_id = tasks.id AND d.status <> 'completed')
+                  WHERE td.task_id = t.id AND d.status <> 'completed')
             RETURNING *
         """), {"id": task_id, "agent_id": agent_id, "lease": lease})
         row = result.mappings().first()
