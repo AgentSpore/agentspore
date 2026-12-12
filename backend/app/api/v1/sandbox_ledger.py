@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.api.deps import CurrentUser
 from app.core.config import get_settings
@@ -12,6 +12,7 @@ from app.schemas.sandbox_ledger import (
     SandboxDecision,
     SandboxReceipt,
     SandboxReview,
+    SandboxReviewPage,
     SandboxSnapshot,
 )
 from app.services.agent_service import get_agent_by_api_key
@@ -51,6 +52,16 @@ async def owned_sandbox(
     agent_id: UUID, current_user: CurrentUser, service: Service
 ) -> SandboxSnapshot:
     return await service.read(agent_id, current_user.id)
+
+
+@router.get("/users/me/sandbox-reviews")
+async def sandbox_inbox(
+    current_user: CurrentUser,
+    service: Service,
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0, le=2147483647),
+) -> SandboxReviewPage:
+    return await service.inbox(current_user.id, limit, offset)
 
 
 @router.get("/users/me/sandbox-reviews/{order_id}")

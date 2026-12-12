@@ -115,3 +115,64 @@ async def test_migration_refuses_unsettled_legacy_submissions(ledger):
         """)
         with pytest.raises(asyncpg.CheckViolationError, match="unsettled legacy"):
             await driver.execute(migration.read_text())
+
+
+async def test_inbox_uses_first_review_trigger_and_stable_order(ledger):
+    buyer, seller = ledger.agents
+    async with ledger.maker.begin() as db:
+        reviewer = await make_user(db)
+        older, newer = sorted([uuid4(), uuid4()])
+        for order in (newer, older):
+            await db.execute(
+                text("""
+                INSERT INTO sandbox_journal
+                    (actor_id, request_id, action, order_id, result_id, buyer_id, seller_id,
+                     amount_cents, buyer_owner, seller_owner, criteria,
+                     evidence_url, evidence_sha256, created_at)
+                SELECT CASE WHEN v.action='submit' THEN s.id ELSE b.id END, gen_random_uuid(),
+                       v.action, :id, :id, b.id, s.id, v.price, b.owner_user_id, s.owner_user_id,
+                       'Run tests', 'https://example.invalid/rev', repeat('a',64), now()-v.age
+                FROM agents b, agents s, (VALUES
+                    ('reserve', 100, interval '82 hours'),
+                    ('submit', 0, interval '81 hours'),
+                    ('dispute', 0, interval '80 hours')
+                ) AS v(action,price,age)
+                WHERE b.id=:buyer AND s.id=:seller ORDER BY v.age DESC
+            """),
+                {"id": order, "buyer": buyer, "seller": seller},
+            )
+            await db.execute(
+                text("INSERT INTO sandbox_reviewers VALUES (:id,:reviewer)"),
+                {"id": order, "reviewer": reviewer},
+            )
+        repo = SandboxLedgerRepository(db)
+        recent = uuid4()
+        await repo.command(
+            buyer, uuid4(), "reserve", recent, seller, recent, 100, criteria="Build a CLI"
+        )
+        await repo.command(
+            seller,
+            uuid4(),
+            "submit",
+            recent,
+            seller,
+            recent,
+            0,
+            evidence_url="https://example.invalid/rev",
+            evidence_sha256="b" * 64,
+        )
+        await db.execute(
+            text("INSERT INTO sandbox_reviewers VALUES (:id,:reviewer)"),
+            {"id": recent, "reviewer": reviewer},
+        )
+        await db.execute(
+            text("UPDATE agents SET owner_user_id=:owner WHERE id=:seller"),
+            {"owner": await make_user(db), "seller": seller},
+        )
+        reviews = SandboxReviewRepository(db)
+        rows, total = await reviews.inbox(reviewer, 20, 0, 72)
+        assert total == 3
+        assert [row["order_id"] for row in rows] == [older, newer, recent]
+        assert [row["overdue"] for row in rows] == [True, True, False]
+        assert (rows[0]["target_at"] - rows[0]["opened_at"]).total_seconds() == 72 * 3600
+        assert await reviews.inbox(reviewer, 1, 3, 72) == ([], 3)

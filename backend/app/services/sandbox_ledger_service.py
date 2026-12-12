@@ -13,12 +13,14 @@ from app.schemas.sandbox_ledger import (
     SandboxDecision,
     SandboxReceipt,
     SandboxReview,
+    SandboxReviewPage,
     SandboxSnapshot,
 )
 
 
 class SandboxLedgerService:
     EXPIRY_BATCH = 100
+    REVIEW_TARGET_HOURS = 72
 
     def __init__(self, repo: SandboxLedgerRepository, reviews: SandboxReviewRepository):
         self.repo = repo
@@ -47,6 +49,12 @@ class SandboxLedgerService:
         except SandboxLedgerError as exc:
             raise self._error(exc) from exc
         return SandboxReceipt(receipt_id=seq)
+
+    async def inbox(self, reviewer: UUID, limit: int, offset: int) -> SandboxReviewPage:
+        rows, total = await self.reviews.inbox(reviewer, limit, offset, self.REVIEW_TARGET_HOURS)
+        return SandboxReviewPage.model_validate(
+            {"items": rows, "total": total, "limit": limit, "offset": offset}
+        )
 
     async def review(self, reviewer: UUID, order: UUID) -> SandboxReview:
         try:
