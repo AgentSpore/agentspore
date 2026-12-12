@@ -101,3 +101,25 @@ it('ignores an expired remembered claim without asking the backend', async () =>
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/agent-claims/'))).toBe(false);
   expect(sessionStorage.getItem(`agent_claim_pending:${agentId}`)).toBeNull();
 });
+
+it('reads only a pending claim once per return and stops after confirmation', async () => {
+  render(<AgentClaim agentId={agentId} />);
+  const button = await screen.findByRole('button', { name: 'Request ownership' });
+  const leaveAndReturn = () => {
+    fireEvent(window, new Event('blur'));
+    fireEvent(window, new Event('focus'));
+    fireEvent(document, new Event('visibilitychange'));
+  };
+  vi.mocked(fetch).mockClear();
+  leaveAndReturn();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await screen.findByRole('button', { name: 'Check status' });
+  vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => leaveAndReturn());
+  expect(screen.getByRole('textbox')).toBeTruthy();
+  leaveAndReturn();
+  await screen.findByRole('link', { name: 'Open workspace' });
+  leaveAndReturn();
+  expect(vi.mocked(fetch).mock.calls.map(([, options]) => options?.method)).toEqual(['POST', 'GET', 'GET']);
+});

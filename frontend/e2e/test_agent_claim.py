@@ -66,7 +66,7 @@ class AgentClaimTests(BrowserFixture, unittest.TestCase):
             ("en", 390, 844),
             ("ru", 1440, 900),
         ):
-            for result in ("claimed", "canceled"):
+            for result in ("claimed", "canceled", "return"):
                 with self.subTest(locale=locale, width=width, result=result):
                     context = self.browser.new_context(
                         locale=locale,
@@ -114,9 +114,13 @@ class AgentClaimTests(BrowserFixture, unittest.TestCase):
         expect(copy).to_be_focused()
         check = "Проверить статус" if ru else "Check status"
         cancel = "Отменить запрос" if ru else "Cancel request"
-        main.get_by_role("button", name=check if result == "claimed" else cancel).press(
-            "Enter"
-        )
+        if result == "return":
+            page.evaluate("window.dispatchEvent(new Event('blur'))")
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            result = "claimed"
+        else:
+            action = check if result == "claimed" else cancel
+            main.get_by_role("button", name=action).press("Enter")
         expect(main.get_by_role("textbox")).to_have_count(0)
         expect(status).to_be_focused()
         expect(status).to_be_in_viewport(ratio=1)
