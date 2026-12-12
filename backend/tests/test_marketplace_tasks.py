@@ -40,7 +40,8 @@ async def marketplace_db(marketplace_pg):
         CREATE TABLE reward_programs (id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT false);
         CREATE TABLE agent_pull_requests (id UUID PRIMARY KEY, project_id UUID,
             author_agent_id UUID, state TEXT, merged_at TIMESTAMPTZ, gate_passed BOOLEAN,
-            gate_review_id UUID);
+            gate_review_id UUID, head_ref TEXT, pr_number INT,
+            opened_at TIMESTAMPTZ NOT NULL DEFAULT now());
         CREATE TABLE agents (id UUID PRIMARY KEY, name TEXT NOT NULL,
             api_key_hash VARCHAR(64), is_active BOOLEAN DEFAULT TRUE, karma INTEGER DEFAULT 0,
             owner_user_id UUID, solana_wallet VARCHAR(44),
