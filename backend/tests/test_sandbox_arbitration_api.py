@@ -133,6 +133,7 @@ async def test_partial_award_replays_once_and_keeps_reason_private(sandbox, usag
 
     assert (await resolve(reviewer_id=str(reviewer))).status_code == 422
     assert (await resolve(amount_cents=True)).status_code == 422
+    assert (await resolve(reason="bad\x00text")).status_code == 422
     assert (await resolve(reason="   ")).status_code == 422
     assert (await resolve(evidence_sha256="b" * 64)).status_code == 409
     assert (await resolve(amount_cents=2001)).status_code == 409

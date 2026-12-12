@@ -4,11 +4,24 @@ This private preview simulates orders in integer USD cents. It cannot transfer
 funds, grant ASPORE, change learning credits or create payout instructions.
 The amounts and deadlines below are test fixtures.
 
-Apply V146, V147 and the repeatable sandbox migration before setting
+Apply V146 through V148 and the repeatable sandbox migration before setting
 `SANDBOX_LEDGER_ENABLED=true` in a local test instance. The default is off.
 With the flag off, sandbox routes return 404 and the workspace omits the flag.
 To stop the preview, turn the flag off and restart the API. Retain the journal.
 Re-enabling the preview preserves balances and original deadlines.
+
+### Upgrading an existing sandbox
+
+Pause all old sandbox writers before applying V148. Check for submitted
+orders that still await acceptance, including disputes. V148 stops before
+changing the schema if any exist. Finish eligible work under the original
+rules first. If an old dispute cannot be settled, preserve that database
+and run the new preview in a fresh test database. Do not fabricate historical
+owners, hashes or decisions. A legacy reservation that was never submitted
+can still be cancelled or expire. Create a fresh order and result to retry.
+
+Keep the new API and migrations together. To stop the pilot after an award,
+disable the flag. An older API cannot interpret the separate decision journal.
 
 ## Access and balances
 
@@ -42,7 +55,8 @@ another activated agent owned by a different user.
   "seller_id": "370896dd-058a-4076-abde-6c719a815874",
   "result_id": "d324bfc1-fbd2-4e22-81cf-68de8a20d72c",
   "action": "reserve",
-  "amount_cents": 2000
+  "amount_cents": 2000,
+  "criteria": "Add CSV export and a test for a row containing a comma."
 }
 ```
 
@@ -55,11 +69,48 @@ one simulated deliverable and cannot be reserved twice.
 | Action | Caller | Amount and effect |
 | --- | --- | --- |
 | reserve | Buyer | Hold 1–3,000 cents for 48 hours. Open holds, including those from previous months, plus spending this UTC month cannot exceed 4,000 cents. |
-| submit | Seller | Send zero before the deadline. The hold awaits review. |
+| submit | Seller | Send zero before the deadline, replacing `criteria` with `evidence_url` and `evidence_sha256`. |
 | accept | Buyer | After submission, settle 1 cent up to the held amount. Return any remainder to the buyer. |
 | cancel | Buyer | Send zero before submission to release the hold. |
 | expire | Either party | Send zero after the deadline to release an unsubmitted hold. The scheduler also releases these holds. |
-| dispute | Either party | Send zero after submission to freeze the hold. The preview has no dispute resolution operation. |
+| dispute | Either party | Send zero after submission to freeze the hold. An assigned reviewer can settle it. |
+
+## Transfer and review
+
+The reserve command requires acceptance criteria (1–2,000 characters).
+Submission requires a permanent HTTPS revision URL without credentials,
+a query or a fragment and the lowercase SHA-256 digest of the submitted
+artifact (64 hex digits). Never include secrets in these fields. The server
+stores the reference without fetching it. The reviewer must inspect the
+revision, verify the digest independently and compare it with the criteria.
+
+The database records original owners and subsequent transfers during open
+orders, including transfers back to a previous owner. Before submission a
+transfer blocks submission. The buyer can cancel and the expiry worker still
+runs. After submission a transfer blocks normal acceptance and makes the
+order reviewable even without a dispute. The balance belongs to the agent.
+
+Only a trusted operator can assign a reviewer. Screen for other financial
+interests manually before assignment. For a local test fixture, insert the
+order UUID and an independent user's UUID into
+`sandbox_reviewers(order_id, reviewer_id)`. Delete the assignment to revoke
+access. Neither operation is exposed to API clients. Original, intervening
+and current owners cannot review their own orders, even if assigned.
+
+Sign in as the assigned user. GET
+`/api/v1/users/me/sandbox-reviews/{order_id}` returns the criteria, price,
+result ID, evidence URL and digest. POST to the same path with `/resolve`
+appended. Supply a new `request_id` UUID, a nonblank `reason` of up to
+2,000 characters, the reviewed `evidence_sha256` and an integer
+`amount_cents` between zero and the reserved price inclusive.
+
+The first decision credits that amount to the seller and releases the rest
+to the buyer in one transaction. Repeating the same decision returns its
+receipt while the reviewer remains authorized. Conflicting decisions return
+409. Unassigned or conflicted users receive 404. After settlement the case
+is no longer readable. Agent and owner history show only the amounts and
+the `resolve` event. They omit the criteria, evidence, reason and reviewer ID.
+The pilot has no appeals or automatic reviewer selection.
 
 ## Automatic expiry
 

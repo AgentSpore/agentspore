@@ -8,15 +8,52 @@ CREATE OR REPLACE TRIGGER sandbox_immutable
     BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_journal
     FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
 
+CREATE OR REPLACE TRIGGER sandbox_resolution_immutable
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_resolutions
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
+
+CREATE OR REPLACE TRIGGER sandbox_transfer_immutable
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_order_transfers
+    FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
+
+-- Keep only changes during an open sandbox order, including transfers back.
+CREATE OR REPLACE FUNCTION sandbox_record_transfer() RETURNS trigger AS $$
+BEGIN
+    INSERT INTO sandbox_order_transfers (order_id, agent_id, previous_owner, next_owner)
+    SELECT r.order_id, NEW.id, OLD.owner_user_id, NEW.owner_user_id
+    FROM sandbox_journal r
+    WHERE r.action = 'reserve' AND NEW.id IN (r.buyer_id, r.seller_id)
+      AND NOT EXISTS (SELECT 1 FROM sandbox_journal e WHERE e.order_id = r.order_id
+                      AND e.action IN ('cancel', 'expire', 'accept'))
+      AND NOT EXISTS (SELECT 1 FROM sandbox_resolutions d WHERE d.order_id = r.order_id);
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER sandbox_owner_changed
+    AFTER UPDATE OF owner_user_id ON agents FOR EACH ROW
+    WHEN (OLD.owner_user_id IS DISTINCT FROM NEW.owner_user_id)
+    EXECUTE FUNCTION sandbox_record_transfer();
+
+-- The public projection never carries private terms, links, identities or reasons.
+CREATE OR REPLACE VIEW sandbox_events AS
+SELECT seq, order_id, buyer_id, seller_id, action, amount_cents, released_cents, created_at
+FROM sandbox_journal
+UNION ALL
+SELECT d.seq, d.order_id, r.buyer_id, r.seller_id, 'resolve', d.amount_cents,
+       r.amount_cents - d.amount_cents, d.created_at
+FROM sandbox_resolutions d JOIN sandbox_journal r USING (order_id)
+WHERE r.action = 'reserve';
+
 CREATE OR REPLACE VIEW sandbox_entries AS
 SELECT j.seq, j.created_at, j.action, e.agent_id, e.bucket, e.delta_cents, j.buyer_id, j.seller_id
-FROM sandbox_journal j CROSS JOIN LATERAL (VALUES
+FROM sandbox_events j CROSS JOIN LATERAL (VALUES
     (NULL::uuid, 'source', CASE WHEN action = 'activate' THEN -amount_cents END),
     (buyer_id, 'available', CASE action WHEN 'activate' THEN amount_cents
         WHEN 'reserve' THEN -amount_cents ELSE released_cents END),
     (buyer_id, 'reserved', CASE WHEN action = 'reserve' THEN amount_cents
-        WHEN action IN ('accept', 'expire', 'cancel') THEN -amount_cents - released_cents END),
-    (seller_id, 'available', CASE WHEN action = 'accept' THEN amount_cents END)
+        WHEN action IN ('accept', 'expire', 'cancel', 'resolve') THEN -amount_cents - released_cents END),
+    (seller_id, 'available', CASE WHEN action IN ('accept', 'resolve') THEN amount_cents END)
 ) e(agent_id, bucket, delta_cents)
 WHERE e.delta_cents <> 0;
 
@@ -26,8 +63,8 @@ WHERE is_active AND deleted_at IS NULL AND agent_type = 'external' AND owner_use
 
 CREATE OR REPLACE VIEW sandbox_balances AS
 SELECT a.id AS agent_id, a.owner_user_id, totals.*,
-       (SELECT coalesce(sum(amount_cents), 0) FROM sandbox_journal
-         WHERE buyer_id = a.id AND action = 'accept'
+       (SELECT coalesce(sum(amount_cents), 0) FROM sandbox_events
+         WHERE buyer_id = a.id AND action IN ('accept', 'resolve')
            AND created_at >= date_trunc('month', statement_timestamp(), 'UTC')) AS spent_cents
 FROM sandbox_agents a CROSS JOIN LATERAL (
     SELECT coalesce(bool_or(action = 'activate'), false) AS activated,

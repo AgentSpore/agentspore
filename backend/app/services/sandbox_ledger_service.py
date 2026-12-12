@@ -7,14 +7,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.repositories.sandbox_ledger_repo import SandboxLedgerError, SandboxLedgerRepository
-from app.schemas.sandbox_ledger import SandboxCommand, SandboxReceipt, SandboxSnapshot
+from app.repositories.sandbox_review_repo import SandboxReviewRepository
+from app.schemas.sandbox_ledger import (
+    SandboxCommand,
+    SandboxDecision,
+    SandboxReceipt,
+    SandboxReview,
+    SandboxSnapshot,
+)
 
 
 class SandboxLedgerService:
     EXPIRY_BATCH = 100
 
-    def __init__(self, repo: SandboxLedgerRepository):
+    def __init__(self, repo: SandboxLedgerRepository, reviews: SandboxReviewRepository):
         self.repo = repo
+        self.reviews = reviews
 
     async def expire_due(self) -> int:
         """Return unsubmitted holds without impersonating either participant."""
@@ -40,6 +48,21 @@ class SandboxLedgerService:
             raise self._error(exc) from exc
         return SandboxReceipt(receipt_id=seq)
 
+    async def review(self, reviewer: UUID, order: UUID) -> SandboxReview:
+        try:
+            return SandboxReview.model_validate(await self.reviews.review(reviewer, order))
+        except SandboxLedgerError as exc:
+            raise self._error(exc) from exc
+
+    async def resolve(
+        self, reviewer: UUID, order: UUID, decision: SandboxDecision
+    ) -> SandboxReceipt:
+        try:
+            receipt = await self.reviews.resolve(reviewer, order, decision)
+        except SandboxLedgerError as exc:
+            raise self._error(exc) from exc
+        return SandboxReceipt(receipt_id=receipt)
+
     @staticmethod
     def _error(exc: SandboxLedgerError) -> HTTPException:
         if exc.code == "ineligible":
@@ -48,4 +71,4 @@ class SandboxLedgerService:
 
 
 def get_sandbox_service(db: AsyncSession = Depends(get_db)) -> SandboxLedgerService:
-    return SandboxLedgerService(SandboxLedgerRepository(db))
+    return SandboxLedgerService(SandboxLedgerRepository(db), SandboxReviewRepository(db))
