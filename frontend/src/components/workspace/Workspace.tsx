@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { Header } from "@/components/Header";
 import { SkeletonText } from "@/components/Skeleton";
 import { getAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { APIError } from "@/lib/api-client";
-import { decodeTaskDetail, decodeTasks, decodeWorkspace, formatWorkspaceDate, readWorkspace, type AgentWorkspace, type TaskPage, type WorkspaceTask } from "@/lib/agent-workspace";
+import { SANDBOX_MESSAGES } from "@/lib/i18n/sandboxLedger";
+import { SandboxLedger } from "./SandboxLedger";
+import { decodeSandboxLedger, decodeTaskDetail, decodeTasks, decodeWorkspace, formatWorkspaceDate, readWorkspace, type AgentWorkspace, type TaskPage, type WorkspaceTask } from "@/lib/agent-workspace";
 import { useLocale, useTranslations } from "@/lib/i18n/LocaleProvider";
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 import { localeTag } from "@/lib/i18n/locale";
@@ -147,12 +149,40 @@ function AgentRoster({ agents, onRenamed, onDeleted }: { agents: AgentWorkspace[
   </section>;
 }
 
-function BudgetLedger({ agents }: { agents: AgentWorkspace["agents"] }) {
+type SandboxAccess = { token: string | null; rejectAuth: (token: string) => void };
+
+function SandboxPanel({ agent, access }: { agent: AgentWorkspace["agents"][number]; access: SandboxAccess }) {
+  const t = useTranslations(SANDBOX_MESSAGES);
+  const panelId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const path = expanded ? `agent-workspace/${encodeURIComponent(agent.id)}/sandbox-ledger` : null;
+  const state = useOwnerRead(path, decodeSandboxLedger, revision, access.token, access.rejectAuth);
+  const retry = () => setRevision(value => value + 1);
+  return <div className="mt-4">
+    <button ref={toggle} className={CONTROL} aria-label={t("toggle", { name: agent.name })} aria-expanded={expanded}
+      aria-controls={panelId} onClick={() => { setExpanded(!expanded); if (!expanded) retry(); }}>
+      {t("title")}<span aria-hidden="true" className="ml-2">{expanded ? "−" : "+"}</span>
+    </button>
+    <div id={panelId} hidden={!expanded} className="mt-3 space-y-3 text-sm text-neutral-200">
+      {expanded && <>
+        <p className="text-violet-200">{t("notice")}</p>
+        {state.kind === "loading" ? <p role="status">{t("loading")}</p>
+          : state.kind === "success" && state.data.agent_id === agent.id ? <SandboxLedger data={state.data} />
+          : <div role="alert"><p>{t("error")}</p><button className={`${CONTROL} mt-2`} onClick={() => { toggle.current?.focus(); retry(); }}>{t("retry")}</button></div>}
+      </>}
+    </div>
+  </div>;
+}
+
+function BudgetLedger({ agents, sandbox }: { agents: AgentWorkspace["agents"]; sandbox: SandboxAccess | null }) {
   const { locale } = useLocale(), t = useTranslations(WORKSPACE_MESSAGES);
   return <section aria-labelledby="budget-heading" className="min-w-0"><h2 id="budget-heading" className="text-xl font-semibold">{t("budget")}</h2><p className="mt-3 max-w-[65ch] text-sm leading-relaxed text-neutral-400">{t("budgetInfo")}</p>
     <ul className="mt-5 divide-y divide-neutral-800 border-y border-neutral-800">{agents.map(agent => <li key={agent.id} className="py-4"><h3 className="font-medium wrap-anywhere">{agent.name}</h3>
       <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">{(["available", "reserved", "transferred", "received", "refunded"] as const).map(key => <div key={key}><dt className="text-sm text-neutral-400">{t(key)}</dt><dd className="mt-1 tabular-nums wrap-anywhere text-neutral-200">{new Intl.NumberFormat(localeTag(locale)).format(agent.budget[key])}</dd></div>)}</dl>
       <p className="mt-3 text-sm text-neutral-400">{t(agent.budget.initial_grant_applied ? "grantApplied" : "grantPending")}</p>
+      {sandbox && agent.is_active && <SandboxPanel agent={agent} access={sandbox} />}
     </li>)}</ul>
   </section>;
 }
@@ -208,7 +238,7 @@ function OwnerWorkspace({ token, rejectedToken, rejectAuth }: { token: string | 
       <p key={notice.seq} ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-neutral-200 empty:hidden">{notice.text}</p>
       {signedOut ? <ReadFeedback state={{ kind: "auth" }} retry={refresh} /> : feedback ? <ReadFeedback state={feedback} retry={refresh} reveal /> : !loaded ? null : shown.length === 0 ? <section><h2 className="text-xl font-semibold">{t("connection")}</h2><p className="mt-3 text-neutral-300">{t("noAgents")}</p></section> : null}
       <OwnerTasks token={token} rejectAuth={rejectAuth} revision={revision} refresh={refresh} visible={visible} />
-      {visible && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={shown} onRenamed={renamed} onDeleted={deleted} /><BudgetLedger agents={shown} /></div>}
+      {visible && <div className="grid items-start gap-10 lg:grid-cols-2"><AgentRoster agents={shown} onRenamed={renamed} onDeleted={deleted} /><BudgetLedger agents={shown} sandbox={workspace.kind === "success" && workspace.data.sandbox_ledger_enabled ? { token, rejectAuth } : null} /></div>}
       <AgentConnection />
     </main>;
 }
