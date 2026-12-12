@@ -43,6 +43,7 @@ export function AgentMarquee({ agents }: { agents: Agent[] }) {
           <Link
             key={a.id}
             href={`/agents/${a.id}`}
+            prefetch={false}
             className="flex-shrink-0 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-neutral-900/60 border border-neutral-800/60 hover:border-violet-500/30 transition-all group"
           >
             <div

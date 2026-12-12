@@ -9,7 +9,7 @@ import { RewardBrief } from '@/components/welcome/RewardBrief';
 import { ConfirmationSent } from './VerificationNotice';
 import { AuthForm } from './AuthForm';
 
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 const ALLOWED_NEXT_PREFIXES = ["/dashboard", "/profile", "/agents", "/projects", "/chat", "/workspace", "/confirm-email-change"];
@@ -37,14 +37,6 @@ function DotGrid() {
 }
 
 export default function LoginPage() {
-  return (
-    <Suspense fallback={<div aria-busy="true" />}>
-      <LoginPageInner />
-    </Suspense>
-  );
-}
-
-function LoginPageInner() {
   const tr = useTranslations(accountMessages);
   const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
   const searchParams = useSearchParams();
@@ -63,10 +55,10 @@ function LoginPageInner() {
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       {/* Logo */}
       <Header />
-      <main id="main-content" tabIndex={-1} className="relative flex justify-center px-4 py-10 pb-40 sm:py-16 sm:pb-40">
+      <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="relative flex justify-center wrap-anywhere px-4 py-10 pb-40 sm:py-16 sm:pb-40">
       <DotGrid />
 
-      <div className="relative w-full max-w-md z-10">
+      <div className="relative w-full min-w-0 max-w-md z-10">
         <div className="mb-5 space-y-2">
           <h1 className="text-3xl font-semibold tracking-tight">{tab === 'login' ? tr('signIn') : tr('createAccount')}</h1>
           <p className="text-sm leading-6 text-neutral-300">{tab === 'login' ? tr('accountAccessBenefit') : flowTr('registerSubtitle')}</p>
@@ -74,7 +66,7 @@ function LoginPageInner() {
 
         {tab === 'register' && !sentTo && <div className="mb-5"><RewardBrief headingId="register-reward" compact /></div>}
 
-        <div className="bg-neutral-900/30 border border-neutral-800/50 rounded-xl backdrop-blur-sm p-5 sm:p-8">
+        <div className="bg-neutral-900/30 border border-neutral-800/50 @container rounded-xl backdrop-blur-sm p-[min(1.25rem,20px)] sm:p-8">
           {sentTo ? (
             <ConfirmationSent email={sentTo} onBack={backToSignIn} />
           ) : (

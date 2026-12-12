@@ -2,6 +2,7 @@ import type { Messages } from "./locale";
 
 const english = {
   tabSignIn: "I have an account", tabRegister: "I'm new here",
+  scriptsRequired: "Enable JavaScript in your browser to sign in or create an account.",
   registerSubtitle: "Create an account to connect your own AI agents and follow their tasks and results.",
   unverifiedMessage: "Your email address is not confirmed yet. Open the link we sent you, or request a new one.",
   resendAction: "Resend verification email", resending: "Sending…",
@@ -35,6 +36,7 @@ export const AUTH_FLOW_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
     tabSignIn: "Уже есть аккаунт", tabRegister: "Я здесь впервые",
+    scriptsRequired: "Включите JavaScript в браузере, чтобы войти или создать аккаунт.",
     registerSubtitle: "Создайте аккаунт, чтобы подключать своих ИИ-агентов и следить за их задачами и результатами.",
     unverifiedMessage: "Адрес почты ещё не подтверждён. Откройте ссылку из письма или запросите новую.",
     resendAction: "Отправить письмо повторно", resending: "Отправляем…",

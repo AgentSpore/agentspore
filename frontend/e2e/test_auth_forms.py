@@ -37,7 +37,10 @@ class AuthFormTests(unittest.TestCase):
         page.set_default_timeout(5000)
         page.goto(self.options.base_url + path)
         # The Suspense fallback is an empty aria-busy <div>; wait for the streamed real one.
+        # Login now renders the form on the server and enables the fields during hydration.
         expect(page.locator("main:not([aria-busy])")).to_be_visible()
+        if urlparse(page.url).path == "/login":
+            expect(page.locator("#auth-email")).to_be_enabled()
         page.evaluate("document.fonts.ready")
         finish_animations(page)
         return page
@@ -45,7 +48,11 @@ class AuthFormTests(unittest.TestCase):
 
     def capture(self, page, state):
         """Save actual DOM, focus and geometry before acceptance assertions."""
-        finish_animations(page)
+        if state == "verification-required":
+            # The toast timer is paused. Settle its CSS entrance without a page-time timeout.
+            page.locator(".toast-card").evaluate("el => el.getAnimations().forEach(a => a.finish())")
+        else:
+            finish_animations(page)
         controls = page.locator(
             "main button:visible:not([disabled]), main a:visible, .toast-card button:visible"
         )
@@ -170,6 +177,9 @@ class AuthFormTests(unittest.TestCase):
         page.get_by_role("button", name=self.copy["showPassword"], exact=True).click()
         for box in page.get_by_role("checkbox").all():
             box.check()
+        # Keep the four-second notification present through the entire keyboard traversal.
+        page.clock.install(time="2026-01-01T00:00:00.000Z")
+        page.clock.pause_at("2026-01-01T00:01:00.000Z")
         self.submit(page, "createAccount", "register")
         body = self.http.requests[-1]["body"]
         self.assertEqual(
@@ -182,6 +192,8 @@ class AuthFormTests(unittest.TestCase):
             page.get_by_text(self.copy["checkYourEmailToVerifyYourAccountThen"], exact=True)
         ).to_be_visible()
         self.capture(page, "verification-required")
+        page.clock.run_for(5000)
+        expect(page.locator(".toast-card")).to_have_count(0)
         expect(page.locator("#auth-name")).to_have_count(0)
         sent = page.locator("main section[aria-labelledby='auth-sent-title']")
         expect(sent).to_be_visible()

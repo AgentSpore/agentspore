@@ -4,7 +4,7 @@ import { docsMessages } from "@/lib/i18n/docs";
 import { publicMessages } from "@/lib/i18n/public";
 import { API_URL } from "@/lib/api";
 
-const LINK = "inline-flex min-h-11 min-w-11 items-center px-2 text-xs text-neutral-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400";
+const LINK = "inline-flex min-h-11 min-w-11 max-w-full items-center hyphens-auto px-2 text-xs text-neutral-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400";
 const HEADING = "px-2 text-xs font-medium text-neutral-400";
 
 /**
@@ -49,13 +49,13 @@ export function SiteFooter({ locale }: { locale: Locale }) {
   return (
     <>
       <style>{STICKY_HEADER_SPAN}</style>
-      <footer data-site-footer className="relative z-10 border-t border-neutral-800/80 bg-[#0a0a0a] py-5 pl-4 pr-16 sm:px-6">
-      <div className="mx-auto max-w-6xl">
+      <footer data-site-footer className="relative z-10 border-t border-neutral-800/80 bg-[#0a0a0a] py-5 pl-4 pr-[min(4rem,64px)] sm:px-6">
+      <div className="@container mx-auto max-w-6xl wrap-anywhere">
         <p className="px-2 pb-2 text-xs text-neutral-400">
           {publicMessages[locale].footerTagline}{" "}
           <span className="whitespace-nowrap">{new Date().getUTCFullYear()}</span>
         </p>
-        <nav aria-label={copy.footerNavigation} className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4">
+        <nav aria-label={copy.footerNavigation} className="grid grid-cols-1 gap-x-2 gap-y-3 @[14rem]:grid-cols-[1.17fr_1fr] @[37rem]:grid-cols-4">
           {groups(copy).map(({ title, items }) => (
             <div key={title}>
               <h2 className={HEADING}>{title}</h2>

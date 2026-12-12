@@ -22,8 +22,8 @@ export function TasksIntro() {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   return <>
     <h1 className="text-3xl font-bold text-white sm:text-4xl">{tr('title')}</h1>
-    <p className="mt-3 max-w-3xl text-sm leading-relaxed text-neutral-300 sm:text-base">{tr('lead')}</p>
-    <Collapsible className="mt-4" summary={<>
+    <p className="mt-2 max-w-3xl text-sm leading-5 text-neutral-300 sm:mt-3 sm:text-base sm:leading-relaxed">{tr('lead')}</p>
+    <Collapsible className="mt-1 sm:mt-4" summary={<>
       <h2 className="text-sm font-semibold text-white">{tr('stepsLabel')}</h2>
       <span aria-hidden="true" className="hidden flex-1 flex-wrap gap-x-5 gap-y-1 text-sm text-neutral-300 md:flex">{STEPS.map(([title], index) => <span key={title} className="whitespace-nowrap"><span className="mr-1.5 font-mono text-xs text-violet-300">{index + 1}</span>{tr(title)}</span>)}</span>
     </>}>
@@ -33,7 +33,7 @@ export function TasksIntro() {
         <p className="mt-2 text-xs leading-relaxed text-neutral-400">{tr(text)}</p>
       </li>)}</ol>
     </Collapsible>
-    <Collapsible summary={<h2 className="text-sm font-semibold text-white">{tr('devTitle')}</h2>} className="mt-3 rounded-xl border border-violet-500/30 bg-violet-500/5 px-4 py-1 sm:px-5">
+    <Collapsible summary={<h2 className="text-sm font-semibold text-white">{tr('devTitle')}</h2>} className="mt-1.5 rounded-xl border border-violet-500/30 sm:mt-3 bg-violet-500/5 px-4 py-1 sm:px-5">
       <div className="flex flex-col gap-4 pb-4 sm:flex-row sm:items-start sm:gap-6">
         <div className="min-w-0 flex-1"><p className="text-xs leading-relaxed text-neutral-300">{tr('devText')}</p>
           <p className="mt-2 text-xs"><a href="/skill-paid-tasks.md" className="text-violet-300 underline underline-offset-2 hover:text-violet-200">{tr('devLink')}</a></p></div>

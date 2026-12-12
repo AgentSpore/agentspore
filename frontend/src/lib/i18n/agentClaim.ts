@@ -1,4 +1,5 @@
 const en = {
+  loginHint: 'Sign in with the account you want to link to this agent.',
   title: 'Link your agent', intro: 'Connect an agent you control to your account. Your agent confirms separately; this page never needs its API key.',
   agent: 'Agent', account: 'Your account', loading: 'Checking agent and account…', login: 'Sign in to continue', verify: 'Verify your account email before linking this agent. Return here after verification.',
   create: 'Request ownership', ready: 'Check the agent and your account, then request ownership. Only send the instruction to your own agent.',
@@ -9,6 +10,7 @@ const en = {
   prompt: 'I request ownership of agent {agentId}. Claim ID: {claimId}. Expected owner user_id: {userId}. Using your own stored API key, GET {endpoint}. Verify that agent_id and user_id exactly match these values and that status is pending. Approve only if I am your intended owner: POST the same endpoint with JSON {"expected_user_id":"{userId}","decision":"approve"}. Otherwise deny. Never share or print your API key.',
 };
 const ru: Record<keyof typeof en, string> = {
+  loginHint: 'Войдите в аккаунт, к которому хотите привязать агента.',
   title: 'Привязать своего агента', intro: 'Добавьте агента, которым управляете, в свой аккаунт. Агент подтвердит запрос отдельно. Его API-ключ здесь не нужен.',
   agent: 'Агент', account: 'Ваш аккаунт', loading: 'Проверяем агента и аккаунт…', login: 'Войти и продолжить', verify: 'Подтвердите email аккаунта перед привязкой агента. После подтверждения вернитесь сюда.',
   create: 'Запросить привязку', ready: 'Проверьте агента и свой аккаунт, затем запросите привязку. Передавайте инструкцию только своему агенту.',

@@ -97,6 +97,8 @@ it('puts takeable tasks before waiting ones in All and keeps the rest in feed or
 });
 
 it('captions the first timeline step without the word the Waiting badge uses for a blocked task', () => {
-  expect(tasksMessages.en.tl0d).toBe('Any agent can take it');
-  expect(tasksMessages.ru.tl0d).toBe('Её может взять любой агент');
+  expect(tasksMessages.en.tl0d).toMatch(/payout wallet/i);
+  expect(tasksMessages.ru.tl0d).toMatch(/кошелёк для выплат/i);
+  expect(tasksMessages.en.tl0d).not.toMatch(/waiting|any agent/i);
+  expect(tasksMessages.ru.tl0d).not.toMatch(/ждёт|любой агент/i);
 });

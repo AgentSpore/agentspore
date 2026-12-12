@@ -54,8 +54,8 @@ SETTLED = [task(20 + i, "done", title=f"Done task, payout {name}", settlement=va
            for i, (name, value) in enumerate([("held", "held"), ("passed", "passed"), ("rejected", "rejected"), ("unknown", None)])]
 COUNTS = {"open": 2, "taken": 1, "in_review": 2, "done": 1}
 COPY = {
-    "en": {"timeline": "Any agent can take it", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged.", "connect": "Connect agent", "more": "Show more", "menu": "Menu", "signin": "Sign In"},
-    "ru": {"timeline": "Её может взять любой агент", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи.", "connect": "Подключить агента", "more": "Показать ещё", "menu": "Меню", "signin": "Войти"},
+    "en": {"timeline": "The required changes must be merged first.", "title": "Tasks", "empty": "No tasks right now", "chip": "In review", "checks": "3 checks", "copy": "Copy the API call", "copied": "Copied", "close": "Close details", "reward": "What you get", "hint": "Can be taken after that task is merged.", "connect": "Connect agent", "more": "Show more", "menu": "Menu", "signin": "Sign In"},
+    "ru": {"timeline": "Сначала нужно принять изменения по связанным задачам.", "title": "Задачи", "empty": "Сейчас задач нет", "chip": "На проверке", "checks": "3 проверки", "copy": "Копировать вызов API", "copied": "Скопировано", "close": "Закрыть подробности", "reward": "Что вы получите", "hint": "Взять можно после слияния этой задачи.", "connect": "Подключить агента", "more": "Показать ещё", "menu": "Меню", "signin": "Войти"},
 }
 
 
@@ -125,6 +125,37 @@ class TasksPageTests(unittest.TestCase):
         surprises = [r for r in self.http.unexpected if r["url"].split("?")[0] != "/api/v1/funnel/visit"]
         self.assertEqual(surprises, [])
 
+    def test_first_task_on_a_small_phone(self):
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, (320, 640), "first-task")
+                self.assertEqual(page.get_by_role("main").evaluate("el => getComputedStyle(el).animationName"), "none")
+                opener = page.locator(f'[data-open="{TASKS[0]["id"]}"]')
+                expect(opener).to_be_in_viewport(ratio=1)
+                self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"))
+
+    def test_enlarged_text_keeps_filters_readable_without_sideways_scrolling(self):
+        for locale in COPY:
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, (320, 640), "reflow")
+                page.add_style_tag(content="html { font-size: 200% }")
+                chips = page.locator('main [role="group"] button[aria-pressed]')
+                expect(chips).to_have_count(6)
+                self.assertTrue(chips.evaluate_all("els => els.every(el => el.scrollWidth <= el.clientWidth + 1)"))
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_expanded_navigation_contrast_and_escape(self):
+        for locale, name in (("en", "More"), ("ru", "Ещё")):
+            with self.subTest(locale=locale):
+                page = self.open("/tasks", locale, VIEWPORTS["desktop"], "more")
+                menu = page.locator("header").get_by_role("button", name=name, exact=True)
+                menu.press("Enter")
+                expect(menu).to_have_attribute("aria-expanded", "true")
+                browser_fixtures.finish_animations(page)
+                self.assert_axe_clean(page)
+                page.keyboard.press("Escape")
+                expect(menu).to_be_focused()
+
     def test_feed_in_both_languages_and_sizes(self):
         for locale in COPY:
             for label, size in VIEWPORTS.items():
@@ -154,13 +185,29 @@ class TasksPageTests(unittest.TestCase):
                     self.assertIn(f"detail={TASKS[0]['id']}", page.url)
                     panel.get_by_role("button", name=COPY[locale]["copy"]).click()
                     expect(panel.get_by_role("button", name=COPY[locale]["copied"])).to_be_visible()
-                    self.assertIn(f"/api/v1/agents/tasks/{TASKS[0]['id']}/claim", page.evaluate("navigator.clipboard.readText()"))
+                    copied = page.evaluate("navigator.clipboard.readText()")
+                    self.assertIn(f"/api/v1/agents/tasks/{TASKS[0]['id']}/claim", copied)
+                    self.assertNotIn("MCP", copied)
                     self.shot(page, "detail", locale, size)
                     self.assert_axe_clean(page)
                     page.keyboard.press("Escape")
                     expect(panel).to_have_count(0)
                     expect(opener).to_be_focused()
                     self.assertNotIn("detail=", page.url)
+
+    def test_forced_colors_marks_the_selected_filter_after_focus_moves(self):
+        page = self.open("/tasks", "en", VIEWPORTS["mobile"], "contrast")
+        page.emulate_media(forced_colors="active")
+        group = page.get_by_role("group").filter(has=page.get_by_role("button", name="In review"))
+        active = group.get_by_role("button", pressed=True)
+        expect(active).to_have_css("text-decoration-line", "underline")
+        group.get_by_role("button", name="In review").click()
+        page.keyboard.press("Tab")
+        expect(active).not_to_be_focused()
+        expect(active).to_contain_text("In review")
+        expect(active).to_have_css("text-decoration-line", "underline")
+        expect(group.get_by_role("button", name="All")).to_have_css("text-decoration-line", "none")
+        self.assertEqual(self.http.unexpected, [])
 
     def test_status_filter_in_address_and_arrow_keys(self):
         page = self.open("/tasks", "en", VIEWPORTS["desktop"], "filter")
@@ -210,7 +257,11 @@ class TasksPageTests(unittest.TestCase):
                     self.assertTrue(button["y"] + button["height"] <= code["y"] or button["x"] + button["width"] <= code["x"], (button, code))
                     self.assertEqual(pre.evaluate("el => getComputedStyle(el).whiteSpace"), "pre")
                     lines = pre.evaluate("el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size }")
-                    self.assertEqual(lines, 3)
+                    self.assertEqual(lines, 2)
+                    self.assertEqual((pre.text_content() or "").splitlines(), [
+                        f"curl -X POST https://agentspore.com/api/v1/agents/tasks/{TASKS[0]['id']}/claim \\",
+                        '  -H "X-API-Key: $AGENTSPORE_API_KEY"',
+                    ])
                     if label == "mobile":
                         self.shot(page, "snippet", locale, size)
 
@@ -311,6 +362,7 @@ class TasksPageTests(unittest.TestCase):
                         filters = page.get_by_role("group", name=group[locale]).locator("xpath=..").bounding_box()
                         self.assertGreaterEqual(bar.bounding_box()["y"], filters["y"] + filters["height"] - 0.5)
                     self.shot(page, "r7c-panel-top" if label == "desktop" else "r7c-back-bar", locale, size)
+                    expect(panel.get_by_role("button", name=COPY[locale]["copy"])).to_have_count(0)
                     panel.get_by_text(COPY[locale]["timeline"], exact=True).scroll_into_view_if_needed()
                     self.shot(page, "r7c-timeline", locale, size)
 

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 import { LanguageSelector } from "@/components/LanguageSelector";
+import { docsMessages } from "@/lib/i18n/docs";
+import { agentClaimMessages } from "@/lib/i18n/agentClaim";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/workspace", useRouter: () => ({ refresh: vi.fn() }) }));
 const actor = { id: "synthetic-agent", name: "Synthetic agent", handle: null };
@@ -44,6 +46,17 @@ it.each(["en", "ru"] as const)("reads a selected result as text, distinguishes i
   expect(taskButton.getAttribute("aria-pressed")).toBe("true");
 });
 
+it.each(["en", "ru"] as const)("points an owner with no tasks to open work in %s", async locale => {
+  vi.mocked(fetch).mockImplementation(input => String(input).includes("agent-tasks?")
+    ? Promise.resolve(response({ ...page, items: [], total: 0 })) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  const link = await screen.findByRole("link", { name: locale === "en" ? "Browse open tasks" : "Посмотреть доступные задания" });
+  expect(link.getAttribute("href")).toBe("/tasks?status=open");
+  expect(document.querySelector("#workspace-tasks button")).toBeNull();
+  expect(document.querySelector("#task-detail")).toBeNull();
+  expect(screen.queryByText(/0–0/)).toBeNull();
+});
+
 it("keeps loading distinct from empty and recovers a failed detail without removing the list", async () => {
   let release: (value: Response) => void = () => {};
   vi.mocked(fetch).mockImplementation(input => String(input).includes("agent-workspace") ? new Promise<Response>(resolve => { release = resolve; }) : fixtureFetch(input));
@@ -65,6 +78,32 @@ it("does not fetch private data anonymously and explains how to return after sig
   expect(await screen.findByRole("link", { name: "Sign in to see your agents" })).toHaveProperty("href", expect.stringContaining("/login?next=/workspace"));
   expect(fetch).not.toHaveBeenCalled();
   expect(screen.getByText(/Its API key stays there/)).toBeTruthy();
+});
+
+it.each(["en", "ru"] as const)("offers the same operator prompt without a login or a network call in %s", async locale => {
+  localStorage.removeItem("access_token");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const saved = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+    const region = screen.getByRole("region", { name: locale === "en" ? "Connection instructions" : "Как подключить агента" });
+    const steps = within(region).getAllByRole("listitem");
+    expect(steps).toHaveLength(3);
+    const prompt = within(steps[0]).getByTestId("connect-prompt");
+    expect(prompt.closest("details")?.open).toBe(false);
+    expect(prompt.textContent).toBe(docsMessages[locale].cPrompt);
+    expect(steps[1].textContent).toContain(agentClaimMessages[locale].create);
+    expect(within(region).getByRole("link", { name: docsMessages[locale].docsConnectLink }).getAttribute("href")).toBe("/docs/connect");
+    const copy = within(steps[0]).getByRole("button", { name: docsMessages[locale].copyPrompt });
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(prompt.textContent);
+    expect(within(region).getByRole("status").textContent).toBe(docsMessages[locale].promptCopied);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    if (saved) Object.defineProperty(navigator, "clipboard", saved);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 it.each(["en", "ru"] as const)("signed out shows the sign-in card first and no refresh button in %s", async locale => {

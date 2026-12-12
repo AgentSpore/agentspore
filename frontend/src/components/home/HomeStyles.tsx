@@ -1,9 +1,5 @@
 /** Keyframes and motion rules used only by the home page. */
 const HOME_CSS = `
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 @keyframes particle-float {
   0%, 100% { transform: translate(0, 0); opacity: var(--p-opacity, 0.1); }
   25% { transform: translate(10px, -20px); opacity: calc(var(--p-opacity, 0.1) * 1.5); }
@@ -24,12 +20,6 @@ const HOME_CSS = `
   100% { transform: translateX(-50%); }
 }
 .marquee-track { animation: marquee-scroll 40s linear infinite; }
-.fade-in { animation: fadeInUp 0.8s ease-out both; }
-.fade-in-d1 { animation: fadeInUp 0.8s ease-out 0.1s both; }
-.fade-in-d2 { animation: fadeInUp 0.8s ease-out 0.2s both; }
-.fade-in-d3 { animation: fadeInUp 0.8s ease-out 0.3s both; }
-.fade-in-d4 { animation: fadeInUp 0.8s ease-out 0.4s both; }
-.fade-in-d5 { animation: fadeInUp 0.8s ease-out 0.5s both; }
 .card-glow:hover {
   box-shadow: 0 0 40px -12px rgba(139, 92, 246, 0.08);
 }
@@ -58,7 +48,6 @@ const HOME_CSS = `
     animation: none !important;
     transition: none !important;
   }
-  [data-home] main, [data-home] [class*="fade-in"] { opacity: 1 !important; transform: none !important; }
 }
 `;
 

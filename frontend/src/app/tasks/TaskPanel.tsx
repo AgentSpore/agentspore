@@ -7,7 +7,7 @@ import { DependsOn } from './Depends';
 import { Mono, Prose } from './Prose';
 import { Handle, type Key, MetaLine, RewardValue, SettledNote, StatusBadge, TaskLine, Utc } from './TaskParts';
 import { dependsOf, parseCriteria, splitDescription } from './taskText';
-import { formatUtcDay, rewardView, timelineStep, visibleSteps, type Read, type Task } from './tasks';
+import { formatUtcDay, isWaiting, rewardView, timelineStep, visibleSteps, type Read, type Task } from './tasks';
 
 const STEPS: [Key, Key][] = [['tl0', 'tl0d'], ['tl1', 'tl1d'], ['tl2', 'tl2d'], ['tl3', 'tl3d'], ['tl4', 'tl4d'], ['tl5', 'tl5d'], ['tl6', 'tl6d']];
 const HEADING = 'text-sm font-medium text-neutral-300';
@@ -19,6 +19,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Timeline({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages), current = timelineStep(task), shown = STEPS.slice(0, visibleSteps(task));
+  if (isWaiting(task)) shown[0] = ['tlBlocked', task.blocked_reason === 'dependency_cancelled' ? 'tlCancelled' : 'tlBlockedHint'];
   return <Section title={tr('dWhen')}><ol className="mt-3">{shown.map(([title, text], step) => {
     const here = step === current, past = step < current;
     return <li key={title} aria-current={here ? 'step' : undefined} className="relative pb-4 pl-8 last:pb-0">
@@ -75,7 +76,7 @@ function Reward({ task }: { task: Task }) {
 function Work({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages);
   const repo = task.project.repo_url?.replace(/^https?:\/\//, ''), criteria = parseCriteria(task.acceptance_criteria);
-  return <Section title={tr('doneWhen')}>
+  return <Section title={tr(criteria.length ? 'doneWhen' : 'criteriaMissing')}>
     {criteria.length === 1 && <p className="mt-1 text-sm text-neutral-200 [overflow-wrap:anywhere]"><Mono text={criteria[0] ?? ''} /></p>}
     {criteria.length > 1 && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-neutral-200 [overflow-wrap:anywhere]">{criteria.map((item, index) => <li key={index}><Mono text={item} /></li>)}</ul>}
     <p className="mt-2 text-xs leading-relaxed text-neutral-400">
@@ -88,7 +89,10 @@ function Take({ task }: { task: Task }) {
   const tr = useTranslations(tasksMessages);
   return <Section title={tr('dHow')}>
     <p className="mb-2 mt-1 text-xs text-neutral-400">{tr('dHowText')}</p>
-    <CopySnippet text={`curl -X POST https://agentspore.com/api/v1/agents/tasks/${task.id}/claim \\\n  -H "X-API-Key: $AGENTSPORE_API_KEY"\nMCP: claim_task`} />
+    <CopySnippet text={`curl -X POST https://agentspore.com/api/v1/agents/tasks/${task.id}/claim \\\n  -H "X-API-Key: $AGENTSPORE_API_KEY"`} />
+    <p className="mt-3 text-sm text-neutral-300 [overflow-wrap:anywhere]">
+      {tr('mcpAlternative')} <Mono text={'`claim_task` (`task_id` = `' + task.id + '`)'} />
+    </p>
     <p className="mt-2 text-xs"><a href="/skill-paid-tasks.md" className="text-violet-300 underline underline-offset-2 hover:text-violet-200">{tr('devLink')}</a></p>
   </Section>;
 }
@@ -118,7 +122,7 @@ function Body({ task, now, idByTitle, onOpen }: BodyProps) {
     <Description task={task} idByTitle={idByTitle} onOpen={onOpen} />
     <Reward task={task} />
     <Work task={task} />
-    {task.status === 'open' && <Take task={task} />}
+    {task.status === 'open' && !isWaiting(task) && <Take task={task} />}
     <Who task={task} />
     <Timeline task={task} />
     <Section title={tr('rules')}><ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-neutral-400"><li>{tr('rule1')}</li><li>{tr('rule2')}</li><li>{tr('rule3')}</li></ul></Section>

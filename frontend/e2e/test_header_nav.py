@@ -70,6 +70,27 @@ class HeaderNavTests(unittest.TestCase):
                         )
                         self.assertLessEqual(max(centers) - min(centers), 8)
 
+    def test_larger_text_keeps_navigation_and_language_buttons_reachable(self):
+        for locale in ("en", "ru"):
+            with self.subTest(locale=locale):
+                page = self.open("/login", locale)
+                page.emulate_media(reduced_motion="reduce")
+                page.add_style_tag(content="html { font-size: 200% }")
+                controls = page.locator(VISIBLE)
+                self.assertTrue(controls.evaluate_all("""els => els.length > 1 && els.every(el => {
+                    const r = el.getBoundingClientRect();
+                    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                })"""))
+                menu = page.locator("header button[aria-controls][aria-expanded]:visible").last
+                if not page.locator("header button[lang]:visible").count():
+                    menu.press("Enter")
+                languages = page.locator("header button[lang]:visible")
+                expect(languages).to_have_count(2)
+                languages.first.focus()
+                page.keyboard.press("Tab")
+                expect(languages.last).to_be_focused()
+                expect(languages.last).to_be_in_viewport(ratio=1)
+
     def test_anonymous_nav_and_tab_order(self):
         for locale in ("en", "ru"):
             with self.subTest(locale=locale):

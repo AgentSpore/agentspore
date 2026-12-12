@@ -41,6 +41,12 @@ main {
   animation: page-enter 0.4s ease-out;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  main {
+    animation: none;
+  }
+}
+
 /* === Header (moved from styled-jsx to avoid SSR/CSR className mismatch under Next 15 + React 19) === */
 @keyframes header-glow {
   0%, 100% { opacity: 0.4; }
@@ -216,5 +222,19 @@ main {
 @layer base {
   html {
     scroll-padding-top: 4.5rem;
+  }
+}
+
+/* Preserve selection when the system replaces backgrounds and border colours. */
+@media (forced-colors: active) {
+  header a[aria-current="page"],
+  header button[aria-pressed="true"],
+  main button[aria-pressed="true"]:not([aria-controls]) {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.15em;
+  }
+
+  #workspace-tasks button[aria-pressed="true"][aria-controls="task-detail"] {
+    border-inline-start: 4px solid ButtonText;
   }
 }

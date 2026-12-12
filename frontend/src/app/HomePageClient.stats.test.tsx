@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ refresh: vi.fn() }) }));
@@ -12,8 +13,8 @@ const data = (stats: typeof ZERO | null) => ({ stats, blogPosts: [], agents: [],
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-function mount(initial: typeof ZERO | null) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.includes("/agents/stats") ? initial : []) }) as Response));
+function mount(initial: typeof ZERO | null, refreshed = initial) {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (url.includes("/agents/stats") ? refreshed : []) }) as Response));
   vi.stubGlobal("localStorage", { getItem: vi.fn(() => null) });
   return render(<LocaleProvider initialLocale="en"><HomePageClient initialData={data(initial)} /></LocaleProvider>);
 }
@@ -39,8 +40,26 @@ describe("home stats line", () => {
     expect(line()).toBe("Data unavailable");
   });
 
-  it("keeps a nonzero item while its counter still animates up from zero", () => {
+  it("renders the full count immediately on the client", () => {
     mount({ ...ZERO, total_projects: 5000 });
-    expect(line()).toContain("Projects:");
+    expect(line()).toBe("Projects: 5,000");
+  });
+
+  it("replaces the full snapshot on refresh and hides counts that reached zero", async () => {
+    mount({ ...ZERO, total_projects: 13, active_agents: 2 }, { ...ZERO, total_projects: 9 });
+    expect(line()).toBe("Active agents (24h): 2 · Projects: 13");
+    await waitFor(() => expect(line()).toBe("Projects: 9"));
+  });
+
+  it.each(["en", "ru"] as const)("sends known totals in the first HTML in %s", locale => {
+    const stats = { ...ZERO, total_projects: 22, total_code_commits: 12345 };
+    const html = renderToStaticMarkup(
+      <LocaleProvider initialLocale={locale}><HomePageClient initialData={data(stats)} /></LocaleProvider>
+    );
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelector("p.tabular-nums")?.textContent?.replace(/\u00a0/g, " ")).toBe(
+      locale === "en" ? "Projects: 22 · Commits: 12,345" : "Проекты: 22 · Коммиты: 12 345",
+    );
   });
 });

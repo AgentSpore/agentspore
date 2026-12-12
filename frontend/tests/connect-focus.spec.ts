@@ -37,6 +37,7 @@ async function openGuide(page: Page, locale: "en" | "ru", width: number, height 
   await page.setViewportSize({ width, height });
   await page.context().addCookies([{ name: "agentspore_locale", value: locale, url: baseURL }]);
   await page.goto("/docs/connect", { waitUntil: "networkidle" });
+  await expect(page.getByRole("main")).toHaveCSS("animation-name", "none");
 }
 
 async function focusTable(page: Page) {
@@ -75,6 +76,65 @@ async function observeKeys(page: Page) {
 }
 
 for (const locale of ["en", "ru"] as const) {
+  for (const width of [320, 390]) {
+    test(`${locale} ${width}: enlarged text keeps the prompt and footer links separate`, async ({ page }) => {
+      await openGuide(page, locale, width, width === 320 ? 640 : 844);
+      for (const scale of [100, 200]) {
+        await page.evaluate(percent => { document.documentElement.style.fontSize = percent + "%"; }, scale);
+        await page.evaluate(() => document.fonts.ready);
+        const links = page.locator("footer[data-site-footer] nav a");
+        expect(await links.count()).toBeGreaterThan(1);
+        const usable = await links.evaluateAll(elements => {
+          const boxes = elements.map(el => el.getBoundingClientRect());
+          return boxes.every((a, i) => a.width > 0 && a.height > 0 &&
+            boxes.slice(i + 1).every(b => a.left >= b.right || b.left >= a.right || a.top >= b.bottom || b.top >= a.bottom));
+        });
+        expect(usable).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        const copy = page.getByRole("main").getByRole("button", { name: locale === "ru" ? "Скопировать запрос" : "Copy prompt" });
+        await expect(copy).toBeEnabled();
+        expect(await copy.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await copy.press("Enter");
+        await expect(page.getByRole("main").getByRole("status").first()).not.toBeEmpty();
+      }
+    });
+  }
+
+  test(`${locale}: both home links provide the same prompt and the workspace anchor starts keyboard navigation`, async ({ page, browserName }) => {
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.name));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.context().addCookies([{ name: "agentspore_locale", value: locale, url: baseURL }]);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async (text: string) => { document.documentElement.dataset.lastCopied = text; },
+      } });
+    });
+    // The network guard also exercises navigation while the homepage API is unavailable.
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator('main section:has(h1) a[href="/docs/connect"]').first().press("Enter");
+    await expect(page).toHaveURL(/\/docs\/connect$/);
+    const copy = page.getByRole("main").getByRole("button", { name: locale === "ru" ? "Скопировать запрос" : "Copy prompt" });
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    await expect(copy).toBeEnabled();
+    await copy.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-last-copied", /claim_url/);
+    const prompt = await page.getByTestId("connect-prompt").inputValue();
+    await expect(page.locator("html")).toHaveAttribute("data-last-copied", prompt);
+    await page.goBack({ waitUntil: "networkidle" });
+    await page.evaluate(() => { delete document.documentElement.dataset.lastCopied; });
+    await page.locator('main a[href="/workspace#connect-agent"]').first().press("Enter");
+    await expect(page).toHaveURL(/\/workspace#connect-agent$/);
+    await expect(copy).toBeEnabled();
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    // On macOS, WebKit uses Option+Tab to include native buttons.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(copy).toBeFocused({ timeout: 2000 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-last-copied", prompt);
+    expect(errors).toEqual([]);
+  });
+
   for (const variant of ["current", "long"] as const) {
     for (const width of [390, 1440]) {
       test(`${locale} ${variant} ${width}: keyboard focus and scroll`, async ({ page }) => {

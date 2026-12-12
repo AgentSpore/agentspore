@@ -320,7 +320,7 @@ it("preserves mobile account controls and closes navigation when the profile is 
 
 it("keeps Sign In reachable in the mobile bar without opening the menu", () => {
   const { container } = render(<LocaleProvider initialLocale="en"><Header /></LocaleProvider>);
-  const mobileBar = container.querySelector("div.lg\\:hidden");
+  const mobileBar = container.querySelector("[data-mobile-bar]");
   expect(mobileBar?.querySelector('a[href="/login"]')?.textContent).toBe("Sign In");
 });
 
@@ -353,7 +353,7 @@ it("shows Workspace and Dashboard only to signed-in users, in one nav row", asyn
 it.each(["en", "ru"] as const)("puts the language switch inside the mobile menu, not the mobile bar, in %s", locale => {
   const { container } = render(<LocaleProvider initialLocale={locale}><Header /></LocaleProvider>);
   const group = locale === "en" ? "Site language" : "Язык сайта";
-  const bar = container.querySelector("div.lg\\:hidden")!;
+  const bar = container.querySelector("[data-mobile-bar]")!;
   expect(within(bar as HTMLElement).queryByRole("group", { name: group })).toBeNull();
   const toggle = screen.getByRole("button", { name: locale === "en" ? "Menu" : "Меню" });
   fireEvent.click(toggle);

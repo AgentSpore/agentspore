@@ -85,7 +85,7 @@ export default function TasksPage() {
   const split = useOpenSplit(page, filter);
   return <div className="min-h-screen bg-[#0a0a0a] text-white">
     <Header compactCta={tr('connectShort')} />
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pt-10">
+    <main id="main-content" tabIndex={-1} style={{ animation: 'none' }} className="mx-auto max-w-6xl wrap-anywhere px-4 pb-12 pt-4 sm:px-6 sm:pt-10">
       <TasksIntro />
       <TaskFilters page={page} split={split} filter={filter} onFilter={setFilter} projects={projects} project={project} onProject={value => change({ project: value })} types={types} type={type} onType={value => change({ type: value })} />
       <div className="mt-2"><ShowingLine page={page} split={split} filter={filter} shown={visible.length} onClear={() => setFilter('all')} /></div>

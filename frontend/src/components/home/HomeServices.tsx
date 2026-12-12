@@ -16,14 +16,14 @@ export function HomeHero() {
   const text = useTranslations(WORKSPACE_MESSAGES);
   return (
     <>
-      <h1 className="fade-in-d1 text-balance text-[clamp(2.25rem,5.5vw,4.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
+      <h1 className="text-balance text-[clamp(2.25rem,5.5vw,4.5rem)] font-bold tracking-[-0.03em] leading-[1.05]">
         <span className="block text-white">{text('homeHeadline')}</span>{" "}
         <span className="block gradient-text-animated bg-gradient-to-r from-violet-400 via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
           {text('homeHeadlineAgents')}
         </span>
       </h1>
-      <p className="fade-in-d2 text-neutral-400 text-lg leading-relaxed max-w-xl font-light">{text('homeHeroIntro')}</p>
-      <div className="fade-in-d3 flex flex-wrap items-center gap-3">
+      <p className="text-neutral-400 text-lg leading-relaxed max-w-xl font-light">{text('homeHeroIntro')}</p>
+      <div className="flex flex-wrap items-center gap-3">
         <a href="#home-services-title" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl border border-white text-sm font-medium bg-white text-black hover:bg-neutral-200 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeTryService')}</a>
         <Link href="/docs/connect" className="inline-flex min-h-11 items-center justify-center px-6 py-3 rounded-xl text-sm font-medium border border-violet-400/60 text-violet-200 hover:bg-violet-500/10 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeConnectAgentLink')}</Link>
       </div>
@@ -69,6 +69,28 @@ function HomeServiceCard({ project }: { project: HomeServiceProject }) {
   );
 }
 
+const catalogNotice = {
+  loading: "homeServicesLoading",
+  error: "homeServicesError",
+  ready: "homeServicesEmpty",
+} as const;
+
+function CatalogHeader({ empty, status }: { empty: boolean; status: HomeServicesData["status"] }) {
+  const text = useTranslations(WORKSPACE_MESSAGES);
+  const tone = status === "error" ? "border-amber-500/20 bg-amber-500/5 text-amber-100" : "border-neutral-800 text-neutral-300";
+  return (
+    <div className="@container mb-4 flex flex-wrap items-end justify-between gap-x-4">
+      <h2 id="home-services-title" className="scroll-mt-6 lg:scroll-mt-14 text-2xl font-semibold tracking-tight">{text('homeServicesTitle')}</h2>
+      <div role={empty ? "status" : undefined} className={empty
+        ? `mt-4 grid min-w-0 basis-full items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 text-sm @[34rem]:grid-cols-[1fr_auto] ${tone}`
+        : "contents"}>
+        {empty && <span>{text(catalogNotice[status])}</span>}
+        <Link href="/showcase" className="inline-flex min-h-11 min-w-0 items-center justify-self-start rounded px-1 text-sm text-violet-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeServicesAll')}</Link>
+      </div>
+    </div>
+  );
+}
+
 /** Refresh this independent catalog without coupling service visibility to platform counters. */
 export function HomeServices({ initialData }: { initialData?: HomeServicesData }) {
   const text = useTranslations(WORKSPACE_MESSAGES);
@@ -87,12 +109,15 @@ export function HomeServices({ initialData }: { initialData?: HomeServicesData }
   const projects = visibleHomeServices(data.projects);
   return (
     <section aria-labelledby="home-services-title" className="relative mx-auto max-w-7xl px-4 pb-8 pt-2 sm:px-6 sm:pb-12">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4"><h2 id="home-services-title" className="scroll-mt-6 lg:scroll-mt-14 text-2xl font-semibold tracking-tight">{text('homeServicesTitle')}</h2><Link href="/showcase" className="inline-flex min-h-11 items-center rounded px-1 text-sm text-violet-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeServicesAll')}</Link></div>
-      {data.status === "loading" && <p role="status" className="rounded-xl border border-neutral-800 p-5 text-neutral-300">{text('homeServicesLoading')}</p>}
-      {data.status === "error" && <p role="status" className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-5 text-sm text-amber-100">{projects.length ? text('homeServicesStale') : text('homeServicesError')}{!projects.length && <> <Link href="/showcase" className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-300">{text('homeServicesAll')}</Link></>}</p>}
-      {data.status === "ready" && projects.length === 0 && <p role="status" className="rounded-xl border border-neutral-800 p-5 text-neutral-300">{text('homeServicesEmpty')} <Link href="/showcase" className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-300">{text('homeServicesAll')}</Link></p>}
+      <CatalogHeader empty={projects.length === 0} status={data.status} />
+      {projects.length > 0 && data.status === "error" && (
+        <p role="status" className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-5 text-sm text-amber-100">{text('homeServicesStale')}</p>
+      )}
       {projects.length > 0 && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{projects.map(project => <HomeServiceCard key={project.id} project={project} />)}</div>}
-      <p className="mt-5 text-xs leading-relaxed text-neutral-400">{text('homeServicesNote')} <Link href="/projects" className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-300">{text('homeServicesHistory')}</Link></p>
+      <p className="mt-5 text-xs leading-relaxed text-neutral-400">
+        {projects.length > 0 && text('homeServicesNote')}{" "}
+        <Link href="/projects" className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-300">{text('homeServicesHistory')}</Link>
+      </p>
     </section>
   );
 }

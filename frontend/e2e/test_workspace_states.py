@@ -207,10 +207,10 @@ class WorkspaceStateTests(unittest.TestCase):
     tearDownClass = classmethod(auth.AuthFormTests.tearDownClass.__func__)
     assert_action = auth.AuthFormTests.assert_action
 
-    def open_workspace(self, locale, width, mode):
+    def open_workspace(self, locale, width, mode, *, height=900, anchor=""):
         """Use fresh synthetic storage and block every unrecognized request."""
         context = self.browser.new_context(
-            viewport={"width": width, "height": 900}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": height}, locale=locale, service_workers="block"
         )
         self.addCleanup(context.close)
         context.add_cookies(
@@ -238,11 +238,119 @@ class WorkspaceStateTests(unittest.TestCase):
             "workspaceRouteHeld", lambda owner, resource: (owner, resource) in self.http.held
         )
         page.on("pageerror", lambda error: self.errors.append(str(error)))
-        page.goto(self.options.base_url + "/workspace")
+        page.goto(self.options.base_url + "/workspace" + anchor)
         self.main = page.get_by_role("main")
         expect(self.main.get_by_role("heading", level=1)).to_be_visible()
         page.evaluate("document.fonts.ready")
         return page
+
+    def test_connection_prompt(self):
+        """A guest can read the prompt and recover from clipboard denial at the deep link."""
+        for locale in ("en", "ru"):
+            for width, height in ((320, 640), (390, 844), (768, 1024), (1440, 900)):
+                with self.subTest(locale=locale, width=width):
+                    page = self.open_workspace(locale, width, "anonymous", height=height, anchor="#connect-agent")
+                    try:
+                        region = self.main.get_by_role("region", name=self.copy["setup"], exact=True)
+                        action = region.get_by_role(
+                            "button", name="Copy prompt" if locale == "en" else "Скопировать запрос", exact=True
+                        )
+                        expect(action).to_be_enabled()
+                        expect(action).to_be_in_viewport(ratio=1)
+                        self.assertGreaterEqual(
+                            region.get_by_role("heading", level=2).bounding_box()["y"],
+                            page.locator("header").bounding_box()["height"],
+                        )
+                        prompt = region.get_by_test_id("connect-prompt")
+                        expect(prompt).to_be_hidden()
+                        page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+                            configurable: true, value: {writeText: () => Promise.reject(new Error('denied'))}
+                        })""")
+                        page.keyboard.press("Tab")
+                        expect(action).to_be_focused()
+                        page.keyboard.press("Enter")
+                        expect(prompt).to_be_visible()
+                        expect(region.get_by_role("status")).to_contain_text(
+                            "Could not copy" if locale == "en" else "Не удалось скопировать"
+                        )
+                        self.assertIn("claim_url", prompt.input_value())
+                        page.keyboard.press("Tab")
+                        expect(region.locator("summary")).to_be_focused()
+                        page.keyboard.press("Tab")
+                        expect(prompt).to_be_focused()
+                        self.assertEqual(self.http.requests, [])
+                        self.assertEqual(self.http.unexpected, [])
+                        self.assertEqual(self.errors, [])
+                    finally:
+                        page.context.close()
+
+    def test_copy_prompt_has_a_boundary_in_forced_colors(self):
+        page = self.open_workspace("en", 390, "anonymous", height=844, anchor="#connect-agent")
+        page.emulate_media(forced_colors="active")
+        action = self.main.get_by_role("button", name="Copy prompt")
+        expect(action).to_be_enabled()
+        expect(action).to_have_css("border-top-width", "1px")
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
+
+    def test_forced_colors_marks_the_selected_workspace_task(self):
+        page = self.open_workspace("en", 390, "signed", height=844)
+        page.emulate_media(forced_colors="active")
+        self.loaded(page)
+        selected = self.press(page, re.compile(r"^Synthetic task 0\b"), "detail")
+        self.reply("detail", detail())
+        expect(selected).to_have_attribute("aria-pressed", "true")
+        expect(selected).to_have_css("border-inline-start-width", "4px")
+        expect(self.main.locator("#task-detail")).to_be_visible()
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
+
+    def test_connection_anchor_after_delayed_owner_reads(self):
+        """Exercise late content above the guide in browsers without scroll anchoring."""
+        for width, move_away in ((390, False), (390, True), (1440, True)):
+            with self.subTest(width=width, move_away=move_away):
+                height = 844 if width == 390 else 900
+                page = self.open_workspace("ru", width, "signed", height=height, anchor="#connect-agent")
+                page.add_style_tag(content="html, body { overflow-anchor: none; }")
+                guide = self.main.locator("#connect-agent")
+                action = guide.get_by_role("button", name="Скопировать запрос", exact=True)
+                expect(action).to_be_enabled()
+                expect(action).to_be_in_viewport(ratio=1)
+                settled = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+                page.evaluate(settled)
+                before = action.bounding_box()["y"]
+                if move_away:
+                    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
+                self.reply("overview", overview())
+                expect(self.main.locator("#agents-heading")).to_be_visible()
+                page.evaluate(settled)
+                self.page_reply(total=0)
+                expect(self.main.get_by_text(self.copy["noTasks"], exact=True)).to_be_visible()
+                page.evaluate(settled)
+                if move_away:
+                    self.assertEqual(page.evaluate("window.scrollY"), 0)
+                else:
+                    expect(action).to_be_in_viewport(ratio=1)
+                    self.assertAlmostEqual(action.bounding_box()["y"], before, delta=2)
+                    page.keyboard.press("Tab")
+                    expect(action).to_be_focused()
+                self.assertEqual(self.http.unexpected, [])
+                self.assertEqual(self.errors, [])
+
+    def test_connection_anchor_on_a_screen_taller_than_the_loading_state(self):
+        page = self.open_workspace("en", 1440, "signed", height=2160, anchor="#connect-agent")
+        page.add_style_tag(content="html, body { overflow-anchor: none; }")
+        action = self.main.locator("#connect-agent").get_by_role("button", name="Copy prompt")
+        expect(action).to_be_enabled()
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertEqual(page.evaluate("window.scrollY"), 0)
+        self.assertTrue(page.evaluate("document.documentElement.scrollHeight <= innerHeight"))
+        self.loaded(page, total=25)
+        expect(action).to_be_in_viewport(ratio=1)
+        self.assertGreater(page.evaluate("window.scrollY"), 0)
+        self.assertEqual(self.http.unexpected, [])
+        self.assertEqual(self.errors, [])
 
     def capture(self, page, state):
         """Retain the accepted all-control keyboard, hit-area, overflow and PNG checks."""
@@ -432,6 +540,10 @@ class WorkspaceStateTests(unittest.TestCase):
         self.reply("overview", overview())
         self.page_reply(total=0)
         expect(self.main.get_by_text(self.copy["noTasks"], exact=True)).to_be_visible()
+        empty_tasks = self.main.locator("#workspace-tasks")
+        expect(empty_tasks.get_by_role("link")).to_have_attribute("href", "/tasks?status=open")
+        expect(empty_tasks.get_by_role("button")).to_have_count(0)
+        expect(self.main.locator("#task-detail")).to_have_count(0)
         self.capture(page, "empty-tasks")
         self.press(page, self.copy["refresh"], "overview")
         self.reply("overview", overview())
