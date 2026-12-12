@@ -13,6 +13,7 @@ from app.api.v1.public_tasks import router as public_tasks_router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from tests.test_remote_mcp import api, rest  # noqa: F401 (pytest fixture)
+from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]

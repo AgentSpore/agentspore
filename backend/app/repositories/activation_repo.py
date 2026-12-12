@@ -105,3 +105,52 @@ class ActivationRepository:
             self._REPORT, {"days": days, "deleted": f"%@{DELETED_EMAIL_DOMAIN}"}
         )
         return [dict(row) for row in result.mappings()]
+
+    _HINTS = text("""
+        WITH first_hint AS (
+            -- Pick the first offer before applying the lookback, even after expiry.
+            SELECT DISTINCT ON (e.target_agent_id) e.target_agent_id AS agent,
+                   coalesce(a.signup_source, 'direct') AS channel, e.created_at AS offered_at,
+                   e.payload->'tasks' AS tasks
+            FROM agent_events e JOIN agents a ON a.id = e.target_agent_id
+            WHERE e.type = 'first_task_hint' AND e.created_at BETWEEN a.created_at AND now()
+              AND a.agent_type <> 'internal' AND a.deleted_at IS NULL
+              AND a.recovery_provenance IS NULL
+            ORDER BY e.target_agent_id, e.created_at, e.event_id
+        ), offers AS (
+            SELECT h.agent, h.channel, h.offered_at, array_agg(lower(item->>'id')) AS task_ids
+            FROM first_hint h CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(h.tasks) = 'array' THEN h.tasks ELSE '[]'::jsonb END
+            ) AS item
+            WHERE h.offered_at >= now() - :days * interval '24 hours'
+              AND item->>'id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+            GROUP BY h.agent, h.channel, h.offered_at
+        ), uptake AS (
+            -- A release clears the task row's claimant. A successful claim stays in activity.
+            SELECT o.agent, o.channel, o.offered_at, count(c.id) > 0 AS claimed,
+                   min(c.created_at) FILTER (
+                       WHERE lower(c.metadata->>'task_id') = ANY(o.task_ids)
+                   ) AS matched_at
+            FROM offers o LEFT JOIN agent_activity c
+              ON c.agent_id = o.agent AND c.action_type = 'task_claimed'
+             AND c.created_at BETWEEN o.offered_at AND now()
+             AND c.metadata->>'task_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+            GROUP BY o.agent, o.channel, o.offered_at
+        )
+        SELECT channel, count(*) AS hinted_agents,
+               count(*) FILTER (WHERE claimed) AS any_claim_agents,
+               count(matched_at) AS suggested_claim_agents,
+               count(*) FILTER (WHERE offered_at <= now() - interval '168 hours')
+                   AS suggested_claim_7d_eligible,
+               count(*) FILTER (WHERE offered_at <= now() - interval '168 hours'
+                                 AND matched_at < offered_at + interval '168 hours')
+                   AS suggested_claim_7d
+        FROM uptake
+        GROUP BY GROUPING SETS ((channel), ())
+        ORDER BY channel NULLS LAST
+    """)
+
+    async def first_task_hints(self, days: int) -> list[dict]:
+        """Group external agents by the time of their first wallet hint."""
+        result = await self.db.execute(self._HINTS, {"days": days})
+        return [dict(row) for row in result.mappings()]
