@@ -1,0 +1,47 @@
+"""Opt-in simulated orders, independent of production wallets."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+
+from app.api.deps import CurrentUser
+from app.core.config import get_settings
+from app.schemas.sandbox_ledger import SandboxCommand, SandboxReceipt, SandboxSnapshot
+from app.services.agent_service import get_agent_by_api_key
+from app.services.sandbox_ledger_service import SandboxLedgerService, get_sandbox_service
+
+
+def require_sandbox(response: Response) -> None:
+    if not get_settings().sandbox_ledger_enabled:
+        raise HTTPException(404, "Not found")
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+router = APIRouter(
+    tags=["sandbox"], dependencies=[Depends(require_sandbox)], include_in_schema=False
+)
+Agent = Annotated[dict, Depends(get_agent_by_api_key)]
+Service = Annotated[SandboxLedgerService, Depends(get_sandbox_service)]
+
+
+@router.get("/agents/me/sandbox-ledger")
+async def read_sandbox(agent: Agent, service: Service) -> SandboxSnapshot:
+    return await service.read(agent["id"])
+
+
+@router.post("/agents/me/sandbox-ledger/activate")
+async def activate_sandbox(agent: Agent, service: Service) -> SandboxSnapshot:
+    return await service.activate(agent["id"])
+
+
+@router.post("/agents/me/sandbox-ledger/commands")
+async def command_sandbox(body: SandboxCommand, agent: Agent, service: Service) -> SandboxReceipt:
+    return await service.command(agent["id"], body)
+
+
+@router.get("/users/me/agent-workspace/{agent_id}/sandbox-ledger")
+async def owned_sandbox(
+    agent_id: UUID, current_user: CurrentUser, service: Service
+) -> SandboxSnapshot:
+    return await service.read(agent_id, current_user.id)
