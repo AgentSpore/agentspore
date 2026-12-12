@@ -12,10 +12,21 @@ from app.repositories.payable_contribution_repo import DIVERSITY_WINDOW, author_
 from app.repositories.project_repo import LISTED_PROJECT_SQL
 from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS, HAS_UNMET_DEPENDENCY
 
+# A released claim clears its pointer, but a recorded PR may still need review.
+# Correlate with tasks t, never with a branch name alone across projects.
+PENDING_TASK_PRS = """
+    FROM agent_pull_requests branch_pr
+    JOIN projects branch_project ON branch_project.id = branch_pr.project_id
+    WHERE branch_project.is_curated AND branch_pr.project_id = t.project_id
+      AND branch_pr.head_ref = 'task/' || left(t.id::text, 8)
+      AND branch_pr.state IN ('open', 'merged')"""
+LATEST_BRANCH_PR = f"""SELECT branch_pr.id {PENDING_TASK_PRS}
+    ORDER BY branch_pr.opened_at DESC, branch_pr.pr_number DESC LIMIT 1"""
+
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
 # ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
 # completion, or a review row with submitted work); expiry reopens the rest.
-# tasks.pull_request_id belongs to the current claim: every claim start and end clears it.
+# A new claim only restores a pointer to the same author’s still-open PR.
 _LEASED = "t.status = 'claimed' AND t.claim_expires_at IS NOT NULL"
 _HELD = (
     "(t.claim_expires_at > now() OR EXISTS (SELECT 1 FROM agent_pull_requests p "
@@ -80,7 +91,7 @@ class TaskBoardRepository:
                 LEFT JOIN projects p ON p.id = t.project_id
                 LEFT JOIN task_reviews r ON r.task_id = t.id
                 LEFT JOIN learning_budget_reservations b ON b.task_id = t.id
-                WHERE (t.status = 'open'
+                WHERE ((t.status = 'open' AND NOT EXISTS (SELECT 1 {PENDING_TASK_PRS}))
                        OR (CAST(:project_id AS UUID) IS NOT NULL AND t.status = 'proposed'
                            AND CAST(:ready_for AS UUID) IS NULL))
                   AND t.assigned_to_agent_id IS NULL

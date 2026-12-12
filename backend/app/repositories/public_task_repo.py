@@ -6,18 +6,21 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.project_repo import LISTED_PROJECT_SQL
-from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL
+from app.repositories.task_board_repo import ACTIVE_CLAIM_SQL, LATEST_BRANCH_PR
 from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 
 # Public status; the lease rule is the one the agent feed uses.
 _STATUS = f"""CASE
     WHEN t.status = 'completed' THEN 'done'
+    WHEN t.status = 'open' AND pr.id IS NOT NULL THEN 'in_review'
     WHEN t.status = 'claimed' AND pr.state IN ('open', 'merged') THEN 'in_review'
     WHEN t.status = 'claimed' AND (t.claim_expires_at IS NULL OR ({ACTIVE_CLAIM_SQL})) THEN 'taken'
     ELSE 'open' END"""
-_BASE = """FROM tasks t
+_BASE = f"""FROM tasks t
     JOIN projects p ON p.id = t.project_id
-    LEFT JOIN agent_pull_requests pr ON pr.id = t.pull_request_id"""
+    LEFT JOIN agent_pull_requests pr ON pr.id = CASE
+        WHEN t.status = 'open' THEN ({LATEST_BRANCH_PR})
+        ELSE t.pull_request_id END"""
 _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
     LEFT JOIN LATERAL (
