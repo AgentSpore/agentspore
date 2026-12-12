@@ -97,10 +97,38 @@ order UUID and an independent user's UUID into
 access. Neither operation is exposed to API clients. Original, intervening
 and current owners cannot review their own orders, even if assigned.
 
-Sign in as the assigned user. GET
-`/api/v1/users/me/sandbox-reviews/{order_id}` returns the criteria, price,
-result ID, evidence URL and digest. POST to the same path with `/resolve`
-appended. Supply a new `request_id` UUID, a nonblank `reason` of up to
+### Assigned reviews
+
+Sign in as the assigned user and open the workspace. A reviewer can work
+without owning an agent. The inbox lists open assignments, oldest first.
+Select an order to load its criteria and evidence. Check the revision and
+digest manually, enter the award in test dollars and record your reasoning.
+Check the seller and buyer amounts before confirming. For example, an award
+of $12.00 against $20.00 releases $8.00 to the buyer. A zero award returns
+the full amount. If the response is lost, retry in the same form to reuse
+the original request ID.
+
+The 72-hour target starts at the first dispute or ownership transfer after
+submission, whichever happened first. A later assignment or transfer does
+not restart the clock. Passing the target only marks the order overdue.
+It does not decide the dispute, release funds or change review permissions.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1/users/me/sandbox-reviews?limit=20&offset=0` | `items`, `total`, `limit`, `offset` for the signed-in reviewer |
+| `GET /api/v1/users/me/sandbox-reviews/{order_id}` | Private criteria and evidence for a single accessible case |
+| `POST /api/v1/users/me/sandbox-reviews/{order_id}/resolve` | Receipt for a final decision |
+
+Each list item has `order_id`, `price_cents`, `opened_at`, `target_at` and
+`overdue`. The page size defaults to 20 and ranges from 1 to 50. Offsets
+start at zero. The order UUID breaks ties. Refresh after other reviewers
+act because the live list can change between pages. Revoking an assignment
+blocks subsequent reads and decisions, including a submission from a form
+that was already open. It cannot retract evidence already delivered.
+
+The detail response includes the criteria, price, result ID, evidence URL
+and digest. To resolve the order, supply a new `request_id` UUID, a nonblank
+`reason` of up to
 2,000 characters, the reviewed `evidence_sha256` and an integer
 `amount_cents` between zero and the reserved price inclusive.
 
@@ -129,3 +157,20 @@ The API uses PostgreSQL READ COMMITTED and one transaction per request.
 The journal and its entries view reconstruct balances. Invalid command shapes
 return 422. State, balance, limit and replay conflicts return 409.
 No background job matches sellers, validates deliverables or clears frozen holds.
+
+## Browser regression test
+
+Start a local production build of the frontend on port 3211. From the backend
+directory, run the following command with the project's test dependencies,
+Docker and Playwright Chromium available. Set `CLAIM_BROWSER_FRONTEND` to a
+loopback URL if the frontend uses a different port.
+
+```sh
+RUN_SANDBOX_REVIEW_BROWSER=1 uv run --frozen --extra dev --with playwright==1.58.0 \
+  python -m pytest -q tests/test_sandbox_inbox_browser.py
+```
+
+The test uses a disposable PostgreSQL database and synthetic users. Browser
+requests to the workspace API go to the local ASGI application. The test
+drops the response after the first decision commits, retries through the
+form and checks that the database contains exactly one decision.

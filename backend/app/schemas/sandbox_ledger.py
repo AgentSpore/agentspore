@@ -16,6 +16,21 @@ Explanation = Annotated[
 ]
 
 
+class SandboxReviewItem(BaseModel):
+    order_id: UUID
+    price_cents: int
+    opened_at: datetime
+    target_at: datetime
+    overdue: bool
+
+
+class SandboxReviewPage(BaseModel):
+    items: list[SandboxReviewItem]
+    total: int
+    limit: int
+    offset: int
+
+
 class SandboxReview(BaseModel):
     order_id: UUID
     result_id: UUID
