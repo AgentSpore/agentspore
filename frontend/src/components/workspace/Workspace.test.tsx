@@ -628,3 +628,92 @@ it("focuses and announces the notice again when the same outcome repeats", async
   await waitFor(() => expect(document.activeElement?.textContent).toBe(gone));
   expect(document.activeElement).not.toBe(first);
 });
+
+const snapshot = {
+  agent_id: actor.id, activated: true, available_cents: 12345, reserved_cents: 100, spent_cents: 9,
+  events: [{ seq: 1, order_id: "a917d591-d90d-4ed1-b214-7e062166393a", action: "accept", amount_cents: 200,
+    released_cents: 50, direction: "outgoing", created_at: "2026-10-12T10:16:00Z" }],
+};
+function sandboxFixture(enabled: unknown, read: () => Promise<Response>) {
+  const request = vi.fn(read);
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/agent-workspace")) return Promise.resolve(response({
+      ...workspace, sandbox_ledger_enabled: enabled,
+      agents: [...workspace.agents, { ...workspace.agents[0], id: "inactive", is_active: false }],
+    }));
+    if (url.endsWith("/sandbox-ledger")) {
+      expect(url).toContain("/api/v1/users/me/agent-workspace/synthetic-agent/sandbox-ledger");
+      return request();
+    }
+    return fixtureFetch(input);
+  }));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  return request;
+}
+
+it.each([undefined, false, "true"])("hides the test balance with flag %s", async enabled => {
+  const request = sandboxFixture(enabled, async () => response(snapshot));
+  await screen.findByText("Task units are not money");
+  expect(screen.queryByRole("button", { name: /Test balance/ })).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("loads only an expanded active agent, shows test USD, and clears on owner change", async () => {
+  const request = sandboxFixture(true, async () => response(snapshot));
+  const toggle = await screen.findByRole("button", { name: "Test balance for Synthetic agent", expanded: false });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  expect(await screen.findByText("$123.45")).toBeTruthy();
+  expect(screen.getByText("$0.09")).toBeTruthy();
+  expect(screen.getByText(/Released.*0.50/)).toBeTruthy();
+  expect(screen.getByText(/Work accepted/)).toBeTruthy();
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(request).toHaveBeenCalledTimes(1);
+  localStorage.setItem("access_token", "synthetic-other");
+  fireEvent(window, new Event("storage"));
+  await screen.findByRole("button", { name: /Test balance/, expanded: false });
+  expect(screen.queryByText("$123.45")).toBeNull();
+});
+
+it.each([404, 500, "mismatch", "malformed"])("recovers from %s without exposing invalid data", async status => {
+  let failed = true;
+  sandboxFixture(true, async () => {
+    if (!failed) return response({ ...snapshot, activated: false, events: [] });
+    if (typeof status === "number") return new Response(null, { status });
+    return response(status === "mismatch" ? { ...snapshot, agent_id: "other" } : { ...snapshot, available_cents: -1 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("test balance");
+  expect(screen.queryByText("$123.45")).toBeNull();
+  failed = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("POST /api/v1/agents/me/sandbox-ledger/activate")).toBeTruthy();
+  expect(screen.getByText("No events yet.")).toBeTruthy();
+});
+
+it("ignores a late response after closing and reopening the same ledger", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const request = sandboxFixture(true, () => pending.promise);
+  const toggle = await screen.findByRole("button", { name: /Test balance/ });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(screen.getByText("Loading test balance…")).toBeTruthy();
+  fireEvent.click(toggle);
+  request.mockResolvedValueOnce(response({ ...snapshot, available_cents: 500 }));
+  fireEvent.click(toggle);
+  expect(await screen.findByText("$5.00")).toBeTruthy();
+  await act(async () => pending.resolve(response(snapshot)));
+  expect(screen.queryByText("$123.45")).toBeNull();
+  expect(screen.getByText("$5.00")).toBeTruthy();
+});
+
+it("labels the UTC spending period and the buyer's refund without a zero payment", async () => {
+  sandboxFixture(true, async () => response({
+    ...snapshot, events: [{ ...snapshot.events[0], action: "cancel", direction: "incoming", amount_cents: 0 }],
+  }));
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance/ }));
+  expect(await screen.findByText("Spent this month (UTC)")).toBeTruthy();
+  expect(screen.getByText("Released to buyer $0.50")).toBeTruthy();
+  expect(screen.queryByText(/\$0\.00/)).toBeNull();
+});
