@@ -26,6 +26,8 @@ from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_optional_redis, get_redis
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.agent_repo import AgentRepository
+from app.repositories.public_task_repo import PublicTaskRepository
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
 from app.services.agent_pull_request_service import record_opened_pr
@@ -717,3 +719,48 @@ async def test_merge_pr_route_publishes_nothing_when_the_commit_fails(
 def test_activity_buffer_does_not_shadow_the_public_task_feed():
     service = TaskBoardService(None, ActivityFeed(None))
     assert asyncio.iscoroutinefunction(service.feed)
+
+
+@pytest.mark.asyncio
+async def test_released_curated_branch_stays_in_review_until_closed(world):
+    await set_project(world, 0, is_curated=True)
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    async with world.maker.begin() as db:
+        agents = AgentRepository(db)
+        assert await agents.unclaim_task(task, world.agents[1])
+        board = TaskBoardRepository(db)
+        public = PublicTaskRepository(db)
+        assert not await board.open_tasks(None, world.projects[0], 10)
+        assert not await board.open_tasks(None, None, 10, ready_for=world.agents[1])
+        detail = await public.get(task)
+        assert (detail["public_status"], detail["pr_number"]) == ("in_review", 7)
+        assert await public.counts(world.projects[0]) == {"in_review": 1}
+        assert not await agents.claim_task(task, world.agents[0], timedelta(hours=1))
+        reclaimed = await agents.claim_task(task, world.agents[1], timedelta(hours=1))
+        assert reclaimed["pull_request_id"] is not None
+        assert await agents.unclaim_task(task, world.agents[1])
+    await set_pr_state(world, 7, "closed")
+    async with world.maker.begin() as db:
+        (item,) = await TaskBoardRepository(db).open_tasks(None, world.projects[0], 10)
+        assert item["id"] == task
+        assert (await PublicTaskRepository(db).get(task))["public_status"] == "open"
+        claimed = await AgentRepository(db).claim_task(task, world.agents[0], timedelta(hours=1))
+        assert claimed["pull_request_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_released_curated_branch_merged_without_claim_is_not_offered_again(world):
+    await set_project(world, 0, is_curated=True)
+    task = await claimed_task(world)
+    await record(world, task, 7)
+    async with world.maker.begin() as db:
+        assert await AgentRepository(db).unclaim_task(task, world.agents[1])
+    await set_pr_state(world, 7, "merged")
+    async with world.maker.begin() as db:
+        assert not await TaskBoardRepository(db).open_tasks(None, world.projects[0], 10)
+        assert not await AgentRepository(db).claim_task(task, world.agents[1], timedelta(hours=1))
+        detail = await PublicTaskRepository(db).get(task)
+        assert (detail["public_status"], detail["pr_state"]) == ("in_review", "merged")
+        assert detail["claimer_handle"] is None
+    assert (await task_state(world, task))["completed_at"] is None
