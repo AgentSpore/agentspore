@@ -1,0 +1,189 @@
+"""Synthetic balances. The caller owns the transaction."""
+
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+_SNAPSHOT = text("""
+    SELECT activated, available_cents, reserved_cents, spent_cents, events.*
+    FROM sandbox_balances
+    LEFT JOIN LATERAL (
+        SELECT seq, order_id, action, amount_cents, released_cents, created_at,
+               CASE WHEN action = 'activate' OR buyer_id <> :agent
+                    THEN 'incoming' ELSE 'outgoing' END AS direction
+          FROM sandbox_journal WHERE :agent IN (buyer_id, seller_id)
+          ORDER BY seq DESC LIMIT 50
+    ) events ON true
+    WHERE agent_id = :agent
+      AND (CAST(:owner AS uuid) IS NULL OR owner_user_id = :owner)
+    ORDER BY events.seq DESC
+""")
+_INSERT = text("""
+    INSERT INTO sandbox_journal
+        (actor_id, request_id, action, order_id, seller_id, result_id,
+         amount_cents, buyer_id, released_cents)
+    VALUES (:actor, :request, :action, :order, :seller, :result, :amount, :buyer, :released)
+    ON CONFLICT DO NOTHING RETURNING seq
+""")
+
+
+class SandboxLedgerError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _release(cmd: dict, hold: dict) -> int:
+    amount, actor, action = cmd["amount"], cmd["actor"], cmd["action"]
+    buyer, seller, price = hold["buyer_id"], hold["seller_id"], hold["amount_cents"]
+    if hold["latest"] == "submit":
+        if action == "accept" and actor == buyer and 1 <= amount <= price:
+            return price - amount
+        if action == "dispute" and amount == 0:
+            return 0
+    if hold["latest"] == "reserve" and amount == 0:
+        if action == "submit" and actor == seller and not hold["expired"]:
+            return 0
+        if action == "cancel" and actor == buyer:
+            return price
+        if action == "expire" and hold["expired"]:
+            return price
+    raise SandboxLedgerError("invalid_state")
+
+
+class SandboxLedgerRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def snapshot(self, agent_id: UUID, owner_id: UUID | None = None) -> dict | None:
+        """Read balances and the latest 50 events from one database snapshot."""
+        result = await self.db.execute(_SNAPSHOT, {"agent": agent_id, "owner": owner_id})
+        rows = result.mappings().all()
+        if not rows:
+            return None
+        totals = {
+            k: rows[0][k] for k in ("activated", "available_cents", "reserved_cents", "spent_cents")
+        }
+        events = [{k: v for k, v in row.items() if k not in totals} for row in rows if row.seq]
+        return dict(agent_id=agent_id, **totals, events=events)
+
+    async def activate(self, agent_id: UUID) -> None:
+        """Open an eligible sandbox once, including across simultaneous requests."""
+        await self._lock_agent(agent_id)
+        opening = text("""
+            INSERT INTO sandbox_journal (actor_id, buyer_id, seller_id, action, amount_cents)
+            VALUES (:agent, :agent, :agent, 'activate', 5015) ON CONFLICT DO NOTHING
+        """)
+        await self.db.execute(opening, {"agent": agent_id})
+
+    async def _lock_agent(self, agent_id: UUID) -> None:
+        lock = text("SELECT id FROM sandbox_agents WHERE id = :id FOR NO KEY UPDATE")
+        if not await self.db.scalar(lock, {"id": agent_id}):
+            raise SandboxLedgerError("ineligible")
+
+    async def _lock_accounts(self, buyer: UUID, seller: UUID) -> None:
+        parties = {"buyer": buyer, "seller": seller}
+        lock = text("""
+            SELECT owner_user_id FROM sandbox_agents WHERE id IN (:buyer, :seller)
+              ORDER BY id FOR NO KEY UPDATE
+        """)
+        owners = await self.db.scalars(lock, parties)
+        if len(set(owners)) != 2:
+            raise SandboxLedgerError("ineligible")
+        opened = text("""
+            SELECT count(*) FROM sandbox_journal
+            WHERE action = 'activate' AND buyer_id IN (:buyer, :seller)
+        """)
+        if await self.db.scalar(opened, parties) != 2:
+            raise SandboxLedgerError("not_activated")
+
+    async def _replay(self, cmd: dict) -> int | None:
+        if await self.db.scalar(text("SHOW transaction_isolation")) != "read committed":
+            raise SandboxLedgerError("isolation")
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(146, hashtext(:key))"),
+            {"key": f"{cmd['actor']}:{cmd['request']}"},
+        )
+        previous = text("""
+            SELECT seq, action, order_id, seller_id, result_id, amount_cents
+              FROM sandbox_journal WHERE actor_id = :actor AND request_id = :request
+        """)
+        row = (await self.db.execute(previous, cmd)).first()
+        if row is None:
+            return None
+        await self._lock_agent(cmd["actor"])
+        if row[1:] != tuple(cmd[k] for k in ("action", "order", "seller", "result", "amount")):
+            raise SandboxLedgerError("conflict")
+        return row.seq
+
+    async def _transition(self, cmd: dict) -> tuple[UUID, int]:
+        reservation = text("""
+            SELECT buyer_id FROM sandbox_journal WHERE order_id = :order AND action = 'reserve'
+              AND seller_id = :seller AND result_id = :result
+              AND :actor IN (buyer_id, seller_id)
+        """)
+        buyer = await self.db.scalar(reservation, cmd)
+        if buyer is None:
+            raise SandboxLedgerError("invalid_order")
+        # A buyer-only refund must survive loss of seller eligibility.
+        if cmd["actor"] == buyer and cmd["action"] in ("cancel", "expire"):
+            await self._lock_agent(buyer)
+        else:
+            await self._lock_accounts(buyer, cmd["seller"])
+        state = text("""
+            SELECT buyer_id, seller_id, amount_cents,
+                   statement_timestamp() >= created_at + interval '48 hours' AS expired,
+                   (SELECT action FROM sandbox_journal WHERE order_id = :order
+                    ORDER BY seq DESC LIMIT 1) AS latest
+            FROM sandbox_journal WHERE order_id = :order AND action = 'reserve'
+        """)
+        hold = (await self.db.execute(state, cmd)).mappings().one()
+        return buyer, _release(cmd, dict(hold))
+
+    async def _reserve(self, buyer: UUID, amount: int) -> None:
+        balance = text("SELECT * FROM sandbox_balances WHERE agent_id = :agent")
+        totals = (await self.db.execute(balance, {"agent": buyer})).one()
+        remaining = 4000 - totals.spent_cents - totals.reserved_cents
+        if not 1 <= amount <= min(3000, totals.available_cents, remaining):
+            raise SandboxLedgerError("limit")
+
+    async def command(
+        self,
+        agent_id: UUID,
+        request_id: UUID,
+        action: str,
+        order_id: UUID,
+        seller_id: UUID,
+        result_id: UUID,
+        amount_cents: int,
+    ) -> int:
+        """Serialize request, order and both parties before checking funds or order state."""
+        if type(amount_cents) is not int:
+            raise SandboxLedgerError("invalid")
+        if action not in ("reserve", "submit", "accept", "cancel", "expire", "dispute"):
+            raise SandboxLedgerError("invalid")
+        cmd = dict(
+            actor=agent_id,
+            request=request_id,
+            action=action,
+            order=order_id,
+            seller=seller_id,
+            result=result_id,
+            amount=amount_cents,
+        )
+        if receipt := await self._replay(cmd):
+            return receipt
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(147, hashtext(:key))"), {"key": str(order_id)}
+        )
+        if action == "reserve":
+            buyer, released = agent_id, 0
+            await self._lock_accounts(buyer, seller_id)
+            await self._reserve(buyer, amount_cents)
+        else:
+            buyer, released = await self._transition(cmd)
+        receipt = await self.db.scalar(_INSERT, dict(cmd, buyer=buyer, released=released))
+        if receipt is None:
+            raise SandboxLedgerError("duplicate")
+        return receipt
