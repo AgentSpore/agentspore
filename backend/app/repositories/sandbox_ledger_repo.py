@@ -5,6 +5,13 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+_DUE = """
+    r.action = 'reserve' AND r.created_at <= statement_timestamp() - interval '48 hours'
+    AND NOT EXISTS (
+        SELECT 1 FROM sandbox_journal e
+        WHERE e.order_id = r.order_id AND e.action <> 'reserve'
+    )
+"""
 _SNAPSHOT = text("""
     SELECT activated, available_cents, reserved_cents, spent_cents, events.*
     FROM sandbox_balances
@@ -98,9 +105,41 @@ class SandboxLedgerRepository:
         if await self.db.scalar(opened, parties) != 2:
             raise SandboxLedgerError("not_activated")
 
-    async def _replay(self, cmd: dict) -> int | None:
+    async def expire_due(self, limit: int) -> int:
+        """Skip contested orders. Recheck under the command lock in a fresh snapshot."""
+        await self._require_read_committed()
+        candidates = text(f"""
+            WITH due AS MATERIALIZED (
+                SELECT r.order_id FROM sandbox_journal r WHERE {_DUE}
+                ORDER BY r.created_at, r.seq LIMIT :limit
+            )
+            SELECT order_id FROM due
+            WHERE pg_try_advisory_xact_lock(147, hashtext(order_id::text))
+        """)
+        orders = (await self.db.scalars(candidates, {"limit": limit})).all()
+        if not orders:
+            return 0
+        refund = text(f"""
+            WITH expired AS (
+                INSERT INTO sandbox_journal
+                    (actor_id, request_id, action, order_id, seller_id, result_id,
+                     buyer_id, amount_cents, released_cents)
+                SELECT NULL, gen_random_uuid(), 'expire', r.order_id, r.seller_id,
+                       r.result_id, r.buyer_id, 0, r.amount_cents
+                FROM sandbox_journal r
+                WHERE r.order_id = ANY(CAST(:orders AS uuid[])) AND {_DUE}
+                RETURNING seq
+            )
+            SELECT count(*) FROM expired
+        """)
+        return (await self.db.execute(refund, {"orders": orders})).scalar_one()
+
+    async def _require_read_committed(self) -> None:
         if await self.db.scalar(text("SHOW transaction_isolation")) != "read committed":
             raise SandboxLedgerError("isolation")
+
+    async def _replay(self, cmd: dict) -> int | None:
+        await self._require_read_committed()
         await self.db.execute(
             text("SELECT pg_advisory_xact_lock(146, hashtext(:key))"),
             {"key": f"{cmd['actor']}:{cmd['request']}"},
