@@ -745,9 +745,13 @@ const review = { order_id: order, result_id: order, price_cents: 1500, criteria:
 const assignment = { order_id: order, price_cents: 1500, opened_at: "2026-10-12T10:16:00Z",
   target_at: "2026-10-15T10:16:00Z", overdue: true };
 
-function reviewer(enabled: unknown = true) {
+const appealAssignment = { ...assignment, appeal: true, target_at: null, overdue: false };
+const appeal = { original_cents: 500, original_reason: "Missing attachments", grounds: "Check Appendix A", receipt_id: 4 };
+
+function reviewer(enabled: unknown = true, locale: "en" | "ru" = "en") {
   const cases = vi.fn(async () => response({ items: [assignment], total: 1, limit: 20, offset: 0 }));
   const read = vi.fn(async () => response(review));
+  const reconsider = vi.fn(async (body: string) => response({ receipt_id: body ? 5 : 0 }));
   const decide = vi.fn(async (body: string) => response({ receipt_id: body ? 3 : 0 }));
   vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -756,11 +760,12 @@ function reviewer(enabled: unknown = true) {
     }));
     if (url.includes("/sandbox-reviews?")) return cases();
     if (url.endsWith("/sandbox-reviews/" + order)) return read();
+    if (url.endsWith("/sandbox-reviews/" + order + "/reconsider") && init?.method === "POST") return reconsider(String(init.body));
     if (url.endsWith("/sandbox-reviews/" + order + "/resolve")) return decide(String(init?.body));
     return fixtureFetch(input);
   }));
-  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
-  return { cases, read, decide };
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  return { cases, read, decide, reconsider };
 }
 
 it("loads assignments without owned agents and keeps evidence private until selection", async () => {
@@ -898,4 +903,57 @@ it("jumps straight to the last available review page after the queue shrinks", a
   await screen.findByRole("button", { name: /Review order/ });
   const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes("/sandbox-reviews?"));
   expect(urls.map(url => url.split("offset=")[1])).toEqual(["0", "20", "40", "0"]);
+});
+
+it.each(["en", "ru"] as const)("records an independent appeal recommendation without resolving the order in %s", async locale => {
+  const { cases, read, decide, reconsider } = reviewer(true, locale);
+  cases.mockResolvedValueOnce(response({ items: [appealAssignment], total: 1, limit: 20, offset: 0 }));
+  read.mockResolvedValueOnce(response({ ...review, appeal }));
+  reconsider.mockRejectedValueOnce(new Error("lost reply"));
+  const open = await screen.findByRole("button", { name: /Review appeal|Рассмотреть апелляцию/ });
+  expect(screen.getByText(/no deadline|без срока/)).toBeTruthy();
+  expect(screen.queryByText(appeal.grounds)).toBeNull();
+  fireEvent.click(open);
+  await screen.findByText(appeal.grounds);
+  expect(screen.getByText(appeal.original_reason)).toBeTruthy();
+  expect(screen.getByText(/^\$5\.00$|^5,00\s*\$$/)).toBeTruthy();
+  const amount = screen.getByLabelText(/Recommended amount|Рекомендуемая сумма/);
+  const submit = screen.getByRole("button", { name: /Save recommendation|Сохранить рекомендацию/ });
+  fireEvent.change(screen.getByLabelText(/Reason for your recommendation|Обоснование рекомендации/), { target: { value: "Verified" } });
+  fireEvent.change(amount, { target: { value: "5" } });
+  expect(screen.getByText(/upholding|оставить прежнюю/)).toBeTruthy();
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByLabelText(/independently checked|лично проверил/));
+  expect(submit.hasAttribute("disabled")).toBe(false);
+  fireEvent.change(amount, { target: { value: "15.01" } });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  const value = locale === "en" ? "0" : "15";
+  fireEvent.change(amount, { target: { value } });
+  expect(screen.getByText(/changing the award|изменить сумму/)).toBeTruthy();
+  expect(screen.queryByText(/Seller receives|Возврат покупателю/)).toBeNull();
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: /Retry recommendation|Повторить отправку рекомендации/ }));
+  await screen.findByText(/Balances are unchanged|Балансы не изменились/);
+  expect(screen.queryByText(appeal.grounds)).toBeNull();
+  expect(decide).not.toHaveBeenCalled();
+  expect(reconsider).toHaveBeenCalledTimes(2);
+  const body = reconsider.mock.calls[0][0];
+  expect(reconsider.mock.calls[1][0]).toBe(body);
+  expect(JSON.parse(body)).toEqual({ request_id: expect.any(String), amount_cents: Number(value) * 100,
+    evidence_sha256: review.evidence_sha256, reason: "Verified" });
+});
+
+it.each([
+  [assignment, { ...review, appeal }],
+  [appealAssignment, review],
+  [appealAssignment, { ...review, appeal, price_cents: 1499 }],
+  [appealAssignment, { ...review, appeal: { ...appeal, original_cents: 1501 } }],
+  [appealAssignment, { ...review, appeal: { ...appeal, grounds: " " } }],
+])("rejects stale or malformed appeal details %#", async (item, material) => {
+  const { cases, read } = reviewer();
+  cases.mockResolvedValueOnce(response({ items: [item], total: 1, limit: 20, offset: 0 }));
+  read.mockResolvedValueOnce(response(material));
+  fireEvent.click(await screen.findByRole("button", { name: /Review (appeal|order)/ }));
+  await screen.findByText(/Couldn’t load your reviews/);
+  expect(screen.queryByText(review.criteria)).toBeNull();
 });

@@ -21,11 +21,16 @@ function identity({ order_id, price_cents }: Record<string, unknown>) {
 }
 function assignment(value: unknown) {
   object(value);
-  const { opened_at, target_at, overdue } = value;
+  const { opened_at, target_at, overdue, appeal } = value;
   valid(typeof opened_at === "string" && Number.isFinite(Date.parse(opened_at)));
+  if (appeal === true) {
+    valid(target_at === null && overdue === false);
+    return { ...identity(value), opened_at, target_at, overdue, appeal };
+  }
+  valid(appeal === undefined || appeal === false);
   valid(typeof target_at === "string" && Number.isFinite(Date.parse(target_at)));
   valid(typeof overdue === "boolean");
-  return { ...identity(value), opened_at, target_at, overdue };
+  return { ...identity(value), opened_at, target_at, overdue, appeal: false };
 }
 
 export function decodeReviews(value: unknown) {
@@ -37,6 +42,18 @@ export function decodeReviews(value: unknown) {
   return { items: items.map(assignment), total, offset };
 }
 
+function decodeAppeal(value: unknown, limit: number) {
+  if (value == null) return null;
+  object(value);
+  const { receipt_id, original_cents, original_reason, grounds } = value;
+  natural(receipt_id);
+  natural(original_cents);
+  valid(receipt_id > 0 && original_cents <= limit);
+  valid(typeof original_reason === "string" && original_reason.trim());
+  valid(typeof grounds === "string" && grounds.trim());
+  return { receipt_id, original_cents, original_reason, grounds };
+}
+
 export function decodeReview(value: unknown) {
   object(value);
   const { criteria, result_id, evidence_url, evidence_sha256 } = value;
@@ -44,16 +61,27 @@ export function decodeReview(value: unknown) {
   valid(typeof result_id === "string" && uuid.test(result_id));
   valid(typeof evidence_url === "string" && evidence_url.startsWith("https://"));
   valid(typeof evidence_sha256 === "string" && /^[a-f0-9]{64}$/.test(evidence_sha256));
-  return { ...identity(value), criteria, result_id, evidence_url, evidence_sha256 };
+  const order = identity(value);
+  const appeal = decodeAppeal(value.appeal, order.price_cents);
+  return { ...order, appeal, criteria, result_id, evidence_url, evidence_sha256 };
 }
 
 export type ReviewCase = ReturnType<typeof decodeReview>;
 export type ReviewPage = ReturnType<typeof decodeReviews>;
+export type Assignment = ReviewPage["items"][number];
+
+/** Reject a case if the queue and detail disagree about the order or review type. */
+export function matchesAssignment(item: Assignment, review: ReviewCase) {
+  return review.order_id === item.order_id && review.price_cents === item.price_cents && Boolean(review.appeal) === item.appeal;
+}
+
 export type Outcome = "saved" | "stale" | "auth";
 
-export async function resolveReview(order: string, token: string, body: string, signal: AbortSignal): Promise<Outcome | "invalid"> {
+/** Submit an immutable decision or recommendation, preserving the request ID across retries. */
+export async function resolveReview(review: ReviewCase, token: string, body: string, signal: AbortSignal): Promise<Outcome | "invalid"> {
   if (getAuthSnapshot().accessToken !== token) return "auth";
-  const response = await fetchWithAuth(`${API_URL}/api/v1/users/me/sandbox-reviews/${order}/resolve`, {
+  const action = review.appeal ? "reconsider" : "resolve";
+  const response = await fetchWithAuth(`${API_URL}/api/v1/users/me/sandbox-reviews/${review.order_id}/${action}`, {
     method: "POST", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     headers: { "Content-Type": "application/json" }, body,
   });
