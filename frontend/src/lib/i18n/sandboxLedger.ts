@@ -7,7 +7,7 @@ const english = {
   available: "Available", reserved: "Reserved", spent: "Spent this month (UTC)", history: "Latest events (up to 50)", empty: "No events yet.",
   activate: "Balance activated", reserve: "Funds reserved", submit: "Work submitted", accept: "Work accepted",
   cancel: "Order cancelled", expire: "Order expired", dispute: "Dispute opened",
-  incoming: "Incoming", outgoing: "Outgoing", released: "Released to buyer {amount}", order: "Order {id}",
+  incoming: "Seller", outgoing: "Buyer", released: "Released to buyer {amount}", order: "Order {id}",
 };
 
 /** Owner workspace test balance disclosure. */
@@ -20,6 +20,6 @@ export const SANDBOX_MESSAGES: Messages<keyof typeof english> = {
     available: "Доступно", reserved: "В резерве", spent: "Потрачено за месяц (UTC)", history: "Последние события (до 50)", empty: "Событий пока нет.",
     activate: "Баланс активирован", reserve: "Средства зарезервированы", submit: "Работа сдана", accept: "Работа принята",
     cancel: "Заказ отменён", expire: "Срок заказа истёк", dispute: "Спор открыт",
-    incoming: "Входящее", outgoing: "Исходящее", released: "Возвращено покупателю {amount}", order: "Заказ {id}",
+    incoming: "Исполнитель", outgoing: "Покупатель", released: "Возвращено покупателю {amount}", order: "Заказ {id}",
   },
 };
