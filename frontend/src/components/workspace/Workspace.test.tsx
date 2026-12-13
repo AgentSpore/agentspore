@@ -957,3 +957,28 @@ it.each([
   await screen.findByText(/Couldn’t load your reviews/);
   expect(screen.queryByText(review.criteria)).toBeNull();
 });
+
+it.each(["en", "ru"] as const)("shows the appeal filing deadline only for dated receipts in %s", async locale => {
+  const cutoff = "2026-10-15T01:16:54+03:00";
+  const accepted = { ...snapshot.events[0], appeal_deadline: cutoff };
+  const request = sandboxFixture(true, async () => response({
+    ...snapshot, events: [
+      accepted,
+      { ...snapshot.events[0], seq: 2, order_id: "legacy", action: "resolve" },
+      { ...accepted, seq: 37, order_id: "dated", action: "resolve" },
+    ],
+  }), locale);
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance|Тестовый баланс/ }));
+  const en = locale === "en";
+  const receipt = await screen.findByText(en ? "Receipt #37" : "Квитанция №37");
+  const item = receipt.closest("li");
+  if (!item) throw new Error("Missing ledger event");
+  expect(within(item).getByText(en ? "Order dated" : "Заказ dated")).toBeTruthy();
+  const label = en ? "Appeal filing deadline" : "Срок подачи апелляции";
+  expect(screen.getAllByText(label)).toHaveLength(1);
+  expect(within(item).getByText(label)).toBeTruthy();
+  const deadline = screen.getByText(en ? /Oct 14, 2026.*10:16:54 PM UTC/ : /14 окт.*2026.*22:16:54 UTC/);
+  expect(deadline.getAttribute("datetime")).toBe(cutoff);
+  expect(within(item).queryByRole("button")).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});
