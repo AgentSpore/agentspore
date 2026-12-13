@@ -19,7 +19,7 @@ class BackendCI(unittest.TestCase):
         self.floor = {"container_starts": 23, "tier_passed": 393}
 
     def test_partition(self):
-        groups = assign(self.modules, {"test_1.py": 1000})
+        groups = assign(self.modules, {m: 1000 if m == "test_1.py" else 1 for m in self.modules})
         self.assertIn({"test_1.py"}, groups)
         self.assertEqual(sum(map(len, groups)), len(self.modules))
         self.assertEqual(set.union(*groups), set(self.modules))
