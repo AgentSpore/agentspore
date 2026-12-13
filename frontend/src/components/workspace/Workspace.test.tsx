@@ -628,3 +628,357 @@ it("focuses and announces the notice again when the same outcome repeats", async
   await waitFor(() => expect(document.activeElement?.textContent).toBe(gone));
   expect(document.activeElement).not.toBe(first);
 });
+
+const snapshot = {
+  agent_id: actor.id, activated: true, available_cents: 12345, reserved_cents: 100, spent_cents: 9,
+  events: [{ seq: 1, order_id: "a917d591-d90d-4ed1-b214-7e062166393a", action: "accept", amount_cents: 200,
+    released_cents: 50, direction: "outgoing", created_at: "2026-10-12T10:16:00Z" }],
+};
+function sandboxFixture(enabled: unknown, read: () => Promise<Response>, locale: "en" | "ru" = "en") {
+  const request = vi.fn(read);
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/agent-workspace")) return Promise.resolve(response({
+      ...workspace, sandbox_ledger_enabled: enabled,
+      agents: [...workspace.agents, { ...workspace.agents[0], id: "inactive", is_active: false }],
+    }));
+    if (url.includes("/sandbox-reviews?")) return Promise.resolve(response({ items: [], total: 0, offset: 0, limit: 20 }));
+    if (url.endsWith("/sandbox-ledger")) {
+      expect(url).toContain("/api/v1/users/me/agent-workspace/synthetic-agent/sandbox-ledger");
+      return request();
+    }
+    return fixtureFetch(input);
+  }));
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  return request;
+}
+
+it.each([undefined, false, "true"])("hides the test balance with flag %s", async enabled => {
+  const request = sandboxFixture(enabled, async () => response(snapshot));
+  await screen.findByText("Task units are not money");
+  expect(screen.queryByRole("button", { name: /Test balance/ })).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("loads only an expanded active agent, shows test USD, and clears on owner change", async () => {
+  const request = sandboxFixture(true, async () => response(snapshot));
+  const toggle = await screen.findByRole("button", { name: "Test balance for Synthetic agent", expanded: false });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  expect(await screen.findByText("$123.45")).toBeTruthy();
+  expect(screen.getByText("$0.09")).toBeTruthy();
+  expect(screen.getByText(/Released.*0.50/)).toBeTruthy();
+  expect(screen.getByText(/Work accepted/)).toBeTruthy();
+  expect(screen.getByText("Buyer · $2.00")).toBeTruthy();
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(request).toHaveBeenCalledTimes(1);
+  localStorage.setItem("access_token", "synthetic-other");
+  fireEvent(window, new Event("storage"));
+  await screen.findByRole("button", { name: /Test balance/, expanded: false });
+  expect(screen.queryByText("$123.45")).toBeNull();
+});
+
+it.each([404, 500, "mismatch", "malformed"])("recovers from %s without exposing invalid data", async status => {
+  let failed = true;
+  sandboxFixture(true, async () => {
+    if (!failed) return response({ ...snapshot, activated: false, events: [] });
+    if (typeof status === "number") return new Response(null, { status });
+    return response(status === "mismatch" ? { ...snapshot, agent_id: "other" } : { ...snapshot, available_cents: -1 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance/ }));
+  expect((await screen.findByRole("alert")).textContent).toContain("test balance");
+  expect(screen.queryByText("$123.45")).toBeNull();
+  failed = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("POST /api/v1/agents/me/sandbox-ledger/activate")).toBeTruthy();
+  expect(screen.getByText("No events yet.")).toBeTruthy();
+});
+
+it("ignores a late response after closing and reopening the same ledger", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const request = sandboxFixture(true, () => pending.promise);
+  const toggle = await screen.findByRole("button", { name: /Test balance/ });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(screen.getByText("Loading test balance…")).toBeTruthy();
+  fireEvent.click(toggle);
+  request.mockResolvedValueOnce(response({ ...snapshot, available_cents: 500 }));
+  fireEvent.click(toggle);
+  expect(await screen.findByText("$5.00")).toBeTruthy();
+  await act(async () => pending.resolve(response(snapshot)));
+  expect(screen.queryByText("$123.45")).toBeNull();
+  expect(screen.getByText("$5.00")).toBeTruthy();
+});
+
+it("labels the UTC spending period and the buyer's refund without a zero payment", async () => {
+  sandboxFixture(true, async () => response({
+    ...snapshot, events: [{ ...snapshot.events[0], action: "cancel", direction: "incoming", amount_cents: 0 }],
+  }));
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance/ }));
+  expect(await screen.findByText("Spent this month (UTC)")).toBeTruthy();
+  expect(screen.getByText("Released to buyer $0.50")).toBeTruthy();
+  expect(screen.getByText("Seller")).toBeTruthy();
+  expect(screen.queryByText(/\$0\.00/)).toBeNull();
+});
+
+it.each(["en", "ru"] as const)("shows arbitration awards and refunds without private details in %s", async locale => {
+  const resolved = { ...snapshot.events[0], action: "resolve", reason: "Private case notes", evidence: "Nonpublic report" };
+  sandboxFixture(true, async () => response({
+    ...snapshot, events: [
+      { ...resolved, amount_cents: 0, released_cents: 250 },
+      { ...resolved, seq: 2, order_id: "order-2", direction: "incoming", amount_cents: 175, released_cents: 75 },
+    ],
+  }), locale);
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance|Тестовый баланс/ }));
+  const en = locale === "en";
+  expect(await screen.findAllByText(en ? "Dispute resolved" : "Спор решён")).toHaveLength(2);
+  expect(screen.getByText(en ? "Awarded to seller $0.00" : "Присуждено исполнителю 0,00 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Awarded to seller $1.75" : "Присуждено исполнителю 1,75 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Released to buyer $2.50" : "Возвращено покупателю 2,50 $")).toBeTruthy();
+  expect(screen.getByText(en ? "Released to buyer $0.75" : "Возвращено покупателю 0,75 $")).toBeTruthy();
+  expect(screen.queryByText(/Private case notes|Nonpublic report/)).toBeNull();
+});
+
+const order = "a917d591-d90d-4ed1-b214-7e062166393a";
+const review = { order_id: order, result_id: order, price_cents: 1500, criteria: "Check CSV export",
+  evidence_url: "https://example.invalid/rev/9", evidence_sha256: "a".repeat(64) };
+const assignment = { order_id: order, price_cents: 1500, opened_at: "2026-10-12T10:16:00Z",
+  target_at: "2026-10-15T10:16:00Z", overdue: true };
+
+const appealAssignment = { ...assignment, appeal: true, target_at: null, overdue: false };
+const appeal = { original_cents: 500, original_reason: "Missing attachments", grounds: "Check Appendix A", receipt_id: 4 };
+
+function reviewer(enabled: unknown = true, locale: "en" | "ru" = "en") {
+  const cases = vi.fn(async () => response({ items: [assignment], total: 1, limit: 20, offset: 0 }));
+  const read = vi.fn(async () => response(review));
+  const reconsider = vi.fn(async (body: string) => response({ receipt_id: body ? 5 : 0 }));
+  const decide = vi.fn(async (body: string) => response({ receipt_id: body ? 3 : 0 }));
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/agent-workspace")) return Promise.resolve(response({
+      ...workspace, agents: [], sandbox_ledger_enabled: enabled,
+    }));
+    if (url.includes("/sandbox-reviews?")) return cases();
+    if (url.endsWith("/sandbox-reviews/" + order)) return read();
+    if (url.endsWith("/sandbox-reviews/" + order + "/reconsider") && init?.method === "POST") return reconsider(String(init.body));
+    if (url.endsWith("/sandbox-reviews/" + order + "/resolve")) return decide(String(init?.body));
+    return fixtureFetch(input);
+  }));
+  render(<LocaleProvider initialLocale={locale}><Workspace /></LocaleProvider>);
+  return { cases, read, decide, reconsider };
+}
+
+it("loads assignments without owned agents and keeps evidence private until selection", async () => {
+  const { read } = reviewer();
+  const open = await screen.findByRole("button", { name: /Review order/ });
+  expect(read).not.toHaveBeenCalled();
+  expect(screen.getByText("Past target")).toBeTruthy();
+  fireEvent.click(open);
+  expect(await screen.findByText(review.criteria)).toBeTruthy();
+  expect(screen.getByText(review.evidence_url).closest("a")).toBeNull();
+  localStorage.setItem("access_token", "another-user");
+  fireEvent(window, new Event("storage"));
+  expect(screen.queryByText(review.criteria)).toBeNull();
+});
+
+it.each([false, "true", null])("never requests reviews with flag %s", async enabled => {
+  const { cases } = reviewer(enabled);
+  await screen.findByText("No agents linked to this account yet.");
+  expect(cases).not.toHaveBeenCalled();
+});
+
+async function startDecision() {
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  const award = await screen.findByLabelText(/Award to seller/);
+  const reason = screen.getByLabelText("Reason for your decision");
+  const check = screen.getByLabelText(/I checked/);
+  const submit = screen.getByRole("button", { name: "Confirm final decision" });
+  fireEvent.change(reason, { target: { value: "  Matches tests  " } });
+  fireEvent.change(award, { target: { value: "12,34" } });
+  return { award, reason, check, submit };
+}
+
+it("validates the split, requires verification and retries a lost reply with the same UUID", async () => {
+  const { decide, cases } = reviewer();
+  decide.mockRejectedValueOnce(new Error("lost reply"));
+  const { award, check, submit } = await startDecision();
+  expect(screen.getByText("$12.34")).toBeTruthy();
+  expect(screen.getByText("$2.66")).toBeTruthy();
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(check);
+  for (const value of ["15.01", "-1", "1.001", "1e1", ""]) {
+    fireEvent.change(award, { target: { value } });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+  }
+  fireEvent.change(award, { target: { value: "12.34" } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry decision" }));
+  await screen.findByText("Decision recorded.");
+  expect(cases).toHaveBeenCalledTimes(2);
+  expect(decide).toHaveBeenCalledTimes(2);
+  const body = decide.mock.calls[0][0];
+  expect(decide.mock.calls[1][0]).toBe(body);
+  expect(JSON.parse(body)).toEqual({ request_id: expect.stringMatching(/^[\da-f-]{36}$/),
+    reason: "Matches tests", amount_cents: 1234, evidence_sha256: review.evidence_sha256 });
+});
+
+it.each([404, 409])("removes stale material and reloads the review list on %s", async status => {
+  const { decide, cases } = reviewer();
+  decide.mockResolvedValueOnce(new Response(null, { status }));
+  const { check, submit } = await startDecision();
+  fireEvent.click(check);
+  fireEvent.click(submit);
+  await screen.findByText(/This review is no longer available/);
+  expect(screen.queryByText(review.criteria)).toBeNull();
+  expect(cases).toHaveBeenCalledTimes(2);
+});
+
+it("discards a late review response after refresh", async () => {
+  const { read, cases } = reviewer();
+  const pending = Promise.withResolvers<Response>();
+  read.mockReturnValueOnce(pending.promise);
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Refresh workspace" }));
+  await waitFor(() => expect(cases).toHaveBeenCalledTimes(2));
+  await act(async () => pending.resolve(response(review)));
+  expect(screen.queryByText(review.criteria)).toBeNull();
+});
+
+it("allows a zero award and reopens the form for a corrected decision after 422", async () => {
+  const { decide } = reviewer();
+  decide.mockResolvedValueOnce(new Response(null, { status: 422 }));
+  const { award, reason, check, submit } = await startDecision();
+  fireEvent.change(award, { target: { value: "0" } });
+  fireEvent.click(check);
+  fireEvent.change(reason, { target: { value: "bad\x00text" } });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(reason, { target: { value: "Failed test" } });
+  fireEvent.click(submit);
+  await screen.findByText(/Check the amount and reason/);
+  fireEvent.change(reason, { target: { value: "The result failed the CSV test" } });
+  fireEvent.click(submit);
+  await screen.findByText("Decision recorded.");
+  const [first, second] = decide.mock.calls.map(([body]) => JSON.parse(body));
+  expect(first.amount_cents).toBe(0);
+  expect(first.request_id).not.toBe(second.request_id);
+});
+
+it("reloads a revoked assignment without a second detail request", async () => {
+  const { cases, read } = reviewer();
+  read.mockResolvedValueOnce(new Response(null, { status: 404 }));
+  fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
+  await screen.findByText(/This review is no longer available/);
+  expect(cases).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("prevents leaving a saving decision and warns about losing the retry after an unknown result", async () => {
+  const { decide } = reviewer();
+  const delayed = Promise.withResolvers<Response>();
+  decide.mockReturnValueOnce(delayed.promise);
+  const { check, submit } = await startDecision();
+  fireEvent.click(check);
+  fireEvent.click(submit);
+  const back = screen.getByRole("button", { name: "Back to reviews" });
+  const refresh = () => screen.queryByRole("button", { name: "Refresh workspace" });
+  expect(refresh()).toBeNull();
+  expect(back.hasAttribute("disabled")).toBe(true);
+  await act(async () => delayed.resolve(new Response(null, { status: 500 })));
+  expect(back.hasAttribute("disabled")).toBe(false);
+  expect(screen.getByText(/Leaving this order/)).toBeTruthy();
+  expect(refresh()).toBeNull();
+  fireEvent.click(back);
+  expect(refresh()).toBeTruthy();
+});
+
+it("jumps straight to the last available review page after the queue shrinks", async () => {
+  const { cases } = reviewer();
+  for (const offset of [0, 20]) {
+    cases.mockResolvedValueOnce(response({ items: [assignment], total: 60, limit: 20, offset }));
+  }
+  cases.mockResolvedValueOnce(response({ items: [], total: 1, limit: 20, offset: 40 }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next reviews" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next reviews" }));
+  await screen.findByRole("button", { name: /Review order/ });
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes("/sandbox-reviews?"));
+  expect(urls.map(url => url.split("offset=")[1])).toEqual(["0", "20", "40", "0"]);
+});
+
+it.each(["en", "ru"] as const)("records an independent appeal recommendation without resolving the order in %s", async locale => {
+  const { cases, read, decide, reconsider } = reviewer(true, locale);
+  cases.mockResolvedValueOnce(response({ items: [appealAssignment], total: 1, limit: 20, offset: 0 }));
+  read.mockResolvedValueOnce(response({ ...review, appeal }));
+  reconsider.mockRejectedValueOnce(new Error("lost reply"));
+  const open = await screen.findByRole("button", { name: /Review appeal|Рассмотреть апелляцию/ });
+  expect(screen.getByText(/no deadline|без срока/)).toBeTruthy();
+  expect(screen.queryByText(appeal.grounds)).toBeNull();
+  fireEvent.click(open);
+  await screen.findByText(appeal.grounds);
+  expect(screen.getByText(appeal.original_reason)).toBeTruthy();
+  expect(screen.getByText(/^\$5\.00$|^5,00\s*\$$/)).toBeTruthy();
+  const amount = screen.getByLabelText(/Recommended amount|Рекомендуемая сумма/);
+  const submit = screen.getByRole("button", { name: /Save recommendation|Сохранить рекомендацию/ });
+  fireEvent.change(screen.getByLabelText(/Reason for your recommendation|Обоснование рекомендации/), { target: { value: "Verified" } });
+  fireEvent.change(amount, { target: { value: "5" } });
+  expect(screen.getByText(/upholding|оставить прежнюю/)).toBeTruthy();
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByLabelText(/independently checked|лично проверил/));
+  expect(submit.hasAttribute("disabled")).toBe(false);
+  fireEvent.change(amount, { target: { value: "15.01" } });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  const value = locale === "en" ? "0" : "15";
+  fireEvent.change(amount, { target: { value } });
+  expect(screen.getByText(/changing the award|изменить сумму/)).toBeTruthy();
+  expect(screen.queryByText(/Seller receives|Возврат покупателю/)).toBeNull();
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: /Retry recommendation|Повторить отправку рекомендации/ }));
+  await screen.findByText(/Balances are unchanged|Балансы не изменились/);
+  expect(screen.queryByText(appeal.grounds)).toBeNull();
+  expect(decide).not.toHaveBeenCalled();
+  expect(reconsider).toHaveBeenCalledTimes(2);
+  const body = reconsider.mock.calls[0][0];
+  expect(reconsider.mock.calls[1][0]).toBe(body);
+  expect(JSON.parse(body)).toEqual({ request_id: expect.any(String), amount_cents: Number(value) * 100,
+    evidence_sha256: review.evidence_sha256, reason: "Verified" });
+});
+
+it.each([
+  [assignment, { ...review, appeal }],
+  [appealAssignment, review],
+  [appealAssignment, { ...review, appeal, price_cents: 1499 }],
+  [appealAssignment, { ...review, appeal: { ...appeal, original_cents: 1501 } }],
+  [appealAssignment, { ...review, appeal: { ...appeal, grounds: " " } }],
+])("rejects stale or malformed appeal details %#", async (item, material) => {
+  const { cases, read } = reviewer();
+  cases.mockResolvedValueOnce(response({ items: [item], total: 1, limit: 20, offset: 0 }));
+  read.mockResolvedValueOnce(response(material));
+  fireEvent.click(await screen.findByRole("button", { name: /Review (appeal|order)/ }));
+  await screen.findByText(/Couldn’t load your reviews/);
+  expect(screen.queryByText(review.criteria)).toBeNull();
+});
+
+it.each(["en", "ru"] as const)("shows the appeal filing deadline only for dated receipts in %s", async locale => {
+  const cutoff = "2026-10-15T01:16:54+03:00";
+  const accepted = { ...snapshot.events[0], appeal_deadline: cutoff };
+  const request = sandboxFixture(true, async () => response({
+    ...snapshot, events: [
+      accepted,
+      { ...snapshot.events[0], seq: 2, order_id: "legacy", action: "resolve" },
+      { ...accepted, seq: 37, order_id: "dated", action: "resolve" },
+    ],
+  }), locale);
+  fireEvent.click(await screen.findByRole("button", { name: /Test balance|Тестовый баланс/ }));
+  const en = locale === "en";
+  const receipt = await screen.findByText(en ? "Receipt #37" : "Квитанция №37");
+  const item = receipt.closest("li");
+  if (!item) throw new Error("Missing ledger event");
+  expect(within(item).getByText(en ? "Order dated" : "Заказ dated")).toBeTruthy();
+  const label = en ? "Appeal filing deadline" : "Срок подачи апелляции";
+  expect(screen.getAllByText(label)).toHaveLength(1);
+  expect(within(item).getByText(label)).toBeTruthy();
+  const deadline = screen.getByText(en ? /Oct 14, 2026.*10:16:54 PM UTC/ : /14 окт.*2026.*22:16:54 UTC/);
+  expect(deadline.getAttribute("datetime")).toBe(cutoff);
+  expect(within(item).queryByRole("button")).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});

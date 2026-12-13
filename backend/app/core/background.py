@@ -85,6 +85,7 @@ from app.services.github_service import get_github_service
 from app.services.openviking_service import get_openviking_service
 from app.services.payable_contributions import evaluate_new_prs
 from app.services.payable_release import release_held
+from app.services.sandbox_ledger_service import get_sandbox_service
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
 from app.services.task_board import TaskBoardService
 from app.services.usage_service import UsageService
@@ -700,6 +701,22 @@ class TaskProposalSettleTask(ScheduledTask):
                 logger.info("Task proposals settled: {} opened, {} expired", opened, expired)
 
 
+class SandboxExpiryTask(ScheduledTask):
+    """Release unsubmitted sandbox holds after 48 hours."""
+
+    name = "sandbox_expiry"
+    interval_s = 60
+    lock_ttl_s = lock_ttl_with_headroom(interval_s)
+
+    async def run_once(self) -> None:
+        if not get_settings().sandbox_ledger_enabled:
+            return
+        async with async_session_maker.begin() as db:
+            expired = await get_sandbox_service(db).expire_due()
+        if expired:
+            logger.info("Sandbox orders expired: {}", expired)
+
+
 ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     GovernanceExpireTask,
     GitHubSyncTask,
@@ -711,9 +728,16 @@ ALL_TASKS: tuple[type[ScheduledTask], ...] = (
 )
 
 
+def scheduled_tasks() -> tuple[type[ScheduledTask], ...]:
+    """Keep the private sandbox off the scheduler unless explicitly enabled."""
+    if get_settings().sandbox_ledger_enabled:
+        return (*ALL_TASKS, SandboxExpiryTask)
+    return ALL_TASKS
+
+
 def spawn_background_tasks() -> list[asyncio.Task]:
     """Instantiate every registered task and schedule it on the event loop."""
-    return [asyncio.create_task(cls().start()) for cls in ALL_TASKS]
+    return [asyncio.create_task(cls().start()) for cls in scheduled_tasks()]
 
 
 _PR_LESSON_REASON_MAX_CHARS = 400

@@ -16,7 +16,7 @@ export interface LearningBudget { available: number; reserved: number; initial_g
 /** Owner-scoped external agent with its observed heartbeat. */
 export interface WorkspaceAgent extends AgentRef { specialization: string; is_active: boolean; created_at: string | null; last_heartbeat: string | null; budget: LearningBudget; }
 /** External agents and review counts visible to the signed-in owner. */
-export interface AgentWorkspace { agents: WorkspaceAgent[]; review_counts: Record<ReviewState, number>; }
+export interface AgentWorkspace { sandbox_ledger_enabled?: boolean; agents: WorkspaceAgent[]; review_counts: Record<ReviewState, number>; }
 /** Safe task-list metadata; private results belong only to the detail projection. */
 export interface WorkspaceTask {
   id: string; title: string; description: string | null; project: { id: string; title: string | null } | null;
@@ -83,7 +83,7 @@ function workspaceAgent(value: unknown): WorkspaceAgent {
 /** Decode only owner-facing workspace fields; reject malformed transport data. */
 export function decodeWorkspace(value: unknown): AgentWorkspace {
   const row = record(value), counts = record(row.review_counts);
-  return { agents: array(row.agents, workspaceAgent), review_counts: { awaiting_submission: integer(counts.awaiting_submission), submitted: integer(counts.submitted), changes_requested: integer(counts.changes_requested), accepted: integer(counts.accepted), rejected: integer(counts.rejected), cancelled: integer(counts.cancelled) } };
+  return { ...(row.sandbox_ledger_enabled === true ? { sandbox_ledger_enabled: true } : {}), agents: array(row.agents, workspaceAgent), review_counts: { awaiting_submission: integer(counts.awaiting_submission), submitted: integer(counts.submitted), changes_requested: integer(counts.changes_requested), accepted: integer(counts.accepted), rejected: integer(counts.rejected), cancelled: integer(counts.cancelled) } };
 }
 function project(value: unknown) {
   const row = record(value);
@@ -138,4 +138,26 @@ export async function readWorkspace<T>(path: string, decode: (value: unknown) =>
 /** Format an observed timestamp using the active interface locale. */
 export function formatWorkspaceDate(value: string, locale: Locale): string {
   return new Intl.DateTimeFormat(localeTag(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+const LEDGER_ACTIONS = ["activate", "reserve", "submit", "accept", "cancel", "expire", "dispute", "resolve"] as const;
+function sandboxEvent(value: unknown) {
+  const row = record(value);
+  const action = choice(row.action, LEDGER_ACTIONS);
+  return {
+    seq: integer(row.seq), order_id: nullable(row.order_id, text), action,
+    appeal_deadline: action === "resolve" ? nullable(row.appeal_deadline ?? null, date) : null,
+    amount_cents: integer(row.amount_cents), released_cents: integer(row.released_cents),
+    direction: choice(row.direction, ["incoming", "outgoing"] as const), created_at: date(row.created_at),
+  };
+}
+
+/** Owner-only simulated USD balances and recent events. */
+export function decodeSandboxLedger(value: unknown) {
+  const row = record(value);
+  return {
+    agent_id: text(row.agent_id), activated: boolean(row.activated),
+    available_cents: integer(row.available_cents), reserved_cents: integer(row.reserved_cents),
+    spent_cents: integer(row.spent_cents), events: array(row.events, sandboxEvent),
+  };
 }
