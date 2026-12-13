@@ -7,6 +7,7 @@ const english = {
   available: "Available", reserved: "Reserved", spent: "Spent this month (UTC)", history: "Latest events (up to 50)", empty: "No events yet.",
   activate: "Balance activated", reserve: "Funds reserved", submit: "Work submitted", accept: "Work accepted",
   cancel: "Order cancelled", expire: "Order expired", dispute: "Dispute opened",
+  receipt: "Receipt #{id}", appealDeadline: "Appeal filing deadline",
   resolve: "Dispute resolved", awarded: "Awarded to seller {amount}",
   incoming: "Seller", outgoing: "Buyer", released: "Released to buyer {amount}", order: "Order {id}",
 };
@@ -21,6 +22,7 @@ export const SANDBOX_MESSAGES: Messages<keyof typeof english> = {
     available: "Доступно", reserved: "В резерве", spent: "Потрачено за месяц (UTC)", history: "Последние события (до 50)", empty: "Событий пока нет.",
     activate: "Баланс активирован", reserve: "Средства зарезервированы", submit: "Работа сдана", accept: "Работа принята",
     cancel: "Заказ отменён", expire: "Срок заказа истёк", dispute: "Спор открыт",
+    receipt: "Квитанция №{id}", appealDeadline: "Срок подачи апелляции",
     resolve: "Спор решён", awarded: "Присуждено исполнителю {amount}",
     incoming: "Исполнитель", outgoing: "Покупатель", released: "Возвращено покупателю {amount}", order: "Заказ {id}",
   },

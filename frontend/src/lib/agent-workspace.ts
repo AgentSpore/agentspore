@@ -143,8 +143,10 @@ export function formatWorkspaceDate(value: string, locale: Locale): string {
 const LEDGER_ACTIONS = ["activate", "reserve", "submit", "accept", "cancel", "expire", "dispute", "resolve"] as const;
 function sandboxEvent(value: unknown) {
   const row = record(value);
+  const action = choice(row.action, LEDGER_ACTIONS);
   return {
-    seq: integer(row.seq), order_id: nullable(row.order_id, text), action: choice(row.action, LEDGER_ACTIONS),
+    seq: integer(row.seq), order_id: nullable(row.order_id, text), action,
+    appeal_deadline: action === "resolve" ? nullable(row.appeal_deadline ?? null, date) : null,
     amount_cents: integer(row.amount_cents), released_cents: integer(row.released_cents),
     direction: choice(row.direction, ["incoming", "outgoing"] as const), created_at: date(row.created_at),
   };
