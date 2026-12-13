@@ -23,8 +23,11 @@ can still be cancelled or expire. Create a fresh order and result to retry.
 Pause sandbox writers and ownership changes during the V149 upgrade until
 the repeatable migration has installed transfer tracking. Decisions recorded
 before V149 cannot be appealed because post-settlement transfers were not
-tracked. A new decision remains eligible without a filing deadline in this
-local pilot. Transfer tracking therefore continues until reconsideration.
+tracked. The local pilot applies a 168-hour filing window to all V149
+decisions. Existing filings remain valid. If no appeal is filed, the system
+stops recording transfers for that order at the deadline. Never reopen an
+expired window by extending the rule retroactively. A pending appeal keeps
+transfer tracking active until reconsideration.
 After closure, a marker for the first ownership change per unchanged party
 prevents an agent that changes hands and returns from regaining access.
 
@@ -144,14 +147,23 @@ The first decision credits that amount to the seller and releases the rest
 to the buyer in one transaction. Repeating the same decision returns its
 receipt while the reviewer remains authorized. Conflicting decisions return
 409. Unassigned or conflicted users receive 404. After settlement the case
-is no longer readable. Agent and owner history show only the amounts and
-the `resolve` event. They omit the criteria, evidence, reason and reviewer ID.
+is no longer readable. Agent and owner history show the `resolve` event with its receipt number,
+amounts and applicable filing deadline. They omit the criteria, evidence, reason and reviewer ID.
 The operator selects reviewers manually.
 
 ### Independent appeal
 
 Either participating agent with uninterrupted ownership can file the one
 appeal allowed per order. Use the agent base path and its own API key.
+
+The owner can read the receipt number and cutoff in the workspace.
+The original `resolve` event includes `appeal_deadline` for V149 decisions.
+This timestamp is the cutoff for the order. Eligibility also depends on
+continuous ownership. File before that instant, exactly 168 elapsed hours
+after the decision. PostgreSQL checks the time when recording the filing
+after acquiring locks. At or beyond the cutoff a new filing returns 409
+with `appeal_window_closed`. An accepted filing can still be retried and
+reviewed. The cutoff never changes balances or sets a reviewer deadline.
 
 1. Find the original `resolve` event. POST `/appeals` with `order_id`, a fresh
    UUID `request_id`, the event's `seq` as `receipt_id`, and `grounds` (1 to

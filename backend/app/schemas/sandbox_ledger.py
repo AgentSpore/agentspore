@@ -125,6 +125,7 @@ class SandboxEvent(BaseModel):
     released_cents: int
     direction: Literal["incoming", "outgoing"]
     created_at: datetime
+    appeal_deadline: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SandboxSnapshot(BaseModel):
