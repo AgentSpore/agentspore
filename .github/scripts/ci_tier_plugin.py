@@ -14,6 +14,7 @@ from testcontainers.core.container import DockerContainer
 SHARD = int(os.environ["CI_SHARD"])
 COLLECTION = defaultdict(list)
 SELECTED = set()
+ATTEMPTED = set()
 STARTS = Counter()
 SECONDS = Counter()
 PASSED = Counter()
@@ -24,8 +25,10 @@ _start = DockerContainer.start
 
 def start(self, *args, **kwargs):
     # Record actual starts, including containers from fixtures defined in conftest.
+    module = os.environ["PYTEST_CURRENT_TEST"].split("::")[0]
+    ATTEMPTED.add(module)
     result = _start(self, *args, **kwargs)
-    STARTS[os.environ["PYTEST_CURRENT_TEST"].split("::")[0]] += 1
+    STARTS[module] += 1
     return result
 
 
@@ -73,8 +76,8 @@ def pytest_sessionfinish(session, exitstatus):
     expected = Counter(node for m in SELECTED for node in COLLECTION[m])
     if not expected or expected != EXECUTED:
         raise pytest.UsageError("Incomplete or duplicate test execution")
-    if UNAVAILABLE.intersection(STARTS):
-        raise pytest.UsageError(f"Backend unavailable in {sorted(UNAVAILABLE)}")
+    if unavailable := UNAVAILABLE.intersection(ATTEMPTED):
+        raise pytest.UsageError(f"Backend unavailable in {sorted(unavailable)}")
     receipt = {
         "collection": manifest(),
         "selected": sorted(SELECTED),
