@@ -45,16 +45,19 @@ jobs:
         if: steps.scope.outputs.telemetry == 'true'
         run: uv run --project backend --frozen --extra dev pytest -q backend/tests/test_telemetry_limits.py
 
-  backend:
+  backend-checks:
+    outputs:
+      affected: ${{ steps.scope.outputs.backend }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Classify affected components
         id: scope
         working-directory: ${{ github.workspace }}
@@ -97,75 +100,69 @@ jobs:
           uv run --frozen --extra dev pytest -q \
             tests/test_image_manifest.py tests/test_dockerfile_reproducible_deps.py
 
-      - name: pytest (full suite, container-backed tier included)
+      - name: Check backend partition and result gates
         if: steps.scope.outputs.backend == 'true'
+        run: uv run --frozen --extra dev python -m unittest discover -s ../.github/tests -p '*backend*.py'
+
+  pytest:
+    needs: backend-checks
+    if: needs.backend-checks.outputs.affected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+      - name: Run pytest on whole modules
+        working-directory: backend
         env:
-          CI_TIER_OUT: /tmp/tier.json
+          CI_SHARD: ${{ matrix.shard }}
         run: |
-          rm -f /tmp/junit.xml /tmp/tier.json   # a stale artifact must never satisfy the gate
-          mkdir -p /tmp/ciplug
-          cat > /tmp/ciplug/ci_tier_plugin.py <<'PY'
-          """Record which tests really started a testcontainers container.
+          rm -f "$RUNNER_TEMP/shard-$CI_SHARD.json"
+          PYTHONPATH=../.github/scripts uv run --frozen --extra dev pytest -q -p ci_tier_plugin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
-          Textual detection (grepping for a testcontainers import) enrols a file that
-          only mentions it in a docstring and misses a file whose container fixture
-          lives in conftest. This records the truth at runtime instead.
-          """
-          import json, os
-          from testcontainers.core.container import DockerContainer
-          _start = DockerContainer.start
-          STATE = {"modules": set(), "starts": 0}
-
-          def start(self, *a, **kw):
-              STATE["starts"] += 1
-              STATE["modules"].add(os.environ.get("PYTEST_CURRENT_TEST", "").split("::")[0])
-              return _start(self, *a, **kw)
-
-          DockerContainer.start = start
-
-          def pytest_sessionfinish(session):
-              with open(os.environ["CI_TIER_OUT"], "w") as fh:
-                  json.dump({"modules": sorted(STATE["modules"]), "starts": STATE["starts"]}, fh)
-          PY
-          PYTHONPATH=/tmp/ciplug uv run --frozen --extra dev pytest -q \
-            -p ci_tier_plugin --junitxml=/tmp/junit.xml
-
-      - name: assert the container-backed tier actually ran
-        if: ${{ steps.scope.outputs.backend == 'true' && !cancelled() }}
+  backend:
+    needs: [backend-checks, pytest]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful checks and matching test status
+        env:
+          CHECKS: ${{ needs.backend-checks.result }}
+          AFFECTED: ${{ needs.backend-checks.outputs.affected }}
+          SUITE: ${{ needs.pytest.result }}
         run: |
-          python3 - /tmp/junit.xml /tmp/tier.json ../.github/ci-baselines/pg-tier-floor.txt <<'PY'
-          import json, os, re, sys, xml.etree.ElementTree as ET
-          junit, tierfile, floorfile = sys.argv[1:4]
-          if not os.path.exists(junit):
-              sys.exit("FAIL: pytest produced no junit.xml - the suite never ran")
-          floor = {k: int(v) for k, v in (l.split() for l in open(floorfile)
-                                          if l.strip() and l[0] != "#")}
-          state = json.load(open(tierfile)) if os.path.exists(tierfile) else {}
-          tier = {m[:-3].replace("/", ".") for m in state.get("modules", []) if m.endswith(".py")}
-          # Only an unavailable-backend skip is vacuous; an unrelated skip (platform,
-          # optional dep, a flake parked with a ticket) is reported, not failed, so
-          # nobody is ever tempted to weaken this gate to get their PR through.
-          UNAVAILABLE = re.compile(r"testcontainers|asyncpg|docker", re.I)
-          passed, other_skips, vacuous = 0, [], []
-          for tc in ET.parse(junit).iter("testcase"):
-              mod = tc.get("classname", "")
-              if not any(mod == m or mod.startswith(m + ".") for m in tier):
-                  continue
-              if tc.find("failure") is not None or tc.find("error") is not None:
-                  continue
-              sk = tc.find("skipped")
-              if sk is None:
-                  passed += 1
-              elif UNAVAILABLE.search(sk.get("message", "") + sk.get("type", "")):
-                  vacuous.append(f"{mod}::{tc.get('name')}")
-              else:
-                  other_skips.append(f"{mod}::{tc.get('name')}")
-          starts = state.get("starts", 0)
-          print(f"container starts={starts} (floor {floor['container_starts']}), "
-                f"tier modules={len(tier)}, passed={passed} (floor {floor['tier_passed']}), "
-                f"unrelated skips={len(other_skips)}")
-          for s in other_skips: print(f"  skipped (not a backend-availability skip): {s}")
-          for s in vacuous: print(f"  VACUOUS SKIP: {s}")
-          if starts < floor["container_starts"] or passed < floor["tier_passed"] or vacuous:
-              sys.exit("FAIL: container-backed tier did not run - green here would be vacuous")
-          PY
+          test "$CHECKS" = success
+          case "$AFFECTED:$SUITE" in
+            true:success|false:skipped) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.backend-checks.outputs.affected == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.backend-checks.outputs.affected == 'true'
+        with:
+          pattern: backend-shard-*
+          path: receipts
+          merge-multiple: true
+      - name: Verify the full suite and the container-backed tier
+        if: needs.backend-checks.outputs.affected == 'true'
+        run: python3 .github/scripts/backend_ci.py receipts
