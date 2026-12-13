@@ -39,9 +39,8 @@ DockerContainer.start = start
 def pytest_collection_modifyitems(config, items):
     for item in items:
         COLLECTION[item.nodeid.split("::")[0]].append(item.nodeid)
-    selected = assign(
-        manifest(), json.loads(Path(__file__).with_name("backend_weights.json").read_text())
-    )[SHARD]
+    baseline = Path(__file__).parents[1] / "ci-baselines/pytest-seconds.json"
+    selected = assign(manifest(), json.loads(baseline.read_text()))[SHARD]
     SELECTED.update(selected)
     keep, drop = [], []
     for item in items:
