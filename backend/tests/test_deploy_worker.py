@@ -229,33 +229,35 @@ async def test_concurrent_claims_serialize_on_slot_lock(queue_world, deployment_
         await repo.enqueue(first)
         await repo.enqueue(second)
     wide = create_async_engine(deployment_engine.url, pool_size=4, max_overflow=0)
-    holder, rival = AsyncSession(wide), AsyncSession(wide)
-    first_lease = await DeploymentRepository(holder).claim(uuid4())
-    rival_claim = asyncio.create_task(DeploymentRepository(rival).claim(uuid4()))
-    waiting = text(
-        "SELECT count(*) FROM pg_stat_activity "
-        "WHERE wait_event_type = 'Lock' AND query LIKE '%deployment_worker_lease%'"
-    )
-    async with AsyncSession(wide) as probe:
-        for _ in range(100):
-            if await probe.scalar(waiting):
-                break
-            await asyncio.sleep(0.05)
-        else:
-            pytest.fail("rival claim never waited on the slot lock")
-    assert not rival_claim.done()
-    await holder.commit()
-    assert await asyncio.wait_for(rival_claim, 5) is None
-    await rival.commit()
+    try:
+        async with AsyncSession(wide) as holder, AsyncSession(wide) as rival:
+            first_lease = await DeploymentRepository(holder).claim(uuid4())
+            rival_pid = await rival.scalar(text("SELECT pg_backend_pid()"))
+            rival_claim = asyncio.create_task(DeploymentRepository(rival).claim(uuid4()))
+            try:
+                # A pg_stat_activity snapshot can predate the rival's first query.
+                waiting = text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+                for _ in range(100):
+                    if await holder.scalar(waiting, {"pid": rival_pid}):
+                        break
+                    await asyncio.sleep(0.05)
+                else:
+                    pytest.fail("rival claim never waited on the slot lock")
+                assert not rival_claim.done()
+                await holder.commit()
+                assert await asyncio.wait_for(rival_claim, 5) is None
+                await rival.commit()
+            finally:
+                rival_claim.cancel()
+                await asyncio.gather(rival_claim, return_exceptions=True)
+    finally:
+        await wide.dispose()
     assert first_lease is not None
     async with maker() as db:
         counts = (
             await db.execute(text("SELECT status, count(*) FROM project_deployments GROUP BY 1"))
         ).all()
     assert sorted(tuple(c) for c in counts) == [("building", 1), ("queued", 1)]
-    await holder.close()
-    await rival.close()
-    await wide.dispose()
 
 
 async def test_fail_is_refused_once_the_fence_expired(world):

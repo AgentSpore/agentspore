@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     pereklichka_usage_project_id: UUID | None = None
     pereklichka_usage_observer_key: SecretStr | None = None
 
+    sandbox_ledger_enabled: bool = False
+
     # A4 agent deployments (admission only; the flag defaults to off)
     a4_deploy_enabled: bool = False
     a4_serve_enabled: bool = True

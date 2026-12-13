@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.repositories.agent_workspace_repo import AgentWorkspaceRepository
 from app.schemas.agent_workspace import (
@@ -23,7 +24,9 @@ class AgentWorkspaceService:
     async def overview(self, owner: UUID) -> AgentWorkspaceResponse:
         """Read observed agents and educational balances without activating accounts."""
         return AgentWorkspaceResponse(
-            agents=await self.repo.agents(owner), review_counts=await self.repo.review_counts(owner)
+            agents=await self.repo.agents(owner),
+            review_counts=await self.repo.review_counts(owner),
+            sandbox_ledger_enabled=get_settings().sandbox_ledger_enabled,
         )
 
     async def tasks(self, owner: UUID, limit: int, offset: int) -> WorkspaceTaskPage:
