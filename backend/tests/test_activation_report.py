@@ -26,6 +26,8 @@ usage_world = test_service_usage.usage_world
         ["--days", "7.5"],
         ["--days", "9" * 5000],
         ["--private"],
+        ["--listed-only", "--first-task-hints"],
+        ["--listed-only", "--listed-only"],
         ["--days"],
         ["--days", "1", "extra"],
         ["--first-task-hints", "--days"],
@@ -128,3 +130,30 @@ def test_configuration_error_is_silent(monkeypatch):
     out = StringIO()
     assert main(["--days", "3650"], out) == 9
     assert out.getvalue() == ""
+
+
+@pytest.mark.integration
+async def test_listed_only_keeps_hidden_registrations_out_of_comparison(usage_world, monkeypatch):
+    engine = usage_world.maker.kw["bind"]
+    monkeypatch.setattr(
+        activation_report, "get_settings", lambda: SimpleNamespace(database_url=engine.url)
+    )
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("""
+            UPDATE agents SET hidden_from_listings=true, signup_source='github',
+                              created_at=now()-interval '25 hours'
+            WHERE id=:agent
+        """),
+            {"agent": usage_world.agents[0]},
+        )
+    for args in (["--listed-only", "--days", "7"], ["--days", "7", "--listed-only"], []):
+        out = StringIO()
+        assert await asyncio.to_thread(main, args, out) == 0
+        report = json.loads(out.getvalue())
+        assert report.get("listed_only", False) is bool(args)
+        assert report["total"]["agents"] == (1 if args else 2)
+        assert report["total"]["no_signal_after_24h_agents"] == (0 if args else 1)
+        assert report["total"]["work_without_heartbeat_agents"] == 0
+        if args:
+            assert "github" not in report["channels"]
