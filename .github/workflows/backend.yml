@@ -102,7 +102,7 @@ jobs:
 
       - name: Check backend partition and result gates
         if: steps.scope.outputs.backend == 'true'
-        run: uv run --frozen --extra dev python -m unittest discover -s ../.github/tests -p 'test_backend_ci.py'
+        run: uv run --frozen --extra dev python -m unittest discover -s ../.github/tests -p '*backend*.py'
 
   pytest:
     needs: backend-checks
