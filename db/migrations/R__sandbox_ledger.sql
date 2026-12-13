@@ -24,6 +24,18 @@ CREATE OR REPLACE TRIGGER sandbox_reconsideration_immutable
     BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_reconsiderations
     FOR EACH STATEMENT EXECUTE FUNCTION protect_sandbox_journal();
 
+-- Pilot rule for V149 decisions. Never extend expired windows retroactively:
+-- transfer history ends for unchallenged decisions at the deadline.
+CREATE OR REPLACE FUNCTION sandbox_appeal_deadline(decided_at timestamptz)
+RETURNS timestamptz LANGUAGE sql STABLE STRICT AS $$
+    SELECT decided_at + interval '168 hours'
+$$;
+
+CREATE OR REPLACE FUNCTION sandbox_filing_open(deadline timestamptz)
+RETURNS boolean LANGUAGE sql STABLE STRICT AS $$
+    SELECT statement_timestamp() < deadline
+$$;
+
 -- Keep only changes during an open sandbox order, including transfers back.
 -- A settled order remains open for independence checks until reconsideration.
 CREATE OR REPLACE FUNCTION sandbox_record_transfer() RETURNS trigger AS $$
@@ -38,7 +50,15 @@ BEGIN
     WHERE r.action = 'reserve' AND NEW.id IN (r.buyer_id, r.seller_id)
       AND NOT EXISTS (SELECT 1 FROM sandbox_journal e WHERE e.order_id = r.order_id
                       AND e.action IN ('cancel', 'expire', 'accept'))
-      AND NOT EXISTS (SELECT 1 FROM sandbox_resolutions d WHERE d.order_id = r.order_id AND NOT d.appealable)
+      AND NOT EXISTS (
+          SELECT 1 FROM sandbox_resolutions d
+          WHERE d.order_id = r.order_id AND (
+              NOT d.appealable OR (
+                  NOT sandbox_filing_open(sandbox_appeal_deadline(d.created_at))
+                  AND NOT EXISTS (SELECT 1 FROM sandbox_appeals p WHERE p.order_id = d.order_id)
+              )
+          )
+      )
       AND (c.seq IS NULL OR NOT EXISTS (
           SELECT 1 FROM sandbox_order_transfers t
           WHERE t.order_id = r.order_id AND t.agent_id = NEW.id

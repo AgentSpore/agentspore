@@ -1,6 +1,7 @@
 """One private, independent appeal per sandbox award, with no ledger posting."""
 
 import asyncio
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -288,3 +289,117 @@ async def test_appeal_records_are_immutable(sandbox, usage_world, pending, award
             with pytest.raises(IntegrityError, match="Sandbox journal is immutable"):
                 async with usage_world.maker.begin() as db:
                     await db.execute(text(sql))
+
+
+async def historical_award(world, order, hours, *, appealable=True):
+    async with world.maker.begin() as db:
+        return await db.scalar(
+            text("""
+                INSERT INTO sandbox_resolutions
+                    (order_id, reviewer_id, request_id, amount_cents, reason, evidence_sha256,
+                     created_at, appealable)
+                VALUES (:order, gen_random_uuid(), gen_random_uuid(), 1200, 'Test', :digest,
+                        statement_timestamp() - make_interval(hours => :hours), :appealable)
+                RETURNING seq
+            """),
+            dict(
+                order=order,
+                hours=hours,
+                digest=cases.EVIDENCE["evidence_sha256"],
+                appealable=appealable,
+            ),
+        )
+
+
+@pytest.mark.parametrize("hours,expected", [(167, 200), (168, 409), (169, 409)])
+async def test_filing_window(sandbox, usage_world, disputed, hours, expected):
+    order = disputed["order_id"]
+    seq = await historical_award(usage_world, order, hours)
+    body = dict(order_id=order, request_id=str(uuid4()), receipt_id=seq, grounds=GROUNDS)
+    before = await snapshots(sandbox, usage_world)
+    response = await sandbox.post(APPEALS, headers=party(usage_world), json=body)
+    assert response.status_code == expected
+    if expected == 409:
+        assert response.json()["detail"] == "appeal_window_closed"
+        assert (
+            await sandbox.get(f"{APPEALS}/{order}", headers=party(usage_world))
+        ).status_code == 404
+    assert await snapshots(sandbox, usage_world) == before
+    if expected == 409:
+        await transfer_and_return(usage_world, order, expected_transfers=0)
+    for snapshot in before:
+        event = next(item for item in snapshot["events"] if item["seq"] == seq)
+        deadline = datetime.fromisoformat(event["appeal_deadline"])
+        assert deadline - datetime.fromisoformat(event["created_at"]) == timedelta(hours=168)
+        assert all("appeal_deadline" not in item for item in snapshot["events"] if item != event)
+
+
+async def test_timely_filing_survives_deadline(sandbox, usage_world, disputed):
+    order = disputed["order_id"]
+    seq = await historical_award(usage_world, order, 170)
+    body = dict(order_id=order, request_id=str(uuid4()), receipt_id=seq, grounds=GROUNDS)
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO sandbox_appeals (order_id, agent_id, request_id, grounds, created_at)
+            VALUES (:order_id, :agent, :request_id, :grounds, now() - interval '3 hours')
+        """),
+            dict(body, agent=usage_world.agents[0]),
+        )
+    await transfer_and_return(usage_world, order, expected_transfers=2)
+    reviewer = await cases.new_user(usage_world)
+    await assign_appeal(usage_world, order, reviewer)
+    assert (await inbox(sandbox, reviewer))["total"] == 1
+    url = f"{cases.REVIEWS}/{order}/reconsider"
+    result = await sandbox.post(url, headers=cases.jwt(reviewer), json=cases.decision())
+    assert result.status_code == 200
+    replay = await sandbox.post(APPEALS, headers=party(usage_world), json=body)
+    assert replay.status_code == 200
+    conflict = await sandbox.post(
+        APPEALS, headers=party(usage_world), json=dict(body, grounds="New")
+    )
+    assert conflict.status_code == 409
+
+
+async def test_legacy_decisions_have_no_window(sandbox, usage_world, disputed):
+    order = disputed["order_id"]
+    seq = await historical_award(usage_world, order, 1, appealable=False)
+    body = dict(order_id=order, request_id=str(uuid4()), receipt_id=seq, grounds=GROUNDS)
+    assert (await sandbox.post(APPEALS, headers=party(usage_world), json=body)).status_code == 409
+    for snapshot in await snapshots(sandbox, usage_world):
+        assert all("appeal_deadline" not in item for item in snapshot["events"])
+
+
+async def transfer_and_return(world, order, expected_transfers):
+    interim = await cases.new_user(world)
+    async with world.maker.begin() as db:
+        seller = world.agents[1]
+        original = await db.scalar(
+            text("SELECT owner_user_id FROM agents WHERE id=:seller"), {"seller": seller}
+        )
+        for owner in (interim, original):
+            await db.execute(
+                text("UPDATE agents SET owner_user_id=:owner WHERE id=:seller"),
+                {"owner": owner, "seller": seller},
+            )
+        count = await db.scalar(
+            text("SELECT count(*) FROM sandbox_order_transfers WHERE order_id=:id"), {"id": order}
+        )
+        assert count == expected_transfers
+
+
+async def test_cutoff_is_exclusive_to_the_microsecond(usage_world):
+    async with usage_world.maker.begin() as db:
+        query = text("""
+            WITH boundary AS (
+                SELECT sandbox_appeal_deadline(
+                    statement_timestamp() - interval '168 hours'
+                ) AS cutoff
+            )
+            SELECT sandbox_filing_open(cutoff + interval '1 microsecond'),
+                   sandbox_filing_open(cutoff),
+                   sandbox_filing_open(cutoff - interval '1 microsecond')
+            FROM boundary
+        """)
+        row = (await db.execute(query)).one()
+        assert tuple(row) == (True, False, False)

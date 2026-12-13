@@ -17,9 +17,13 @@ _SNAPSHOT = text("""
     FROM sandbox_balances
     LEFT JOIN LATERAL (
         SELECT seq, order_id, action, amount_cents, released_cents, created_at,
+               CASE WHEN action = 'resolve' THEN (
+                   SELECT sandbox_appeal_deadline(x.created_at)
+                   FROM sandbox_resolutions x WHERE x.seq = e.seq AND x.appealable
+               ) END AS appeal_deadline,
                CASE WHEN action = 'activate' OR buyer_id <> :agent
                     THEN 'incoming' ELSE 'outgoing' END AS direction
-          FROM sandbox_events WHERE :agent IN (buyer_id, seller_id)
+          FROM sandbox_events e WHERE :agent IN (buyer_id, seller_id)
           ORDER BY seq DESC LIMIT 50
     ) events ON true
     WHERE agent_id = :agent

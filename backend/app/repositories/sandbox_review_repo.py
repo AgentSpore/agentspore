@@ -169,6 +169,7 @@ class SandboxReviewRepository:
         await self._lock(order)
         query = text("""
             SELECT r.order_id, x.seq AS receipt_id, x.appealable,
+                   sandbox_appeal_deadline(x.created_at) AS deadline,
                    c.amount_cents AS recommended_cents,
                    CASE WHEN p.order_id IS NULL THEN NULL
                         WHEN c.seq IS NULL THEN 'pending'
@@ -204,16 +205,28 @@ class SandboxReviewRepository:
         party = await self._party(agent, body.order_id)
         if not party["appealable"] or party["receipt_id"] != body.receipt_id:
             raise SandboxLedgerError("conflict")
-        params = dict(body.model_dump(), agent=agent)
-        insert = text("""
-            INSERT INTO sandbox_appeals (order_id, agent_id, request_id, grounds)
-            VALUES (:order_id, :agent, :request_id, :grounds)
-            ON CONFLICT DO NOTHING RETURNING order_id
-        """)
-        if await self.db.scalar(insert, params) is None:
+        params = dict(body.model_dump(), agent=agent, deadline=party["deadline"])
+        # Replays use the stored filing, even after the window closes.
+        if party["status"] is not None:
             replay = text("""
                 SELECT 1 FROM sandbox_appeals WHERE order_id=:order_id AND agent_id=:agent
                   AND request_id=:request_id AND grounds=:grounds
             """)
             if not await self.db.scalar(replay, params):
                 raise SandboxLedgerError("conflict")
+            return
+
+        # Use the same timestamp for the cutoff and the recorded filing time.
+        insert = text("""
+            WITH filed AS (
+                INSERT INTO sandbox_appeals (order_id, agent_id, request_id, grounds)
+                SELECT :order_id, :agent, :request_id, :grounds
+                WHERE sandbox_filing_open(:deadline)
+                ON CONFLICT DO NOTHING RETURNING order_id
+            )
+            SELECT CASE WHEN NOT sandbox_filing_open(:deadline) THEN 'appeal_window_closed'
+                        WHEN NOT EXISTS (SELECT 1 FROM filed) THEN 'conflict' END
+        """)
+        error = await self.db.scalar(insert, params)
+        if error:
+            raise SandboxLedgerError(error)
