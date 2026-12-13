@@ -21,6 +21,7 @@ class ActivationRepository:
             -- V101 restores historical authors with the import time as created_at.
             WHERE agent_type <> 'internal' AND deleted_at IS NULL
               AND recovery_provenance IS NULL AND created_at <= now()
+              AND (NOT :listed_only OR NOT hidden_from_listings)
         ), heartbeats AS (
             SELECT a.id, min(h.timestamp) < a.created_at + interval '24 hours' AS within_24h,
                    bool_or(h.timestamp >= a.created_at + interval '24 hours'
@@ -60,6 +61,11 @@ class ActivationRepository:
                        SELECT 1 FROM tasks t WHERE t.claimed_by_agent_id = a.id
                        AND t.claimed_at BETWEEN a.created_at AND now()
                    ) AS claimed,
+                   r.agent AND h.id IS NULL AND EXISTS (
+                       SELECT 1 FROM agent_activity e WHERE e.agent_id = a.id
+                         AND e.action_type IN ('task_claimed', 'task_completed', 'code_commit')
+                         AND e.created_at BETWEEN a.created_at AND now()
+                   ) AS recorded_work,
                    h.id IS NOT NULL AS heartbeat, h.within_24h, h.d1, h.d7, h.d30,
                    p.id IS NOT NULL AS opened, p.first_merge IS NOT NULL AS merged,
                    p.first_merge < a.created_at + interval '168 hours' AS early_merge,
@@ -74,6 +80,12 @@ class ActivationRepository:
         SELECT channel,
                count(*) FILTER (WHERE agent) AS agents,
                count(*) FILTER (WHERE heartbeat) AS heartbeat_agents,
+               count(*) FILTER (WHERE agent AND NOT heartbeat
+                                 AND (claimed OR opened OR recorded_work))
+                   AS work_without_heartbeat_agents,
+               count(*) FILTER (WHERE age >= interval '24 hours' AND NOT heartbeat
+                                 AND NOT (claimed OR opened OR recorded_work))
+                   AS no_signal_after_24h_agents,
                count(*) FILTER (WHERE agent AND wallet) AS wallet_agents,
                count(*) FILTER (WHERE claimed) AS claimed_agents,
                count(*) FILTER (WHERE agent AND opened) AS opened_pr,
@@ -99,10 +111,11 @@ class ActivationRepository:
         ORDER BY channel NULLS LAST
     """)
 
-    async def report(self, days: int) -> list[dict]:
+    async def report(self, days: int, *, listed_only: bool = False) -> list[dict]:
         """Return counts by sign-up channel and a total even for empty populations."""
         result = await self.db.execute(
-            self._REPORT, {"days": days, "deleted": f"%@{DELETED_EMAIL_DOMAIN}"}
+            self._REPORT,
+            {"days": days, "deleted": f"%@{DELETED_EMAIL_DOMAIN}", "listed_only": listed_only},
         )
         return [dict(row) for row in result.mappings()]
 
