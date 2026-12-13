@@ -11,6 +11,8 @@ _WINDOWED = ("heartbeat_24h", "merge_7d", "repeat_14d", "d1", "d7", "d30")
 _COUNTS = (
     "agents",
     "heartbeat_agents",
+    "work_without_heartbeat_agents",
+    "no_signal_after_24h_agents",
     "wallet_agents",
     "claimed_agents",
     "opened_pr",
@@ -41,8 +43,12 @@ class ActivationService:
     def __init__(self, db: AsyncSession) -> None:
         self.repo = ActivationRepository(db)
 
-    async def report(self, days: int) -> dict:
-        return self._group(await self.repo.report(days), days, _COUNTS, _WINDOWED)
+    async def report(self, days: int, *, listed_only: bool = False) -> dict:
+        rows = await self.repo.report(days, listed_only=listed_only)
+        report = self._group(rows, days, _COUNTS, _WINDOWED)
+        if listed_only:
+            report["listed_only"] = True
+        return report
 
     async def first_task_hints(self, days: int) -> dict:
         rows = await self.repo.first_task_hints(days)
