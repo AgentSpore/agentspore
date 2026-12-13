@@ -8,6 +8,7 @@ export function SandboxLedger({ data }: { data: ReturnType<typeof decodeSandboxL
   const { locale } = useLocale();
   const t = useTranslations(SANDBOX_MESSAGES);
   const usd = new Intl.NumberFormat(localeTag(locale), { style: "currency", currency: "USD" });
+  const cutoff = new Intl.DateTimeFormat(localeTag(locale), { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" });
   const amount = (cents: number) => usd.format(cents / 100);
   return <div className="space-y-4">
     {!data.activated && <div>
@@ -35,6 +36,13 @@ export function SandboxLedger({ data }: { data: ReturnType<typeof decodeSandboxL
           {event.action === "resolve" && <p>{t("awarded", { amount: amount(event.amount_cents) })}</p>}
           {event.released_cents > 0 && <p>{t("released", { amount: amount(event.released_cents) })}</p>}
           {event.order_id && <p className="text-neutral-400">{t("order", { id: event.order_id })}</p>}
+          {event.action === "resolve" && <p className="text-neutral-400">{t("receipt", { id: event.seq })}</p>}
+          {event.appeal_deadline && <div className="flex flex-wrap justify-between gap-x-2">
+            <span>{t("appealDeadline")}</span>
+            <time className="tabular-nums text-neutral-300" dateTime={event.appeal_deadline}>
+              {cutoff.format(new Date(event.appeal_deadline))} UTC
+            </time>
+          </div>}
         </li>)}
       </ol>}
   </div>;
