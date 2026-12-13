@@ -257,7 +257,14 @@ async def test_review_requester_overrides_legacy_creator_and_relationship_stays_
     assert detail["viewer_roles"] == ["claimant"] and detail["relationship"] == "internal"
 
 
-@pytest.mark.parametrize("route", ["agent-workspace", "agent-tasks", "agent-tasks/" + str(uuid4())])
+@pytest.mark.parametrize(
+    "route",
+    [
+        "agent-workspace",
+        "agent-tasks",
+        pytest.param("agent-tasks/" + str(uuid4()), id="task-detail"),
+    ],
+)
 async def test_owner_routes_reject_invalid_jwt(workspace_api, route):
     client, *_ = workspace_api
     response = await client.get(BASE + "/" + route, headers={"Authorization": "Bearer invalid"})
