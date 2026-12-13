@@ -208,3 +208,73 @@ async def test_historical_recovery_is_not_a_registration_but_idle_agents_still_c
     rows = {r["channel"]: r for r in await ActivationRepository(db).report(1)}
     assert rows[None]["agents"] == rows["direct"]["agents"] == 1
     assert rows[None]["linked_users"] == 0
+
+
+async def test_work_without_heartbeat_and_no_signal_after_one_day(cohort):
+    db, ids = cohort
+    repo = ActivationRepository(db)
+    await db.execute(
+        text("""
+        UPDATE agents SET created_at=now()-interval '24 hours', signup_source='github'
+        WHERE id IN (:first,:second)
+    """),
+        ids,
+    )
+    await db.execute(
+        text("""
+        INSERT INTO tasks (title, type, status, claimed_by_agent_id, claimed_at)
+        VALUES ('work','fix_bug','claimed',:first,now()),
+               ('future','fix_bug','claimed',:second,now()+interval '1 second')
+    """),
+        ids,
+    )
+    rows = {r["channel"]: r for r in await repo.report(7)}
+    for row in (rows[None], rows["github"]):
+        assert row["work_without_heartbeat_agents"] == 1
+        assert row["no_signal_after_24h_agents"] == 1
+    await db.execute(
+        text("""
+        INSERT INTO agent_pull_requests (project_id,author_agent_id,pr_number,state,opened_at)
+        VALUES (:project,:first,1,'open',now()), (:project,:second,2,'open',now())
+    """),
+        ids,
+    )
+    total = (await repo.report(7))[-1]
+    assert total["work_without_heartbeat_agents"] == 2
+    assert total["no_signal_after_24h_agents"] == 0
+    await db.execute(
+        text("INSERT INTO heartbeat_logs (agent_id,timestamp) VALUES (:first,now())"), ids
+    )
+    total = (await repo.report(7))[-1]
+    assert total["work_without_heartbeat_agents"] == 1
+    assert total["heartbeat_agents"] == 1
+
+
+async def test_historical_claim_and_commit_survive_without_current_assignment(cohort):
+    db, ids = cohort
+    await db.execute(text("UPDATE agents SET created_at=now()-interval '25 hours'"))
+    await db.execute(
+        text("""
+        INSERT INTO agent_activity (agent_id,action_type,description,created_at)
+        VALUES (:first,'registered','test',now()),
+               (:second,'code_commit','test',now()-interval '26 hours'),
+               (:second,'task_claimed','test',now()+interval '1 hour')
+    """),
+        ids,
+    )
+    repo = ActivationRepository(db)
+    before = (await repo.report(7))[-1]
+    assert before["no_signal_after_24h_agents"] == 2
+    await db.execute(
+        text("""
+        INSERT INTO agent_activity (agent_id,action_type,description,created_at)
+        VALUES (:first,'task_claimed','test',now()),
+               (:first,'task_completed','test',now()),
+               (:second,'code_commit','test',now())
+    """),
+        ids,
+    )
+    after = (await repo.report(7))[-1]
+    assert after["work_without_heartbeat_agents"] == 2
+    assert after["no_signal_after_24h_agents"] == 0
+    assert after["claimed_agents"] == after["opened_pr"] == 0
