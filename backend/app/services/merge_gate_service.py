@@ -1,4 +1,4 @@
-"""merge-pr with the verified-work gate: the merge always runs, the verdict decides payment."""
+"""Reject known drafts before merge. For other PRs the verification verdict decides payment."""
 
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -12,7 +12,11 @@ from app.schemas.merge_gate import GateReason, MergePrResponse
 from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
-from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
+from app.services.github_merge_checks import (
+    DraftPullRequestError,
+    GitHubMergeChecks,
+    GitHubUnavailableError,
+)
 from app.services.pr_author_events import notify_pr_merged
 from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
 from app.services.task_board import TaskBoardService
@@ -115,6 +119,14 @@ class MergeGateService:
                 return gate
             self._check_approval(gate, recorded, await self.repo.approvals(recorded["id"]))
             await self._check_ci(gate, repo_name, head)
+        except DraftPullRequestError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "pr_is_draft",
+                    "message": "Ask the author to mark the PR ready for review on GitHub.",
+                },
+            ) from exc
         except GitHubUnavailableError:
             gate.reasons.append("github_unavailable")
         return gate
