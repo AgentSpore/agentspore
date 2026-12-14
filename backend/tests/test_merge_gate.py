@@ -33,6 +33,8 @@ REPO = "/repos/synthetic-org/merge-gate-repo"
 class FakeGitHub:
     """Mutable GitHub state behind an httpx MockTransport."""
 
+    git: GitService
+
     def __init__(self):
         self.calls: list[httpx.Request] = []
         self.pull = (
@@ -421,3 +423,20 @@ async def test_non_creator_is_403_and_nothing_is_read(api, world, github, pr):
     reply = await merge(api, world, who=1)
     assert reply.status_code == 403
     assert github.calls == []
+
+
+async def test_approved_draft_waits_for_readiness_before_merge(api, world, github, pr):
+    await approve(world)
+    github.pull[1]["draft"] = True
+    before = dict(await gate_row(world))
+    reply = await merge(api, world)
+    assert reply.status_code == 409
+    assert reply.json()["code"] == "pr_is_draft"
+    assert len(github.calls) == 1
+    github.sent("GET", "/pulls/7")
+    assert dict(await gate_row(world)) == before
+
+    github.pull[1]["draft"] = False
+    ready = await merge(api, world)
+    assert ready.status_code == 200 and ready.json()["verified_work"]
+    github.sent("PUT", "/pulls/7/merge")

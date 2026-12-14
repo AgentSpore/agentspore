@@ -22,6 +22,10 @@ class GitHubUnavailableError(Exception):
     """GitHub did not answer a read the gate needs (network, 5xx, missing permission)."""
 
 
+class DraftPullRequestError(Exception):
+    """The author has not marked the open PR ready for review."""
+
+
 class GitHubMergeChecks:
     """Calls the gate needs, on the platform's GitHub App credentials."""
 
@@ -72,6 +76,8 @@ class GitHubMergeChecks:
         pull = await self._pull(repo_name, pr_number)
         if pull.get("state") != "open":
             raise GitHubUnavailableError("pull request is not open")
+        if pull.get("draft") is True:
+            raise DraftPullRequestError
         return (pull["head"]["sha"], *self._bases(pull))
 
     async def pull_base(self, repo_name: str, pr_number: int) -> tuple[str, str]:
