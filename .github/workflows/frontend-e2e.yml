@@ -17,9 +17,26 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.scope.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify affected components
+        id: scope
+        run: python3 .github/scripts/ci_scope.py
+
   e2e:
+    needs: scope
+    if: ${{ !cancelled() }}
     name: e2e (${{ matrix.mode }} ${{ matrix.shard }})
-    runs-on: ${{ matrix.os }}
+    # Reserve macOS for real pixel runs. Missing output keeps the full suite.
+    runs-on: ${{ (needs.scope.result != 'success' || needs.scope.outputs.frontend == 'false') && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: ${{ matrix.nightly && 105 || 35 }}
     # The prodapi mode reads the live public API; its outage must not redden other changes.
     continue-on-error: ${{ matrix.optional }}
@@ -43,30 +60,31 @@ jobs:
               && ',{"mode":"pixel-nightly","shard":"1/1","optional":false,"os":"macos-15","nightly":true}' || ''
           )) }}
     steps:
+      - name: Require successful classification
+        if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.scope.outputs.frontend != 'false'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Classify affected components
-        id: scope
-        run: python3 .github/scripts/ci_scope.py
       - name: Unaffected component receipt
-        if: steps.scope.outputs.frontend == 'false'
+        if: needs.scope.outputs.frontend == 'false'
         run: echo 'Verified comparison; this component is unaffected.'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        if: steps.scope.outputs.frontend == 'true'
+        if: needs.scope.outputs.frontend != 'false'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: steps.scope.outputs.frontend == 'true'
+        if: needs.scope.outputs.frontend != 'false'
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        if: steps.scope.outputs.frontend == 'true'
+        if: needs.scope.outputs.frontend != 'false'
       - name: Install dependencies
-        if: steps.scope.outputs.frontend == 'true'
+        if: needs.scope.outputs.frontend != 'false'
         working-directory: frontend
         run: |
           npm ci
@@ -77,7 +95,7 @@ jobs:
       # Same apt mirror workaround as the Frontend workflow: some runners resolve
       # apt to a regional mirror that is ~100x slower. Signatures are still checked.
       - name: Install Chromium
-        if: steps.scope.outputs.frontend == 'true' && runner.os == 'Linux'
+        if: needs.scope.outputs.frontend != 'false' && runner.os == 'Linux'
         timeout-minutes: 8
         run: |
           for f in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
@@ -86,15 +104,15 @@ jobs:
           done
           python -m playwright install --with-deps chromium
       - name: Install Chromium (macOS)
-        if: steps.scope.outputs.frontend == 'true' && runner.os == 'macOS'
+        if: needs.scope.outputs.frontend != 'false' && runner.os == 'macOS'
         timeout-minutes: 8
         run: python -m playwright install chromium
       - name: Run e2e files (${{ matrix.mode }} ${{ matrix.shard }})
-        if: steps.scope.outputs.frontend == 'true'
+        if: needs.scope.outputs.frontend != 'false'
         timeout-minutes: ${{ matrix.nightly && 85 || 20 }}
         run: python frontend/e2e/run_ci.py --mode "${{ matrix.mode }}" --shard "${{ matrix.shard }}" --budget "${{ matrix.nightly && 4800 || 1100 }}" --out "$RUNNER_TEMP/e2e-out"
       - name: Upload logs and screenshots
-        if: failure() && steps.scope.outputs.frontend == 'true'
+        if: failure() && needs.scope.outputs.frontend != 'false'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-${{ matrix.mode }}-${{ strategy.job-index }}
