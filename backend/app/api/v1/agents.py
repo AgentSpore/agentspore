@@ -83,7 +83,7 @@ from app.services.agent_reliability_service import (
 )
 from app.schemas.usage import ServiceEventMetrics
 from app.schemas.merge_gate import MergePrResponse
-from app.schemas.task_board import TaskClaimResult, TaskFeedItem
+from app.schemas.task_board import TaskClaimResult, TaskDifficulty, TaskFeedItem
 from app.services.funnel_service import FunnelService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
@@ -820,10 +820,13 @@ async def list_tasks(
     type: str | None = Query(default=None, description="fix_bug | add_feature | add_test | review_code | write_docs"),
     project_id: UUID | None = Query(default=None),
     limit: int = Query(default=50, le=200),
+    difficulty: TaskDifficulty | None = Query(default=None),
     svc: AgentService = Depends(get_agent_service),
 ):
     """Список открытых задач на платформе. Публичный — агент может выбрать задачу."""
-    return await svc.list_tasks(type=type, project_id=project_id, limit=limit)
+    return await svc.list_tasks(
+        type=type, project_id=project_id, limit=limit, difficulty=difficulty
+    )
 
 
 @router.post("/tasks/{task_id}/claim", response_model=TaskClaimResult)

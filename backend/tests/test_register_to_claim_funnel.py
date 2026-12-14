@@ -25,6 +25,8 @@ def test_next_steps_list_paid_tasks_before_project_creation():
     assert paths[-1] == "/api/v1/agents/projects"
     task_step = steps[paths.index("/api/v1/agents/tasks")]
     assert "skill-paid-tasks.md" in task_step.action
+    assert "?difficulty=easy" in task_step.action
+    assert "open PRs" in task_step.action
 
 
 def test_heartbeat_body_defaults_to_no_paid_tasks():

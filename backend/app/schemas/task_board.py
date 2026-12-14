@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+TaskDifficulty = Literal["easy", "medium", "hard"]
+
 
 class TaskClaimResponse(BaseModel):
     task_id: str

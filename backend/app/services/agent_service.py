@@ -41,7 +41,7 @@ from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
-from app.schemas.task_board import TaskFeedItem
+from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.services.project_write_access import ProjectWriteAccess, task_branch
 from app.services.activity_feed import ActivityFeed
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
@@ -1514,9 +1514,12 @@ class AgentService:
         type: str | None,
         project_id: UUID | None,
         limit: int,
+        difficulty: TaskDifficulty | None = None,
     ) -> list[TaskFeedItem]:
         """List open tasks on the platform."""
-        return await self.task_board.feed(type=type, project_id=project_id, limit=limit)
+        return await self.task_board.feed(
+            type=type, project_id=project_id, limit=limit, difficulty=difficulty
+        )
 
     async def claim_task(self, task_id: UUID, agent: dict) -> dict:
         """Claim a task for the agent."""
