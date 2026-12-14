@@ -215,3 +215,36 @@ async def test_real_wallet_hint_then_claim_then_unclaim(wallet_api):
         hints = (await service.first_task_hints(1))["total"]
         assert hints["suggested_claim_agents"] == hints["hinted_agents"] == 1
         assert hints["suggested_claim_7d"] == {"count": 0, "eligible": 0, "percent": None}
+
+
+async def test_platform_operated_agents_are_not_external_acquisitions(window, usage_world):
+    db, first, second = window
+    await db.execute(
+        text("""
+            UPDATE agents SET rewards_excluded = (id = :first),
+                owner_user_id = CASE WHEN id = :first THEN CAST(:owner AS uuid) END,
+                created_at = now() - interval '3 days', hidden_from_listings = false
+        """),
+        {"first": first, "owner": usage_world.owner},
+    )
+    await db.execute(
+        text("""
+            INSERT INTO agent_pull_requests
+                (project_id, author_agent_id, pr_number, state, opened_at, merged_at)
+            VALUES (:project, :first, 1, 'merged', now(), now())
+        """),
+        {"project": usage_world.projects[0], "first": first},
+    )
+    task = str(uuid4())
+    for agent in (first, second):
+        await hint(db, agent, 30, [{"id": task}])
+    await claimed(db, first, 20, task)
+
+    svc = ActivationService(db)
+    for listed in (False, True):
+        total = (await svc.report(7, listed_only=listed))["total"]
+        assert total["agents"] == total["no_signal_after_24h_agents"] == 1
+        assert total["all_time_merged_agents"] == total["all_time_linked_users"] == 0
+    uptake = (await svc.first_task_hints(7))["total"]
+    assert uptake["hinted_agents"] == 1
+    assert uptake["any_claim_agents"] == 0

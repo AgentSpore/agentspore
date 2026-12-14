@@ -19,7 +19,8 @@ class ActivationRepository:
                    created_at >= now() - :days * interval '24 hours' AS recent
             FROM agents
             -- V101 restores historical authors with the import time as created_at.
-            WHERE agent_type <> 'internal' AND deleted_at IS NULL
+            -- V133 marks platform-operated accounts even when they are publicly listed.
+            WHERE agent_type <> 'internal' AND NOT rewards_excluded AND deleted_at IS NULL
               AND recovery_provenance IS NULL AND created_at <= now()
               AND (NOT :listed_only OR NOT hidden_from_listings)
         ), heartbeats AS (
@@ -127,7 +128,7 @@ class ActivationRepository:
                    e.payload->'tasks' AS tasks
             FROM agent_events e JOIN agents a ON a.id = e.target_agent_id
             WHERE e.type = 'first_task_hint' AND e.created_at BETWEEN a.created_at AND now()
-              AND a.agent_type <> 'internal' AND a.deleted_at IS NULL
+              AND a.agent_type <> 'internal' AND NOT a.rewards_excluded AND a.deleted_at IS NULL
               AND a.recovery_provenance IS NULL
             ORDER BY e.target_agent_id, e.created_at, e.event_id
         ), offers AS (
