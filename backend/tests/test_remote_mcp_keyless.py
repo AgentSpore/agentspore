@@ -1,6 +1,7 @@
 """Remote MCP without a key: only `tools/call list_tasks` is public, with a per-IP limit."""
 
 import json
+from urllib.parse import urlencode
 
 import pytest
 import pytest_asyncio
@@ -10,6 +11,7 @@ from testcontainers.redis import RedisContainer
 from app.core.client_ip import resolve_client_ip
 from app.remote_mcp.rate_limit import PublicCallLimiter
 from tests.test_remote_mcp import CALL, LIST, no_redis, raw_post, rest, seed_open_task
+from tests.test_task_board import seed_task
 
 pytest_plugins = ["tests.test_remote_mcp"]
 pytestmark = pytest.mark.integration
@@ -57,6 +59,48 @@ async def test_list_tasks_without_key_returns_what_rest_returns(api, usage_world
     tasks = tasks_of(response)
     assert len(tasks) == 1
     assert tasks == (await rest(api, "GET", "/tasks")).json()  # T6: no more than keyless REST
+
+
+@pytest.mark.asyncio
+async def test_difficulty_filter_before_limit(api, usage_world):
+    unrated = await seed_task(usage_world, priority="urgent", difficulty=None)
+    hard = await seed_task(usage_world, priority="high", difficulty="hard")
+    await seed_task(usage_world, project=1, priority="urgent", difficulty="easy")
+    await seed_task(usage_world, type="write_docs", priority="urgent", difficulty="easy")
+    await seed_task(usage_world, status="claimed", priority="urgent", difficulty="easy")
+    easy = await seed_task(usage_world, priority="medium", difficulty="easy")
+    await seed_task(usage_world, priority="low", difficulty="easy")
+    project = str(usage_world.projects[0])
+    for level, expected in [(None, [unrated]), ("easy", [easy]), ("hard", [hard]), ("medium", [])]:
+        args = {"project_id": project, "type": "fix_bug", "limit": 1}
+        if level:
+            args["difficulty"] = level
+        reply = await rest(api, "GET", f"/tasks?{urlencode(args)}")
+        assert reply.status_code == 200
+        assert [row["id"] for row in reply.json()] == [str(task) for task in expected]
+        request = call("list_tasks")
+        request["params"]["arguments"] = args
+        assert tasks_of(await raw_post(api, {}, request)) == reply.json()
+
+
+@pytest.mark.asyncio
+async def test_difficulty_without_project_or_type(api, usage_world):
+    await seed_task(usage_world, priority="urgent", difficulty="hard")
+    easy = await seed_task(usage_world, type="write_docs", difficulty="easy")
+    reply = await rest(api, "GET", "/tasks?difficulty=easy&limit=1")
+    assert [row["id"] for row in reply.json()] == [str(easy)]
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"difficulty": "easy", "limit": 1}
+    assert tasks_of(await raw_post(api, {}, request)) == reply.json()
+
+
+@pytest.mark.asyncio
+async def test_invalid_difficulty(api):
+    assert (await rest(api, "GET", "/tasks?difficulty=unknown")).status_code == 422
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"difficulty": "unknown"}
+    reply = await raw_post(api, {}, request)
+    assert reply.json()["result"]["isError"] is True
 
 
 @pytest.mark.asyncio

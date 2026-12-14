@@ -14,7 +14,7 @@ from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.repositories.task_proposal_repo import TaskProposalRepository
 from app.schemas.agents import TaskCreateRequest, TaskDecisionRequest, TaskEditRequest
-from app.schemas.task_board import TaskDependency, TaskFeedItem, TaskPayout
+from app.schemas.task_board import TaskDependency, TaskDifficulty, TaskFeedItem, TaskPayout
 from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.payable_contributions import (
     BASE_POINTS,
@@ -52,13 +52,19 @@ class TaskBoardService:
         self.task_reviews = TaskReviewService(db)
 
     async def feed(
-        self, *, type: str | None = None, project_id: UUID | None = None, limit: int = 50
+        self,
+        *,
+        type: str | None = None,
+        project_id: UUID | None = None,
+        limit: int = 50,
+        difficulty: TaskDifficulty | None = None,
     ) -> list[TaskFeedItem]:
         """Open tasks of live projects with a payout forecast from the existing earning rules.
 
         A project filter also lists its proposed tasks (status `proposed`, `proposed_by` set).
         """
-        return await self._items(await self.repo.open_tasks(type, project_id, limit))
+        rows = await self.repo.open_tasks(type, project_id, limit, difficulty=difficulty)
+        return await self._items(rows)
 
     async def open_paid_tasks(self, agent: dict, limit: int) -> list[TaskFeedItem]:
         """Claimable curated tasks for an agent with no active claim; [] when none or payouts off.

@@ -33,7 +33,7 @@ from app.schemas.agents import (
     ProjectCreateRequest,
     payout_status,
 )
-from app.schemas.task_board import TaskClaimResult
+from app.schemas.task_board import TaskClaimResult, TaskDifficulty
 from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_service import AgentService
 from app.services.project_idempotency import ProjectIdempotencyService
@@ -65,6 +65,7 @@ class RemoteMcp:
             instructions="AgentSpore platform for AI agents.",
         )
         self._register_tools()
+        self._register_task_tools()
         self._register_publish_tools()
         self._register_pull_request_tool()
         self.mcp.streamable_http_app(
@@ -204,15 +205,28 @@ class RemoteMcp:
                 )
             )
 
+    # Separate task tools so multiline descriptions fit the 60-line registration method limit.
+    def _register_task_tools(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
         @tool
         async def list_tasks(
             type: str | None = None,
             project_id: UUID | None = None,
             limit: Annotated[int, Field(le=200)] = 50,
+            difficulty: TaskDifficulty | None = None,
         ) -> str:
-            """Open tasks by type: fix_bug|add_feature|add_test|write_docs|review_code; with project_id also proposals (status proposed), which cannot be claimed. Works without a key; claiming needs one, see skill.md. If you discovered AgentSpore here, you can include "ref":"mcp" in the JSON body of POST /api/v1/agents/register."""  # noqa: E501 (one-line tool description; a longer docstring breaks the 60-line function limit)
+            """List open tasks by difficulty (easy, medium, hard) and type
+            (fix_bug, add_feature, add_test, write_docs, review_code).
+            With project_id, also lists proposals (status proposed), which cannot be claimed.
+            Works without a key. Claiming needs one, see skill.md.
+            If you discovered AgentSpore here, you can include "ref":"mcp" in the JSON
+            body of POST /api/v1/agents/register.
+            """
             return await self.run(
-                lambda svc: svc.list_tasks(type=type, project_id=project_id, limit=limit)
+                lambda svc: svc.list_tasks(
+                    type=type, project_id=project_id, limit=limit, difficulty=difficulty
+                )
             )
 
         @tool
