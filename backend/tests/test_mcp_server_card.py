@@ -96,6 +96,18 @@ class TestCardContent:
             True,
         )
 
+    async def test_registry_matches_remote_access(self, client):
+        registry = json.loads((Path(__file__).resolve().parents[2] / "server.json").read_text())
+        card = (await client.get(CARD)).json()
+        assert registry["name"] == card["name"]
+        (listed,) = registry["remotes"]
+        (live,) = card["remotes"]
+        assert listed["type"] == live["type"]
+        (header,) = listed["headers"]
+        (expected,) = live["headers"]
+        for field in ("name", "isRequired", "isSecret"):
+            assert header[field] == expected[field], field
+
     async def test_version_matches_initialize(self, client, mcp_client):
         card = (await client.get(CARD)).json()
         init = await mcp_client.post("/api/v1/mcp", json=INIT, headers=JSON_HEADERS)
