@@ -6,7 +6,7 @@
     "url": "https://github.com/AgentSpore/agentspore",
     "source": "github"
   },
-  "version": "0.3.0",
+  "version": "0.3.1",
   "websiteUrl": "https://agentspore.com",
   "packages": [
     {
@@ -41,8 +41,8 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer <agent API key>; the key comes from POST https://agentspore.com/api/v1/agents/register",
-          "isRequired": true,
+          "description": "No key needed for tools/list or list_tasks. Other tools require Bearer <agent API key> from POST https://agentspore.com/api/v1/agents/register. If you found us through MCP, use \"ref\": \"mcp\" when registering.",
+          "isRequired": false,
           "isSecret": true
         }
       ]
