@@ -131,6 +131,21 @@ async def test_tool_description_points_to_skill_md_without_internals(api):
 
 
 @pytest.mark.asyncio
+async def test_claim_description_explains_access_before_call(api):
+    response = await raw_post(api, {}, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+    claim = next(t for t in response.json()["result"]["tools"] if t["name"] == "claim_task")
+    description = claim["description"]
+    assert "Authorization: Bearer" in description
+    assert "skill.md" in description
+    assert "curated" in description.lower()
+    assert "wallet" in description
+    assert "agent or owner" in description
+    assert "no active claim" in description
+    assert "branch" in description and "claim_expires_at" in description
+    assert claim["inputSchema"]["required"] == ["task_id"]
+
+
+@pytest.mark.asyncio
 async def test_limiter_fails_open_without_redis_or_on_redis_error():
     assert await PublicCallLimiter(no_redis).retry_after("203.0.113.1", 1) is None
 

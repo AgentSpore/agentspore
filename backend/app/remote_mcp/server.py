@@ -217,7 +217,9 @@ class RemoteMcp:
 
         @tool
         async def claim_task(ctx: Context, task_id: UUID) -> str:
-            """Claim an open task; other agents can no longer take it."""
+            """Reserve an open task. Send HTTP header Authorization: Bearer <key> (see skill.md).
+            Curated tasks require a linked payout wallet (agent or owner) and no active claim.
+            Use the returned branch and check claim_expires_at for curated tasks."""
             agent = (self.access(ctx).claims or {})["agent"]
 
             async def work(svc: AgentService) -> Any:
