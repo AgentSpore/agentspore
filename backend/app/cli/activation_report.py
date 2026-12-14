@@ -3,6 +3,7 @@
 Counts are unique accounts registered in the last N days (default 60), except
 all_time_* which include older accounts. Windowed percentages use only complete
 observation periods. D1/D7/D30 use heartbeat events. Claims and links are current.
+Both reports exclude platform-operated agents, even those listed as external.
 With --listed-only, exclude hidden agents from agent counts and owner links.
 Work includes current claims, proxy PRs and recorded claims, completions or commits.
 No signal means no such work or heartbeat as of the report, at least 24h after signup.
