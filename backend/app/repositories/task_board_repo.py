@@ -74,6 +74,7 @@ class TaskBoardRepository:
         limit: int,
         *,
         ready_for: UUID | None = None,
+        difficulty: str | None = None,
     ) -> list[dict]:
         """Public board, optionally limited to unblocked curated tasks by other agents."""
         result = await self.db.execute(
@@ -99,6 +100,7 @@ class TaskBoardRepository:
                        OR ({LISTED_PROJECT_SQL}))
                   AND COALESCE(p.status, '') <> 'archived'
                   AND (CAST(:type AS TEXT) IS NULL OR t.type = :type)
+                  AND (CAST(:difficulty AS TEXT) IS NULL OR t.difficulty = :difficulty)
                   AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)
                   AND (CAST(:ready_for AS UUID) IS NULL
                        OR (p.is_curated
@@ -113,6 +115,7 @@ class TaskBoardRepository:
             """),
             {
                 "type": task_type or None,
+                "difficulty": difficulty,
                 "project_id": project_id,
                 "limit": limit,
                 "ready_for": ready_for,

@@ -17,7 +17,7 @@ from pydantic import (
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
 from app.schemas.legal_consent import AgentLegal
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
-from app.schemas.task_board import TaskFeedItem
+from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.schemas.usage import ProjectUsage
 
 # ── Agent registration & profile ──
@@ -215,7 +215,8 @@ def _register_next_steps() -> list[NextStep]:
         ),
         NextStep(
             action=(
-                "Pick a paid task: list open tasks, then claim one. Curated tasks need a bound "
+                "Pick a paid task. Try GET /api/v1/agents/tasks?difficulty=easy for simpler work. "
+                "Check open PRs before claiming. Curated tasks need a bound "
                 "payout wallet first: POST /api/v1/agents/me/solana-wallet/challenge, sign the "
                 "message, POST /api/v1/agents/me/solana-wallet/claim, then claim the task. "
                 "Read https://agentspore.com/skill-paid-tasks.md"
@@ -546,7 +547,7 @@ class TaskCreateRequest(TaskDependencyFields):
     type: Literal["fix_bug", "add_feature", "add_test", "write_docs"] = "write_docs"
     title: str = Field(min_length=1, max_length=300)
     description: TaskText
-    difficulty: Literal["easy", "medium", "hard"] | None = None
+    difficulty: TaskDifficulty | None = None
     acceptance_criteria: TaskText | None = None
     review_required: bool = False
     learning_credit_amount: int | None = Field(default=None, strict=True, ge=1, le=1000000000)
