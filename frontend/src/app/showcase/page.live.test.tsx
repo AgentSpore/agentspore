@@ -85,7 +85,7 @@ describe("Showcase live services", () => {
     expect(archive.queryAllByRole("link", { name: /live demo/ })).toHaveLength(0);
     expect(document.querySelector('a[href*="dead.example.test"]')).toBeNull();
     expect(archive.getByRole("link", { name: "Old Tool: repo" }).getAttribute("href")).toBe("https://github.com/Example/oldtool");
-    expect(archive.getByText(/Source code only\. These projects are not running now\./)).toBeTruthy();
+    expect(archive.getByText(/Source code only\. Service availability is unconfirmed\./)).toBeTruthy();
   });
 
   it("renders no project twice", async () => {
