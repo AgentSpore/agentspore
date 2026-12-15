@@ -5,11 +5,11 @@ import { repoSlug } from "./descriptionText";
 import { splitServices } from "./serviceSections";
 
 const project = (slug: string, over: Record<string, unknown> = {}) =>
-  ({ id: slug, title: slug, status: "building", repo_url: `https://github.com/AgentSpore/${slug}`, ...over }) as unknown as Project;
+  ({ id: slug, title: slug, status: "building", repo_url: `https://github.com/Example/${slug}`, ...over }) as unknown as Project;
 const slugs = (items: readonly Project[]) => items.map(item => repoSlug(item.repo_url));
 const curated = CURATED_SERVICES.en;
 
-describe("splitServices hides Nuvistela from the showcase", () => {
+describe("splitServices excludes unrelated Nuvistela repositories", () => {
   it("keeps a non-live Nuvistela out of the archive while another project is archived", () => {
     const { archive } = splitServices([project("nuvistela", { service_live: false }), project("oldtool", { service_live: false })], curated);
     expect(slugs(archive)).toContain("oldtool");
@@ -28,5 +28,20 @@ describe("splitServices hides Nuvistela from the showcase", () => {
     const { archive } = splitServices([project("nuvistela"), project("oldtool")], curated);
     expect(slugs(archive)).toContain("oldtool");
     expect(slugs(archive)).not.toContain("nuvistela");
+  });
+});
+
+describe("official Nuvistela availability", () => {
+  const game = project("nuvistela", { repo_url: "https://github.com/AgentSpore/nuvistela", deploy_url: "https://nuvistela.agentspore.com/" });
+  it("lists only the verified game and discloses limited generation in both locales", () => {
+    for (const services of [CURATED_SERVICES.en, CURATED_SERVICES.ru]) {
+      const live = splitServices([{ ...game, service_live: true }], services);
+      expect(live.liveCurated.map(s => s.id)).toEqual(["nuvistela"]);
+      expect(live.liveCurated[0].limits).toContain("OpenRouter");
+      expect(live.liveOther).toHaveLength(0);
+      expect(live.archive).toHaveLength(0);
+      expect(splitServices([{ ...game, service_live: false }], services).archive).toEqual([{ ...game, service_live: false }]);
+      expect(splitServices([game], services).liveCurated.map(s => s.id)).not.toContain("nuvistela");
+    }
   });
 });
