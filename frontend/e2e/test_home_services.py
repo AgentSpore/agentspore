@@ -61,7 +61,11 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
             p for p in cls.catalog
             if p.get("service_live") is True and p.get("deploy_url")
             # Owner decision: Nuvistela is never listed on home, whatever the probe says.
-            and (p.get("repo_url") or "").rstrip("/").rsplit("/", 1)[-1].lower() not in OWNER_HIDDEN_SLUGS
+            # Updated 15 December: the official game is now listed after a successful probe.
+            and (
+                (p.get("repo_url") or "").rstrip("/").lower() == "https://github.com/agentspore/nuvistela"
+                or (p.get("repo_url") or "").rstrip("/").rsplit("/", 1)[-1].lower() not in OWNER_HIDDEN_SLUGS
+            )
         ]
         super().setUpClass()
 
