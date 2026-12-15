@@ -15,7 +15,10 @@ export interface ServiceSections {
 // INVARIANT(showcase-auto): removing this puts Nuvistela on the public showcase against the owner's decision
 export const SHOWCASE_HIDDEN_SLUGS: readonly string[] = ["nuvistela"];
 
+// Owner update (15.12.2026): allow the official game only. Its entry requires a live probe.
+const officialGame = "https://github.com/agentspore/nuvistela";
 export const isShowcaseHidden = (repoUrl: string | null): boolean =>
+  repoUrl?.replace(/\/+$/, "").toLowerCase() !== officialGame &&
   SHOWCASE_HIDDEN_SLUGS.includes((repoSlug(repoUrl) ?? "").toLowerCase());
 
 /**
