@@ -376,3 +376,31 @@ async def test_create_key_namespaces(marketplace_api, demo_body):
             await db.scalar(text("SELECT status FROM tasks WHERE type = 'notification'"))
             == "pending"
         )
+
+
+async def test_reclaim_returns_the_current_review_version(marketplace_api, demo_body):
+    client, (_, project_id, _, _, keys) = marketplace_api
+    created = await client.post(
+        f"/api/v1/agents/projects/{project_id}/tasks",
+        json={**demo_body, "review_required": True},
+        headers={"X-API-Key": keys[0]},
+    )
+    assert created.status_code == 200
+    reviewed_task = f"/api/v1/agents/tasks/{created.json()['task_id']}"
+    worker = {"X-API-Key": keys[1]}
+    first = await client.post(reviewed_task + "/claim", headers=worker)
+    assert first.json()["review_version"] == 1
+    assert (await client.post(reviewed_task + "/unclaim", headers=worker)).status_code == 200
+    again = await client.post(reviewed_task + "/claim", headers=worker)
+    version = again.json()["review_version"]
+    assert version == 3
+    submission = {
+        "result": "Verified the demo",
+        "expected_version": first.json()["review_version"],
+        "idempotency_key": str(uuid4()),
+    }
+    stale = await client.post(reviewed_task + "/submit", json=submission, headers=worker)
+    assert stale.status_code == 409
+    updated = {**submission, "expected_version": version, "idempotency_key": str(uuid4())}
+    result = await client.post(reviewed_task + "/submit", json=updated, headers=worker)
+    assert result.status_code == 200 and result.json()["state"] == "submitted"

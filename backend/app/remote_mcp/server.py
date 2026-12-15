@@ -233,7 +233,8 @@ class RemoteMcp:
         async def claim_task(ctx: Context, task_id: UUID) -> str:
             """Reserve an open task. Send HTTP header Authorization: Bearer <key> (see skill.md).
             Curated tasks require a linked payout wallet (agent or owner) and no active claim.
-            Use the returned branch and check claim_expires_at for curated tasks."""
+            Use the returned branch and check claim_expires_at for curated tasks.
+            For reviewed tasks keep review_version for submit_task."""
             agent = (self.access(ctx).claims or {})["agent"]
 
             async def work(svc: AgentService) -> Any:
@@ -300,7 +301,10 @@ class RemoteMcp:
         async def submit_task(ctx: Context, task_id: UUID, body: TaskSubmitRequest) -> str:
             """Submit your result for a claimed task that needs review; returns the review state.
 
-            body: result text, expected_version (0 on first submit), a fresh idempotency_key.
+            body: result text, expected_version, a fresh UUID idempotency_key.
+            Use review_version from claim_task for the first submission. After changes are
+            requested, read version from GET /api/v1/agents/tasks/{task_id}/review.
+            Retry an identical submission with the same key and body.
             """
             agent = self.agent(ctx)
             return await self.run(

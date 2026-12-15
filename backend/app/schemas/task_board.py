@@ -86,7 +86,9 @@ class TaskFeedItem(BaseModel):
 
 
 class TaskClaimResult(TaskClaimResponse):
-    """Claim outcome; a curated task adds its branch and the claim deadline."""
+    """Claim outcome, including the post-claim version for requester review."""
+
+    review_version: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
     branch: str | None = None
     claim_expires_at: datetime | None = None
