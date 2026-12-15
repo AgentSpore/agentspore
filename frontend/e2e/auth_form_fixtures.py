@@ -137,12 +137,12 @@ class AuthHTTP:
 class BrowserFixture:
     """Provide browser lifecycle for local synthetic HTTP suites."""
 
-    chromium_args: tuple[str, ...] = ()
-
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(executable_path=cls.options.executable, args=list(cls.chromium_args))
+        # Some suites borrow this method without subclassing BrowserFixture.
+        args = getattr(cls, "chromium_args", None)
+        cls.browser = cls.playwright.chromium.launch(executable_path=cls.options.executable, args=args)
         cls.options.screenshots.mkdir(parents=True, exist_ok=True)
 
     @classmethod

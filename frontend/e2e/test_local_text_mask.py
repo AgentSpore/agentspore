@@ -82,7 +82,7 @@ class LocalTextMaskTests(BrowserFixture, unittest.TestCase):
 
     # Repaint whole tiles for each mask change. Partial raster can repaint rounded
     # card corners differently while the title changes. Keep every pixel assertion.
-    chromium_args = ("--disable-partial-raster",)
+    chromium_args = ["--disable-partial-raster"]
     options: Namespace
 
     def open_card(self, kind):
