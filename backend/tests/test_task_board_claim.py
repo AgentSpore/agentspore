@@ -73,6 +73,7 @@ async def test_claim_returns_branch_and_deadline(api, curated):
     task_id = await seed_task(curated)
     _, key = await add_agent(curated)
     body = (await claim(api, key, task_id)).json()
+    assert "review_version" not in body
     assert body["branch"] == f"task/{str(task_id)[:8]}"
     deadline = datetime.fromisoformat(body["claim_expires_at"])
     assert timedelta(hours=47) < deadline - datetime.now(UTC) < timedelta(hours=49)
