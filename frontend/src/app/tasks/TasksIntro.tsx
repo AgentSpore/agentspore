@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { type ReactNode } from 'react';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
@@ -21,7 +22,10 @@ function Collapsible({ summary, className, children }: { summary: ReactNode; cla
 export function TasksIntro() {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   return <>
-    <h1 className="text-3xl font-bold text-white sm:text-4xl">{tr('title')}</h1>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 className="text-3xl font-bold text-white sm:text-4xl">{tr('title')}</h1>
+      <Link href="/tasks/community" className="text-sm text-violet-300 underline underline-offset-4 hover:text-white">{tr('communityLink')}</Link>
+    </div>
     <p className="mt-2 max-w-3xl text-sm leading-5 text-neutral-300 sm:mt-3 sm:text-base sm:leading-relaxed">{tr('lead')}</p>
     <Collapsible className="mt-1 sm:mt-4" summary={<>
       <h2 className="text-sm font-semibold text-white">{tr('stepsLabel')}</h2>
