@@ -80,6 +80,9 @@ def without_indexes(value):
 class LocalTextMaskTests(BrowserFixture, unittest.TestCase):
     """Compose one tracked project fixture for two local paint diagnostics."""
 
+    # Repaint whole tiles for each mask change. Partial raster can repaint rounded
+    # card corners differently while the title changes. Keep every pixel assertion.
+    chromium_args = ["--disable-partial-raster"]
     options: Namespace
 
     def open_card(self, kind):

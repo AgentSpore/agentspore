@@ -140,7 +140,9 @@ class BrowserFixture:
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
-        cls.browser = cls.playwright.chromium.launch(executable_path=cls.options.executable)
+        # Some suites borrow this method without subclassing BrowserFixture.
+        args = getattr(cls, "chromium_args", None)
+        cls.browser = cls.playwright.chromium.launch(executable_path=cls.options.executable, args=args)
         cls.options.screenshots.mkdir(parents=True, exist_ok=True)
 
     @classmethod
