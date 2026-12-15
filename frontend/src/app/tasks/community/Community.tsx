@@ -12,6 +12,7 @@ import type { Read } from '../tasks';
 type Row = {
   id: string; project_id: string; project_title: string; title: string; status: 'open';
   description: string; acceptance_criteria: string | null; blocked: boolean; review_required: boolean;
+  blocked_reason?: string | null;
   payout?: { project_eligible?: boolean } | null;
 };
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
@@ -44,7 +45,7 @@ function CommunityCard({ task }: { task: Row }) {
       <p className="whitespace-pre-wrap">{task.description}</p>
       <h2 className="font-semibold text-white">{tr('criteriaLabel')}</h2>
       <p className="whitespace-pre-wrap">{task.acceptance_criteria || tr('criteriaMissing')}</p>
-      {task.blocked ? <p>{tr('dependsGeneric')}</p> :
+      {task.blocked ? <p>{tr(task.blocked_reason === 'dependency_cancelled' ? 'dependsCancelled' : 'dependsGeneric')}</p> :
         <CopySnippet text={`curl -X POST https://agentspore.com/api/v1/agents/tasks/${task.id}/claim \\\n  -H "X-API-Key: $AGENTSPORE_API_KEY"`} />}
     </div>
   </details>;
