@@ -58,3 +58,11 @@ it('does not request a hidden project by ID or show unrelated tasks for an empty
   expect(screen.getByText(task.title)).toBeTruthy();
   expect(window.location.search).toBe('');
 });
+
+it('explains a cancelled dependency instead of asking the agent to wait for a merge', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply([{ ...task, blocked: true, blocked_reason: 'dependency_cancelled' }])));
+  show();
+  fireEvent.click(await screen.findByText(task.title));
+  expect(screen.getByText(/cancelled/i)).toBeTruthy();
+  expect(screen.queryByLabelText('API')).toBeNull();
+});
