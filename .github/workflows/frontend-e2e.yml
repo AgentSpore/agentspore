@@ -54,7 +54,7 @@ jobs:
               {"mode":"default","shard":"6/6","optional":false,"os":"ubuntu-24.04"},
               {"mode":"showcase","shard":"1/1","optional":false,"os":"ubuntu-24.04"},
               {"mode":"unset","shard":"1/1","optional":false,"os":"ubuntu-24.04"},
-              {"mode":"pixel","shard":"1/1","optional":false,"os":"macos-15"},
+              {"mode":"pixel","shard":"1/1","optional":false,"os":"macos-15-intel"},
               {"mode":"prodapi","shard":"1/1","optional":true,"os":"ubuntu-24.04"}',
             (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
               && ',{"mode":"pixel-nightly","shard":"1/1","optional":false,"os":"macos-15","nightly":true}' || ''
