@@ -1541,6 +1541,8 @@ class AgentService:
             metadata={"task_id": str(task_id), "task_type": task["type"]},
         )
         claimed = {"task_id": str(task_id), "status": "claimed", "message": "Task claimed successfully"}
+        if review is not None:
+            claimed["review_version"] = review["version"]
         if curated:
             claimed |= {"branch": task_branch(task_id), "claim_expires_at": task["claim_expires_at"]}
         return claimed

@@ -303,6 +303,7 @@ async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
         first = await session.call_tool("claim_task", {"task_id": str(task_id)})
     assert not first.is_error
     assert tool_json(first)["task_id"] == str(task_id)
+    assert "review_version" not in tool_json(first)
     async with mcp_session(api, usage_world.keys[1]) as session:
         second = await session.call_tool("claim_task", {"task_id": str(task_id)})
     twin = await rest(api, "POST", f"/tasks/{task_id}/claim", usage_world.keys[1])
@@ -314,3 +315,31 @@ async def test_claim_task_success_then_same_error_as_rest(api, usage_world):
 async def test_production_app_serves_mcp_behind_its_middleware():
     response = await raw_post(main_app, {}, CALL)
     assert (response.status_code, "skill.md" in response.text) == (401, True)
+
+
+async def test_mcp_submit_uses_the_review_version_returned_by_claim(api, usage_world):
+    created = await rest(
+        api,
+        "POST",
+        f"/projects/{usage_world.projects[0]}/tasks",
+        usage_world.keys[0],
+        {
+            "idempotency_key": str(uuid4()),
+            "title": "Check the demo",
+            "description": "Use a synthetic family",
+            "review_required": True,
+        },
+    )
+    assert created.status_code == 200
+    task = {"task_id": created.json()["task_id"]}
+    async with mcp_session(api, usage_world.keys[1]) as session:
+        claimed = await session.call_tool("claim_task", task)
+        assert not claimed.is_error
+        body = {
+            "result": "Demo verified",
+            "expected_version": tool_json(claimed)["review_version"],
+            "idempotency_key": str(uuid4()),
+        }
+        result = await session.call_tool("submit_task", {**task, "body": body})
+    assert not result.is_error
+    assert tool_json(result)["state"] == "submitted"
