@@ -41,7 +41,7 @@ async def test_without_operator_file_placeholders_become_stub(client, operator_f
     body = r.json()
     assert stub in body["markdown"]
     assert "{REGISTRATION_NUMBER}" not in body["markdown"]
-    assert body["doc"] == "terms" and body["lang"] == lang and body["version"] == "1.0"
+    assert body["doc"] == "terms" and body["lang"] == lang and body["version"] == "2.0"
 
 
 async def test_with_operator_file_values_substituted(client, operator_file):
@@ -125,3 +125,51 @@ def test_no_lawyer_comments_in_texts():
     for f in Path(legal_docs.DOCS_DIR).glob("*.md"):
         text = f.read_text(encoding="utf-8")
         assert "LAWYER" not in text and "<!--" not in text, f.name
+
+
+@pytest.mark.parametrize("doc", DOCS)
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_neutral_edition(doc, lang, operator_file):
+    operator_file.write_text(json.dumps(VALUES))
+    text, version, _ = legal_docs.LegalDocs.render(doc, lang)
+    assert version == "2.0" and "2.0" in text.splitlines()[2]
+    expected = {
+        "terms": ("any court with jurisdiction", "компетентный суд"),
+        "privacy": ("competent data protection authority", "уполномоченный орган по защите данных"),
+        "consent-processing": ("in other countries", "в других странах"),
+        "consent-publication": ("within 3 working days", "в течение 3 рабочих дней"),
+        "content-rules": ("applicable law", "применимое законодательство"),
+    }
+    assert expected[doc][lang == "ru"] in text
+    assert VALUES["EMAIL"] in text
+    if doc != "content-rules":
+        assert VALUES["OPERATOR_NAME"] in text
+        assert VALUES["TAX_ID"] in text and VALUES["REGISTRATION_NUMBER"] in text
+
+
+def test_public_operator_fields_are_generic():
+    assert set(legal_docs.PLACEHOLDER_KEYS) == {
+        "OPERATOR_NAME",
+        "REGISTRATION_NUMBER",
+        "TAX_ID",
+        "ADDRESS",
+        "EMAIL",
+        "EFFECTIVE_DATE",
+    }
+
+
+@pytest.mark.parametrize("doc", DOCS)
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_public_template_has_no_unresolved_fields(doc, lang, operator_file):
+    operator_file.write_text(json.dumps(VALUES))
+    text, _, _ = legal_docs.LegalDocs.render(doc, lang)
+    assert "{" not in text and "}" not in text
+    assert legal_docs.STUBS[lang] not in text
+
+
+def test_only_reviewed_public_templates_are_shipped():
+    """Require explicit review of each new public edition, including new files."""
+    digest = hashlib.sha256()
+    for path in sorted(legal_docs.DOCS_DIR.glob("*.md")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    assert digest.hexdigest() == "29dc0bf9ccf78ae68a8dfdd866824165ecd6d40c65bb363e0520c12ae0bf3f33"

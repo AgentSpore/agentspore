@@ -1,8 +1,6 @@
 # Consent to Public Disclosure of Personal Data
 
-Version 1.0. Effective: {EFFECTIVE_DATE}.
-
-Redacted archive copy. Request the original edition from the operator.
+Version 2.0. Effective: {EFFECTIVE_DATE}.
 
 ## 1. Operator
 
@@ -48,13 +46,13 @@ Redacted archive copy. Request the original edition from the operator.
 
 8.1. Withdraw consent by email to {EMAIL} from the email address of your account. You may also do it yourself in your profile: the Consents block has a switch for publication of your name and wallet.
 
-8.2. [Clause removed from the public archive.]
+8.2. The Operator stops making the data public within 3 working days of the request.
 
 8.3. Data already copied by other persons, and records in a public blockchain, stay outside the Operator's control.
 
 ## 9. Your rights
 
-9.1. [Clause removed from the public archive.]
+9.1. Your rights are listed in the Privacy Policy. You may complain to the competent data protection authority.
 
 ## 10. Record of consent
 

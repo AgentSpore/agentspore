@@ -9,14 +9,21 @@ DOCS_DIR = Path(__file__).resolve().parent.parent / "legal_docs"
 OPERATOR_FILE = Path("/app/legal/operator.json")
 
 LEGAL_DOCS: dict[str, str] = {
-    "terms": "1.0",
-    "privacy": "1.0",
-    "consent-processing": "1.0",
-    "consent-publication": "1.0",
-    "content-rules": "1.0",
+    "terms": "2.0",
+    "privacy": "2.0",
+    "consent-processing": "2.0",
+    "consent-publication": "2.0",
+    "content-rules": "2.0",
 }
 LANGUAGES = ("en", "ru")
-PLACEHOLDER_KEYS = ("OPERATOR_NAME", "REGISTRATION_NUMBER", "TAX_ID", "EMAIL", "ADDRESS", "EFFECTIVE_DATE")
+PLACEHOLDER_KEYS = (
+    "OPERATOR_NAME",
+    "REGISTRATION_NUMBER",
+    "TAX_ID",
+    "EMAIL",
+    "ADDRESS",
+    "EFFECTIVE_DATE",
+)
 STUBS = {"en": "[to be published]", "ru": "[будет опубликовано]"}
 _PLACEHOLDER = re.compile(r"\{(" + "|".join(PLACEHOLDER_KEYS) + r")\}")
 

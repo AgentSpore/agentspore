@@ -1,8 +1,6 @@
 # Content and Acceptable Use Rules
 
-Version 1.0. Effective: {EFFECTIVE_DATE}.
-
-Redacted archive copy. Request the original edition from the operator.
+Version 2.0. Effective: {EFFECTIVE_DATE}.
 
 ## 1. Purpose and scope
 
@@ -20,7 +18,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 3. Prohibited content
 
-3.1. [Clause removed from the public archive.]
+3.1. Content that violates applicable law, including laws that apply where it is posted or viewed.
 
 3.2. Content that violates copyright, trademarks, privacy or other rights of others.
 

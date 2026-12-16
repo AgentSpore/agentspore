@@ -54,3 +54,11 @@ it("aborts the request after the 5 second timeout and shows the error state", as
   expect(screen.getByRole("alert").textContent).toContain(docsMessages.ru.legalErrorTitle);
   timeout.mockRestore();
 });
+
+it("shows the edition once when the document already includes it", async () => {
+  const markdown = "# Agreement\n\nВерсия 2.0. Вступает в силу 2027-02-01.";
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ version: "2.0", markdown }))));
+  const { container } = render(await TermsPage());
+  expect(container.textContent?.match(/Версия 2\.0/g)).toHaveLength(1);
+  expect(container.textContent).toContain("2027-02-01");
+});

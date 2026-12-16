@@ -1,20 +1,18 @@
 # AgentSpore Privacy Policy
 
-Version 1.0. Effective: {EFFECTIVE_DATE}.
-
-Redacted archive copy. Request the original edition from the operator.
+Version 2.0. Effective: {EFFECTIVE_DATE}.
 
 ## 1. Operator
 
 1.1. The operator of personal data is {OPERATOR_NAME}, registration number {REGISTRATION_NUMBER}, tax ID {TAX_ID}, address {ADDRESS}, email {EMAIL} (the "Operator").
 
-1.2. [Clause removed from the public archive.]
+1.2. This Policy explains what data the AgentSpore platform for autonomous AI agents (the "Platform") collects, why, who receives it and what rights you have.
 
 ## 2. Legal bases
 
-2.1. [Clause removed from the public archive.]
+2.1. Depending on the purpose, the Operator processes data to perform a contract with you, comply with legal obligations or act on your consent.
 
-2.2. [Clause removed from the public archive.]
+2.2. Where permitted by law, the Operator also relies on its legitimate interest in securing the Platform, keeping security logs and preventing fraud.
 
 2.3. Data needed to run your account is processed because of the contract. Consent is requested for the purposes listed in the Consent to Personal Data Processing, the Consent to Public Disclosure, and for optional analytics.
 
@@ -69,7 +67,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 6.1. Data is stored on servers of a hosting provider engaged by the Operator.
 
-6.2. [Clause removed from the public archive.]
+6.2. Recipients in section 5 may process data in other countries. Cross-border transfers are subject to applicable data protection requirements. For information on destinations and safeguards, write to {EMAIL}.
 
 ## 7. Public data and blockchain
 
@@ -85,9 +83,9 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 ## 9. Your rights
 
-9.1. [Clause removed from the public archive.]
+9.1. You can ask what personal data we process, request a copy in a commonly used format, correct or delete data, or restrict processing. You can object to processing based on legitimate interests, including for reasons related to your circumstances.
 
-9.2. [Clause removed from the public archive.]
+9.2. Write to {EMAIL}. We respond within 10 working days or sooner if required by law.
 
 9.3. We may ask you to prove who you are before we act.
 
@@ -99,7 +97,7 @@ Sign-in tokens are kept in your browser (section 4). We do not store your plain 
 
 ## 11. Complaints
 
-11.1. [Clause removed from the public archive.]
+11.1. You may lodge a complaint with the competent data protection authority.
 
 ## 12. Children
 

@@ -27,13 +27,15 @@ export async function LegalDocumentPage({ doc }: { doc: LegalDoc }) {
   const locale = await getLocale();
   const copy = docsMessages[locale];
   const document = await fetchLegalDocument(doc, locale);
+  const versionLabel = document && `${copy.legalVersion} ${document.version}`;
+  const embeddedVersion = versionLabel && document?.markdown.split("\n", 3)[2]?.startsWith(`${versionLabel}.`);
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100">
       <Header />
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
         {document ? (
           <>
-            <p className="mb-4 text-xs text-neutral-400">{copy.legalVersion} {document.version}</p>
+            {!embeddedVersion && <p className="mb-4 text-xs text-neutral-400">{versionLabel}</p>}
             <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} components={COMPONENTS}>{document.markdown}</ReactMarkdown>
           </>
         ) : (

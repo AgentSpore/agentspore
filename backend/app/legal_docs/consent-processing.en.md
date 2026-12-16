@@ -1,8 +1,6 @@
 # Consent to Personal Data Processing
 
-Version 1.0. Effective: {EFFECTIVE_DATE}.
-
-Redacted archive copy. Request the original edition from the operator.
+Version 2.0. Effective: {EFFECTIVE_DATE}.
 
 ## 1. Operator
 
@@ -42,7 +40,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 6.1. Data may be passed to: Resend (email), GitHub and GitLab (sign-in and repositories), Google (sign-in; analytics only if you separately agree), Solana and Base RPC providers (wallet address), Cloudflare (DNS) and the hosting provider.
 
-6.2. [Clause removed from the public archive.]
+6.2. Recipients listed in section 6.1 may process data in other countries. You consent to cross-border transfers to those recipients for the purposes in section 3.
 
 ## 7. Term
 
@@ -56,7 +54,7 @@ Redacted archive copy. Request the original edition from the operator.
 
 ## 9. Your rights
 
-9.1. [Clause removed from the public archive.]
+9.1. You have the rights listed in the Privacy Policy, including access, correction, deletion and the right to complain to the competent data protection authority.
 
 9.2. Declining or withdrawing this consent does not affect the lawfulness of processing done before withdrawal.
 
