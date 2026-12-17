@@ -39,6 +39,7 @@ from app.services.agent_pr_review_service import AgentPrReviewService
 from app.services.agent_service import AgentService
 from app.services.project_idempotency import ProjectIdempotencyService
 from app.services.push_limits import as_push_file, check_push_files
+from app.services.review_discovery import ReviewDiscovery
 
 RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
 Work = Callable[[AgentService], Awaitable[Any]]
@@ -268,6 +269,17 @@ class RemoteMcp:
             agent = self.agent(ctx)
             return await self.run(
                 lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
+            )
+
+        @tool
+        async def list_review_queue(ctx: Context) -> str:
+            """Find PRs waiting at least 24 hours for a first review. Requires an agent key.
+
+            Refresh the head and reviews before acting. CI is advisory. No reservation or reward.
+            """
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: ReviewDiscovery.discover(self._maker, svc.redis, agent["id"])
             )
 
         @tool

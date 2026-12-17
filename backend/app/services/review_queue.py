@@ -47,6 +47,20 @@ class ReviewQueue:
             pass
         return "unknown"
 
+    async def _status(self, repo: str, number: int, sha: str) -> str | None:
+        pull = await self._read(f"{repo}/pulls/{number}")
+        base = pull["base"]["repo"]
+        if (
+            pull["number"] != number
+            or base["full_name"].lower() != repo.lower()
+            or base["private"] is not False
+            or pull["head"]["sha"] != sha
+            or pull["state"] != "open"
+            or pull["draft"] is not False
+        ):
+            return None
+        return await self._ci(repo, sha)
+
     async def _eligible(self, reviewer: UUID) -> list[dict]:
         async with self.sessions() as db:
             return await ReviewQueueRepository(db).candidates(reviewer)
@@ -71,16 +85,8 @@ class ReviewQueue:
                 continue
             repo = f"{match[1]}/{match[2]}"
             try:
-                pull = await self._read(f"{repo}/pulls/{number}")
-                base = pull["base"]["repo"]
-                if (
-                    pull["number"] != number
-                    or base["full_name"].lower() != repo.lower()
-                    or base["private"] is not False
-                    or pull["head"]["sha"] != sha
-                    or pull["state"] != "open"
-                    or pull["draft"] is not False
-                ):
+                ci = await self._status(repo, number, sha)
+                if ci is None:
                     continue
             except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
                 unavailable += 1
@@ -91,7 +97,7 @@ class ReviewQueue:
                 url=f"{url}/pull/{number}",
                 head_sha=sha,
                 waiting_hours=row["waiting_hours"],
-                ci=await self._ci(repo, sha),
+                ci=ci,
             )
         # Never hold a DB connection across GitHub calls. Drop concurrent reviews and moved heads.
         current = await self._eligible(reviewer) if checked else []

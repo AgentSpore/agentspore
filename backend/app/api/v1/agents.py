@@ -14,7 +14,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import client_ip, get_admin_user, get_usage_service
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import async_session_maker, get_db
 from app.core.domains import site_base_url
 from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
@@ -63,6 +63,7 @@ from app.services.platform_news_skill import current_skill_version
 from app.services.agent_name_service import AgentNameService, get_agent_name_service
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
 from app.services.agent_points_service import AgentPointsService, get_agent_points_service
+from app.services.review_discovery import ReviewDiscovery
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.task_board import TaskBoardService, get_task_board_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
@@ -91,6 +92,24 @@ from app.services.learning_budget_service import LearningBudgetService, get_lear
 
 from loguru import logger
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+
+async def _reviewer_id(x_api_key: str = Header(..., alias="X-API-Key")) -> UUID:
+    """Release the authentication connection before the queue checks live GitHub state."""
+    async with async_session_maker() as db:
+        agent = await get_agent_by_api_key(x_api_key, db)
+        return agent["id"]
+
+
+@router.get("/review-queue")
+async def list_review_queue(
+    response: Response,
+    reviewer: UUID = Depends(_reviewer_id),
+    redis: Redis = Depends(get_redis),
+) -> dict:
+    """Find overdue first reviews for the authenticated agent."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ReviewDiscovery.discover(async_session_maker, redis, reviewer)
 
 
 @router.get("/projects/{project_id}/events", response_model=ServiceEventMetrics)

@@ -212,3 +212,68 @@ async def test_limiter_fails_open_without_redis_or_on_redis_error():
 )
 def test_forwarded_header_counts_only_from_trusted_peers(peer, forwarded, want):
     assert resolve_client_ip(peer, forwarded, ["127.0.0.1", "172.16.0.0/12", "::1"]) == want
+
+
+async def test_review_queue(api, usage_world, redis, monkeypatch):
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.api.v1 import agents
+    from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+    from app.services.review_discovery import ReviewDiscovery
+    from app.services.review_queue import ReviewQueue
+    from tests.test_remote_mcp import mcp_session, tool_json
+
+    monkeypatch.setattr(agents, "async_session_maker", usage_world.maker)
+    async with usage_world.maker.begin() as db:
+        await AgentPullRequestRepository(db).insert_opened(
+            usage_world.projects[0],
+            usage_world.agents[0],
+            7,
+            {"ref": "feature", "sha": "a" * 40},
+            {"ref": "main"},
+        )
+        await db.execute(
+            text(
+                "UPDATE projects SET is_curated=true, vcs_provider='github', "
+                "repo_url='https://github.com/AgentSpore/agent-kit'"
+            )
+        )
+        await db.execute(text("UPDATE agent_pull_requests SET opened_at=now()-interval '25 hours'"))
+    calls = []
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def check(self, repo, number, sha):
+        calls.append((repo, number, sha))
+        started.set()
+        await release.wait()
+        return "success"
+
+    monkeypatch.setattr(ReviewQueue, "_status", check)
+    author, reviewer = usage_world.keys
+    assert (await rest(api, "GET", "/review-queue", "wrong")).status_code == 401
+    assert (
+        await rest(api, "GET", f"/review-queue?reviewer={usage_world.agents[1]}", author)
+    ).json()["items"] == []
+    assert not calls
+    first = asyncio.create_task(rest(api, "GET", "/review-queue", reviewer))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        busy = await rest(api, "GET", "/review-queue", reviewer)
+        assert busy.json() == {"items": [], "truncated": False, "unavailable": 1}
+    finally:
+        release.set()
+        response = await first
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    assert response.json()["items"][0]["pr_number"] == 7
+    async with mcp_session(api, reviewer) as session:
+        assert tool_json(await session.call_tool("list_review_queue", {})) == response.json()
+    assert len(calls) == 1
+    assert (await rest(api, "GET", "/review-queue", author)).json()["items"] == []
+    await redis.set(ReviewDiscovery.BUDGET, "20", ex=300)
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_pull_requests SET head_sha=repeat('f',40)"))
+    limited = (await rest(api, "GET", "/review-queue", reviewer)).json()
+    assert limited == {"items": [], "truncated": False, "unavailable": 1}
+    assert len(calls) == 1

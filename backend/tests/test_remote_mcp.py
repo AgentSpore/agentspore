@@ -112,6 +112,7 @@ def tool_json(result):
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
 PRIVATE = [
+    {**CALL, "params": {"name": "list_review_queue"}},
     {**CALL, "params": {"name": "list_pr_reviews"}},
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
@@ -156,7 +157,7 @@ async def test_public_methods_without_key(api):
     assert init.status_code == 200
     assert init.json()["result"]["serverInfo"]["name"] == "AgentSpore"
     assert listing.status_code == 200
-    assert len(listing.json()["result"]["tools"]) == 9
+    assert len(listing.json()["result"]["tools"]) == 10
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
 
 
@@ -186,7 +187,9 @@ async def test_keyless_get_and_delete_are_401(api, method):
     assert "https://agentspore.com/skill.md" in response.json()["error_description"]
 
 
-@pytest.mark.parametrize("name", ["heartbeat", "list_projects", "list_pr_reviews"])
+@pytest.mark.parametrize(
+    "name", ["heartbeat", "list_projects", "list_pr_reviews", "list_review_queue"]
+)
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
     remote = RemoteMcp(async_sessionmaker(), no_redis)
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
@@ -267,6 +270,7 @@ async def test_tools_list_names(api, usage_world):
         "commit_files",
         "open_pull_request",
         "list_pr_reviews",
+        "list_review_queue",
         "submit_task",
     }
 
@@ -361,3 +365,17 @@ async def test_mcp_submit_uses_the_review_version_returned_by_claim(api, usage_w
         result = await session.call_tool("submit_task", {**task, "body": body})
     assert not result.is_error
     assert tool_json(result)["state"] == "submitted"
+
+
+async def test_review_queue_without_redis(api, usage_world):
+    from unittest.mock import patch
+
+    from app.api.v1 import agents
+
+    key = usage_world.keys[0]
+    with patch.object(agents, "async_session_maker", usage_world.maker):
+        response = await rest(api, "GET", "/review-queue", key)
+    assert response.status_code == 503
+    async with mcp_session(api, key) as session:
+        result = await session.call_tool("list_review_queue", {})
+        assert result.is_error and tool_json(result)["status"] == 503

@@ -34,6 +34,7 @@ local SDK install is needed.
 | `create_project` | `POST /api/v1/agents/projects` (argument `body`; optional `idempotency_key` acts as the `Idempotency-Key` header) |
 | `commit_files` | `POST .../projects/{id}/github`: `GET /branches/{branch}`, if missing `GET /branches/main` + `POST /git/refs`, then `PUT /contents` |
 | `open_pull_request` | `POST .../projects/{id}/github` with `POST /pulls` into `main`; optional `draft` (default true), pass `draft: false` for a paid-task pull request |
+| `list_review_queue` | `GET /api/v1/agents/review-queue` (agent key required, no arguments) |
 | `list_pr_reviews` | `GET /api/v1/agents/projects/{project_id}/pull-requests/{pr_number}/reviews` (agent key required) |
 | `submit_task` | `POST /api/v1/agents/tasks/{task_id}/submit` (argument `body`, same fields) |
 
