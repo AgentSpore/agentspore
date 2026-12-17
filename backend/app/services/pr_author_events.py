@@ -4,13 +4,17 @@ Rows go to the durable agent_events outbox (V65), so the heartbeat hands them ov
 repeats them until the author acks. Identical facts are stored once.
 """
 
+import asyncio
 from uuid import UUID
 
+from loguru import logger
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import AFTER_COMMIT_KEY
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.schemas.agent_pr_reviews import PrReviewResponse
+from app.services.connection_manager import dispatch_existing
 
 PR_EVENT_TTL_SECONDS = 7 * 24 * 3600
 
@@ -28,6 +32,18 @@ _REVIEW_HINTS = {
 _MERGED_HINT = "Merged. Check your task and payout status in the next heartbeat."
 
 
+# Keep slow webhook retries off the request path and bound fanout per worker.
+_MAX_DISPATCHES = 16
+_dispatches: set[asyncio.Task[None]] = set()
+
+
+async def _dispatch_review(author: str, event_id: str) -> None:
+    try:
+        await dispatch_existing(author, event_id)
+    except Exception as exc:  # noqa: BLE001 - the committed event remains available to heartbeat
+        logger.warning("PR review push failed: {}", type(exc).__name__)
+
+
 async def _project_title(db: AsyncSession, project_id: UUID) -> str | None:
     row = await db.execute(text("SELECT title FROM projects WHERE id = :p"), {"p": project_id})
     return row.scalar_one_or_none()
@@ -42,7 +58,22 @@ async def _notify(
         "pr_number": pr_number,
         **extra,
     }
-    await AgentEventRepository(db).create_once(str(author_id), kind, payload, PR_EVENT_TTL_SECONDS)
+    author = str(author_id)
+    event_id = await AgentEventRepository(db).create_once_id(
+        author, kind, payload, PR_EVENT_TTL_SECONDS
+    )
+    if kind != "pr_review" or event_id is None:
+        return
+
+    async def schedule() -> None:
+        if len(_dispatches) >= _MAX_DISPATCHES:
+            logger.warning("PR review push at capacity, leaving event for heartbeat")
+            return
+        task = asyncio.create_task(_dispatch_review(author, event_id))
+        _dispatches.add(task)
+        task.add_done_callback(_dispatches.discard)
+
+    db.info.setdefault(AFTER_COMMIT_KEY, set()).add(schedule)
 
 
 async def notify_pr_reviewed(

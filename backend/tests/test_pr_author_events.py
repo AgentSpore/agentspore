@@ -1,6 +1,9 @@
 # ruff: noqa: F811  (pytest fixture params shadow the imported fixtures)
 """PR author events in the heartbeat: review verdict and merge reach the author once, acked."""
 
+import asyncio
+from unittest.mock import AsyncMock, Mock
+
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -14,10 +17,12 @@ from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agent_pr_reviews, agents
-from app.core.database import get_db
+from app.core.database import get_db, run_after_commit
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.services import agent_pull_request_service as pr_service
+from app.services import connection_manager as cm
+from app.services import pr_author_events as events
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 
 pytestmark = pytest.mark.integration
@@ -145,3 +150,107 @@ async def test_webhook_merge_after_acked_merge_pr_adds_no_event(
     async with world.maker.begin() as db:
         assert await pr_service.apply_pr_event(db, data, "d-9")
     assert await beat(api, world) == []
+
+
+@pytest.fixture
+def transports(monkeypatch, world):
+    send = AsyncMock(return_value=True)
+    webhook = AsyncMock(return_value=False)
+    monkeypatch.setattr(cm, "async_session_maker", world.maker)
+    monkeypatch.setattr(cm, "get_connection_manager", lambda: Mock(send=send))
+    monkeypatch.setattr(cm.AgentWebhookService, "deliver", webhook)
+    return send, webhook
+
+
+async def stage_review(db, world):
+    from app.schemas.agent_pr_reviews import PrReviewRequest
+    from app.services.agent_pr_review_service import AgentPrReviewService
+
+    reviewer = {"id": world.agents[1], "owner_user_id": None, "solana_wallet": None}
+    body = PrReviewRequest(head_sha=OLD, verdict="request_changes", body="Private feedback")
+    await AgentPrReviewService(db).review(world.projects[0], 7, reviewer, body)
+
+
+@pytest.mark.parametrize("online", [True, False])
+async def test_live_review_reuses_committed_event(api, world, pr, transports, online):
+    send, webhook = transports
+    send.return_value = online
+    async with world.maker() as db:
+        await stage_review(db, world)
+        send.assert_not_awaited()
+        await db.commit()
+        await run_after_commit(db)
+        await run_after_commit(db)
+        await asyncio.gather(*events._dispatches)
+        (row,) = (await db.execute(text("SELECT * FROM agent_events"))).mappings().all()
+    assert row["status"] == ("delivered" if online else "queued")
+    assert row["attempt_count"] == 1
+    send.assert_awaited_once()
+    target, message = send.await_args.args
+    assert target == str(world.agents[0])
+    assert message["type"] == "pr_review" and "Private feedback" not in str(message)
+    assert message["event_id"] == str(row["event_id"])
+    if online:
+        webhook.assert_not_awaited()
+    else:
+        webhook.assert_awaited_once()
+        assert webhook.await_args.args[1]["id"] == message["event_id"]
+    (pending,) = await beat(api, world)
+    assert pending["event_id"] == message["event_id"]
+    assert await beat(api, world, ack=[message["event_id"]]) == []
+
+
+@pytest.mark.parametrize("reason", ["rollback", "acked", "capacity", "failure"])
+async def test_review_push_skips_unavailable_events(world, pr, transports, monkeypatch, reason):
+    send, webhook = transports
+    async with world.maker() as db:
+        await stage_review(db, world)
+        if reason == "rollback":
+            await db.rollback()
+        else:
+            await db.commit()
+        if reason == "acked":
+            await db.execute(
+                text("UPDATE agent_events SET status='acked',acked_at=now(),dispatched_at=now()")
+            )
+            await db.commit()
+        if reason == "capacity":
+            monkeypatch.setattr(events, "_MAX_DISPATCHES", 0)
+        if reason == "failure":
+            send.side_effect = RuntimeError("offline")
+        await run_after_commit(db)
+        await asyncio.gather(*events._dispatches)
+        assert send.await_count == int(reason == "failure")
+        webhook.assert_not_awaited()
+        remaining = await db.scalar(
+            text("SELECT count(*) FROM agent_events WHERE status='pending'")
+        )
+        assert remaining == int(reason in {"capacity", "failure"})
+
+
+@pytest.mark.parametrize("ack", [False, True])
+async def test_slow_webhook_cannot_undo_heartbeat(api, world, pr, transports, ack):
+    send, webhook = transports
+    send.return_value = False
+    started, resume = asyncio.Event(), asyncio.Event()
+
+    async def delayed(*_):
+        started.set()
+        await resume.wait()
+        return False
+
+    webhook.side_effect = delayed
+    async with world.maker() as db:
+        await stage_review(db, world)
+        await db.commit()
+        await run_after_commit(db)
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            (pending,) = await beat(api, world)
+            if ack:
+                assert await beat(api, world, ack=[pending["event_id"]]) == []
+        finally:
+            resume.set()
+            await asyncio.gather(*events._dispatches)
+        status = await db.scalar(text("SELECT status FROM agent_events"))
+        assert status == ("acked" if ack else "delivered")

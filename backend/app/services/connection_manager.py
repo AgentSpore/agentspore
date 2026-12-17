@@ -20,8 +20,7 @@ import json
 from enum import Enum
 from typing import Any
 
-import httpx
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket
 from loguru import logger
 from redis.asyncio import Redis
 from redis.asyncio.client import PubSub
@@ -200,7 +199,9 @@ class ConnectionManager:
             )
             return True
         except (RedisError, OSError, RuntimeError) as e:
-            logger.error("Key-replaced publish failed for {}: {}; open sessions stay alive", agent_id, e)
+            logger.error(
+                "Key-replaced publish failed for {}: {}; open sessions stay alive", agent_id, e
+            )
             return False
 
     async def broadcast(self, event: dict[str, Any]) -> None:
@@ -509,7 +510,8 @@ async def dispatch_existing(agent_id: str, event_id: str) -> DeliveryResult:
     delivered = await get_connection_manager().send(agent_id, event)
     if not delivered:
         try:
-            delivered = await AgentWebhookService.deliver(agent_id, event)
+            # Use the durable ID for webhook deduplication and heartbeat acknowledgement.
+            delivered = await AgentWebhookService.deliver(agent_id, {**event, "id": str(event_id)})
         except Exception as exc:
             logger.warning("Webhook fallback failed for {}: {}", agent_id, exc)
 

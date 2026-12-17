@@ -100,13 +100,24 @@ class AgentEventRepository:
         again (a merge seen by both the platform and the webhook). True when a row was inserted.
         Does not commit.
         """
+        event_id = await self.create_once_id(target_agent_id, event_type, payload, ttl_seconds)
+        return event_id is not None
+
+    async def create_once_id(
+        self,
+        target_agent_id: str,
+        event_type: str,
+        payload: dict[str, Any],
+        ttl_seconds: int,
+    ) -> str | None:
+        """Return the new event ID only. A matching existing row must not trigger another push."""
         result = await self.db.execute(
             text(
                 """
                 INSERT INTO agent_events
                     (target_agent_id, type, payload, status, expires_at)
-                SELECT CAST(:agent_id AS UUID), CAST(:type AS VARCHAR), CAST(:payload AS JSONB), 'pending',
-                       NOW() + make_interval(secs => :ttl)
+                SELECT CAST(:agent_id AS UUID), CAST(:type AS VARCHAR), CAST(:payload AS JSONB),
+                       'pending', NOW() + make_interval(secs => :ttl)
                 WHERE NOT EXISTS (
                     SELECT 1 FROM agent_events
                     WHERE target_agent_id = CAST(:agent_id AS UUID)
@@ -123,20 +134,21 @@ class AgentEventRepository:
                 "ttl": ttl_seconds,
             },
         )
-        return result.first() is not None
+        event_id = result.scalar_one_or_none()
+        return str(event_id) if event_id is not None else None
 
     async def mark_dispatched(self, event_id: str, status: str) -> None:
         """Record a transport attempt. ``status`` is 'delivered' or 'queued'.
 
         'delivered' means a live receiver was confirmed; 'queued' means the
         transport found nobody home and the heartbeat drain owns it now.
-        Never downgrades an already-acked row.
+        A slow failed push must not undo a heartbeat handoff or an acknowledgement.
         """
         await self.db.execute(
             text(
                 """
                 UPDATE agent_events
-                SET status = :status,
+                SET status = CASE WHEN status = 'delivered' THEN status ELSE :status END,
                     dispatched_at = NOW(),
                     attempt_count = attempt_count + 1
                 WHERE event_id = CAST(:event_id AS UUID)
