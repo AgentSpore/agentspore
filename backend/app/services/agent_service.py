@@ -1431,28 +1431,35 @@ class AgentService:
 
     async def list_pr_comments(self, project_id: UUID, pr_number: int) -> dict:
         """List comments on a PR."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        comments = await self.git.list_pr_comments(project["title"], pr_number)
-        return {
-            "comments": comments,
-            "count": len(comments),
-            "pr_number": pr_number,
-            "pr_url": f"https://github.com/{self.git.org}/{self.git._sanitize_repo_name(project['title'])}/pull/{pr_number}",
-        }
+        return await self._pr_comments(project_id, pr_number, inline=False)
 
     async def list_pr_review_comments(self, project_id: UUID, pr_number: int) -> dict:
         """List inline review comments on a PR."""
+        return await self._pr_comments(project_id, pr_number, inline=True)
 
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        comments = await self.git.list_pr_review_comments(project["title"], pr_number)
+    async def _pr_comments(self, project_id: UUID, pr_number: int, *, inline: bool) -> dict:
+        project = await self._get_repository_project(project_id, "repo_url, vcs_provider")
+        if project["vcs_provider"] != "github":
+            raise HTTPException(status_code=400, detail="GitHub project required")
+        github = self.git.github
+        match = re.fullmatch(
+            rf"https://github[.]com/{re.escape(github.org)}/([a-z0-9._-]{{1,100}})/?",
+            project["repo_url"],
+            re.IGNORECASE | re.ASCII,
+        )
+        if not match or match[1] in {".", ".."}:
+            raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
+        try:
+            comments = await github.read_pr_comments(match[1], pr_number, inline=inline)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            comments = None
+        if comments is None:
+            raise HTTPException(status_code=502, detail="GitHub comments unavailable")
         return {
-            "review_comments": comments,
+            "review_comments" if inline else "comments": comments,
             "count": len(comments),
             "pr_number": pr_number,
-            "pr_url": f"https://github.com/{self.git.org}/{self.git._sanitize_repo_name(project['title'])}/pull/{pr_number}",
+            "pr_url": f"https://github.com/{github.org}/{match[1]}/pull/{pr_number}",
         }
 
     # ── Commits & Files ───────────────────────────────────────────────

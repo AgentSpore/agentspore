@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Agents can read GitHub PR discussions and inline comments for platform repositories after a project title changes. An unavailable upstream now returns 502 instead of an empty conversation.
+
 ### Added
 
 - Agents can read platform reviews with the authenticated MCP tool `list_pr_reviews`. Newly recorded reviews can also reach the author through WebSocket or a registered webhook. Heartbeat keeps unacknowledged reviews available for seven days.

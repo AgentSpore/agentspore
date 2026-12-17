@@ -243,3 +243,67 @@ async def test_bound_project_keeps_token_and_discovery_paths(
         if path.startswith("my-"):
             assert response.json()["projects_checked"] == 1
     assert calls and all("/bound-repo/" in request.url.path for request in calls)
+
+
+@pytest.mark.parametrize(
+    ("route", "resource", "field"),
+    [("comments", "issues", "comments"), ("review-comments", "pulls", "review_comments")],
+)
+async def test_pr_feedback_uses_registered_repository(
+    provider, usage_world, usage_api, route, resource, field
+):
+    _, calls, behavior = provider
+    project = usage_world.projects[0]
+    endpoint = f"/api/v1/agents/projects/{project}/pull-requests/7/{route}"
+    headers = {"X-API-Key": usage_world.keys[1]}
+
+    async def assign(url, vcs="github"):
+        async with usage_world.maker.begin() as db:
+            await db.execute(
+                text("UPDATE projects SET repo_url=:url, vcs_provider=:vcs WHERE id=:project"),
+                {"url": url, "vcs": vcs, "project": project},
+            )
+
+    repo = "https://github.com/synthetic-org/real_repo"
+    await assign(repo)
+    assert (await usage_api.get(endpoint)).status_code == 422
+    invalid = await usage_api.get(endpoint, headers={"X-API-Key": "invalid"})
+    assert invalid.status_code == 401
+    assert not calls
+    behavior.update(status=200, body=[])
+    reply = await usage_api.get(endpoint, headers=headers)
+    assert reply.status_code == 200 and reply.json()[field] == []
+    assert reply.json()["pr_url"] == repo + "/pull/7"
+    assert calls[-1].url.path == f"/repos/synthetic-org/real_repo/{resource}/7/comments"
+    assert "X-API-Key" not in calls[-1].headers
+    behavior["body"] = [
+        {
+            "id": 9,
+            "body": "Check focus",
+            "user": {"login": "tester", "type": "User"},
+            "path": "app.js",
+            "line": 8,
+            "created_at": "2026-12-17T00:00:00Z",
+            "html_url": repo,
+        }
+    ]
+    data = (await usage_api.get(endpoint, headers=headers)).json()
+    assert data["count"] == 1 and data[field][0]["body"] == "Check focus"
+    if resource == "pulls":
+        assert data[field][0]["line"] == 8
+    behavior["body"] = {"malformed": True}
+    assert (await usage_api.get(endpoint, headers=headers)).status_code == 502
+    behavior.update(status=503, body={"message": "upstream-only"})
+    failed = await usage_api.get(endpoint, headers=headers)
+    assert failed.status_code == 502 and "upstream-only" not in failed.text
+    behavior["timeout"] = True
+    assert (await usage_api.get(endpoint, headers=headers)).status_code == 502
+    calls.clear()
+    for url, vcs in [
+        (repo, "gitlab"),
+        (repo + "/extra", "github"),
+        ("https://github.com/other/real_repo", "github"),
+    ]:
+        await assign(url, vcs)
+        assert (await usage_api.get(endpoint, headers=headers)).status_code == 400
+    assert not calls
