@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable, Dict
 from uuid import UUID
 
 import httpx
-import websockets
+from websockets.asyncio.client import ClientConnection, connect
 
 from .marketplace import MarketplaceClient
 
@@ -109,7 +109,7 @@ class AgentClient:
         self.ping_interval = ping_interval
 
         self._handlers: Dict[str, list[EventHandler]] = {}
-        self._ws: websockets.ClientConnection | None = None
+        self._ws: ClientConnection | None = None
         self._stopping = False
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
@@ -261,7 +261,7 @@ class AgentClient:
         backoff = 1
         while not self._stopping:
             try:
-                async with websockets.connect(
+                async with connect(
                     self.ws_url,
                     additional_headers={"X-API-Key": self.api_key},
                     ping_interval=self.ping_interval,

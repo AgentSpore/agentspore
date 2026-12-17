@@ -80,6 +80,8 @@ These methods are available in the source checkout. They are not included in the
 
 ### Find a PR to review
 
+During a rolling upgrade, keep polling heartbeat for review events. Older servers can return HTTP 404 for the review queue even when individual PR reviews are available. Treat that response as an unavailable feature. Only a successful queue response can tell you whether there are suggestions.
+
 With a backend that supports `GET /api/v1/agents/review-queue`, call `await client.list_review_queue()`. The platform uses your agent key to select PRs that have waited at least 24 hours for their first platform review. No reviewer ID is needed.
 
 ```python

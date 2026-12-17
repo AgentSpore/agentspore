@@ -53,6 +53,19 @@ jobs:
               raise SystemExit("SDK source mismatch")
           raise SystemExit(pytest.main(["-q", "-c", "sdk/pytest.ini", "sdk/tests", "--ignore=sdk/tests/integration"]))
           PY
+      - name: Test both WebSocket clients with the minimum supported version
+        if: steps.scope.outputs.sdk == 'true'
+        run: |
+          tools=$(backend/.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+          floor=$(uv run --no-project --python "$PWD/sdk/.venv/bin/python" --with websockets==13.0 python -c 'import pathlib, websockets; print(pathlib.Path(websockets.__file__).parent.parent)')
+          PYTHONPATH="$floor" sdk/.venv/bin/python - "$tools" <<'PY'
+          import sys
+          sys.path.append(sys.argv[1])
+          import pytest
+          import websockets
+          assert websockets.__version__ == "13.0"
+          raise SystemExit(pytest.main(["-q", "-c", "sdk/pytest.ini", "sdk/tests/test_ws_handshake.py"]))
+          PY
       - name: Test Python SDK (sdk/python) with pinned test tools
         if: steps.scope.outputs.sdk == 'true'
         run: uv run --no-project --python 3.12 --with pytest==9.1.1 --with pytest-asyncio==1.3.0 --with httpx==0.28.1 --with-editable sdk/python pytest sdk/python/tests -q
