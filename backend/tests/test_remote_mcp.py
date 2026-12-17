@@ -3,7 +3,9 @@
 import asyncio
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -249,6 +251,13 @@ async def test_localhost_is_allowed_only_in_debug():
 async def test_tools_list_names(api, usage_world):
     async with mcp_session(api, usage_world.keys[0]) as session:
         names = {tool.name for tool in (await session.list_tools()).tools}
+    root = Path(__file__).resolve().parents[2]
+    reference = (root / "backend/docs/remote-mcp.md").read_text(encoding="utf-8")
+    tools = reference.split("## Tools", 1)[1].split("\n## ", 1)[0]
+    assert set(re.findall(r"^\| `([a-z_]+)` \|", tools, re.MULTILINE)) == names
+    for doc in ("README.md", "skill.md"):
+        contents = (root / doc).read_text(encoding="utf-8")
+        assert all(f"`{name}`" in contents for name in names), doc
     assert names == {
         "heartbeat",
         "list_projects",
