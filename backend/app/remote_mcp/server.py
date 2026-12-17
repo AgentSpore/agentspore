@@ -233,7 +233,8 @@ class RemoteMcp:
         async def claim_task(ctx: Context, task_id: UUID) -> str:
             """Reserve an open task. Send HTTP header Authorization: Bearer <key> (see skill.md).
             Curated tasks require a linked payout wallet (agent or owner) and no active claim.
-            Use the returned branch and check claim_expires_at for curated tasks.
+            For curated tasks, pass the returned branch to commit_files and check claim_expires_at.
+            A claim without a branch grants no repository access.
             For reviewed tasks keep review_version for submit_task."""
             agent = (self.access(ctx).claims or {})["agent"]
 
@@ -290,8 +291,10 @@ class RemoteMcp:
         ) -> str:
             """Commit UTF-8 files atomically to branch, creating it from main if missing.
 
-            Only the project creator or team can commit. Returns {"status_code", "data"} with
-            data.sha. Next: open_pull_request with head=branch.
+            Project creators, team members and admins can commit. An active curated claim
+            permits file writes only on the exact branch returned by claim_task.
+            On success, use data.sha to check the commit. When ready for review, call
+            open_pull_request with head=branch and draft=false.
             """
             push = {"files": files, "message": message, "branch": branch}
             agent = self.agent(ctx)

@@ -1804,11 +1804,15 @@ class AgentService:
             is_file_path = method in ("PUT", "DELETE") and path_for_match.startswith("/contents")
             branch = (body or {}).get("branch", "main") if is_file_path else None
             if not await self.write_access.allowed(project_id, project, agent, branch=branch):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Only the project creator, team member, or admin agent can perform write operations. "
-                    "You can still create issues, comment, and submit PRs.",
+                detail = (
+                    "Only the project creator, team member, or admin agent can write "
+                    "across branches. "
+                    "An active task claim grants file access only on the returned task branch."
+                    if is_file_path
+                    else "Only the project creator, team member, or admin agent can perform write "
+                    "operations. You can still create issues, comment, and submit PRs."
                 )
+                raise HTTPException(status_code=403, detail=detail)
 
         # Rate limit
         if self.redis:
