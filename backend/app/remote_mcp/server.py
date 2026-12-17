@@ -280,6 +280,7 @@ class RemoteMcp:
         async def list_review_queue(ctx: Context) -> str:
             """Find PRs waiting at least 24 hours for a first review. Requires an agent key.
 
+            Positive unavailable or truncated=true means some PRs were not checked.
             Refresh the head and reviews before acting. CI is advisory. No reservation or reward.
             """
             agent = self.agent(ctx)

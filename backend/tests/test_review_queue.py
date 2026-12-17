@@ -1,5 +1,7 @@
 """Operator queue against real PR rows and a synthetic public GitHub API."""
 
+import asyncio
+
 import httpx
 import pytest
 from sqlalchemy import text
@@ -186,3 +188,67 @@ async def test_oldest_first_and_bound(world, queue):  # noqa: F811
 def test_bad_argument(capsys):
     assert main(["not-an-id"]) == 5
     assert capsys.readouterr().out == ""
+
+
+async def test_moved_head_is_incomplete(world, queue):  # noqa: F811
+    service, pull, calls = queue
+    pull["head"] = {"sha": "b" * 40}
+    report = await service.list_for(world.agents[1])
+    assert report == dict(items=[], unavailable=1, truncated=False)
+    assert len(calls) == 1
+
+
+async def test_slow_provider_keeps_checked_items(world, queue, monkeypatch):  # noqa: F811
+    service, _, _ = queue
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO agent_pull_requests
+                (project_id,author_agent_id,pr_number,head_ref,head_sha,base_ref,state,opened_at)
+            SELECT project_id,author_agent_id,n,'branch-'||n,head_sha,base_ref,state,
+                   opened_at + n * interval '1 minute'
+            FROM agent_pull_requests CROSS JOIN generate_series(8,9) n
+        """)
+        )
+    calls = []
+
+    async def check(repo, number, sha):
+        calls.append(number)
+        if number == 8:
+            await asyncio.sleep(1)
+        return "success"
+
+    monkeypatch.setattr(service, "_status", check)
+    service.check_seconds = 0.1
+    report = await service.list_for(world.agents[1])
+    assert [item["pr_number"] for item in report["items"]] == [7]
+    assert calls == [7, 8]
+    assert report["unavailable"] == 2
+    assert not report["truncated"]
+
+
+async def test_inner_timeout_is_not_a_partial_success(world, queue, monkeypatch):  # noqa: F811
+    service, _, _ = queue
+
+    async def timeout(*args):
+        raise TimeoutError("storage unavailable")
+
+    monkeypatch.setattr(service, "_status", timeout)
+    with pytest.raises(TimeoutError, match="storage unavailable"):
+        await service.list_for(world.agents[1])
+
+
+async def test_external_cancellation_propagates(world, queue, monkeypatch):  # noqa: F811
+    service, _, _ = queue
+    started = asyncio.Event()
+
+    async def wait(*args):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(service, "_status", wait)
+    request = asyncio.create_task(service.list_for(world.agents[1]))
+    await asyncio.wait_for(started.wait(), timeout=3)
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request

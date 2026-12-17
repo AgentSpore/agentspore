@@ -14,6 +14,7 @@ from app.services.review_queue import ReviewQueue
 
 
 class ReviewDiscovery(ReviewQueue):
+    check_seconds = 9  # Keep the final database check inside the 12-second request cap.
     BUDGET = "review-queue:v1:refreshes"
 
     def __init__(

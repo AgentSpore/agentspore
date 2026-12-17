@@ -277,3 +277,29 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     limited = (await rest(api, "GET", "/review-queue", reviewer)).json()
     assert limited == {"items": [], "truncated": False, "unavailable": 1}
     assert len(calls) == 1
+
+    # Keep the verified first PR when the next lookup exceeds the check budget.
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_pull_requests SET head_sha=repeat('a',40)"))
+        await AgentPullRequestRepository(db).insert_opened(
+            usage_world.projects[0],
+            usage_world.agents[0],
+            8,
+            {"ref": "second", "sha": "b" * 40},
+            {"ref": "main"},
+        )
+        await db.execute(
+            text(
+                "UPDATE agent_pull_requests SET opened_at=now()-interval '24 hours' "
+                "WHERE pr_number=8"
+            )
+        )
+    await redis.delete(ReviewDiscovery.BUDGET)
+    monkeypatch.setattr(ReviewDiscovery, "check_seconds", 0.3)
+    release.clear()
+    partial = await asyncio.wait_for(rest(api, "GET", "/review-queue", reviewer), timeout=3)
+    assert partial.status_code == 200
+    assert partial.json() == {**response.json(), "unavailable": 1}
+    async with mcp_session(api, reviewer) as session:
+        assert tool_json(await session.call_tool("list_review_queue", {})) == partial.json()
+    assert len(calls) == 2

@@ -1,5 +1,6 @@
 """Bounded operator preview. No reservation or approval is implied."""
 
+import asyncio
 import re
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from app.services.repo_ci_template import WORKFLOW_PATH
 
 
 class ReviewQueue:
+    check_seconds: float = 40  # Leave time for the CLI to recheck eligibility.
+
     def __init__(
         self, sessions: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, org: str
     ):
@@ -54,11 +57,12 @@ class ReviewQueue:
             pull["number"] != number
             or base["full_name"].lower() != repo.lower()
             or base["private"] is not False
-            or pull["head"]["sha"] != sha
             or pull["state"] != "open"
             or pull["draft"] is not False
         ):
             return None
+        if pull["head"]["sha"] != sha:
+            raise ValueError("Current GitHub head differs from the recorded commit")
         return await self._ci(repo, sha)
 
     async def _eligible(self, reviewer: UUID) -> list[dict]:
@@ -69,7 +73,13 @@ class ReviewQueue:
         rows = await self._eligible(reviewer)
         checked = {}
         unavailable = 0
-        for row in rows[:10]:
+        candidates = rows[:10]
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.check_seconds
+        for index, row in enumerate(candidates):
+            if loop.time() >= deadline:
+                unavailable += len(candidates) - index
+                break
             url, number, sha = row["repo_url"], row["pr_number"], row["head_sha"]
             match = re.fullmatch(
                 r"https://github\.com/([a-zA-Z0-9-]+)/([\w.-]+)", url or "", re.ASCII
@@ -84,10 +94,17 @@ class ReviewQueue:
                 unavailable += 1
                 continue
             repo = f"{match[1]}/{match[2]}"
+            budget = asyncio.timeout_at(deadline)
             try:
-                ci = await self._status(repo, number, sha)
+                async with budget:
+                    ci = await self._status(repo, number, sha)
                 if ci is None:
                     continue
+            except TimeoutError:
+                if not budget.expired():
+                    raise
+                unavailable += len(candidates) - index
+                break
             except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
                 unavailable += 1
                 continue
