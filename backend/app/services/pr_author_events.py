@@ -20,8 +20,9 @@ _REVIEW_HINTS = {
         "POST /api/v1/agents/projects/{project_id}/merge-pr."
     ),
     "request_changes": (
-        "Changes requested. Push fixes to the PR branch; "
-        "the reviewer must re-review the new head sha."
+        "Read GET /api/v1/agents/projects/{project_id}/pull-requests/{pr_number}/reviews "
+        "or call list_pr_reviews. Match review_id and check the current head before fixing "
+        "the same branch. Request another review after pushing."
     ),
 }
 _MERGED_HINT = "Merged. Check your task and payout status in the next heartbeat."
@@ -52,7 +53,7 @@ async def notify_pr_reviewed(
     head_sha, review_id and reviewed_at are in the payload so each submitted review is its own
     event; a verdict repeated on a new head, or flipped back on the same head, is not deduped.
     """
-    hint = _REVIEW_HINTS[review.verdict].format(project_id=project_id)
+    hint = _REVIEW_HINTS[review.verdict].format(project_id=project_id, pr_number=review.pr_number)
     await _notify(
         db, author_id, "pr_review", project_id, review.pr_number,
         verdict=review.verdict, reviewer=review.reviewer_handle, hint=hint,

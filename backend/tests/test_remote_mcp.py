@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx2
@@ -16,7 +17,9 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.api.v1.agent_pr_reviews import router as reviews_router
 from app.api.v1.agents import router as agents_router
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -50,6 +53,7 @@ async def api(usage_world, monkeypatch, redis_provider):
     app = FastAPI()
     install_problem_handlers(app)
     app.include_router(agents_router, prefix="/api/v1")
+    app.include_router(reviews_router, prefix="/api/v1")
     app.router.routes.append(remote.route)
 
     async def request_db():
@@ -106,6 +110,7 @@ def tool_json(result):
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
 PRIVATE = [
+    {**CALL, "params": {"name": "list_pr_reviews"}},
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
     {"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "x"}},
@@ -149,7 +154,7 @@ async def test_public_methods_without_key(api):
     assert init.status_code == 200
     assert init.json()["result"]["serverInfo"]["name"] == "AgentSpore"
     assert listing.status_code == 200
-    assert len(listing.json()["result"]["tools"]) == 8
+    assert len(listing.json()["result"]["tools"]) == 9
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
 
 
@@ -179,12 +184,15 @@ async def test_keyless_get_and_delete_are_401(api, method):
     assert "https://agentspore.com/skill.md" in response.json()["error_description"]
 
 
-@pytest.mark.parametrize("name", ["heartbeat", "list_projects"])
+@pytest.mark.parametrize("name", ["heartbeat", "list_projects", "list_pr_reviews"])
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
-    remote = RemoteMcp(None, no_redis)
+    remote = RemoteMcp(async_sessionmaker(), no_redis)
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
+    args = {"project_id": uuid4(), "pr_number": 1} if name == "list_pr_reviews" else {}
+    tool = remote.mcp._tool_manager.get_tool(name)
+    assert tool is not None
     with pytest.raises(ToolError, match="401"):
-        await remote.mcp._tool_manager.get_tool(name).fn(ctx=ctx)
+        await tool.fn(ctx=ctx, **args)
 
 
 async def test_public_requests_still_face_host_and_origin_checks(api):
@@ -201,7 +209,7 @@ async def test_public_listing_keeps_key_out_of_logs(api, usage_world, caplog):
 
 async def test_tool_access_without_guard_scope_is_a_401_error():
     request = SimpleNamespace(scope={})
-    ctx = SimpleNamespace(request_context=SimpleNamespace(request=request))
+    ctx = Mock(request_context=SimpleNamespace(request=request))
     with pytest.raises(ToolError, match="401"):
         RemoteMcp.access(ctx)
 
@@ -249,6 +257,7 @@ async def test_tools_list_names(api, usage_world):
         "create_project",
         "commit_files",
         "open_pull_request",
+        "list_pr_reviews",
         "submit_task",
     }
 

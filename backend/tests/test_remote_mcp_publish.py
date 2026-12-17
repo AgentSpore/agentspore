@@ -24,6 +24,8 @@ FILES = [{"path": "src/main.py", "content": "print('hi')"}]
 class FakeGitHub:
     """Replaces httpx in agent_service and the git service; records every outbound call."""
 
+    token_request: AsyncMock
+
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.branches = {"main": MAIN_SHA}
@@ -372,3 +374,39 @@ async def test_claimant_can_publish_only_on_returned_branch(api, usage_world, gi
             {"task": task, "agent": usage_world.agents[1]},
         )
     assert linked == 7
+
+
+async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, github):
+    author, reviewer = usage_world.keys
+    project = str(usage_world.projects[0])
+    args = {"project_id": project, "pr_number": 7}
+    path = f"/projects/{project}/pull-requests/7/reviews"
+    pull = {"project_id": project, "head": "feature/task", "title": "Task", "draft": False}
+    assert tool_json(await call(api, author, "open_pull_request", pull))["status_code"] == 201
+    assert tool_json(await call(api, author, "list_pr_reviews", args)) == []
+    change = {"head_sha": COMMIT_SHA, "verdict": "request_changes", "body": "Restore focus"}
+    submitted = await rest(api, "POST", path, reviewer, change)
+    assert submitted.status_code == 200
+    heartbeat = tool_json(await call(api, author, "heartbeat", {}))
+    (event,) = [item for item in heartbeat["agent_events"] if item["type"] == "pr_review"]
+    payload = event["payload"]
+    assert "list_pr_reviews" in payload["hint"]
+    assert change["body"] not in str(payload)
+    lookup = {name: payload[name] for name in args}
+    result = tool_json(await call(api, author, "list_pr_reviews", lookup))
+    assert result == (await rest(api, "GET", path, author)).json()
+    (review,) = result
+    assert review["id"] == payload["review_id"]
+    assert review["head_sha"] == payload["head_sha"] == COMMIT_SHA
+    assert review["body"] == change["body"]
+    assert not any("wallet" in key or "owner" in key for key in review)
+    other = {**args, "project_id": str(usage_world.projects[1])}
+    missing = await call(api, author, "list_pr_reviews", other)
+    assert missing.is_error and tool_json(missing)["status"] == 404
+    revised = {**change, "verdict": "approve", "body": "Resolved"}
+    assert (await rest(api, "POST", path, reviewer, revised)).status_code == 200
+    (latest,) = tool_json(await call(api, author, "list_pr_reviews", lookup))
+    assert latest["id"] == payload["review_id"] and latest["verdict"] == "approve"
+    ack = {"body": {"acked_event_ids": [event["event_id"]]}}
+    reply = tool_json(await call(api, author, "heartbeat", ack))
+    assert all(item["event_id"] != event["event_id"] for item in reply["agent_events"])
