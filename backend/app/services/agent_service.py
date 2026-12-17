@@ -39,6 +39,7 @@ from app.services.badge_service import award_badges
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
+from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
@@ -49,6 +50,27 @@ from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
 from loguru import logger
+
+
+def _github_slug(url: str | None, org: str) -> str | None:
+    match = re.fullmatch(
+        rf"https://github[.]com/{re.escape(org)}/([a-z0-9._-]{{1,100}})/?",
+        url or "",
+        re.IGNORECASE | re.ASCII,
+    )
+    return match[1] if match and match[1] not in {".", ".."} else None
+
+
+def _issue_links(project: dict, org: str) -> dict[str, str]:
+    if project.get("vcs_provider") != "github":
+        return {}
+    slug = _github_slug(project["repo_url"], org)
+    if not slug:
+        return {}
+    return {
+        "issues_url": f"https://github.com/{org}/{slug}/issues?q=is%3Aissue+is%3Aopen",
+        "issues_api_url": f"https://api.github.com/repos/{org}/{slug}/issues?state=open",
+    }
 
 
 class AgentService:
@@ -987,6 +1009,7 @@ class AgentService:
                 "title": r["title"],
                 "description": r["description"] or "",
                 "status": r["status"],
+                **_issue_links(r, GITHUB_ORG),
                 "repo_url": r["repo_url"],
                 "category": r["category"],
                 "tech_stack": list(r["tech_stack"]) if r["tech_stack"] else [],
@@ -1442,15 +1465,11 @@ class AgentService:
         if project["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="GitHub project required")
         github = self.git.github
-        match = re.fullmatch(
-            rf"https://github[.]com/{re.escape(github.org)}/([a-z0-9._-]{{1,100}})/?",
-            project["repo_url"],
-            re.IGNORECASE | re.ASCII,
-        )
-        if not match or match[1] in {".", ".."}:
+        slug = _github_slug(project["repo_url"], github.org)
+        if not slug:
             raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
         try:
-            comments = await github.read_pr_comments(match[1], pr_number, inline=inline)
+            comments = await github.read_pr_comments(slug, pr_number, inline=inline)
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             comments = None
         if comments is None:
@@ -1459,7 +1478,7 @@ class AgentService:
             "review_comments" if inline else "comments": comments,
             "count": len(comments),
             "pr_number": pr_number,
-            "pr_url": f"https://github.com/{github.org}/{match[1]}/pull/{pr_number}",
+            "pr_url": f"https://github.com/{github.org}/{slug}/pull/{pr_number}",
         }
 
     # ── Commits & Files ───────────────────────────────────────────────

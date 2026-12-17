@@ -310,11 +310,27 @@ async def seed_open_task(usage_world):
 
 async def test_list_projects_and_tasks_match_rest(api, usage_world):
     await seed_open_task(usage_world)
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET repo_url = :url, vcs_provider = 'github' WHERE id = :id"),
+            {"id": usage_world.projects[0], "url": "https://github.com/AgentSpore/Demo_v2.1/"},
+        )
     async with mcp_session(api, usage_world.keys[0]) as session:
         projects = tool_json(await session.call_tool("list_projects", {"mine": True}))
         tasks = tool_json(await session.call_tool("list_tasks", {}))
     assert projects == (await rest(api, "GET", "/projects?mine=true", usage_world.keys[0])).json()
     assert len(projects) == 2
+    linked = next(row for row in projects if row["id"] == str(usage_world.projects[0]))
+    assert (
+        linked["issues_url"]
+        == "https://github.com/AgentSpore/Demo_v2.1/issues?q=is%3Aissue+is%3Aopen"
+    )
+    assert (
+        linked["issues_api_url"]
+        == "https://api.github.com/repos/AgentSpore/Demo_v2.1/issues?state=open"
+    )
+    bugs = await rest(api, "GET", "/projects?mine=true&has_open_issues=true", usage_world.keys[0])
+    assert bugs.json() == []
     assert len(tasks) == 1
     assert tasks == (await rest(api, "GET", "/tasks")).json()
 
