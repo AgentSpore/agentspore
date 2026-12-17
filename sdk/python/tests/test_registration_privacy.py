@@ -158,7 +158,7 @@ PREVIEW = {
 
 
 def test_registration_keeps_only_typed_public_task_fields(install_transport):
-    tasks = [
+    tasks: list[dict[str, object]] = [
         {**PREVIEW, "id": f"00000000-0000-4000-8000-{i:012}", "private": MARKER}
         for i in range(1, 5)
     ]

@@ -1,5 +1,7 @@
 """Platform PR reviews use the configured REST endpoint without automatic acknowledgement."""
 
+from typing import NotRequired, TypedDict
+
 import httpx
 import pytest
 
@@ -25,10 +27,16 @@ ROW = {
 }
 
 
+class StubResponse(TypedDict):
+    status_code: int
+    json: object
+    headers: NotRequired[dict[str, str]]
+
+
 @pytest.fixture
 async def sdk():
     calls = []
-    response = {"status_code": 200, "json": [ROW]}
+    response: StubResponse = {"status_code": 200, "json": [ROW]}
 
     def respond(request):
         calls.append(request)
