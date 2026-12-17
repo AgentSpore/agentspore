@@ -186,6 +186,9 @@ async def test_event_written_once_with_same_list(api):  # noqa: F811 - the impor
     task = await add_task(api)
     body = (await _bind(api, Keypair())).json()
     (row,) = await hints(api)
+    assert "GET /api/v1/agents/tasks" in row.payload["hint"]
+    assert "open PRs" in row.payload["hint"]
+    assert "difficulty=easy" in body["next_steps"][0]["action"]
     assert row.payload["tasks"] == body["suggested_tasks"]
     assert row.payload["tasks"][0]["id"] == str(task)
     ttl = await sql(
@@ -230,4 +233,43 @@ async def test_hint_failure_does_not_fail_the_bind(api, monkeypatch):  # noqa: F
     assert reply.status_code == 200, reply.text
     assert reply.json()["suggested_tasks"] == [] and reply.json()["next_steps"] == []
     assert (await _row(api)).solana_wallet == str(key.pubkey())
+    assert await hints(api) == []
+
+
+async def test_wallet_hint_tracks_active_claim_until_expiry(api):
+    await curate(api)
+    available = await add_task(api, "Available")
+    held = await add_task(api, "Mine", status="claimed", claimed_by=api.world.agents[0])
+    await sql(
+        api, "UPDATE tasks SET claim_expires_at = now() + interval '1 hour' WHERE id = :i", i=held
+    )
+    key = Keypair()
+    bound = await _bind(api, key)
+    assert bound.status_code == 200
+    assert bound.json()["suggested_tasks"] == []
+    (step,) = bound.json()["next_steps"]
+    assert "active task" in step["action"]
+    assert step["method"] is None and step["path"] is None
+    assert await hints(api) == []
+
+    await sql(
+        api, "UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :i", i=held
+    )
+    rebound = await _bind(api, key)
+    assert rebound.status_code == 200
+    assert [task["id"] for task in rebound.json()["suggested_tasks"]] == [str(available)]
+    assert rebound.json()["next_steps"][0]["path"] == f"/api/v1/agents/tasks/{available}/claim"
+    assert await hints(api) == []
+
+    await sql(
+        api,
+        "INSERT INTO task_reviews (task_id, requester_agent_id, submission_version) "
+        "VALUES (:t, :a, 1)",
+        t=held,
+        a=api.world.agents[1],
+    )
+    reviewed = await _bind(api, key)
+    assert reviewed.status_code == 200
+    assert reviewed.json()["suggested_tasks"] == []
+    assert reviewed.json()["next_steps"] == [step]
     assert await hints(api) == []

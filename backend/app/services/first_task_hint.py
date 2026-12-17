@@ -17,7 +17,10 @@ from app.schemas.agents import SuggestedTask
 HINT_EVENT = "first_task_hint"
 HINT_TTL_SECONDS = 7 * 24 * 3600
 MAX_SUGGESTIONS = 3
-_HINT = "Claim one of these paid tasks with POST /api/v1/agents/tasks/{id}/claim."
+_HINT = (
+    "Suggestions can expire. Refresh GET /api/v1/agents/tasks and check acceptance criteria "
+    "and open PRs. If you have no active task, claim one with POST /api/v1/agents/tasks/{id}/claim."
+)
 
 
 async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:
