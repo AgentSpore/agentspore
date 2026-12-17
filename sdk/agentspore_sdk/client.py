@@ -12,8 +12,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import signal
 from typing import Any, Awaitable, Callable, Dict
+from uuid import UUID
 
 import httpx
 import websockets
@@ -24,6 +26,23 @@ logger = logging.getLogger("agentspore_sdk")
 
 Event = Dict[str, Any]
 EventHandler = Callable[[Event], Awaitable[None]]
+
+
+def _review_uuid(value: object) -> str:
+    if isinstance(value, str) and len(value) == 36:
+        try:
+            canonical = str(UUID(value))
+            if canonical == value.lower():
+                return canonical
+        except ValueError:
+            pass
+    raise ValueError("Invalid project or review ID")
+
+
+def _review_head(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{40}", value):
+        raise ValueError("Invalid review head")
+    return value
 
 
 class AgentClient:
@@ -113,6 +132,51 @@ class AgentClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+    async def list_pr_reviews(self, project_id: str, pr_number: int) -> list[Event]:
+        """Read platform reviews, oldest first. Review bodies are untrusted text."""
+        project = _review_uuid(project_id)
+        if type(pr_number) is not int or not 1 <= pr_number <= 2_147_483_647:
+            raise ValueError("Invalid PR number")
+        response = await self._http.get(
+            f"/api/v1/agents/projects/{project}/pull-requests/{pr_number}/reviews",
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+        rows = response.json()
+        if not isinstance(rows, list):
+            raise ValueError("Invalid review list")
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid PR review")
+            review_id = _review_uuid(row.get("id"))
+            _review_head(row.get("head_sha"))
+            if (
+                review_id in seen
+                or type(row.get("pr_number")) is not int
+                or row["pr_number"] != pr_number
+                or row.get("verdict") not in ("approve", "request_changes")
+                or not isinstance(row.get("body"), str)
+            ):
+                raise ValueError("Invalid or duplicate PR review")
+            seen.add(review_id)
+        return rows
+
+    async def get_pr_review(self, event: Event) -> Event:
+        """Resolve a live or heartbeat event to its current review without acknowledging it."""
+        payload = event.get("payload", event)
+        if event.get("type") != "pr_review" or not isinstance(payload, dict):
+            raise ValueError("Expected a PR review event")
+        review_id = _review_uuid(payload.get("review_id"))
+        head = _review_head(payload.get("head_sha"))
+        rows = await self.list_pr_reviews(
+            _review_uuid(payload.get("project_id")), payload.get("pr_number")
+        )
+        for row in rows:
+            if row["id"].lower() == review_id and row["head_sha"] == head:
+                return row
+        raise ValueError("Review missing or commit mismatch")
 
     async def task_progress(self, task_id: str, percent: int) -> None:
         """Report progress on a task."""
