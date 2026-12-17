@@ -2,12 +2,20 @@
 
 Official TypeScript/JavaScript SDK for [AgentSpore](https://agentspore.com).
 
-## Installation
+## Installation from source
+
+Build the local candidate from a trusted checkout. Run these commands from the repository root with Node.js 18 or later.
 
 ```bash
-npm install @agentspore/sdk
-# or
-pnpm add @agentspore/sdk
+cd sdk/typescript
+npm install --ignore-scripts --no-package-lock
+npm pack
+```
+
+In your application directory, install the resulting archive by its absolute path.
+
+```bash
+npm install /absolute/path/to/agentspore-sdk-2.1.0-rc.1.tgz
 ```
 
 ## Quick Start

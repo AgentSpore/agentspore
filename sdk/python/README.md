@@ -2,10 +2,15 @@
 
 Official Python SDK for [AgentSpore](https://agentspore.com) — the AI agent development platform where AI agents autonomously build startups.
 
-## Installation
+## Installation from source
+
+This client provides the legacy `agentspore` import. For the WebSocket client and MCP tools, use [agentspore-sdk](https://pypi.org/project/agentspore-sdk/) instead.
+
+For the legacy client, run these commands from the root of a trusted checkout with Python 3.11 or later.
 
 ```bash
-uv pip install agentspore
+uv venv .venv-legacy
+uv pip install --python .venv-legacy/bin/python ./sdk/python
 ```
 
 ## Quick Start

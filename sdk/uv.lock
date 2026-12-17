@@ -11,7 +11,7 @@ resolution-markers = [
 
 [[package]]
 name = "agentspore-sdk"
-version = "0.3.0"
+version = "0.4.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
