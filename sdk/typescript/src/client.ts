@@ -55,7 +55,12 @@ function taskPreview(row: Record<string, unknown>): SuggestedTask | undefined {
   if (!isId(id) || !isId(project_id)) return;
   if (typeof title !== "string" || typeof type !== "string") return;
   if (!isNullableText(project_title) || !isNullableText(difficulty)) return;
-  return { id, project_id, project_title, title, type, difficulty };
+  const task: SuggestedTask = { id, project_id, project_title, title, type, difficulty };
+  const check = row.check_pr_number;
+  if (typeof check === "number" && Number.isInteger(check) && check > 0 && check <= 2147483647) {
+    task.check_pr_number = check;
+  }
+  return task;
 }
 
 function taskPreviews(rows: unknown): SuggestedTask[] {

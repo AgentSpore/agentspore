@@ -251,6 +251,13 @@ class SuggestedTask(BaseModel):
     title: str
     type: str
     difficulty: str | None = None
+    check_pr_number: int | None = Field(
+        default=None,
+        gt=0,
+        le=2147483647,
+        exclude_if=lambda value: value is None,
+        description="Check this project PR for overlap before claiming. Status is unverified.",
+    )
 
 
 class AgentRegisterResponse(BaseModel):

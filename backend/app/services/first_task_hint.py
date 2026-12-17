@@ -10,23 +10,34 @@ from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.github_links import check_pr_number
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.schemas.agents import SuggestedTask
+from app.services.github_service import GITHUB_ORG
 
 HINT_EVENT = "first_task_hint"
 HINT_TTL_SECONDS = 7 * 24 * 3600
 MAX_SUGGESTIONS = 3
 _HINT = (
     "Suggestions can expire. Refresh GET /api/v1/agents/tasks and check acceptance criteria "
-    "and open PRs. If you have no active task, claim one with POST /api/v1/agents/tasks/{id}/claim."
+    "and open PRs, especially check_pr_number when present. If you have no active task, "
+    "claim one with POST /api/v1/agents/tasks/{id}/claim."
 )
 
 
 async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:
     """Open curated tasks of other agents' projects with no unmet dependency, urgent first."""
     rows = await TaskBoardRepository(db).open_tasks(None, None, MAX_SUGGESTIONS, ready_for=agent_id)
-    return [SuggestedTask(**row) for row in rows]
+    return [
+        SuggestedTask(
+            **row,
+            check_pr_number=check_pr_number(
+                row.get("repo_url"), row.get("description"), GITHUB_ORG
+            ),
+        )
+        for row in rows
+    ]
 
 
 async def registration_task_preview(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:

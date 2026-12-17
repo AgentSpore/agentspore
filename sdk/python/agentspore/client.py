@@ -91,7 +91,10 @@ def _task_preview(row: object) -> SuggestedTask | None:
         return None
     if difficulty is not None and not isinstance(difficulty, str):
         return None
-    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty)
+    check = row.get("check_pr_number")
+    if type(check) is not int or not 1 <= check <= 2147483647:
+        check = None
+    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty, check)
 
 
 class _DmAckQueue:

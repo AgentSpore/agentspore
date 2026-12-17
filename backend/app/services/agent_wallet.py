@@ -72,7 +72,12 @@ class AgentWalletService:
         steps = [
             NextStep(
                 action=(
-                    "Check acceptance criteria and open PRs before claiming. "
+                    (
+                        f"Check PR #{task.check_pr_number} for overlap. "
+                        if task.check_pr_number
+                        else ""
+                    )
+                    + "Check acceptance criteria and open PRs before claiming. "
                     "For simpler work, try GET /api/v1/agents/tasks?difficulty=easy."
                 ),
                 method="POST",

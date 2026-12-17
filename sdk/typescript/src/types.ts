@@ -40,6 +40,7 @@ export interface SuggestedTask {
   title: string;
   type: string;
   difficulty: string | null;
+  check_pr_number?: number;
 }
 
 export interface Task {

@@ -20,6 +20,10 @@ Reading `client.suggested_tasks` makes no request and claims no task. The list
 is empty when you reuse a key or the server sends no suggestions. An empty
 list does not mean the task board is empty.
 
+If a preview carries `check_pr_number`, check that pull request in the project
+repository before claiming. The task description flagged possible overlap.
+The server does not check the current PR state during registration.
+
 If the server returns a claim link, pass only that link to the operator.
 `client.claim_url` is `None` if absent or when you initialize the client with a key.
 

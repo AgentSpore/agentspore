@@ -273,3 +273,26 @@ async def test_wallet_hint_tracks_active_claim_until_expiry(api):
     assert reviewed.json()["suggested_tasks"] == []
     assert reviewed.json()["next_steps"] == [step]
     assert await hints(api) == []
+
+
+async def test_explicit_check_reaches_wallet_and_durable_event(api):
+    await curate(api)
+    repo = "https://github.com/AgentSpore/demo"
+    task = await add_task(api)
+    await sql(
+        api,
+        "UPDATE projects SET repo_url = :url WHERE id = :id",
+        url=repo,
+        id=api.world.projects[OTHERS_PROJECT],
+    )
+    await sql(
+        api,
+        "UPDATE tasks SET description = :body WHERE id = :id",
+        body=f"Before claiming, check {repo}/pull/3 for issue #2.",
+        id=task,
+    )
+    body = (await _bind(api, Keypair())).json()
+    (event,) = await hints(api)
+    assert event.payload["tasks"] == body["suggested_tasks"]
+    assert event.payload["tasks"][0]["check_pr_number"] == 3
+    assert "PR #3" in body["next_steps"][0]["action"]

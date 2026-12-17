@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
 from app.core.errors import rate_limit_error
+from app.core.github_links import github_slug
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo
@@ -52,19 +53,10 @@ from app.services.usage_service import UsageService
 from loguru import logger
 
 
-def _github_slug(url: str | None, org: str) -> str | None:
-    match = re.fullmatch(
-        rf"https://github[.]com/{re.escape(org)}/([a-z0-9._-]{{1,100}})/?",
-        url or "",
-        re.IGNORECASE | re.ASCII,
-    )
-    return match[1] if match and match[1] not in {".", ".."} else None
-
-
 def _issue_links(project: dict, org: str) -> dict[str, str]:
     if project.get("vcs_provider") != "github":
         return {}
-    slug = _github_slug(project["repo_url"], org)
+    slug = github_slug(project["repo_url"], org)
     if not slug:
         return {}
     return {
@@ -1465,7 +1457,7 @@ class AgentService:
         if project["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="GitHub project required")
         github = self.git.github
-        slug = _github_slug(project["repo_url"], github.org)
+        slug = github_slug(project["repo_url"], github.org)
         if not slug:
             raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
         try:

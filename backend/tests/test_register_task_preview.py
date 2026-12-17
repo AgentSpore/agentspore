@@ -101,3 +101,21 @@ async def test_preview_sql_failure_does_not_abort_registration(
             )
             == "Task-Preview"
         )
+
+
+async def test_registration_flags_only_explicit_same_repo_check(
+    registration_app, registration_body, usage_world
+):
+    repo = "https://github.com/AgentSpore/Demo_v2"
+    await set_project(usage_world, 0, is_curated=True, repo_url=repo)
+    prefix = f"Before claiming, check {repo}/pull/19 for issue #15."
+    for description in (
+        prefix + " A fix was proposed.",
+        "See " + prefix,
+        prefix.replace("Demo_v2", "Other"),
+    ):
+        await seed_task(usage_world, description=description)
+    body = await register(registration_app, registration_body)
+    tasks = body["suggested_tasks"]
+    assert [item.get("check_pr_number") for item in tasks] == [19, None, None]
+    assert all("description" not in item for item in tasks)

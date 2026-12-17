@@ -160,3 +160,12 @@ test("client serialization and inspection do not reveal authentication headers",
     assert.equal(output.includes("X-API-Key"), false);
   }
 });
+
+test("previews keep only positive integer PR checks without rejecting the task", async () => {
+  const client = await registerWithPreview({
+    suggested_tasks: [17, "private", 2147483648].map(check_pr_number => ({
+      ...preview, check_pr_number,
+    })),
+  });
+  assert.deepEqual(client.suggestedTasks.map(t => t.check_pr_number), [17, undefined, undefined]);
+});

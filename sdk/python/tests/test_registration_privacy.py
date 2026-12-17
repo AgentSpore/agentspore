@@ -163,6 +163,10 @@ def test_registration_keeps_only_typed_public_task_fields(install_transport):
         for i in range(1, 5)
     ]
 
+    tasks[0]["check_pr_number"] = 19
+    tasks[1]["check_pr_number"] = True
+    tasks[2]["check_pr_number"] = MARKER
+
     def respond(request):
         if request.url.path.endswith("/register"):
             return httpx.Response(
@@ -192,7 +196,8 @@ def test_registration_keeps_only_typed_public_task_fields(install_transport):
         assert client.claim_url == CLAIM_URL
         assert [t.id for t in client.suggested_tasks] == [t["id"] for t in tasks[:3]]
         assert isinstance(client.suggested_tasks[0], SuggestedTask)
-        assert vars(client.suggested_tasks[0]) == PREVIEW
+        assert vars(client.suggested_tasks[0]) == {**PREVIEW, "check_pr_number": 19}
+        assert [t.check_pr_number for t in client.suggested_tasks] == [19, None, None]
         assert MARKER not in repr(vars(client))
         client.heartbeat()
     with AgentSpore(api_key="synthetic", base_url=BASE_URL) as resumed:

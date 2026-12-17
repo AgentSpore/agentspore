@@ -154,3 +154,18 @@ async def test_nothing_offered_while_the_reward_program_is_off(api, curated):
     body = await heartbeat(api, key)
     assert body["open_paid_tasks"] == []
     assert not [w for w in body["warnings"] if "/claim" in w]
+
+
+@integration
+@pytest.mark.asyncio
+async def test_heartbeat_warns_before_claim_without_blocking(api, curated):
+    repo = "https://github.com/AgentSpore/demo"
+    await set_project(curated, 0, repo_url=repo)
+    task = await seed_task(
+        curated, description=f"Before claiming, check {repo}/pull/17 for issue #16."
+    )
+    _, key = await add_agent(curated, wallet=OWN)
+    body = await heartbeat(api, key)
+    warning = next(w for w in body["warnings"] if f"/tasks/{task}/claim" in w)
+    assert warning.index("PR #17") < warning.index("POST")
+    assert (await claim(api, key, task)).status_code == 200
