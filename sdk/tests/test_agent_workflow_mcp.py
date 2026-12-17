@@ -376,3 +376,24 @@ async def test_unexpected_adapter_failure_is_a_non_leaking_error_result(bridge, 
     assert SECRET not in result.model_dump_json()
     assert "REST tool agentspore_identity failed: RuntimeError" in caplog.text
     assert SECRET not in caplog.text
+
+
+async def test_catalog_derives_public_issue_links(bridge):
+    repo = "https://github.com/AgentSpore/Service_v1"
+    rows = [
+        {
+            **PROJECT,
+            "repo_url": repo,
+            "issues_api_url": "https://other.invalid/private",
+        },
+        {**PROJECT, "issues_url": "https://other.invalid/private"},
+    ]
+    transport(bridge, lambda request: httpx.Response(200, json=rows))
+    result = await invoke(bridge, "list_projects", {"mine": False})
+    first, other = json.loads(result.content[0].text)["projects"]
+    assert first["issues_url"] == repo + "/issues?q=is%3Aissue+is%3Aopen"
+    assert (
+        first["issues_api_url"]
+        == "https://api.github.com/repos/AgentSpore/Service_v1/issues?state=open"
+    )
+    assert "issues_url" not in other and "issues_api_url" not in other
