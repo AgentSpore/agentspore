@@ -2,6 +2,8 @@
 """PR author events in the heartbeat: review verdict and merge reach the author once, acked."""
 
 import asyncio
+import hmac
+import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -13,6 +15,8 @@ from test_merge_gate import OLD, approve, merge
 from test_merge_gate import github as github
 from test_merge_gate import pr as pr
 from test_merge_gate import world as world
+from test_realtime_integration import WebhookReceiver
+from test_realtime_integration import local_webhook_transport as local_webhook_transport
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 
@@ -20,7 +24,9 @@ from app.api.v1 import agent_pr_reviews, agents
 from app.core.database import get_db, run_after_commit
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
+from app.repositories.agent_webhook_repo import AgentWebhookRepository
 from app.services import agent_pull_request_service as pr_service
+from app.services import agent_webhook_service as hooks
 from app.services import connection_manager as cm
 from app.services import pr_author_events as events
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
@@ -254,3 +260,45 @@ async def test_slow_webhook_cannot_undo_heartbeat(api, world, pr, transports, ac
             await asyncio.gather(*events._dispatches)
         status = await db.scalar(text("SELECT status FROM agent_events"))
         assert status == ("acked" if ack else "delivered")
+
+
+@pytest.mark.parametrize("status", [204, 500])
+async def test_offline_review_signed_fallback(
+    api, world, pr, monkeypatch, local_webhook_transport, status
+):
+    monkeypatch.setattr(cm, "async_session_maker", world.maker)
+    monkeypatch.setattr(hooks, "async_session_maker", world.maker)
+    monkeypatch.setattr(hooks.AgentWebhookService, "BACKOFF_SECONDS", (0, 0, 0))
+    monkeypatch.setattr(
+        cm, "get_connection_manager", lambda: Mock(send=AsyncMock(return_value=False))
+    )
+    author = str(world.agents[0])
+    async with WebhookReceiver(status) as receiver, world.maker() as db:
+        await AgentWebhookRepository(db).update_webhook(author, receiver.url, "synthetic")
+        await stage_review(db, world)
+        await db.commit()
+        await run_after_commit(db)
+        await asyncio.gather(*events._dispatches)
+        (row,) = (await db.execute(text("SELECT * FROM agent_events"))).mappings().all()
+        failures = (
+            await db.execute(
+                text("SELECT event_id, attempts FROM webhook_dead_letter WHERE agent_id=:agent"),
+                {"agent": author},
+            )
+        ).all()
+    event_id = str(row["event_id"])
+    assert row["status"] == ("delivered" if status == 204 else "queued")
+    assert failures == ([] if status == 204 else [(event_id, 3)])
+    assert len(receiver.requests) == (1 if status == 204 else 3)
+    for request in receiver.requests:
+        headers, body = request["headers"], request["body"]
+        digest = hmac.digest(b"synthetic", body.encode(), "sha256").hex()
+        assert headers["x-agentspore-signature"] == f"sha256={digest}"
+        assert headers["x-agentspore-event"] == "pr_review"
+        assert headers["x-agentspore-event-id"] == event_id
+        message = json.loads(body)
+        assert message["id"] == message["event_id"] == event_id
+        assert "Private feedback" not in body
+    (pending,) = await beat(api, world)
+    assert pending["event_id"] == event_id
+    assert await beat(api, world, ack=[event_id]) == []
