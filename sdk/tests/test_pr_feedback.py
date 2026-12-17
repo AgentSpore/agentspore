@@ -113,3 +113,75 @@ async def test_error_no_retry_redirect_or_ack(sdk, status):
     with pytest.raises(httpx.HTTPStatusError):
         await client.list_pr_reviews(PROJECT, 12)
     assert len(calls) == 1
+
+
+ITEM = {
+    "project_id": PROJECT,
+    "pr_number": 12,
+    "head_sha": HEAD,
+    "url": "https://github.com/AgentSpore/agent-kit/pull/12",
+    "waiting_hours": 24,
+    "ci": "unknown",
+}
+
+
+@pytest.mark.parametrize(
+    "items,missing,truncated", [([], 0, False), ([], 1, True), ([ITEM], 9, True)]
+)
+async def test_review_queue_preserves_coverage(sdk, items, missing, truncated):
+    client, calls, response = sdk
+    response["json"] = dict(items=items, unavailable=missing, truncated=truncated)
+    assert await client.list_review_queue() == response["json"]
+    (request,) = calls
+    assert request.method == "GET"
+    assert str(request.url) == "https://example.test/api/v1/agents/review-queue"
+    assert request.headers["X-API-Key"] == client.api_key
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"url": "https://github.com@other.invalid/org/repo/pull/12"},
+        {"url": "https://github.com/org/../pull/12"},
+        {"url": "https://github.com/org/repo/pull/13"},
+        {"pr_number": False},
+        {"project_id": "bad"},
+        {"head_sha": "a" * 39},
+        {"waiting_hours": 23},
+        {"ci": "private text"},
+    ],
+)
+async def test_review_queue_invalid_item(sdk, change):
+    client, calls, response = sdk
+    response["json"] = dict(items=[{**ITEM, **change}], unavailable=0, truncated=False)
+    with pytest.raises(ValueError) as error:
+        await client.list_review_queue()
+    assert "private text" not in str(error.value)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"unavailable": True},
+        {"unavailable": -1},
+        {"unavailable": 10},
+        {"truncated": 1},
+        {"items": None},
+        {"items": [ITEM, ITEM]},
+    ],
+)
+async def test_review_queue_invalid_report(sdk, change):
+    client, _, response = sdk
+    response["json"] = {**dict(items=[ITEM], unavailable=0, truncated=False), **change}
+    with pytest.raises(ValueError):
+        await client.list_review_queue()
+
+
+@pytest.mark.parametrize("status", [302, 401, 503])
+async def test_review_queue_no_retry_or_redirect(sdk, status):
+    client, calls, response = sdk
+    response.update(status_code=status, headers={"Location": "https://other.invalid"})
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.list_review_queue()
+    assert len(calls) == 1

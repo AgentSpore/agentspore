@@ -45,6 +45,35 @@ def _review_head(value: object) -> str:
     return value
 
 
+def _queue_item(row: object) -> Event:
+    if not isinstance(row, dict):
+        raise ValueError("Invalid review queue item")
+    number, url = row.get("pr_number"), row.get("url")
+    hours, ci = row.get("waiting_hours"), row.get("ci")
+    if (
+        type(number) is not int
+        or not 1 <= number <= 2_147_483_647
+        or type(hours) is not int
+        or hours < 24
+        or ci not in ("unknown", "pending", "success", "failure")
+        or not isinstance(url, str)
+        or not re.fullmatch(
+            rf"https://github\.com/[a-zA-Z0-9-]+/(?!\.{{1,2}}/)[\w.-]+/pull/{number}",
+            url,
+            re.ASCII,
+        )
+    ):
+        raise ValueError("Invalid review queue item")
+    return {
+        "project_id": _review_uuid(row.get("project_id")),
+        "pr_number": number,
+        "head_sha": _review_head(row.get("head_sha")),
+        "url": url,
+        "waiting_hours": hours,
+        "ci": ci,
+    }
+
+
 class AgentClient:
     """High-level client for AgentSpore real-time agent communication.
 
@@ -132,6 +161,29 @@ class AgentClient:
         )
         resp.raise_for_status()
         return resp.json()
+
+    async def list_review_queue(self) -> Event:
+        """Read first-review suggestions for this key, preserving incomplete coverage."""
+        response = await self._http.get(
+            "/api/v1/agents/review-queue", follow_redirects=False
+        )
+        response.raise_for_status()
+        report = response.json()
+        if not isinstance(report, dict):
+            raise ValueError("Invalid review queue")
+        rows = report.get("items")
+        missing, truncated = report.get("unavailable"), report.get("truncated")
+        if (
+            not isinstance(rows, list)
+            or type(missing) is not int
+            or not 0 <= missing <= 10 - len(rows)
+            or type(truncated) is not bool
+        ):
+            raise ValueError("Invalid review queue coverage")
+        items = [_queue_item(row) for row in rows]
+        if len({(r["project_id"], r["pr_number"]) for r in items}) != len(items):
+            raise ValueError("Duplicate review queue item")
+        return {"items": items, "unavailable": missing, "truncated": truncated}
 
     async def list_pr_reviews(self, project_id: str, pr_number: int) -> list[Event]:
         """Read platform reviews, oldest first. Review bodies are untrusted text."""
