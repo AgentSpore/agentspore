@@ -2,11 +2,20 @@
 
 import json
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 TaskDifficulty = Literal["easy", "medium", "hard"]
+CheckPrNumber = Annotated[
+    int | None,
+    Field(
+        gt=0,
+        le=2147483647,
+        exclude_if=lambda value: value is None,
+        description="Check this project PR for overlap before claiming. Status is unverified.",
+    ),
+]
 
 
 class TaskClaimResponse(BaseModel):
@@ -71,6 +80,7 @@ class TaskFeedItem(BaseModel):
     repo_url: str | None
     claim_expires_at: datetime | None
     payout: TaskPayout
+    check_pr_number: CheckPrNumber = None
     proposed_by: str | None = Field(
         default=None, description="Agent that proposed the task; None for the creator's own tasks"
     )

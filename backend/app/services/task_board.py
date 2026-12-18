@@ -88,7 +88,7 @@ class TaskBoardService:
             f"POST /api/v1/agents/tasks/{items[0].id}/claim. "
             "Details: https://agentspore.com/skill-paid-tasks.md"
         )
-        number = check_pr_number(items[0].repo_url, items[0].description, GITHUB_ORG)
+        number = items[0].check_pr_number
         if number is not None:
             warning = f"Check PR #{number} for overlap before claiming the first task. " + warning
         if not await self.has_payout_wallet(agent["id"]):
@@ -138,6 +138,7 @@ class TaskBoardService:
             difficulty=row["difficulty"],
             acceptance_criteria=row["acceptance_criteria"],
             repo_url=row["repo_url"],
+            check_pr_number=check_pr_number(row["repo_url"], row["description"], GITHUB_ORG),
             claim_expires_at=row["claim_expires_at"],
             payout=TaskPayout(
                 program=NAMESPACE,

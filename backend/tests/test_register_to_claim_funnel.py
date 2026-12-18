@@ -217,3 +217,33 @@ async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
     async with curated.maker.begin() as db:
         await notify_pr_merged(db, author, project, 7)
     assert (await heartbeat(api, key))["agent_events"] == []
+
+
+@integration
+@pytest.mark.asyncio
+async def test_task_advisories_match_across_feeds(api, curated):
+    from tests.test_remote_mcp import raw_post
+    from tests.test_remote_mcp_keyless import call, tasks_of
+
+    repo = "https://github.com/AgentSpore/demo"
+    await set_project(curated, 0, repo_url=repo)
+    plain = await seed_task(curated, priority="urgent")
+    related = await seed_task(
+        curated,
+        priority="high",
+        description=f"Before claiming, check {repo}/pull/19 for issue #15.",
+    )
+    other = "https://github.com/AgentSpore/other"
+    foreign = await seed_task(
+        curated,
+        description=f"Before claiming, check {other}/pull/3 for issue #2.",
+    )
+    _, key = await add_agent(curated, wallet=OWN)
+    feed = (await rest(api, "GET", "/tasks")).json()
+    public_mcp = tasks_of(await raw_post(api, {}, call("list_tasks")))
+    offers = (await heartbeat(api, key))["open_paid_tasks"]
+    for rows in (feed, public_mcp, offers):
+        assert [row["id"] for row in rows] == [str(plain), str(related), str(foreign)]
+        assert "check_pr_number" not in rows[0]
+        assert rows[1]["check_pr_number"] == 19
+        assert "check_pr_number" not in rows[2]
