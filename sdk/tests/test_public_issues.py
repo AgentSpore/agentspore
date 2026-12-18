@@ -166,7 +166,9 @@ TASK = {
 }
 
 
-async def preview(body=LINK, tasks=None, status=200):
+async def preview(body=LINK, tasks=None, status=200, *, cards=None, card_status=200):
+    pages = []
+
     def respond(request):
         assert request.method == "GET"
         assert not {"authorization", "cookie", "x-api-key"} & request.headers.keys()
@@ -179,16 +181,131 @@ async def preview(body=LINK, tasks=None, status=200):
                 headers={"set-cookie": "github=synthetic"},
             )
         assert request.url.host == "agentspore.com"
+        if request.url.path == "/api/v1/tasks":
+            assert not pages
+            pages.append(request.url)
+            assert dict(request.url.params) == {
+                "project_id": PROJECT_ID,
+                "limit": "100",
+            }
+            return httpx.Response(card_status, json={"items": cards or []})
         assert request.url.path == "/api/v1/agents/tasks"
         assert request.url.params["project_id"] == PROJECT_ID
         assert request.url.params["limit"] == "200"
-        return httpx.Response(status, json=tasks if tasks is not None else [TASK])
+        return httpx.Response(
+            status,
+            json=tasks if tasks is not None else [TASK],
+            headers={"set-cookie": "board=synthetic"},
+        )
 
     result = await discover("demo_v2", httpx.MockTransport(respond), check_tasks=True)
     return result["issues"][0]["linked_tasks"]
 
 
 ADVISORY = f"Before claiming, check {REPO}/pull/3 for issue #8."
+
+
+CARD = {
+    "id": TASK_ID,
+    "project": dict(PROJECT, id=PROJECT_ID),
+    "status": "in_review",
+    "blocked": False,
+    "pull_request": {"number": 26, "url": f"{REPO}/pull/26", "state": "open"},
+    "description": "ignored",
+    "claimer": {"handle": "not returned"},
+}
+
+
+async def test_review_card_uses_current_submission_even_with_an_old_advisory():
+    card = dict(CARD, description=ADVISORY)
+    expected = [
+        {
+            "url": TASK_URL,
+            "status": "in_review",
+            "blocked": False,
+            "check_pr_number": 26,
+        }
+    ]
+    assert await preview(None, [], cards=[card]) == expected
+    assert await preview(LINK + LINK, [TASK], cards=[card]) == expected
+    assert await preview(LINK, [], cards=[CARD]) == expected
+
+
+@pytest.mark.parametrize("status", ["taken", "done"])
+async def test_non_open_card_without_pr(status):
+    card = dict(CARD, status=status, pull_request=None)
+    assert await preview(tasks=[], cards=[card]) == [
+        {"url": TASK_URL, "status": status, "blocked": False}
+    ]
+
+
+async def test_card_project_and_advisory_are_scoped():
+    for project in [
+        dict(PROJECT, id=TASK_ID),
+        dict(PROJECT, id=PROJECT_ID, repo_url=REPO + "-other"),
+    ]:
+        assert await preview(tasks=[], cards=[dict(CARD, project=project)]) == []
+    for description in [
+        "see #8",
+        ADVISORY.replace(REPO, REPO + "-other"),
+        ADVISORY.replace("#8", "#80"),
+    ]:
+        assert (
+            await preview(None, [], cards=[dict(CARD, description=description)]) == []
+        )
+
+
+async def test_open_card_does_not_override_verified_advisory_or_invent_one():
+    card = dict(CARD, status="open", description=ADVISORY, pull_request=None)
+    assert await preview(None, [TASK], cards=[card]) == []
+    task = dict(TASK, description=ADVISORY, check_pr_number=3)
+    assert await preview(None, [task], cards=[card]) == [
+        {"url": TASK_URL, "status": "open", "blocked": False, "check_pr_number": 3}
+    ]
+
+
+async def test_one_board_page_serves_multiple_issues_without_cross_linking():
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/projects"):
+            return httpx.Response(200, json=[dict(PROJECT, id=PROJECT_ID)])
+        if request.url.host == "api.github.com":
+            return httpx.Response(200, json=[ISSUE, dict(ISSUE, number=9)])
+        if request.url.path == "/api/v1/agents/tasks":
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"items": [dict(CARD, description=ADVISORY)]})
+
+    result = await discover("demo_v2", httpx.MockTransport(respond), check_tasks=True)
+    assert len(calls) == 4
+    assert result["issues"][0]["linked_tasks"][0]["check_pr_number"] == 26
+    assert result["issues"][1]["linked_tasks"] == []
+
+
+async def test_bad_card_page_does_not_silently_hide_review():
+    with pytest.raises(httpx.HTTPStatusError):
+        await preview(card_status=503)
+    for cards in [
+        [CARD, CARD],
+        [CARD] * 101,
+        [dict(CARD, blocked=0)],
+        [dict(CARD, status="unknown")],
+    ]:
+        with pytest.raises(ValueError):
+            await preview(cards=cards)
+
+
+@pytest.mark.parametrize(
+    "pr",
+    [
+        dict(CARD["pull_request"], number=True),
+        dict(CARD["pull_request"], url=REPO + "/pull/3"),
+    ],
+)
+async def test_bad_submission_is_not_promoted(pr):
+    with pytest.raises(ValueError):
+        await preview(cards=[dict(CARD, pull_request=pr)])
 
 
 async def test_board_advisory_without_issue_link_and_with_duplicate_link():
