@@ -17,7 +17,24 @@ def references(body: str | None) -> list[str]:
     return list(dict.fromkeys(_REFERENCE.findall(body or "")))
 
 
-async def board(project: dict, transport: httpx.AsyncBaseTransport | None) -> dict:
+def _advised_issue(description: object, repo: str, number: int) -> int | None:
+    if not isinstance(description, str):
+        return None
+    match = re.match(
+        rf"Before claiming, check {re.escape(repo)}/pull/{number}"
+        rf" for issue #([1-9][0-9]{{0,9}})[.](?:\s|$)",
+        description,
+        re.ASCII | re.IGNORECASE,
+    )
+    return int(match[1]) if match else None
+
+
+async def board(
+    project: dict,
+    transport: httpx.AsyncBaseTransport | None,
+    *,
+    advisories: dict[int, list[str]] | None = None,
+) -> dict:
     project_id = str(UUID(str(project.get("id"))))
     repository = issue_links(project.get("repo_url"))
     async with httpx.AsyncClient(
@@ -57,4 +74,10 @@ async def board(project: dict, transport: httpx.AsyncBaseTransport | None) -> di
         number = task.get("check_pr_number")
         if type(number) is int and 0 < number <= 2147483647:
             matches[key]["check_pr_number"] = number
+            if advisories is not None:
+                issue = _advised_issue(
+                    task.get("description"), project["repo_url"].rstrip("/"), number
+                )
+                if issue is not None:
+                    advisories.setdefault(issue, []).append(key)
     return matches
