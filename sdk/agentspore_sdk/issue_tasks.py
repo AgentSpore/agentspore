@@ -13,6 +13,16 @@ _REFERENCE = re.compile(
 )
 
 
+_MIRROR = re.compile(
+    r"<!-- agentspore-task-id: ([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}) -->(?:\r?\n|\Z)"
+)
+
+
+def mirror_id(body: str | None) -> str | None:
+    match = _MIRROR.match(body or "")
+    return match[1] if match else None
+
+
 def references(body: str | None) -> list[str]:
     return list(dict.fromkeys(_REFERENCE.findall(body or "")))
 
@@ -34,15 +44,21 @@ def _advised_issue(description: object, repo: str, number: int | None) -> int | 
 
 
 async def _page(
-    url: str, project_id: str, limit: int, transport: httpx.AsyncBaseTransport | None
+    url: str,
+    project_id: str | None,
+    limit: int,
+    transport: httpx.AsyncBaseTransport | None,
 ):
     # Isolate cookies between public endpoints, even on the same origin.
     async with httpx.AsyncClient(
         transport=transport, trust_env=False, timeout=8
     ) as client:
-        response = await client.get(
-            url, params={"project_id": project_id, "limit": limit}
+        params = (
+            {"project_id": project_id, "limit": limit}
+            if project_id
+            else {"limit": limit}
         )
+        response = await client.get(url, params=params)
         return response.raise_for_status().json()
 
 
@@ -65,6 +81,7 @@ async def board(
     transport: httpx.AsyncBaseTransport | None,
     *,
     advisories: dict[int, list[str]] | None = None,
+    mirrors: set[str] | None = None,
 ) -> dict:
     project_id = str(UUID(str(project.get("id"))))
     repository = issue_links(project.get("repo_url"))
@@ -144,6 +161,37 @@ async def board(
             matches[key]["check_pr_number"] = number
         # The advisory identifies the issue. Its PR may predate the submission.
         advised[key] = _advised_issue(card.get("description"), repo, None)
+    # The community page filters the global open feed. A project page alone
+    # can also return proposals or work outside the listed projects.
+    pending = (mirrors or set()).intersection(matches).difference(seen)
+    candidates = {key: matches.pop(key) for key in pending}
+    if any(item["status"] == "open" for item in candidates.values()):
+        rows = await _page(
+            "https://agentspore.com/api/v1/agents/tasks", None, 200, transport
+        )
+        if not isinstance(rows, list) or len(rows) > 200:
+            raise ValueError("Invalid community task page")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid community task")
+            key = row.get("id")
+            if (
+                not isinstance(key, str)
+                or key not in candidates
+                or candidates[key]["status"] != "open"
+                or row.get("project_id") != project_id
+                or issue_links(row.get("repo_url")) != repository
+                or row.get("status") != "open"
+            ):
+                continue
+            if key in matches or not isinstance(row.get("blocked"), bool):
+                raise ValueError("Invalid community task details")
+            matches[key] = {
+                **candidates[key],
+                "task_id": key,
+                "url": f"https://agentspore.com/tasks/community?project={project_id}",
+                "blocked": candidates[key]["blocked"] or row["blocked"],
+            }
     if advisories is not None:
         for key, issue in advised.items():
             if issue is not None:

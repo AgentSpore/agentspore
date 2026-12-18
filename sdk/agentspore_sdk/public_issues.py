@@ -7,7 +7,7 @@ import json
 import httpx
 
 from agentspore_sdk.issue_links import issue_links
-from agentspore_sdk.issue_tasks import board, references
+from agentspore_sdk.issue_tasks import board, mirror_id, references
 
 
 async def discover(
@@ -46,6 +46,7 @@ async def discover(
         raise ValueError("Invalid GitHub page")
     issues = []
     task_ids = []
+    mirrors = set()
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Invalid GitHub item")
@@ -78,7 +79,11 @@ async def discover(
             body = row.get("body")
             if body is not None and not isinstance(body, str):
                 raise ValueError("Invalid issue body")
-            task_ids.append((number, references(body)))
+            direct = references(body)
+            if marker := mirror_id(body):
+                direct.append(marker)
+                mirrors.add(marker)
+            task_ids.append((number, direct))
         issues.append(
             {
                 "title": row["title"],
@@ -89,7 +94,7 @@ async def discover(
         )
     if check_tasks and issues:
         advisories: dict[int, list[str]] = {}
-        tasks = await board(project, transport, advisories=advisories)
+        tasks = await board(project, transport, advisories=advisories, mirrors=mirrors)
         for issue, (number, direct) in zip(issues, task_ids, strict=True):
             ids = dict.fromkeys(direct + advisories.get(number, []))
             issue["linked_tasks"] = [tasks[key] for key in ids if key in tasks]

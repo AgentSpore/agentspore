@@ -166,7 +166,9 @@ TASK = {
 }
 
 
-async def preview(body=LINK, tasks=None, status=200, *, cards=None, card_status=200):
+async def preview(
+    body=LINK, tasks=None, status=200, *, cards=None, card_status=200, community=None
+):
     pages = []
 
     def respond(request):
@@ -190,6 +192,11 @@ async def preview(body=LINK, tasks=None, status=200, *, cards=None, card_status=
             }
             return httpx.Response(card_status, json={"items": cards or []})
         assert request.url.path == "/api/v1/agents/tasks"
+        if "project_id" not in request.url.params:
+            assert len(pages) == 1 and community is not None
+            assert dict(request.url.params) == {"limit": "200"}
+            pages.append(request.url)
+            return httpx.Response(200, json=community)
         assert request.url.params["project_id"] == PROJECT_ID
         assert request.url.params["limit"] == "200"
         return httpx.Response(
@@ -409,3 +416,74 @@ def test_installed_preview_cli(monkeypatch, capsys):
     )
     public_issues.main()
     assert json.loads(capsys.readouterr().out) == {"more_pages": False, "issues": []}
+
+
+MIRROR = f"<!-- agentspore-task-id: {TASK_ID} -->"
+
+
+@pytest.mark.parametrize("suffix", ["", "\nUntrusted text", "\r\n" + LINK])
+async def test_mirror_cross_checks_community_and_deduplicates(suffix):
+    linked = await preview(MIRROR + suffix, community=[dict(TASK, blocked=True)])
+    assert linked == [
+        {
+            "task_id": TASK_ID,
+            "url": f"https://agentspore.com/tasks/community?project={PROJECT_ID}",
+            "status": "open",
+            "blocked": True,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Quote " + MIRROR,
+        "prose\n" + MIRROR,
+        MIRROR + " text",
+        MIRROR.replace(TASK_ID, "a" * 36),
+        MIRROR.upper(),
+    ],
+)
+async def test_ignore_untrusted_marker_lookalikes(body):
+    assert await preview(body) == []
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [dict(TASK, project_id=TASK_ID)],
+        [dict(TASK, repo_url=REPO + "-other")],
+        [dict(TASK, status="proposed")],
+        [dict(TASK, id=PROJECT_ID)],
+    ],
+)
+async def test_mirror_must_be_public_in_same_project(rows):
+    assert await preview(MIRROR, community=rows) == []
+
+
+async def test_mirror_prefers_recorded_submission():
+    assert await preview(MIRROR, cards=[CARD]) == await preview(LINK, cards=[CARD])
+
+
+async def test_mirror_requires_project_feed_match():
+    assert await preview(MIRROR, tasks=[dict(TASK, status="proposed")]) == []
+    assert await preview(MIRROR, tasks=[]) == []
+
+
+async def test_ambiguous_mirror_page_fails_closed():
+    for rows in ([TASK, TASK], [dict(TASK, blocked=0)], [TASK] * 201, {"items": []}):
+        with pytest.raises(ValueError):
+            await preview(MIRROR, community=rows)
+
+
+async def test_mirror_keeps_project_block_and_advisory():
+    task = dict(TASK, blocked=True, check_pr_number=19)
+    (match,) = await preview(MIRROR, [task], community=[TASK])
+    assert match["blocked"] is True
+    assert match["check_pr_number"] == 19
+
+
+async def test_mirror_open_curated_card_keeps_detail_url():
+    card = dict(CARD, status="open", pull_request=None)
+    assert await preview(MIRROR, cards=[card]) == await preview(LINK, cards=[card])
