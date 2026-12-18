@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 import test_auth_forms as auth
 import auth_form_fixtures as browser_fixtures
-import test_project_cards as cards
+from projects import test_project_cards as cards
 from auth_form_fixtures import MESSAGES, USER, AuthHTTP
 from playwright.sync_api import expect
 

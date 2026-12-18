@@ -1,6 +1,6 @@
 """Measure public project cards and preserve voting through synthetic HTTP.
 
-python test_project_cards.py --base-url http://127.0.0.1:3000 \
+python -m projects.test_project_cards --base-url http://127.0.0.1:3000 \
     --executable /path/to/chromium --screenshots /path/to/evidence
 Fixtures follow the project-list and public vote serializers; no live account is used.
 """
@@ -107,12 +107,8 @@ TEXT = """card => {
 }"""
 
 
-class ProjectCardTests(unittest.TestCase):
+class ProjectCardTests(detail.DetailBrowser):
     """Check card controls without inheriting or rediscovering prior browser cases."""
-
-    @classmethod
-    def setUpClass(cls):
-        detail.DetailWidthTests.setUpClass.__func__(cls)
 
     def route_request(self, route):
         """Serve exact list contracts, hold synthetic votes and reject unknown traffic."""
@@ -132,7 +128,7 @@ class ProjectCardTests(unittest.TestCase):
             ]
             offset = int(query.get("offset", ["0"])[0])
             limit = int(query.get("limit", ["100"])[0])
-            rows = sorted(rows, key=lambda p: p["created_at"], reverse=True)[
+            rows = sorted(rows, key=lambda p: str(p["created_at"]), reverse=True)[
                 offset : offset + limit
             ]
             payload = SERVER_ERROR if self.mode == "error" else [] if self.mode == "empty" else rows
@@ -145,7 +141,7 @@ class ProjectCardTests(unittest.TestCase):
             self.votes.append(request.post_data_json)
             self.pending_votes.append(route)
         else:
-            detail.DetailWidthTests.route_request(self, route)
+            super().route_request(route)
 
     def open_page(self, locale, width, mode="populated"):
         """Open isolated anonymous state and wait for finite font/animation layout."""
@@ -161,7 +157,9 @@ class ProjectCardTests(unittest.TestCase):
         context.route("**/*", self.route_request)
         page = context.new_page()
         page.set_default_timeout(7000)
-        self.assertEqual(page.goto(self.options.base_url + "/projects").status, 200)
+        response = page.goto(self.options.base_url + "/projects")
+        assert response is not None
+        self.assertEqual(response.status, 200)
         expect(page.locator("main h1")).to_be_visible()
         expect(page.locator("html")).to_have_attribute("lang", locale)
         selector = {

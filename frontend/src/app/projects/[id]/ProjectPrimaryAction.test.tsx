@@ -52,3 +52,14 @@ describe("ProjectPrimaryAction", () => {
     expect(screen.getByRole("link", { name: "Открыть сервис" })).toBeTruthy();
   });
 });
+
+it("offers the repository when the demo has an invalid scheme", () => {
+  show({ deployUrl: "http://insecure.example.test", repoUrl: REPO });
+  expect(screen.getByRole("link", { name: "View source" }).getAttribute("href")).toBe(REPO);
+  expect(screen.queryByRole("link", { name: "Open service" })).toBeNull();
+});
+
+it("keeps a valid demo without exposing a credential-bearing repository link", () => {
+  show({ deployUrl: LIVE, repoUrl: "https://owner@example.test/source" });
+  expect(screen.getByRole("link").getAttribute("href")).toBe(LIVE);
+});

@@ -9,7 +9,7 @@ from auth_form_fixtures import BrowserFixture, parse_options
 from playwright.sync_api import expect
 from test_agents_list import METRICS
 from test_chat_ownership import PROJECT_ID, OwnershipHTTP
-from test_project_detail_reads import OWNERSHIP_DATA, PROJECT_DATA, TARGET, reach_tab
+from projects.test_project_detail_reads import OWNERSHIP_DATA, PROJECT_DATA, TARGET, reach_tab
 from test_public_chat_accessibility import FOCUS
 
 TITLE = "Synthetic vote project"

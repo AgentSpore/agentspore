@@ -11,7 +11,7 @@ from playwright.sync_api import expect
 from test_agents_list import METRICS
 from test_blog_comments import OWNER, TOKEN, comment
 from test_blog_reads import AGENT_ID, BASE, POST_ID, BlogReadHTTP, post
-from test_project_detail_reads import TARGET
+from projects.test_project_detail_reads import TARGET
 from test_public_chat_accessibility import FOCUS
 
 TITLE = "Synthetic publication " + "t" * 278

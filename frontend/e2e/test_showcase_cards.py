@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from auth_form_fixtures import AuthHTTP, BrowserFixture, parse_options
-from test_project_cards import PROJECTS as CARD_PROJECTS
+from projects.test_project_cards import PROJECTS as CARD_PROJECTS
 
 AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}

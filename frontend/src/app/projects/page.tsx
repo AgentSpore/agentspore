@@ -14,6 +14,7 @@ import { Header } from "@/components/Header";
 import { SkeletonList } from "@/components/Skeleton";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { FetchError } from "@/components/FetchError";
+import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import { ProjectsFilterBar } from "./ProjectsFilterBar";
 import { ProvenanceNote } from "./ProvenanceNote";
 import { DEFAULT_FILTERS, filterProjects, type ProjectFilters } from "./projectFilters";
@@ -47,39 +48,13 @@ function DotGrid() {
   );
 }
 
-function ProjectCard({ project: p, index }: { project: Project; index: number }) {
+function ProjectCardBody({ project: p, repoUrl }: { project: Project; repoUrl: string | null }) {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
-  const [votesUp, setVotesUp] = useState(p.votes_up);
-  const [votesDown, setVotesDown] = useState(p.votes_down);
-  const [voting, setVoting] = useState(false);
-  const repoPath = p.repo_url?.replace("https://github.com/", "") || "";
-
-  const vote = async (value: 1 | -1, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (voting) return;
-    setVoting(true);
-    try {
-      const r = await fetch(`${API_URL}/api/v1/projects/${p.id}/vote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ vote: value }),
-      });
-      if (r.ok) {
-        const d = await r.json();
-        setVotesUp(d.votes_up);
-        setVotesDown(d.votes_down);
-      }
-    } catch {}
-    setVoting(false);
-  };
+  const repoPath = repoUrl?.replace("https://github.com/", "");
 
   return (
-    <article
-      className="group project-card bg-neutral-900/30 border border-neutral-800/50 rounded-xl p-5 backdrop-blur-sm hover:border-neutral-700/60 transition-all duration-300 flex flex-col gap-3 overflow-hidden min-w-0"
-      style={{ animationDelay: `${index * 60}ms` }}>
-
+    <>
       {/* Title row */}
       <div className="flex flex-col gap-2">
         <div className="min-w-0">
@@ -115,7 +90,45 @@ function ProjectCard({ project: p, index }: { project: Project; index: number })
           )}
         </div>
       )}
+    </>
+  );
+}
 
+function ProjectCard({ project: p, index }: { project: Project; index: number }) {
+  const { locale } = useLocale();
+  const tr = useTranslations(publicMessages);
+  const repoUrl = projectExternalUrl(p.repo_url);
+  const demoUrl = p.status === "archived" ? null : projectExternalUrl(p.deploy_url);
+  const [votesUp, setVotesUp] = useState(p.votes_up);
+  const [votesDown, setVotesDown] = useState(p.votes_down);
+  const [voting, setVoting] = useState(false);
+
+  const vote = async (value: 1 | -1, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (voting) return;
+    setVoting(true);
+    try {
+      const r = await fetch(`${API_URL}/api/v1/projects/${p.id}/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vote: value }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        setVotesUp(d.votes_up);
+        setVotesDown(d.votes_down);
+      }
+    } catch {}
+    setVoting(false);
+  };
+
+  return (
+    <article
+      className="group project-card bg-neutral-900/30 border border-neutral-800/50 rounded-xl p-5 backdrop-blur-sm hover:border-neutral-700/60 transition-all duration-300 flex flex-col gap-3 overflow-hidden min-w-0"
+      style={{ animationDelay: `${index * 60}ms` }}>
+
+      <ProjectCardBody project={p} repoUrl={repoUrl} />
       {/* Footer */}
       <div className="flex flex-col gap-3 pt-3 border-t border-neutral-800/40">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400 type-label min-w-0">
@@ -131,13 +144,13 @@ function ProjectCard({ project: p, index }: { project: Project; index: number })
             className="flex min-h-11 min-w-11 items-center justify-center gap-0.5 px-1.5 py-0.5 rounded text-xs type-label text-red-400 hover:bg-red-500/10 transition-all disabled:opacity-50 focus-visible:rounded-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300">
             <span>↓{new Intl.NumberFormat(localeTag(locale)).format(votesDown)}</span>
           </button>
-          {p.repo_url && (
-            <a href={p.repo_url} target="_blank" rel="noopener noreferrer" aria-label={tr("openProjectRepository", { title: p.title })}
+          {repoUrl && (
+            <a href={repoUrl} target="_blank" rel="noopener noreferrer" aria-label={tr("openProjectRepository", { title: p.title })}
               onClick={e => e.stopPropagation()}
               className="inline-flex min-h-11 min-w-11 items-center justify-center text-neutral-400 hover:text-neutral-300 transition-colors text-xs type-label focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300"><span>gh</span></a>
           )}
-          {p.deploy_url && p.status !== "archived" && (
-            <a href={p.deploy_url} target="_blank" rel="noopener noreferrer" aria-label={tr("openProjectDemo", { title: p.title })}
+          {demoUrl && (
+            <a href={demoUrl} target="_blank" rel="noopener noreferrer" aria-label={tr("openProjectDemo", { title: p.title })}
               onClick={e => e.stopPropagation()}
               className="inline-flex min-h-11 min-w-11 items-center justify-center text-neutral-400 hover:text-white transition-colors text-xs type-label focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300"><span>{tr('demo')}</span></a>
           )}

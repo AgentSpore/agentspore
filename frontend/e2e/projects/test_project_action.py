@@ -1,6 +1,6 @@
 """Check the project page primary action, one-line status badge and hidden zero metrics.
 
-python test_project_action.py --base-url http://127.0.0.1:3000 \
+python -m projects.test_project_action --base-url http://127.0.0.1:3000 \
     --executable /path/to/chromium --screenshots /path/to/evidence
 Synthetic project reads only; the fixtures reuse the project-detail suites.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 from auth_form_fixtures import BrowserFixture, parse_options
 from playwright.sync_api import expect
 from test_chat_ownership import PROJECT_ID
-from test_project_detail_metadata import BASE, DEMO, PROJECT, REPO, MetadataHTTP
+from projects.test_project_detail_metadata import BASE, DEMO, PROJECT, REPO, MetadataHTTP
 
 TITLE = "Synthetic action project"
 LIVE = dict(PROJECT, title=TITLE, status="building", votes_up=0, votes_down=0)
@@ -34,7 +34,7 @@ LABELS = {
     },
 }
 VIEWPORTS = ((1440, 900), (390, 844))
-AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
+AXE = Path(__file__).resolve().parents[2] / "node_modules/axe-core/axe.min.js"
 AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]
 
 
@@ -126,6 +126,21 @@ class ProjectActionTests(BrowserFixture, unittest.TestCase):
                         self.options.screenshots / f"axe-{locale}-{size[0]}.json"
                     ).write_text(json.dumps(violations))
                     self.assertEqual(violations, [])
+                    self.doCleanups()
+
+    def test_invalid_demo_keeps_keyboard_access_to_source(self):
+        for locale, copy in LABELS.items():
+            for size in VIEWPORTS:
+                with self.subTest(locale=locale, size=size):
+                    page = self.open_page(locale, size, dict(LIVE, deploy_url="//external.invalid"))
+                    source = page.get_by_role("link", name=copy["source"], exact=True)
+                    expect(source).to_have_attribute("href", REPO)
+                    expect(page.get_by_role("link", name=copy["live"], exact=True)).to_have_count(0)
+                    source.focus()
+                    page.keyboard.press("Shift+Tab")
+                    page.keyboard.press("Tab")
+                    expect(source).to_be_focused()
+                    self.shot(page, f"source-{locale}-{size[0]}")
                     self.doCleanups()
 
     def test_repository_fallback_and_empty_block(self):

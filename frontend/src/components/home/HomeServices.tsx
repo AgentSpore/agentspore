@@ -1,5 +1,6 @@
 "use client";
 
+import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { API_URL } from "@/lib/api";
@@ -9,7 +10,7 @@ import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 import { AUTH_FLOW_MESSAGES } from "@/lib/i18n/authFlow";
 import { tokenMessages } from "@/lib/i18n/tokenPage";
 import { SHOWCASE_COPY } from "@/app/showcase/curatedServices";
-import { curatedHomeService, homeServiceUrl, parseHomeProjects, visibleHomeServices, type HomeServiceProject, type HomeServicesData } from "@/lib/homeServices";
+import { curatedHomeService, parseHomeProjects, visibleHomeServices, type HomeServiceProject, type HomeServicesData } from "@/lib/homeServices";
 
 /** One sentence, one primary action and a text link: the first screen has a single next step. */
 export function HomeHero() {
@@ -55,7 +56,7 @@ function HomeServiceCard({ project }: { project: HomeServiceProject }) {
   const text = useTranslations(WORKSPACE_MESSAGES);
   const known = curatedHomeService(project, locale);
   const copy = SHOWCASE_COPY[locale];
-  const url = homeServiceUrl(known?.startUrl ?? project.deploy_url);
+  const url = projectExternalUrl(known?.startUrl ?? project.deploy_url);
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-violet-500/20 bg-gradient-to-b from-violet-950/25 to-neutral-900/50 p-5">
       <p className="mb-2 text-xs text-neutral-300">{known?.category ?? text('homeServiceProject')}</p>

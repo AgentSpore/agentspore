@@ -1,3 +1,4 @@
+import { projectExternalUrl } from "./projects/projectExternalUrl";
 import type { Project } from "./api";
 import type { Locale } from "./i18n/locale";
 import { CURATED_SERVICES, type CuratedService } from "@/app/showcase/curatedServices";
@@ -7,15 +8,6 @@ export type HomeServiceProject = Pick<Project, "id" | "title" | "description" | 
 export interface HomeServicesData {
   status: "loading" | "ready" | "error";
   projects: HomeServiceProject[];
-}
-
-/** Allow public HTTPS links without silently repairing credentials or malformed schemes. */
-export function homeServiceUrl(value: unknown): string | null {
-  if (typeof value !== "string" || !/^https:\/\//i.test(value) || /[\s\\]/u.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
 }
 
 function isCatalogRecord(value: unknown): value is Record<string, unknown> {
@@ -56,12 +48,12 @@ export function parseHomeProjects(value: unknown): HomeServiceProject[] {
 export function visibleHomeServices(projects: HomeServiceProject[]): HomeServiceProject[] {
   const probed = projects.some(project => typeof project.service_live === "boolean");
   const running = (project: HomeServiceProject) => probed ? project.service_live === true : project.status === "deployed";
-  return projects.filter(project => !isShowcaseHidden(project.repo_url) && running(project) && homeServiceUrl(project.deploy_url)).slice(0, 6);
+  return projects.filter(project => !isShowcaseHidden(project.repo_url) && running(project) && projectExternalUrl(project.deploy_url)).slice(0, 6);
 }
 
 /** Reuse instructions only for an exact AgentSpore repository, never a similar external name. */
 export function curatedHomeService(project: HomeServiceProject, locale: Locale): CuratedService | undefined {
-  const source = homeServiceUrl(project.repo_url);
+  const source = projectExternalUrl(project.repo_url);
   if (!source) return undefined;
   const repo = new URL(source);
   if (repo.hostname !== "github.com" || repo.search || repo.hash) return undefined;
