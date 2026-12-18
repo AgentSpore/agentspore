@@ -30,11 +30,11 @@ from app.repositories.public_task_repo import PublicTaskRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.schemas.task_reviews import TaskReviewRequest, TaskSubmitRequest
-from app.services.agent_pull_request_service import record_opened_pr
-from app.services.project_write_access import task_branch
-from app.services import merge_gate_service
 from app.services.activity_feed import ActivityFeed
-from app.services.merge_gate_service import MergeGateService
+from app.services.agent_pull_request_service import record_opened_pr
+from app.services.pr_reviews import merge_gate_service
+from app.services.pr_reviews.merge_gate_service import MergeGateService
+from app.services.project_write_access import task_branch
 from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from tests.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)

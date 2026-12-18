@@ -10,7 +10,7 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.activity_feed import ActivityFeed
 from app.services.github_service import GITHUB_ORG
-from app.services.pr_author_events import notify_pr_merged
+from app.services.pr_reviews.pr_author_events import notify_pr_merged
 from app.services.task_board import TaskBoardService
 
 _STATE_BY_ACTION = {"opened": "open", "reopened": "open"}

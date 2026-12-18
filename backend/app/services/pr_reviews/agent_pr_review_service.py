@@ -6,10 +6,10 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
+from app.repositories.pr_reviews.agent_pr_review_repo import AgentPrReviewRepository
 from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
 from app.services.payable_contributions import beneficiaries
-from app.services.pr_author_events import notify_pr_reviewed
+from app.services.pr_reviews.pr_author_events import notify_pr_reviewed
 
 
 def same_beneficiary(pr: dict, reviewer: dict) -> bool:

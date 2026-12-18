@@ -13,7 +13,7 @@ from test_merge_gate import usage_world as usage_world
 from test_merge_gate import world as world
 
 from app.cli.review_queue import main
-from app.services.review_queue import ReviewQueue
+from app.services.pr_reviews.review_queue import ReviewQueue
 
 pytestmark = pytest.mark.integration
 REPO = "synthetic-org/merge-gate-repo"

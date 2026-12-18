@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.repositories.review_queue_repo import ReviewQueueRepository
+from app.repositories.pr_reviews.review_queue_repo import ReviewQueueRepository
 from app.services.repo_ci_template import WORKFLOW_PATH
 
 

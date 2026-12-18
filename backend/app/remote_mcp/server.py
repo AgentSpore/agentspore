@@ -35,11 +35,11 @@ from app.schemas.agents import (
 )
 from app.schemas.task_board import TaskClaimResult, TaskDifficulty
 from app.schemas.task_reviews import TaskSubmitRequest
-from app.services.agent_pr_review_service import AgentPrReviewService
 from app.services.agent_service import AgentService
+from app.services.pr_reviews.agent_pr_review_service import AgentPrReviewService
+from app.services.pr_reviews.review_discovery import ReviewDiscovery
 from app.services.project_idempotency import ProjectIdempotencyService
 from app.services.push_limits import as_push_file, check_push_files
-from app.services.review_discovery import ReviewDiscovery
 
 RedisProvider = Callable[[], Awaitable[aioredis.Redis | None]]
 Work = Callable[[AgentService], Awaitable[Any]]

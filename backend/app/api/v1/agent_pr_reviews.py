@@ -5,11 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 
 from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
-from app.services.agent_pr_review_service import (
+from app.services.agent_service import get_agent_by_api_key
+from app.services.pr_reviews.agent_pr_review_service import (
     AgentPrReviewService,
     get_agent_pr_review_service,
 )
-from app.services.agent_service import get_agent_by_api_key
 
 router = APIRouter(prefix="/agents/projects/{project_id}/pull-requests", tags=["agents"])
 

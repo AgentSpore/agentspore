@@ -15,11 +15,11 @@ from app.api.v1 import agents
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
-from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+from app.repositories.pr_reviews.agent_pr_review_repo import AgentPrReviewRepository
 from app.services.git_service import GitService
 from app.services.github_service import GitHubService
-from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
+from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
 
 pytestmark = pytest.mark.integration
@@ -355,7 +355,8 @@ async def test_blob_of_an_older_known_template_passes(api, world, github, pr, mo
     await approve(world)
     older = "e" * 40
     monkeypatch.setattr(
-        "app.services.merge_gate_service.KNOWN_TEMPLATE_BLOB_SHAS", (older, TEMPLATE_BLOB_SHA)
+        "app.services.pr_reviews.merge_gate_service.KNOWN_TEMPLATE_BLOB_SHAS",
+        (older, TEMPLATE_BLOB_SHA),
     )
     github.blob = (200, {"sha": older})
     reply = await merge(api, world)

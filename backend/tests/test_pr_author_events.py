@@ -28,8 +28,8 @@ from app.repositories.agent_webhook_repo import AgentWebhookRepository
 from app.services import agent_pull_request_service as pr_service
 from app.services import agent_webhook_service as hooks
 from app.services import connection_manager as cm
-from app.services import pr_author_events as events
-from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
+from app.services.pr_reviews import pr_author_events as events
+from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
 
 pytestmark = pytest.mark.integration
 
@@ -170,7 +170,7 @@ def transports(monkeypatch, world):
 
 async def stage_review(db, world):
     from app.schemas.agent_pr_reviews import PrReviewRequest
-    from app.services.agent_pr_review_service import AgentPrReviewService
+    from app.services.pr_reviews.agent_pr_review_service import AgentPrReviewService
 
     reviewer = {"id": world.agents[1], "owner_user_id": None, "solana_wallet": None}
     body = PrReviewRequest(head_sha=OLD, verdict="request_changes", body="Private feedback")
