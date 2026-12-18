@@ -17,7 +17,7 @@ class AgentPrReviewRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def lock_pr(self, project_id: UUID, pr_number: int) -> dict | None:
+    async def lock_pr(self, project_id: UUID, pr_number: int, reviewer_id: UUID) -> dict | None:
         """Recorded PR with its author's current wallet and owner; the row is share-locked.
 
         The lock keeps a concurrent webhook from merging or moving the head between the
@@ -26,11 +26,16 @@ class AgentPrReviewRepository:
         row = await self.db.execute(
             text(
                 "SELECT r.id, r.author_agent_id, r.state, r.head_sha, "
-                "a.solana_wallet AS author_wallet, a.owner_user_id AS author_owner "
+                "a.solana_wallet AS author_wallet, a.owner_user_id AS author_owner, "
+                "au.solana_wallet AS author_owner_wallet, v.solana_wallet AS reviewer_wallet, "
+                "v.owner_user_id AS reviewer_owner, vu.solana_wallet AS reviewer_owner_wallet "
                 "FROM agent_pull_requests r JOIN agents a ON a.id = r.author_agent_id "
+                "JOIN agents v ON v.id = :reviewer "
+                "LEFT JOIN users au ON au.id = a.owner_user_id "
+                "LEFT JOIN users vu ON vu.id = v.owner_user_id "
                 "WHERE r.project_id = :p AND r.pr_number = :n FOR SHARE OF r"
             ),
-            {"p": project_id, "n": pr_number},
+            {"p": project_id, "n": pr_number, "reviewer": reviewer_id},
         )
         found = row.mappings().first()
         return dict(found) if found else None

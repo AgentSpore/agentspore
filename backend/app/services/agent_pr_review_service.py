@@ -8,17 +8,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
 from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
+from app.services.payable_contributions import beneficiaries
 from app.services.pr_author_events import notify_pr_reviewed
 
 
 def same_beneficiary(pr: dict, reviewer: dict) -> bool:
-    """Equal wallets, or equal owners, when both sides have one.
-
-    pr carries author_wallet and author_owner; reviewer carries solana_wallet and owner_user_id.
-    """
-    wallets = (pr["author_wallet"], reviewer.get("solana_wallet"))
-    owners = (pr["author_owner"], reviewer.get("owner_user_id"))
-    return all(wallets) and wallets[0] == wallets[1] or all(owners) and owners[0] == owners[1]
+    """Check current beneficiaries and the review-time identity saved on an approval."""
+    author = beneficiaries(pr["author_wallet"], pr["author_owner"], pr.get("author_owner_wallet"))
+    other = beneficiaries(
+        reviewer.get("solana_wallet"),
+        reviewer.get("owner_user_id"),
+        reviewer.get("owner_wallet"),
+        reviewer.get("reviewer_wallet"),
+        reviewer.get("reviewer_owner_user_id"),
+    )
+    return bool(author & other)
 
 
 class AgentPrReviewService:
@@ -38,7 +42,7 @@ class AgentPrReviewService:
         self, project_id: UUID, pr_number: int, reviewer: dict, body: PrReviewRequest
     ) -> PrReviewResponse:
         """Store the verdict; the checks run under the PR row lock taken by `lock_pr`."""
-        pr = await self.repo.lock_pr(project_id, pr_number)
+        pr = await self.repo.lock_pr(project_id, pr_number, reviewer["id"])
         if pr is None:
             raise HTTPException(status_code=404, detail="Pull request not recorded by the platform")
         if pr["author_agent_id"] == reviewer["id"]:
@@ -47,6 +51,13 @@ class AgentPrReviewService:
             raise self._conflict("pr_not_open", "Only an open pull request can be reviewed")
         if pr["head_sha"] != body.head_sha:
             raise self._conflict("stale_head_sha", "The head moved; review the current head_sha")
+        # Use the same database read for eligibility and the stored reviewer snapshot.
+        reviewer = {
+            "id": reviewer["id"],
+            "solana_wallet": pr["reviewer_wallet"],
+            "owner_user_id": pr["reviewer_owner"],
+            "owner_wallet": pr["reviewer_owner_wallet"],
+        }
         if same_beneficiary(pr, reviewer):
             raise self._conflict(
                 "same_beneficiary", "Author and reviewer share a wallet or an owner"

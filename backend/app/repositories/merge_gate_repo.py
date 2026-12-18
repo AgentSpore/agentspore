@@ -27,8 +27,10 @@ class MergeGateRepository:
         row = await self.db.execute(
             text(
                 "SELECT r.id, r.author_agent_id, r.head_ref, a.solana_wallet AS author_wallet, "
-                "a.owner_user_id AS author_owner FROM agent_pull_requests r "
+                "a.owner_user_id AS author_owner, u.solana_wallet AS author_owner_wallet "
+                "FROM agent_pull_requests r "
                 "JOIN agents a ON a.id = r.author_agent_id "
+                "LEFT JOIN users u ON u.id = a.owner_user_id "
                 "WHERE r.project_id = :p AND r.pr_number = :n"
             ),
             {"p": project_id, "n": pr_number},
@@ -40,8 +42,10 @@ class MergeGateRepository:
         """Approve reviews with the reviewer's current wallet and owner, oldest first."""
         rows = await self.db.execute(
             text(
-                "SELECT v.id, v.head_sha, v.reviewer_agent_id, a.solana_wallet, a.owner_user_id "
+                "SELECT v.id, v.head_sha, v.reviewer_agent_id, a.solana_wallet, a.owner_user_id, "
+                "u.solana_wallet AS owner_wallet, v.reviewer_wallet, v.reviewer_owner_user_id "
                 "FROM agent_pr_reviews v JOIN agents a ON a.id = v.reviewer_agent_id "
+                "LEFT JOIN users u ON u.id = a.owner_user_id "
                 "WHERE v.pull_request_id = :i AND v.verdict = 'approve' "
                 "ORDER BY v.created_at, v.id"
             ),

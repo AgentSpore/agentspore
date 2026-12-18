@@ -252,3 +252,39 @@ async def test_external_cancellation_propagates(world, queue, monkeypatch):  # n
     request.cancel()
     with pytest.raises(asyncio.CancelledError):
         await request
+
+
+async def test_shared_owner_wallet_excluded_before_github(world, queue):  # noqa: F811
+    service, _, calls = queue
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE users SET solana_wallet='shared' WHERE id=:owner"), {"owner": world.owner}
+        )
+        await db.execute(
+            text("UPDATE agents SET solana_wallet='shared' WHERE id=:agent"),
+            {"agent": world.agents[1]},
+        )
+    assert not (await service.list_for(world.agents[1]))["items"]
+    assert not calls
+
+
+async def test_wallet_change_during_ci_lookup(world, queue):  # noqa: F811
+    service, pull, _ = queue
+
+    async def github(req):
+        if req.url.path.endswith("/pulls/7"):
+            return httpx.Response(200, json=pull)
+        async with world.maker.begin() as db:
+            await db.execute(
+                text("UPDATE users SET solana_wallet='shared' WHERE id=:owner"),
+                {"owner": world.owner},
+            )
+            await db.execute(
+                text("UPDATE agents SET solana_wallet='shared' WHERE id=:agent"),
+                {"agent": world.agents[1]},
+            )
+        return httpx.Response(200, json={"workflow_runs": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(github)) as client:
+        service.client = client
+        assert not (await service.list_for(world.agents[1]))["items"]
