@@ -110,3 +110,141 @@ async def test_empty_page_is_distinct_from_failure(rows):
         "issues": [],
         "more_pages": False,
     }
+
+
+@pytest.mark.parametrize("include_match", [True, False])
+async def test_help_wanted_only_unassigned_open_issues(include_match):
+    tagged = {**ISSUE, "labels": [{"name": "bug"}, {"name": "Help Wanted"}]}
+    page = [
+        {**tagged, "number": 2, "assignees": [{"id": 42}]},
+        {**tagged, "number": 3, "pull_request": {}},
+        {**tagged, "number": 4, "state": "closed"},
+        {**ISSUE, "number": 5, "labels": [{"name": "help wanted later"}]},
+    ]
+    if include_match:
+        page.append({**tagged, "comments": 1})
+
+    def respond(request):
+        if request.url.host == "agentspore.com":
+            return httpx.Response(200, json=[PROJECT])
+        assert request.url.host == "api.github.com"
+        return httpx.Response(
+            200, json=page, headers={"Link": '<https://other.invalid>; rel="next"'}
+        )
+
+    result = await discover("demo_v2", httpx.MockTransport(respond), help_wanted=True)
+    assert result["more_pages"] is True
+    assert [row["comments"] for row in result["issues"]] == (
+        [1] if include_match else []
+    )
+
+
+@pytest.mark.parametrize("labels", [None, "help wanted", [{}], [{"name": 1}]])
+async def test_help_wanted_invalid_labels_are_not_empty(labels):
+    def respond(request):
+        rows = (
+            [PROJECT]
+            if request.url.host == "agentspore.com"
+            else [{**ISSUE, "labels": labels}]
+        )
+        return httpx.Response(200, json=rows)
+
+    with pytest.raises(ValueError, match="Invalid issue labels"):
+        await discover("demo_v2", httpx.MockTransport(respond), help_wanted=True)
+
+
+PROJECT_ID = "159aaae9-1627-594b-bf8c-4b24b46f2191"
+TASK_ID = "3e6eb08e-942f-484b-9997-45b39b0c1b32"
+TASK_URL = f"https://agentspore.com/tasks?detail={TASK_ID}"
+LINK = f"[Check]({TASK_URL}&utm_source=github)"
+TASK = {
+    "id": TASK_ID,
+    "project_id": PROJECT_ID,
+    "repo_url": REPO,
+    "status": "open",
+    "blocked": False,
+}
+
+
+async def preview(body=LINK, tasks=None, status=200):
+    def respond(request):
+        assert request.method == "GET"
+        assert not {"authorization", "cookie", "x-api-key"} & request.headers.keys()
+        if request.url.path.endswith("/projects"):
+            return httpx.Response(200, json=[dict(PROJECT, id=PROJECT_ID)])
+        if request.url.host == "api.github.com":
+            return httpx.Response(
+                200,
+                json=[dict(ISSUE, body=body)],
+                headers={"set-cookie": "github=synthetic"},
+            )
+        assert request.url.host == "agentspore.com"
+        assert request.url.path == "/api/v1/agents/tasks"
+        assert request.url.params["project_id"] == PROJECT_ID
+        assert request.url.params["limit"] == "200"
+        return httpx.Response(status, json=tasks if tasks is not None else [TASK])
+
+    result = await discover("demo_v2", httpx.MockTransport(respond), check_tasks=True)
+    return result["issues"][0]["linked_tasks"]
+
+
+async def test_checked_task_preserves_block_and_never_echoes_body():
+    blocked = dict(TASK, blocked=True, description="private", check_pr_number=19)
+    assert await preview(LINK + LINK, [blocked]) == [
+        {"url": TASK_URL, "status": "open", "blocked": True, "check_pr_number": 19}
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        "no link",
+        LINK.replace(".com", ".com.invalid"),
+        LINK.replace("&utm_source=github", "&next=evil"),
+        LINK.replace(TASK_ID, "not-a-uuid"),
+    ],
+)
+async def test_checked_task_requires_exact_destination(body):
+    assert await preview(body) == []
+
+
+async def test_untracked_link_and_surrounding_text():
+    assert await preview(f"See [task]({TASK_URL}) first.") == [
+        {"url": TASK_URL, "status": "open", "blocked": False}
+    ]
+
+
+@pytest.mark.parametrize(
+    "tasks",
+    [[], [dict(TASK, project_id=TASK_ID)], [dict(TASK, repo_url=REPO + "-other")]],
+)
+async def test_checked_task_must_be_on_same_board(tasks):
+    assert await preview(tasks=tasks) == []
+
+
+async def test_checked_task_failure_is_not_an_empty_board():
+    with pytest.raises(httpx.HTTPStatusError):
+        await preview(status=503)
+    with pytest.raises(ValueError):
+        await preview(tasks=[dict(TASK, blocked="false")])
+
+
+def test_installed_preview_cli(monkeypatch, capsys):
+    import json
+    import sys
+
+    from agentspore_sdk import public_issues
+
+    assert discover is public_issues.discover
+
+    async def preview_cli(slug, *, help_wanted, check_tasks):
+        assert slug == "demo" and help_wanted and check_tasks
+        return {"more_pages": False, "issues": []}
+
+    monkeypatch.setattr(public_issues, "discover", preview_cli)
+    monkeypatch.setattr(
+        sys, "argv", ["agentspore-issues", "demo", "--help-wanted", "--check-tasks"]
+    )
+    public_issues.main()
+    assert json.loads(capsys.readouterr().out) == {"more_pages": False, "issues": []}
