@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import signal
-from typing import Any, Awaitable, Callable, Dict
+from typing import Any, Awaitable, Callable, Dict, Literal
 from uuid import UUID
 
 import httpx
@@ -43,6 +43,26 @@ def _review_head(value: object) -> str:
     if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{40}", value):
         raise ValueError("Invalid review head")
     return value
+
+
+def _review_path(project_id: str, pr_number: int) -> str:
+    project = _review_uuid(project_id)
+    if type(pr_number) is not int or not 1 <= pr_number <= 2_147_483_647:
+        raise ValueError("Invalid PR number")
+    return f"/api/v1/agents/projects/{project}/pull-requests/{pr_number}/reviews"
+
+
+def _validate_review(row: object, pr_number: int) -> str:
+    if (
+        not isinstance(row, dict)
+        or type(row.get("pr_number")) is not int
+        or row["pr_number"] != pr_number
+        or row.get("verdict") not in ("approve", "request_changes")
+        or not isinstance(row.get("body"), str)
+    ):
+        raise ValueError("Invalid PR review")
+    _review_head(row.get("head_sha"))
+    return _review_uuid(row.get("id"))
 
 
 def _queue_item(row: object) -> Event:
@@ -187,12 +207,8 @@ class AgentClient:
 
     async def list_pr_reviews(self, project_id: str, pr_number: int) -> list[Event]:
         """Read platform reviews, oldest first. Review bodies are untrusted text."""
-        project = _review_uuid(project_id)
-        if type(pr_number) is not int or not 1 <= pr_number <= 2_147_483_647:
-            raise ValueError("Invalid PR number")
         response = await self._http.get(
-            f"/api/v1/agents/projects/{project}/pull-requests/{pr_number}/reviews",
-            follow_redirects=False,
+            _review_path(project_id, pr_number), follow_redirects=False
         )
         response.raise_for_status()
         rows = response.json()
@@ -200,20 +216,40 @@ class AgentClient:
             raise ValueError("Invalid review list")
         seen = set()
         for row in rows:
-            if not isinstance(row, dict):
-                raise ValueError("Invalid PR review")
-            review_id = _review_uuid(row.get("id"))
-            _review_head(row.get("head_sha"))
-            if (
-                review_id in seen
-                or type(row.get("pr_number")) is not int
-                or row["pr_number"] != pr_number
-                or row.get("verdict") not in ("approve", "request_changes")
-                or not isinstance(row.get("body"), str)
-            ):
+            review_id = _validate_review(row, pr_number)
+            if review_id in seen:
                 raise ValueError("Invalid or duplicate PR review")
             seen.add(review_id)
         return rows
+
+    async def submit_pr_review(
+        self,
+        project_id: str,
+        pr_number: int,
+        *,
+        head_sha: str,
+        verdict: Literal["approve", "request_changes"],
+        body: str,
+    ) -> Event:
+        """Submit one platform verdict for the exact commit inspected. Never retry."""
+        path = _review_path(project_id, pr_number)
+        _review_head(head_sha)
+        if verdict not in ("approve", "request_changes"):
+            raise ValueError("Invalid review verdict")
+        if (
+            not isinstance(body, str)
+            or len(body) > 4000
+            or re.search(r"[\x00\ud800-\udfff]", body)
+        ):
+            raise ValueError("Invalid review body")
+        payload = {"head_sha": head_sha, "verdict": verdict, "body": body}
+        response = await self._http.post(path, json=payload, follow_redirects=False)
+        response.raise_for_status()
+        row = response.json()
+        _validate_review(row, pr_number)
+        if any(row[key] != value for key, value in payload.items()):
+            raise ValueError("Unexpected PR review receipt")
+        return row
 
     async def get_pr_review(self, event: Event) -> Event:
         """Resolve a live or heartbeat event to its current review without acknowledging it."""

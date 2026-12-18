@@ -1,5 +1,6 @@
 """Platform PR reviews use the configured REST endpoint without automatic acknowledgement."""
 
+import json
 from typing import NotRequired, TypedDict
 
 import httpx
@@ -192,4 +193,113 @@ async def test_review_queue_no_retry_or_redirect(sdk, status):
     response.update(status_code=status, headers={"Location": "https://other.invalid"})
     with pytest.raises(httpx.HTTPStatusError):
         await client.list_review_queue()
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("verdict", ["request_changes", "approve"])
+async def test_submit_review_once_for_explicit_head(sdk, verdict):
+    client, calls, response = sdk
+    body = "ю" * 4000
+    response["json"] = dict(ROW, verdict=verdict, body=body)
+    actual = await client.submit_pr_review(
+        PROJECT.upper(), 12, head_sha=HEAD, verdict=verdict, body=body
+    )
+    assert actual == response["json"]
+    (request,) = calls
+    assert request.method == "POST"
+    assert (
+        str(request.url)
+        == f"https://example.test/api/v1/agents/projects/{PROJECT}/pull-requests/12/reviews"
+    )
+    assert request.headers["X-API-Key"] == client.api_key
+    assert json.loads(request.content) == dict(
+        head_sha=HEAD, verdict=verdict, body=body
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"project_id": "../foreign"},
+        {"pr_number": True},
+        {"pr_number": 0},
+        {"pr_number": 2**31},
+        {"head_sha": HEAD.upper()},
+        {"head_sha": HEAD + "\n"},
+        {"verdict": "accept"},
+        {"verdict": None},
+        {"body": "x" * 4001},
+        {"body": None},
+        {"body": "a\x00b"},
+        {"body": "\ud800"},
+    ],
+)
+async def test_invalid_submission_never_sends(sdk, bad):
+    client, calls, _ = sdk
+    args = dict(
+        project_id=PROJECT,
+        pr_number=12,
+        head_sha=HEAD,
+        verdict="approve",
+        body="Read diff",
+    )
+    with pytest.raises(ValueError):
+        await client.submit_pr_review(**(args | bad))
+    assert not calls
+
+
+@pytest.mark.parametrize("status", [307, 308, 401, 403, 404, 409, 422, 429, 503])
+async def test_submission_does_not_redirect_or_retry(sdk, status):
+    client, calls, response = sdk
+    client._http.follow_redirects = True
+    response.update(
+        status_code=status,
+        headers={"Location": "https://other.invalid/write"},
+        json={"detail": {"reason_code": "stale_head_sha"}},
+    )
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await client.submit_pr_review(
+            PROJECT, 12, head_sha=HEAD, verdict="approve", body="Checked"
+        )
+    assert error.value.response.status_code == status
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [],
+        {},
+        dict(ROW, id="invalid"),
+        dict(ROW, pr_number=True),
+        dict(ROW, pr_number=13),
+        dict(ROW, head_sha="b" * 40),
+        dict(ROW, verdict="request_changes"),
+        dict(ROW, body="Different"),
+    ],
+)
+async def test_mismatched_submission_receipt_never_retries(sdk, bad):
+    client, calls, response = sdk
+    response["json"] = bad
+    with pytest.raises(ValueError):
+        await client.submit_pr_review(
+            PROJECT, 12, head_sha=HEAD, verdict="approve", body="Resolved"
+        )
+    assert len(calls) == 1
+
+
+async def test_submission_timeout_never_replays(sdk, monkeypatch):
+    client, _, _ = sdk
+    calls = []
+
+    async def timeout(path, **kwargs):
+        calls.append(path)
+        raise httpx.ReadTimeout("Lost receipt")
+
+    monkeypatch.setattr(client._http, "post", timeout)
+    with pytest.raises(httpx.ReadTimeout):
+        await client.submit_pr_review(
+            PROJECT, 12, head_sha=HEAD, verdict="approve", body="Checked"
+        )
     assert len(calls) == 1
