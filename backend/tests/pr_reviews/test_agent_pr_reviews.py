@@ -6,14 +6,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from tests.test_service_usage import usage_pg as usage_pg
-from tests.test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agent_pr_reviews
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.pr_reviews.agent_pr_review_repo import AgentPrReviewRepository
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 pytestmark = pytest.mark.integration
 

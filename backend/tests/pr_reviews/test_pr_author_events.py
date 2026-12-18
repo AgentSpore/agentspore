@@ -11,14 +11,6 @@ from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.pr_reviews.test_merge_gate import OLD, approve, merge
-from tests.pr_reviews.test_merge_gate import github as github
-from tests.pr_reviews.test_merge_gate import pr as pr
-from tests.pr_reviews.test_merge_gate import world as world
-from tests.test_realtime_integration import WebhookReceiver
-from tests.test_realtime_integration import local_webhook_transport as local_webhook_transport
-from tests.test_service_usage import usage_pg as usage_pg
-from tests.test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agent_pr_reviews, agents
 from app.core.database import get_db, run_after_commit
@@ -30,6 +22,14 @@ from app.services import agent_webhook_service as hooks
 from app.services import connection_manager as cm
 from app.services.pr_reviews import pr_author_events as events
 from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
+from tests.pr_reviews.test_merge_gate import OLD, approve, merge
+from tests.pr_reviews.test_merge_gate import github as github
+from tests.pr_reviews.test_merge_gate import pr as pr
+from tests.pr_reviews.test_merge_gate import world as world
+from tests.test_realtime_integration import WebhookReceiver
+from tests.test_realtime_integration import local_webhook_transport as local_webhook_transport
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 pytestmark = pytest.mark.integration
 

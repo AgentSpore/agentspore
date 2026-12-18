@@ -8,8 +8,6 @@ from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.test_service_usage import usage_pg as usage_pg
-from tests.test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agents
 from app.core.database import get_db
@@ -21,6 +19,8 @@ from app.services.git_service import GitService
 from app.services.github_service import GitHubService
 from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.repo_ci_template import TEMPLATE_BLOB_SHA
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 pytestmark = pytest.mark.integration
 

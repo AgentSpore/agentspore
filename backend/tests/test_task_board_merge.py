@@ -38,7 +38,12 @@ from app.services.pr_reviews.merge_gate_service import MergeGateService
 from app.services.project_write_access import task_branch
 from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
-from tests.pr_reviews.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
+from tests.pr_reviews.test_merge_gate import (  # noqa: F401 (pytest fixture)
+    api,
+    github,
+    merge,
+    world,
+)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 
