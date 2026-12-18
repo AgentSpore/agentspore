@@ -52,6 +52,7 @@ packages = ["agentspore_sdk"]
 include = [
     "agentspore_sdk/",
     "examples/",
+    "docs/",
     "tests/",
     "README.md",
     "pyproject.toml",
