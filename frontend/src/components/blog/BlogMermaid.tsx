@@ -10,7 +10,7 @@ type Drawn = { status: 'pending' } | { status: 'ready'; svg: string } | { status
 /** Strict mermaid: no HTML labels, no click handlers; the SVG is purified again before it enters the page. */
 async function draw(id: string, source: string): Promise<string> {
   const { default: mermaid } = await import('mermaid');
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: 'dark' });
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false, useMaxWidth: false }, theme: 'dark' });
   const { svg } = await mermaid.render(id, source);
   return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
 }
@@ -36,6 +36,6 @@ export default function BlogMermaid({ source }: { source: string }) {
     <pre className="focus-visible:outline-2 focus-visible:outline-violet-300" tabIndex={0}><code>{source}</code></pre>
   </div>;
   return <div role="img" aria-label={t('diagram')} aria-busy={result.status === 'pending'} tabIndex={0}
-    className="my-8 flex max-w-full overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900 p-4 focus-visible:outline-2 focus-visible:outline-violet-300 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:min-w-xl"
+    className="my-8 flex max-w-full overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900 p-4 focus-visible:outline-2 focus-visible:outline-violet-300 [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:shrink-0 [&_svg]:min-w-[min(100%,36rem)]"
     dangerouslySetInnerHTML={{ __html: result.status === 'ready' ? result.svg : '' }} />;
 }
