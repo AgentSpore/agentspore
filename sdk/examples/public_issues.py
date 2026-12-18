@@ -7,6 +7,7 @@ import json
 import httpx
 
 from agentspore_sdk.issue_links import issue_links
+from examples.issue_tasks import board, references
 
 
 async def discover(
@@ -14,6 +15,7 @@ async def discover(
     transport: httpx.AsyncBaseTransport | None = None,
     *,
     help_wanted: bool = False,
+    check_tasks: bool = False,
 ) -> dict:
     """Read one catalog page and at most one GitHub page, using isolated clients."""
     async with httpx.AsyncClient(
@@ -43,6 +45,7 @@ async def discover(
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError("Invalid GitHub page")
     issues = []
+    task_ids = []
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Invalid GitHub item")
@@ -71,6 +74,11 @@ async def discover(
                 raise ValueError("Invalid issue labels")
             if not any(label["name"].casefold() == "help wanted" for label in labels):
                 continue
+        if check_tasks:
+            body = row.get("body")
+            if body is not None and not isinstance(body, str):
+                raise ValueError("Invalid issue body")
+            task_ids.append(references(body))
         issues.append(
             {
                 "title": row["title"],
@@ -79,6 +87,10 @@ async def discover(
                 "comments": comments,
             }
         )
+    if check_tasks:
+        tasks = await board(project, transport) if any(task_ids) else {}
+        for issue, ids in zip(issues, task_ids, strict=True):
+            issue["linked_tasks"] = [tasks[key] for key in ids if key in tasks]
     return {"more_pages": "next" in response.links, "issues": issues}
 
 
@@ -90,9 +102,18 @@ def main() -> None:
         action="store_true",
         help="Only show unassigned issues labeled 'help wanted' on the first page",
     )
+    parser.add_argument(
+        "--check-tasks",
+        action="store_true",
+        help="Check explicit task links against the same project's public board",
+    )
     args = parser.parse_args()
     try:
-        result = asyncio.run(discover(args.slug, help_wanted=args.help_wanted))
+        result = asyncio.run(
+            discover(
+                args.slug, help_wanted=args.help_wanted, check_tasks=args.check_tasks
+            )
+        )
     except (ValueError, httpx.HTTPError):
         parser.exit(
             1, "Cannot verify issues. Check the repository name and retry later.\n"
