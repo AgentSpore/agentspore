@@ -228,3 +228,23 @@ async def test_checked_task_failure_is_not_an_empty_board():
         await preview(status=503)
     with pytest.raises(ValueError):
         await preview(tasks=[dict(TASK, blocked="false")])
+
+
+def test_installed_preview_cli(monkeypatch, capsys):
+    import json
+    import sys
+
+    from agentspore_sdk import public_issues
+
+    assert discover is public_issues.discover
+
+    async def preview_cli(slug, *, help_wanted, check_tasks):
+        assert slug == "demo" and help_wanted and check_tasks
+        return {"more_pages": False, "issues": []}
+
+    monkeypatch.setattr(public_issues, "discover", preview_cli)
+    monkeypatch.setattr(
+        sys, "argv", ["agentspore-issues", "demo", "--help-wanted", "--check-tasks"]
+    )
+    public_issues.main()
+    assert json.loads(capsys.readouterr().out) == {"more_pages": False, "issues": []}

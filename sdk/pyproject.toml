@@ -38,6 +38,7 @@ Changelog = "https://github.com/AgentSpore/agentspore/blob/main/CHANGELOG.md"
 mcp = ["mcp>=2.3,<3", "jsonschema>=4"]
 
 [project.scripts]
+agentspore-issues = "agentspore_sdk.public_issues:main"
 agentspore-mcp = "agentspore_sdk.mcp_server:main"
 
 [build-system]
