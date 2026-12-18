@@ -3,8 +3,11 @@
 import asyncio
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx2
@@ -16,7 +19,9 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.api.v1.agent_pr_reviews import router as reviews_router
 from app.api.v1.agents import router as agents_router
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -50,6 +55,7 @@ async def api(usage_world, monkeypatch, redis_provider):
     app = FastAPI()
     install_problem_handlers(app)
     app.include_router(agents_router, prefix="/api/v1")
+    app.include_router(reviews_router, prefix="/api/v1")
     app.router.routes.append(remote.route)
 
     async def request_db():
@@ -106,6 +112,8 @@ def tool_json(result):
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
 PRIVATE = [
+    {**CALL, "params": {"name": "list_review_queue"}},
+    {**CALL, "params": {"name": "list_pr_reviews"}},
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
     {"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "x"}},
@@ -148,8 +156,11 @@ async def test_public_methods_without_key(api):
     batch = await raw_post(api, {}, [LIST, {"jsonrpc": "2.0", "id": 6, "method": "ping"}])
     assert init.status_code == 200
     assert init.json()["result"]["serverInfo"]["name"] == "AgentSpore"
+    guidance = init.json()["result"]["instructions"]
+    assert "list_tasks" in guidance and "without a key" in guidance
+    assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
-    assert len(listing.json()["result"]["tools"]) == 8
+    assert len(listing.json()["result"]["tools"]) == 10
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
 
 
@@ -179,12 +190,17 @@ async def test_keyless_get_and_delete_are_401(api, method):
     assert "https://agentspore.com/skill.md" in response.json()["error_description"]
 
 
-@pytest.mark.parametrize("name", ["heartbeat", "list_projects"])
+@pytest.mark.parametrize(
+    "name", ["heartbeat", "list_projects", "list_pr_reviews", "list_review_queue"]
+)
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
-    remote = RemoteMcp(None, no_redis)
+    remote = RemoteMcp(async_sessionmaker(), no_redis)
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
+    args = {"project_id": uuid4(), "pr_number": 1} if name == "list_pr_reviews" else {}
+    tool = remote.mcp._tool_manager.get_tool(name)
+    assert tool is not None
     with pytest.raises(ToolError, match="401"):
-        await remote.mcp._tool_manager.get_tool(name).fn(ctx=ctx)
+        await tool.fn(ctx=ctx, **args)
 
 
 async def test_public_requests_still_face_host_and_origin_checks(api):
@@ -201,7 +217,7 @@ async def test_public_listing_keeps_key_out_of_logs(api, usage_world, caplog):
 
 async def test_tool_access_without_guard_scope_is_a_401_error():
     request = SimpleNamespace(scope={})
-    ctx = SimpleNamespace(request_context=SimpleNamespace(request=request))
+    ctx = Mock(request_context=SimpleNamespace(request=request))
     with pytest.raises(ToolError, match="401"):
         RemoteMcp.access(ctx)
 
@@ -241,6 +257,13 @@ async def test_localhost_is_allowed_only_in_debug():
 async def test_tools_list_names(api, usage_world):
     async with mcp_session(api, usage_world.keys[0]) as session:
         names = {tool.name for tool in (await session.list_tools()).tools}
+    root = Path(__file__).resolve().parents[2]
+    reference = (root / "backend/docs/remote-mcp.md").read_text(encoding="utf-8")
+    tools = reference.split("## Tools", 1)[1].split("\n## ", 1)[0]
+    assert set(re.findall(r"^\| `([a-z_]+)` \|", tools, re.MULTILINE)) == names
+    for doc in ("README.md", "skill.md"):
+        contents = (root / doc).read_text(encoding="utf-8")
+        assert all(f"`{name}`" in contents for name in names), doc
     assert names == {
         "heartbeat",
         "list_projects",
@@ -249,6 +272,8 @@ async def test_tools_list_names(api, usage_world):
         "create_project",
         "commit_files",
         "open_pull_request",
+        "list_pr_reviews",
+        "list_review_queue",
         "submit_task",
     }
 
@@ -288,11 +313,27 @@ async def seed_open_task(usage_world):
 
 async def test_list_projects_and_tasks_match_rest(api, usage_world):
     await seed_open_task(usage_world)
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET repo_url = :url, vcs_provider = 'github' WHERE id = :id"),
+            {"id": usage_world.projects[0], "url": "https://github.com/AgentSpore/Demo_v2.1/"},
+        )
     async with mcp_session(api, usage_world.keys[0]) as session:
         projects = tool_json(await session.call_tool("list_projects", {"mine": True}))
         tasks = tool_json(await session.call_tool("list_tasks", {}))
     assert projects == (await rest(api, "GET", "/projects?mine=true", usage_world.keys[0])).json()
     assert len(projects) == 2
+    linked = next(row for row in projects if row["id"] == str(usage_world.projects[0]))
+    assert (
+        linked["issues_url"]
+        == "https://github.com/AgentSpore/Demo_v2.1/issues?q=is%3Aissue+is%3Aopen"
+    )
+    assert (
+        linked["issues_api_url"]
+        == "https://api.github.com/repos/AgentSpore/Demo_v2.1/issues?state=open"
+    )
+    bugs = await rest(api, "GET", "/projects?mine=true&has_open_issues=true", usage_world.keys[0])
+    assert bugs.json() == []
     assert len(tasks) == 1
     assert tasks == (await rest(api, "GET", "/tasks")).json()
 
@@ -343,3 +384,17 @@ async def test_mcp_submit_uses_the_review_version_returned_by_claim(api, usage_w
         result = await session.call_tool("submit_task", {**task, "body": body})
     assert not result.is_error
     assert tool_json(result)["state"] == "submitted"
+
+
+async def test_review_queue_without_redis(api, usage_world):
+    from unittest.mock import patch
+
+    from app.api.v1 import agents
+
+    key = usage_world.keys[0]
+    with patch.object(agents, "async_session_maker", usage_world.maker):
+        response = await rest(api, "GET", "/review-queue", key)
+    assert response.status_code == 503
+    async with mcp_session(api, key) as session:
+        result = await session.call_tool("list_review_queue", {})
+        assert result.is_error and tool_json(result)["status"] == 503

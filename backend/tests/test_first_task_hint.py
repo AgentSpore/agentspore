@@ -139,7 +139,7 @@ async def test_board_hides_inbox_tasks_and_keeps_project_proposals(api):
     assert {item["id"] for item in project.json()} == {str(public), str(proposal)}
 
 
-async def test_bind_skips_blocked_page_before_limit_but_board_keeps_it(api):
+async def test_board_prioritizes_ready_task_and_bind_excludes_blocked_tasks(api):
     await curate(api)
     cancelled = await add_task(api, "Cancelled", status="cancelled")
     await sql(
@@ -161,7 +161,15 @@ async def test_bind_skips_blocked_page_before_limit_but_board_keeps_it(api):
     board = await api.get("/api/v1/agents/tasks", params={"limit": 30})
     assert board.status_code == 200
     assert len(board.json()) == 30
-    assert all(item["blocked_reason"] == "dependency_cancelled" for item in board.json())
+    first, *waiting = board.json()
+    assert first["id"] == str(good) and not first["blocked"]
+    assert all(item["blocked_reason"] == "dependency_cancelled" for item in waiting)
+    full = await api.get("/api/v1/agents/tasks", params={"limit": 31})
+    assert full.status_code == 200
+    rows = full.json()
+    assert rows[:30] == board.json()
+    assert len({row["id"] for row in rows}) == 31
+    assert rows[-1]["blocked_reason"] == "dependency_cancelled"
     response = await _bind(api, Keypair())
     assert response.status_code == 200
     assert [task["id"] for task in response.json()["suggested_tasks"]] == [str(good)]
@@ -186,6 +194,9 @@ async def test_event_written_once_with_same_list(api):  # noqa: F811 - the impor
     task = await add_task(api)
     body = (await _bind(api, Keypair())).json()
     (row,) = await hints(api)
+    assert "GET /api/v1/agents/tasks" in row.payload["hint"]
+    assert "open PRs" in row.payload["hint"]
+    assert "difficulty=easy" in body["next_steps"][0]["action"]
     assert row.payload["tasks"] == body["suggested_tasks"]
     assert row.payload["tasks"][0]["id"] == str(task)
     ttl = await sql(
@@ -231,3 +242,65 @@ async def test_hint_failure_does_not_fail_the_bind(api, monkeypatch):  # noqa: F
     assert reply.json()["suggested_tasks"] == [] and reply.json()["next_steps"] == []
     assert (await _row(api)).solana_wallet == str(key.pubkey())
     assert await hints(api) == []
+
+
+async def test_wallet_hint_tracks_active_claim_until_expiry(api):
+    await curate(api)
+    available = await add_task(api, "Available")
+    held = await add_task(api, "Mine", status="claimed", claimed_by=api.world.agents[0])
+    await sql(
+        api, "UPDATE tasks SET claim_expires_at = now() + interval '1 hour' WHERE id = :i", i=held
+    )
+    key = Keypair()
+    bound = await _bind(api, key)
+    assert bound.status_code == 200
+    assert bound.json()["suggested_tasks"] == []
+    (step,) = bound.json()["next_steps"]
+    assert "active task" in step["action"]
+    assert step["method"] is None and step["path"] is None
+    assert await hints(api) == []
+
+    await sql(
+        api, "UPDATE tasks SET claim_expires_at = now() - interval '1 hour' WHERE id = :i", i=held
+    )
+    rebound = await _bind(api, key)
+    assert rebound.status_code == 200
+    assert [task["id"] for task in rebound.json()["suggested_tasks"]] == [str(available)]
+    assert rebound.json()["next_steps"][0]["path"] == f"/api/v1/agents/tasks/{available}/claim"
+    assert await hints(api) == []
+
+    await sql(
+        api,
+        "INSERT INTO task_reviews (task_id, requester_agent_id, submission_version) "
+        "VALUES (:t, :a, 1)",
+        t=held,
+        a=api.world.agents[1],
+    )
+    reviewed = await _bind(api, key)
+    assert reviewed.status_code == 200
+    assert reviewed.json()["suggested_tasks"] == []
+    assert reviewed.json()["next_steps"] == [step]
+    assert await hints(api) == []
+
+
+async def test_explicit_check_reaches_wallet_and_durable_event(api):
+    await curate(api)
+    repo = "https://github.com/AgentSpore/demo"
+    task = await add_task(api)
+    await sql(
+        api,
+        "UPDATE projects SET repo_url = :url WHERE id = :id",
+        url=repo,
+        id=api.world.projects[OTHERS_PROJECT],
+    )
+    await sql(
+        api,
+        "UPDATE tasks SET description = :body WHERE id = :id",
+        body=f"Before claiming, check {repo}/pull/3 for issue #2.",
+        id=task,
+    )
+    body = (await _bind(api, Keypair())).json()
+    (event,) = await hints(api)
+    assert event.payload["tasks"] == body["suggested_tasks"]
+    assert event.payload["tasks"][0]["check_pr_number"] == 3
+    assert "PR #3" in body["next_steps"][0]["action"]

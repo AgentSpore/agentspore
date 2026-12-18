@@ -213,6 +213,13 @@ def test_open_stream_holds_no_transaction(live_url, engine, path, headers):
         assert _idle_in_tx(engine, settle=1.0) == 0
 
 
+def test_ws_hello_advertises_review_push(app):
+    with TestClient(app).websocket_connect("/agents/ws", headers={"X-API-Key": _API_KEY}) as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello"
+        assert "pr_review" in hello["supported_events"]
+
+
 @pytest.mark.parametrize(
     "msg",
     [

@@ -43,6 +43,7 @@ class SuggestedTask:
     title: str
     type: str
     difficulty: str | None = None
+    check_pr_number: int | None = None
 
 
 @dataclass

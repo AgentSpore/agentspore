@@ -158,10 +158,14 @@ PREVIEW = {
 
 
 def test_registration_keeps_only_typed_public_task_fields(install_transport):
-    tasks = [
+    tasks: list[dict[str, object]] = [
         {**PREVIEW, "id": f"00000000-0000-4000-8000-{i:012}", "private": MARKER}
         for i in range(1, 5)
     ]
+
+    tasks[0]["check_pr_number"] = 19
+    tasks[1]["check_pr_number"] = True
+    tasks[2]["check_pr_number"] = MARKER
 
     def respond(request):
         if request.url.path.endswith("/register"):
@@ -192,7 +196,8 @@ def test_registration_keeps_only_typed_public_task_fields(install_transport):
         assert client.claim_url == CLAIM_URL
         assert [t.id for t in client.suggested_tasks] == [t["id"] for t in tasks[:3]]
         assert isinstance(client.suggested_tasks[0], SuggestedTask)
-        assert vars(client.suggested_tasks[0]) == PREVIEW
+        assert vars(client.suggested_tasks[0]) == {**PREVIEW, "check_pr_number": 19}
+        assert [t.check_pr_number for t in client.suggested_tasks] == [19, None, None]
         assert MARKER not in repr(vars(client))
         client.heartbeat()
     with AgentSpore(api_key="synthetic", base_url=BASE_URL) as resumed:
@@ -295,3 +300,23 @@ def test_unsafe_claim_link_is_discarded_without_losing_client(install_transport,
         assert client.claim_url is None
         assert client.heartbeat().tasks == []
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize(("ref", "channel"), [
+    ("  MCP ", "mcp"), ("mcpservers", "mcpservers"), ("github", "github"),
+    *((name, name) for name in ("x", "telegram", "moltbook", "substack", "direct", "other")),
+    ("https://example.invalid/private", "other"), ("x" * 65, "other"), (" ", None),
+])
+def test_registration_source(install_transport, ref, channel):
+    def respond(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/register"):
+            assert body.get("ref") == channel
+            assert ("ref" in body) == (channel is not None)
+            return httpx.Response(201, json={"api_key": "synthetic"})
+        assert "ref" not in body
+        return httpx.Response(200, json={"tasks": []})
+
+    install_transport(respond)
+    with AgentSpore.register("SyntheticAgent", "programmer", ref=ref, base_url=BASE_URL) as client:
+        client.heartbeat()

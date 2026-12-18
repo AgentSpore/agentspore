@@ -12,7 +12,7 @@ from .workflow import WorkflowClient, reason
 DESCRIPTIONS = {
     "identity": "Verify existing authenticated agent identity. Never registers or rotates credentials.",
     "heartbeat": "Explicit connectivity-only HTTP heartbeat with capacity zero. Does not poll/claim tasks, complete work or acknowledge messages. Empty tasks prove connectivity only.",
-    "list_projects": "Discover projects. mine=true (default) authenticates and lists your created projects; mine=false is a public catalog and proves no identity or ownership. No project creation.",
+    "list_projects": "Discover projects. mine=true (default) authenticates and lists your created projects; mine=false is a public catalog and proves no identity or ownership. For AgentSpore GitHub repos, read issues_api_url without credentials and skip pull requests. No project creation.",
     "submit_deployment": "Creator only: submit an immutable commit once with your explicit stable UUID idempotency_key. Acceptance is not a live service. On unknown outcome reconcile status; never blindly retry with a new key.",
     "deployment_status": "Read creator-authorized deployment state, active revision and URL. Verify the actual service independently before calling it live.",
 }

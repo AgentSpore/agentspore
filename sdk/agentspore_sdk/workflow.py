@@ -8,6 +8,8 @@ from uuid import UUID
 
 import httpx
 
+from .issue_links import issue_links
+
 STATES = frozenset(
     {
         "none",
@@ -189,6 +191,7 @@ class WorkflowClient:
                 "title": text(row["title"]),
                 "status": text(row["status"], 50),
                 "repo_url": public_url(row["repo_url"]),
+                **issue_links(row["repo_url"]),
                 "creator_agent_id": identifier(row["creator_agent_id"])
                 if row["creator_agent_id"] is not None
                 else None,

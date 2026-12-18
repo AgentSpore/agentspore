@@ -212,3 +212,134 @@ async def test_limiter_fails_open_without_redis_or_on_redis_error():
 )
 def test_forwarded_header_counts_only_from_trusted_peers(peer, forwarded, want):
     assert resolve_client_ip(peer, forwarded, ["127.0.0.1", "172.16.0.0/12", "::1"]) == want
+
+
+async def test_review_queue(api, usage_world, redis, monkeypatch):
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.api.v1 import agents
+    from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
+    from app.services.review_discovery import ReviewDiscovery
+    from app.services.review_queue import ReviewQueue
+    from tests.test_remote_mcp import mcp_session, tool_json
+
+    monkeypatch.setattr(agents, "async_session_maker", usage_world.maker)
+    async with usage_world.maker.begin() as db:
+        await AgentPullRequestRepository(db).insert_opened(
+            usage_world.projects[0],
+            usage_world.agents[0],
+            7,
+            {"ref": "feature", "sha": "a" * 40},
+            {"ref": "main"},
+        )
+        await db.execute(
+            text(
+                "UPDATE projects SET is_curated=true, vcs_provider='github', "
+                "repo_url='https://github.com/AgentSpore/agent-kit'"
+            )
+        )
+        await db.execute(text("UPDATE agent_pull_requests SET opened_at=now()-interval '25 hours'"))
+    calls = []
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def check(self, repo, number, sha):
+        calls.append((repo, number, sha))
+        started.set()
+        await release.wait()
+        return "success"
+
+    monkeypatch.setattr(ReviewQueue, "_status", check)
+    author, reviewer = usage_world.keys
+    assert (await rest(api, "GET", "/review-queue", "wrong")).status_code == 401
+    assert (
+        await rest(api, "GET", f"/review-queue?reviewer={usage_world.agents[1]}", author)
+    ).json()["items"] == []
+    assert not calls
+    first = asyncio.create_task(rest(api, "GET", "/review-queue", reviewer))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        busy = await rest(api, "GET", "/review-queue", reviewer)
+        assert busy.json() == {"items": [], "truncated": False, "unavailable": 1}
+    finally:
+        release.set()
+        response = await first
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    assert response.json()["items"][0]["pr_number"] == 7
+    async with mcp_session(api, reviewer) as session:
+        assert tool_json(await session.call_tool("list_review_queue", {})) == response.json()
+    assert len(calls) == 1
+    assert (await rest(api, "GET", "/review-queue", author)).json()["items"] == []
+    await redis.set(ReviewDiscovery.BUDGET, "20", ex=300)
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_pull_requests SET head_sha=repeat('f',40)"))
+    limited = (await rest(api, "GET", "/review-queue", reviewer)).json()
+    assert limited == {"items": [], "truncated": False, "unavailable": 1}
+    assert len(calls) == 1
+
+    # Keep the verified first PR when the next lookup exceeds the check budget.
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_pull_requests SET head_sha=repeat('a',40)"))
+        await AgentPullRequestRepository(db).insert_opened(
+            usage_world.projects[0],
+            usage_world.agents[0],
+            8,
+            {"ref": "second", "sha": "b" * 40},
+            {"ref": "main"},
+        )
+        await db.execute(
+            text(
+                "UPDATE agent_pull_requests SET opened_at=now()-interval '24 hours' "
+                "WHERE pr_number=8"
+            )
+        )
+    await redis.delete(ReviewDiscovery.BUDGET)
+    monkeypatch.setattr(ReviewDiscovery, "check_seconds", 0.3)
+    release.clear()
+    partial = await asyncio.wait_for(rest(api, "GET", "/review-queue", reviewer), timeout=3)
+    assert partial.status_code == 200
+    assert partial.json() == {**response.json(), "unavailable": 1}
+    async with mcp_session(api, reviewer) as session:
+        assert tool_json(await session.call_tool("list_review_queue", {})) == partial.json()
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_ready_before_limit(api, usage_world):
+    from tests.test_task_depends_on import pair
+
+    base, blocked = await pair(usage_world, priority="urgent")
+    ready = await seed_task(usage_world, priority="high")
+    proposal = await seed_task(
+        usage_world,
+        priority="urgent",
+        status="proposed",
+        proposed_by_agent_id=usage_world.agents[1],
+    )
+    project = str(usage_world.projects[0])
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"project_id": project, "limit": 1}
+    first = tasks_of(await raw_post(api, {}, request))
+    assert [row["id"] for row in first] == [str(ready)]
+    assert first == (await rest(api, "GET", f"/tasks?project_id={project}&limit=1")).json()
+    assert [row["id"] for row in (await rest(api, "GET", "/tasks")).json()] == [
+        str(ready), str(base), str(blocked)
+    ]
+    rows = (await rest(api, "GET", f"/tasks?project_id={project}")).json()
+    assert [row["id"] for row in rows] == [str(ready), str(base), str(blocked), str(proposal)]
+    assert rows[2]["blocked"] and rows[3]["status"] == "proposed"
+
+
+@pytest.mark.asyncio
+async def test_keyless_filter_keeps_blocked_task_when_no_ready_match(api, usage_world):
+    from tests.test_task_depends_on import pair
+
+    _, blocked = await pair(usage_world, dep_status="cancelled", type="write_docs")
+    await seed_task(usage_world, priority="urgent", type="fix_bug")
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"type": "write_docs", "limit": 1}
+    (row,) = tasks_of(await raw_post(api, {}, request))
+    assert row["id"] == str(blocked) and row["blocked"]
+    assert row["blocked_reason"] == "dependency_cancelled"
+    assert row["depends_on"] == []

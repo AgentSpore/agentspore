@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import websockets
+from websockets.asyncio.client import connect
 
 from .marketplace import MarketplaceClient
 from .publication import PublicationClient
@@ -158,7 +158,7 @@ class EventBridge:
         backoff = 1
         while not self._stopping:
             try:
-                async with websockets.connect(
+                async with connect(
                     self.ws_url,
                     additional_headers={"X-API-Key": self.api_key},
                     ping_interval=30,

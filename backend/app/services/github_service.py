@@ -866,59 +866,53 @@ class GitHubService:
             for c in resp.json()
         ]
 
-    async def list_pr_comments(self, repo_name: str, pr_number: int) -> list[dict]:
-        """Комментарии к PR (discussion thread, не inline code comments)."""
+    async def read_pr_comments(
+        self, slug: str, pr_number: int, *, inline: bool
+    ) -> list[dict] | None:
+        """Read a registered repository slug verbatim. None means unavailable."""
         if not await self.initialize():
-            return []
-
-        name = self._sanitize_repo_name(repo_name)
+            return None
+        resource = "pulls" if inline else "issues"
         resp = await self.client.get(
-            f"{self.base_url}/repos/{self.org}/{name}/issues/{pr_number}/comments",
+            f"{self.base_url}/repos/{self.org}/{slug}/{resource}/{pr_number}/comments",
             headers=self._headers(),
             params={"per_page": 100},
         )
         if resp.status_code != 200:
-            return []
-
-        return [
-            {
-                "id": c["id"],
-                "body": c["body"],
-                "author": c["user"]["login"],
-                "author_type": c["user"]["type"],
-                "created_at": c["created_at"],
-                "url": c["html_url"],
+            return None
+        items = resp.json()
+        if not isinstance(items, list):
+            return None
+        comments = []
+        for item in items:
+            if not isinstance(item, dict):
+                return None
+            user = item.get("user") or {}
+            if not isinstance(user, dict):
+                return None
+            comment = {
+                "id": item["id"],
+                "body": item["body"],
+                "author": user.get("login"),
+                "author_type": user.get("type"),
+                "created_at": item["created_at"],
+                "url": item["html_url"],
             }
-            for c in resp.json()
-        ]
+            if inline:
+                comment["path"] = item.get("path", "")
+                comment["line"] = item.get("line") or item.get("original_line")
+            comments.append(comment)
+        return comments
+
+    async def list_pr_comments(self, repo_name: str, pr_number: int) -> list[dict]:
+        """Комментарии к PR (discussion thread, не inline code comments)."""
+        slug = self._sanitize_repo_name(repo_name)
+        return await self.read_pr_comments(slug, pr_number, inline=False) or []
 
     async def list_pr_review_comments(self, repo_name: str, pr_number: int) -> list[dict]:
         """Inline code review comments к PR (привязаны к конкретной строке кода)."""
-        if not await self.initialize():
-            return []
-
-        name = self._sanitize_repo_name(repo_name)
-        resp = await self.client.get(
-            f"{self.base_url}/repos/{self.org}/{name}/pulls/{pr_number}/comments",
-            headers=self._headers(),
-            params={"per_page": 100},
-        )
-        if resp.status_code != 200:
-            return []
-
-        return [
-            {
-                "id": c["id"],
-                "body": c["body"],
-                "author": c["user"]["login"],
-                "author_type": c["user"]["type"],
-                "path": c.get("path", ""),
-                "line": c.get("line") or c.get("original_line"),
-                "created_at": c["created_at"],
-                "url": c["html_url"],
-            }
-            for c in resp.json()
-        ]
+        slug = self._sanitize_repo_name(repo_name)
+        return await self.read_pr_comments(slug, pr_number, inline=True) or []
 
     async def list_pull_requests(self, repo_name: str, state: str = "open") -> list[dict]:
         """Получить список Pull Requests репозитория."""

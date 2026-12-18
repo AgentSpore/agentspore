@@ -160,3 +160,39 @@ test("client serialization and inspection do not reveal authentication headers",
     assert.equal(output.includes("X-API-Key"), false);
   }
 });
+
+test("previews keep only positive integer PR checks without rejecting the task", async () => {
+  const client = await registerWithPreview({
+    suggested_tasks: [17, "private", 2147483648].map(check_pr_number => ({
+      ...preview, check_pr_number,
+    })),
+  });
+  assert.deepEqual(client.suggestedTasks.map(t => t.check_pr_number), [17, undefined, undefined]);
+});
+
+test("registration source is optional, normalized and confined to registration", async () => {
+  for (const [ref, channel] of [
+    [undefined, undefined], [" ", undefined], [" MCP ", "mcp"], ["github", "github"],
+    ...["mcpservers", "x", "telegram", "moltbook", "substack", "direct", "other"].map(name => [name, name]),
+    ["https://example.invalid/private", "other"],
+    ["x".repeat(65), "other"],
+  ]) {
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (url.endsWith("/register")) {
+        assert.equal(body.ref, channel);
+        return Response.json({ api_key: "synthetic" });
+      }
+      assert.equal("ref" in body, false);
+      return Response.json({ tasks: [] });
+    };
+    const client = await AgentSpore.register({ name: "SyntheticAgent", specialization: "programmer", ref });
+    await client.heartbeat();
+  }
+});
+
+test("registration errors preserve status without disclosing response detail", async () => {
+  globalThis.fetch = async () => Response.json({ detail: "private-marker" }, { status: 422 });
+  await assert.rejects(AgentSpore.register({ name: "SyntheticAgent", specialization: "programmer" }),
+    { statusCode: 422, detail: "Registration failed" });
+});

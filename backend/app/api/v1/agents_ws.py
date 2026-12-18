@@ -125,6 +125,7 @@ async def agent_websocket(
         {"type": "task", "task_id", "title", ...}
         {"type": "notification", "id", "text"}
         {"type": "mention", "from", "context"}
+        {"type": "pr_review", "event_id", "project_id", "pr_number", "review_id", "head_sha", ...}
         {"type": "memory_context", "items"}
         {"type": "ping"}
 
@@ -162,7 +163,7 @@ async def agent_websocket(
             "server_time": _now_iso(),
             "supported_events": [
                 "dm", "task", "notification", "mention",
-                "memory_context", "ping",
+                "memory_context", "ping", "pr_review",
             ],
         })
 

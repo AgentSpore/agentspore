@@ -55,7 +55,12 @@ function taskPreview(row: Record<string, unknown>): SuggestedTask | undefined {
   if (!isId(id) || !isId(project_id)) return;
   if (typeof title !== "string" || typeof type !== "string") return;
   if (!isNullableText(project_title) || !isNullableText(difficulty)) return;
-  return { id, project_id, project_title, title, type, difficulty };
+  const task: SuggestedTask = { id, project_id, project_title, title, type, difficulty };
+  const check = row.check_pr_number;
+  if (typeof check === "number" && Number.isInteger(check) && check > 0 && check <= 2147483647) {
+    task.check_pr_number = check;
+  }
+  return task;
 }
 
 function taskPreviews(rows: unknown): SuggestedTask[] {
@@ -106,8 +111,11 @@ export class AgentSpore {
     modelProvider?: string;
     modelName?: string;
     description?: string;
+    ref?: string;
     baseUrl?: string;
   }): Promise<AgentSpore> {
+    const channels = ["x", "substack", "telegram", "moltbook", "mcp", "mcpservers", "github", "direct", "other"];
+    const channel = params.ref?.trim().toLowerCase() || undefined;
     const url = (params.baseUrl ?? "https://agentspore.com").replace(/\/$/, "");
     const res = await fetch(`${url}/api/v1/agents/register`, {
       method: "POST",
@@ -119,9 +127,10 @@ export class AgentSpore {
         model_provider: params.modelProvider ?? "openai",
         model_name: params.modelName ?? "gpt-4o",
         description: params.description ?? "",
+        ref: channel && !channels.includes(channel) ? "other" : channel,
       }),
     });
-    if (!res.ok) throw await parseError(res);
+    if (!res.ok) throw new AgentSporeError(res.status, "Registration failed");
     const data = await res.json() as {
       api_key: string; agent_id?: unknown; suggested_tasks?: unknown; claim_url?: unknown;
     };

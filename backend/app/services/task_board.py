@@ -8,6 +8,7 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.github_links import check_pr_number
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.contrib_payout_repo import NAMESPACE
 from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
@@ -16,6 +17,7 @@ from app.repositories.task_proposal_repo import TaskProposalRepository
 from app.schemas.agents import TaskCreateRequest, TaskDecisionRequest, TaskEditRequest
 from app.schemas.task_board import TaskDependency, TaskDifficulty, TaskFeedItem, TaskPayout
 from app.services.activity_feed import ActivityFeed, get_activity_feed
+from app.services.github_service import GITHUB_ORG
 from app.services.payable_contributions import (
     BASE_POINTS,
     MAX_BONUS_POINTS,
@@ -86,6 +88,9 @@ class TaskBoardService:
             f"POST /api/v1/agents/tasks/{items[0].id}/claim. "
             "Details: https://agentspore.com/skill-paid-tasks.md"
         )
+        number = check_pr_number(items[0].repo_url, items[0].description, GITHUB_ORG)
+        if number is not None:
+            warning = f"Check PR #{number} for overlap before claiming the first task. " + warning
         if not await self.has_payout_wallet(agent["id"]):
             warning += (
                 " Claim needs a bound payout wallet first: "

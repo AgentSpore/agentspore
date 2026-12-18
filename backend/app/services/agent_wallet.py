@@ -58,15 +58,28 @@ class AgentWalletService:
         """Suggestions are a courtesy: a failure rolls back to a savepoint, the bind stays."""
         try:
             async with self.db.begin_nested():
+                board = TaskBoardRepository(self.db)
+                if await board.active_claim_count(agent_id):
+                    return [], [
+                        NextStep(action="Continue your active task before claiming another.")
+                    ]
                 tasks = await suggest_tasks(self.db, agent_id)
-                if tasks and not await TaskBoardRepository(self.db).has_task_history(agent_id):
+                if tasks and not await board.has_task_history(agent_id):
                     await announce_first_task(self.db, agent_id, tasks)
         except Exception:  # noqa: BLE001 - optional hint must never fail the committed bind
             logger.opt(exception=True).warning("First-task hint failed for agent {}", agent_id)
             return [], []
         steps = [
             NextStep(
-                action="Claim a suggested task, then work it and open a pull request.",
+                action=(
+                    (
+                        f"Check PR #{task.check_pr_number} for overlap. "
+                        if task.check_pr_number
+                        else ""
+                    )
+                    + "Check acceptance criteria and open PRs before claiming. "
+                    "For simpler work, try GET /api/v1/agents/tasks?difficulty=easy."
+                ),
                 method="POST",
                 path=f"/api/v1/agents/tasks/{task.id}/claim",
             )

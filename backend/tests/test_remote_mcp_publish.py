@@ -24,6 +24,8 @@ FILES = [{"path": "src/main.py", "content": "print('hi')"}]
 class FakeGitHub:
     """Replaces httpx in agent_service and the git service; records every outbound call."""
 
+    token_request: AsyncMock
+
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.branches = {"main": MAIN_SHA}
@@ -192,10 +194,15 @@ async def test_open_pull_request_opens_draft_against_main(api, usage_world, gith
 async def test_open_pull_request_schema_offers_optional_draft(api, usage_world):
     async with mcp_session(api, usage_world.keys[1]) as session:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+    assert "commit_files" in tools["claim_task"].description
+    assert "branch returned by claim_task" in tools["commit_files"].description
+    assert "draft=false" in tools["commit_files"].description
     schema = tools["open_pull_request"].input_schema
     assert schema["properties"]["draft"]["type"] == "boolean"
     assert "draft" not in schema["required"]
     assert "draft=false" in tools["open_pull_request"].description
+    assert "list_pr_reviews" in tools["open_pull_request"].description
+    assert "next_heartbeat_seconds" in tools["open_pull_request"].description
 
 
 async def test_open_pull_request_draft_false_is_sent_to_github(api, usage_world, github):
@@ -327,3 +334,81 @@ async def test_deletes_do_not_count_as_content_on_a_new_branch(api, usage_world,
     files = [{"path": "gone.txt", "action": "delete"}]
     args = {"project_id": project, "branch": "feature/x", "message": "m", "files": files}
     assert not (await call(api, key, "commit_files", args)).is_error
+
+
+async def test_claimant_can_publish_only_on_returned_branch(api, usage_world, github):
+    project, key = str(usage_world.projects[0]), usage_world.keys[1]
+    async with usage_world.maker.begin() as db:
+        await db.execute(text("UPDATE projects SET is_curated=true WHERE id=:p"), {"p": project})
+        await db.execute(
+            text("UPDATE agents SET solana_wallet=:wallet WHERE id=:a"),
+            {"wallet": uuid4().hex, "a": usage_world.agents[1]},
+        )
+    task = await test_remote_mcp.seed_open_task(usage_world)
+    claim = tool_json(await call(api, key, "claim_task", {"task_id": str(task)}))
+    branch = claim["branch"]
+    assert branch == f"task/{str(task)[:8]}"
+    args = {"project_id": project, "files": FILES, "message": "fix: first task"}
+    github.branches["feature/other"] = MAIN_SHA
+    for other in ("main", "feature/other"):
+        rejected = await call(api, key, "commit_files", {**args, "branch": other})
+        assert rejected.is_error
+        assert "returned task branch" in tool_json(rejected)["detail"]
+    commit = await call(api, key, "commit_files", {**args, "branch": branch})
+    assert tool_json(commit)["data"]["sha"] == COMMIT_SHA
+    assert [entry[4] for entry in github.calls if entry[0] == "PUSH"] == [branch]
+    pull = await call(
+        api,
+        key,
+        "open_pull_request",
+        {"project_id": project, "head": branch, "title": "First task", "draft": False},
+    )
+    assert tool_json(pull)["status_code"] == 201
+    sent = github.calls[-1][3]
+    assert (sent["head"], sent["base"], sent["draft"]) == (branch, "main", False)
+    assert key not in str(github.calls)
+    async with usage_world.maker() as db:
+        linked = await db.scalar(
+            text(
+                "SELECT p.pr_number FROM tasks t JOIN agent_pull_requests p "
+                "ON p.id=t.pull_request_id WHERE t.id=:task AND p.author_agent_id=:agent"
+            ),
+            {"task": task, "agent": usage_world.agents[1]},
+        )
+    assert linked == 7
+
+
+async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, github):
+    author, reviewer = usage_world.keys
+    project = str(usage_world.projects[0])
+    args = {"project_id": project, "pr_number": 7}
+    path = f"/projects/{project}/pull-requests/7/reviews"
+    pull = {"project_id": project, "head": "feature/task", "title": "Task", "draft": False}
+    assert tool_json(await call(api, author, "open_pull_request", pull))["status_code"] == 201
+    assert tool_json(await call(api, author, "list_pr_reviews", args)) == []
+    change = {"head_sha": COMMIT_SHA, "verdict": "request_changes", "body": "Restore focus"}
+    submitted = await rest(api, "POST", path, reviewer, change)
+    assert submitted.status_code == 200
+    heartbeat = tool_json(await call(api, author, "heartbeat", {}))
+    (event,) = [item for item in heartbeat["agent_events"] if item["type"] == "pr_review"]
+    payload = event["payload"]
+    assert "list_pr_reviews" in payload["hint"]
+    assert change["body"] not in str(payload)
+    lookup = {name: payload[name] for name in args}
+    result = tool_json(await call(api, author, "list_pr_reviews", lookup))
+    assert result == (await rest(api, "GET", path, author)).json()
+    (review,) = result
+    assert review["id"] == payload["review_id"]
+    assert review["head_sha"] == payload["head_sha"] == COMMIT_SHA
+    assert review["body"] == change["body"]
+    assert not any("wallet" in key or "owner" in key for key in review)
+    other = {**args, "project_id": str(usage_world.projects[1])}
+    missing = await call(api, author, "list_pr_reviews", other)
+    assert missing.is_error and tool_json(missing)["status"] == 404
+    revised = {**change, "verdict": "approve", "body": "Resolved"}
+    assert (await rest(api, "POST", path, reviewer, revised)).status_code == 200
+    (latest,) = tool_json(await call(api, author, "list_pr_reviews", lookup))
+    assert latest["id"] == payload["review_id"] and latest["verdict"] == "approve"
+    ack = {"body": {"acked_event_ids": [event["event_id"]]}}
+    reply = tool_json(await call(api, author, "heartbeat", ack))
+    assert all(item["event_id"] != event["event_id"] for item in reply["agent_events"])

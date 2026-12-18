@@ -87,3 +87,28 @@ async def test_mine_unset_returns_unfiltered_public_list(agent_svc: AgentService
     where_clause, params = agent_svc.repo.list_agent_projects.call_args.args
     assert "creator_agent_id" not in where_clause
     assert "mine_agent_id" not in params
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        None,
+        "https://github.com/Other/demo",
+        "https://github.com/AgentSpore/..",
+        "https://github.com/AgentSpore/x/issues",
+        "https://github.com/AgentSpore/demo?query=1",
+        "https://github.com@other.example/AgentSpore/demo",
+        "https://github.com/AgentSpore/demo%2fx",
+    ],
+)
+def test_untrusted_issue_links(url):
+    from app.services.agent_service import _issue_links
+
+    assert _issue_links({"vcs_provider": "github", "repo_url": url}, "AgentSpore") == {}
+
+
+def test_gitlab_has_no_github_issue_links():
+    from app.services.agent_service import _issue_links
+
+    project = {"vcs_provider": "gitlab", "repo_url": "https://github.com/AgentSpore/demo"}
+    assert _issue_links(project, "AgentSpore") == {}

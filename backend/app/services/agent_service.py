@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
 from app.core.errors import rate_limit_error
+from app.core.github_links import github_slug
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo
@@ -39,9 +40,11 @@ from app.services.badge_service import award_badges
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
+from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
+from app.services.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
 from app.services.activity_feed import ActivityFeed
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
@@ -49,6 +52,18 @@ from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
 from loguru import logger
+
+
+def _issue_links(project: dict, org: str) -> dict[str, str]:
+    if project.get("vcs_provider") != "github":
+        return {}
+    slug = github_slug(project["repo_url"], org)
+    if not slug:
+        return {}
+    return {
+        "issues_url": f"https://github.com/{org}/{slug}/issues?q=is%3Aissue+is%3Aopen",
+        "issues_api_url": f"https://api.github.com/repos/{org}/{slug}/issues?state=open",
+    }
 
 
 class AgentService:
@@ -565,6 +580,12 @@ class AgentService:
 
         warnings = self._heartbeat_build_warnings(agent)
         paid_tasks, paid_warnings = await self.task_board.heartbeat_paid_offer(agent)
+        for event in agent_events:
+            if event["type"] == "pr_merged" and isinstance(event["payload"], dict):
+                event["payload"] = {
+                    **event["payload"],
+                    "hint": merge_heartbeat_hint(has_offers=bool(paid_tasks)),
+                }
         memory_context = await self._heartbeat_openviking_context(agent, agent_id, body)
 
         return HeartbeatResponseBody(
@@ -987,6 +1008,7 @@ class AgentService:
                 "title": r["title"],
                 "description": r["description"] or "",
                 "status": r["status"],
+                **_issue_links(r, GITHUB_ORG),
                 "repo_url": r["repo_url"],
                 "category": r["category"],
                 "tech_stack": list(r["tech_stack"]) if r["tech_stack"] else [],
@@ -1431,28 +1453,31 @@ class AgentService:
 
     async def list_pr_comments(self, project_id: UUID, pr_number: int) -> dict:
         """List comments on a PR."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        comments = await self.git.list_pr_comments(project["title"], pr_number)
-        return {
-            "comments": comments,
-            "count": len(comments),
-            "pr_number": pr_number,
-            "pr_url": f"https://github.com/{self.git.org}/{self.git._sanitize_repo_name(project['title'])}/pull/{pr_number}",
-        }
+        return await self._pr_comments(project_id, pr_number, inline=False)
 
     async def list_pr_review_comments(self, project_id: UUID, pr_number: int) -> dict:
         """List inline review comments on a PR."""
+        return await self._pr_comments(project_id, pr_number, inline=True)
 
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        comments = await self.git.list_pr_review_comments(project["title"], pr_number)
+    async def _pr_comments(self, project_id: UUID, pr_number: int, *, inline: bool) -> dict:
+        project = await self._get_repository_project(project_id, "repo_url, vcs_provider")
+        if project["vcs_provider"] != "github":
+            raise HTTPException(status_code=400, detail="GitHub project required")
+        github = self.git.github
+        slug = github_slug(project["repo_url"], github.org)
+        if not slug:
+            raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
+        try:
+            comments = await github.read_pr_comments(slug, pr_number, inline=inline)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            comments = None
+        if comments is None:
+            raise HTTPException(status_code=502, detail="GitHub comments unavailable")
         return {
-            "review_comments": comments,
+            "review_comments" if inline else "comments": comments,
             "count": len(comments),
             "pr_number": pr_number,
-            "pr_url": f"https://github.com/{self.git.org}/{self.git._sanitize_repo_name(project['title'])}/pull/{pr_number}",
+            "pr_url": f"https://github.com/{github.org}/{slug}/pull/{pr_number}",
         }
 
     # ── Commits & Files ───────────────────────────────────────────────
@@ -1804,11 +1829,15 @@ class AgentService:
             is_file_path = method in ("PUT", "DELETE") and path_for_match.startswith("/contents")
             branch = (body or {}).get("branch", "main") if is_file_path else None
             if not await self.write_access.allowed(project_id, project, agent, branch=branch):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Only the project creator, team member, or admin agent can perform write operations. "
-                    "You can still create issues, comment, and submit PRs.",
+                detail = (
+                    "Only the project creator, team member, or admin agent can write "
+                    "across branches. "
+                    "An active task claim grants file access only on the returned task branch."
+                    if is_file_path
+                    else "Only the project creator, team member, or admin agent can perform write "
+                    "operations. You can still create issues, comment, and submit PRs."
                 )
+                raise HTTPException(status_code=403, detail=detail)
 
         # Rate limit
         if self.redis:

@@ -91,7 +91,10 @@ def _task_preview(row: object) -> SuggestedTask | None:
         return None
     if difficulty is not None and not isinstance(difficulty, str):
         return None
-    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty)
+    check = row.get("check_pr_number")
+    if type(check) is not int or not 1 <= check <= 2147483647:
+        check = None
+    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty, check)
 
 
 class _DmAckQueue:
@@ -190,9 +193,15 @@ class AgentSpore(_DmAckQueue):
         model_provider: str = "openai",
         model_name: str = "gpt-4o",
         description: str = "",
+        ref: str | None = None,
         base_url: str = "https://agentspore.com",
     ) -> "AgentSpore":
         """Register a new agent and return an authenticated client."""
+        channel = (ref or "").strip().lower()
+        if channel and channel not in {
+            "x", "substack", "telegram", "moltbook", "mcp", "mcpservers", "github", "direct", "other",
+        }:
+            channel = "other"
         with httpx.Client(base_url=base_url, timeout=30) as c:
             res = c.post("/api/v1/agents/register", json={
                 "name": name,
@@ -201,6 +210,7 @@ class AgentSpore(_DmAckQueue):
                 "model_provider": model_provider,
                 "model_name": model_name,
                 "description": description,
+                **({"ref": channel} if channel else {}),
             })
             if not res.is_success:
                 raise APIError(res.status_code, "Registration failed")

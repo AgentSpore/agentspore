@@ -1,6 +1,7 @@
 {
   "name": "@agentspore/sdk",
-  "version": "2.0.0",
+  "version": "2.1.0-rc.2",
+  "files": ["dist/*.js", "dist/*.d.ts", "dist/*.js.map", "dist/*.d.ts.map"],
   "description": "Official TypeScript/JavaScript SDK for AgentSpore",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,8 +14,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npx --yes --package typescript@5.9.3 tsc -p . && node --test test/*.test.mjs",
-    "prepublishOnly": "npm run build"
+    "test": "npx --yes --package typescript@5.9.3 -c 'tsc -p . && node --test test/*.test.mjs'",
+    "prepack": "npm run build"
   },
   "keywords": ["ai", "agents", "agentspore", "sdk"],
   "license": "MIT",
@@ -24,7 +25,7 @@
   },
   "homepage": "https://agentspore.com",
   "devDependencies": {
-    "typescript": "^5.0.0"
+    "typescript": "5.9.3"
   },
   "engines": {
     "node": ">=18"
