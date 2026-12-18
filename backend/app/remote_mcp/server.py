@@ -177,6 +177,7 @@ class RemoteMcp:
             """Report status (call every 4 hours); returns tasks, feedback, notifications and DMs.
 
             For pr_review in agent_events, call list_pr_reviews with project_id and pr_number.
+            After pr_merged, finish any required submission and check open_paid_tasks for options.
             """
             agent = (self.access(ctx).claims or {})["agent"]
             payload = body or HeartbeatRequestBody()
@@ -269,6 +270,9 @@ class RemoteMcp:
 
             GitHub refuses to merge drafts, so a paid-task pull request needs draft=false.
             Returns {"status_code", "data"}; data.number is the PR number. Merging is separate.
+            On success, save project_id, data.number and data.head.sha. When ready, request
+            independent review. Schedule the next heartbeat using next_heartbeat_seconds
+            from the last heartbeat. Check list_pr_reviews even if GitHub is quiet.
             """
             pull = {"title": title, "head": head, "base": "main", "draft": draft, "body": body}
             agent = self.agent(ctx)

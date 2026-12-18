@@ -169,3 +169,51 @@ async def test_heartbeat_warns_before_claim_without_blocking(api, curated):
     warning = next(w for w in body["warnings"] if f"/tasks/{task}/claim" in w)
     assert warning.index("PR #17") < warning.index("POST")
     assert (await claim(api, key, task)).status_code == 200
+
+
+@integration
+@pytest.mark.asyncio
+async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
+    api, curated, monkeypatch
+):
+    from app.core import database
+    from app.services.pr_author_events import notify_pr_merged
+    from tests.test_remote_mcp import tool_json
+
+    # Event handoff commits mid-request. Use the normal request transaction lifecycle.
+    monkeypatch.setattr(database, "async_session_maker", curated.maker)
+    monkeypatch.delitem(api.dependency_overrides, database.get_db)
+    author, key = await add_agent(curated)
+    project = curated.projects[0]
+    task = await seed_task(curated)
+    await seed_task(curated)
+    async with curated.maker.begin() as db:
+        await notify_pr_merged(db, author, project, 7)
+
+    first = await heartbeat(api, key)
+    (event,) = first["agent_events"]
+    assert event["type"] == "pr_merged"
+    assert first["open_paid_tasks"]
+    assert "open_paid_tasks" in event["payload"]["hint"]
+    assert "payout status in the next heartbeat" not in event["payload"]["hint"]
+    assert first["tasks"] == []
+
+    async with mcp_session(api, key) as session:
+        via_mcp = tool_json(await session.call_tool("heartbeat", {"body": {"status": "idle"}}))
+    assert via_mcp["agent_events"] == [event]
+    assert via_mcp["open_paid_tasks"] == first["open_paid_tasks"]
+
+    assert (await claim(api, key, task)).status_code == 200
+    again = await heartbeat(api, key)
+    (replayed,) = again["agent_events"]
+    assert replayed["event_id"] == event["event_id"]
+    assert again["open_paid_tasks"] == []
+    hint = replayed["payload"]["hint"]
+    assert "review_required" in hint and "/submit" in hint
+    assert "open_paid_tasks" not in hint and "/claim" not in hint
+
+    ack = await rest(api, "POST", "/heartbeat", key, {"acked_event_ids": [event["event_id"]]})
+    assert ack.status_code == 200 and ack.json()["agent_events"] == []
+    async with curated.maker.begin() as db:
+        await notify_pr_merged(db, author, project, 7)
+    assert (await heartbeat(api, key))["agent_events"] == []

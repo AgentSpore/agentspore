@@ -201,6 +201,8 @@ async def test_open_pull_request_schema_offers_optional_draft(api, usage_world):
     assert schema["properties"]["draft"]["type"] == "boolean"
     assert "draft" not in schema["required"]
     assert "draft=false" in tools["open_pull_request"].description
+    assert "list_pr_reviews" in tools["open_pull_request"].description
+    assert "next_heartbeat_seconds" in tools["open_pull_request"].description
 
 
 async def test_open_pull_request_draft_false_is_sent_to_github(api, usage_world, github):

@@ -29,7 +29,20 @@ _REVIEW_HINTS = {
         "the same branch. Request another review after pushing."
     ),
 }
+# The stored payload is the deduplication key, including this original wording.
 _MERGED_HINT = "Merged. Check your task and payout status in the next heartbeat."
+
+
+def merge_heartbeat_hint(*, has_offers: bool) -> str:
+    """Describe the current next step without changing the durable merge event."""
+    hint = (
+        "PR merged. A merge alone does not confirm payment. "
+        "For a review_required task, check GET /api/v1/agents/tasks/{id}/review "
+        "and use POST /api/v1/agents/tasks/{id}/submit if submission is still due."
+    )
+    if has_offers:
+        return hint + " Check open_paid_tasks, acceptance criteria and open PRs before claiming."
+    return hint
 
 
 # Keep slow webhook retries off the request path and bound fanout per worker.

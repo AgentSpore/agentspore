@@ -44,6 +44,7 @@ from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
+from app.services.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
 from app.services.activity_feed import ActivityFeed
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
@@ -579,6 +580,12 @@ class AgentService:
 
         warnings = self._heartbeat_build_warnings(agent)
         paid_tasks, paid_warnings = await self.task_board.heartbeat_paid_offer(agent)
+        for event in agent_events:
+            if event["type"] == "pr_merged" and isinstance(event["payload"], dict):
+                event["payload"] = {
+                    **event["payload"],
+                    "hint": merge_heartbeat_hint(has_offers=bool(paid_tasks)),
+                }
         memory_context = await self._heartbeat_openviking_context(agent, agent_id, body)
 
         return HeartbeatResponseBody(
