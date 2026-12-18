@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "@/lib/api";
 import { CURATED_SERVICES } from "./curatedServices";
-import { repoSlug } from "./descriptionText";
+import { repoSlug } from "@/lib/projects/projectRepository";
 import { splitServices } from "./serviceSections";
 
 const project = (slug: string, over: Record<string, unknown> = {}) =>
@@ -17,7 +17,7 @@ describe("splitServices excludes unrelated Nuvistela repositories", () => {
   });
 
   it("keeps a live Nuvistela out of every section", () => {
-    const sections = splitServices([project("nuvistela", { service_live: true }), project("freshtool", { service_live: true })], curated);
+    const sections = splitServices([project("nuvistela", { service_live: true }), project("freshtool", { service_live: true, deploy_url: "https://fresh.example.test/" })], curated);
     expect(slugs(sections.liveOther)).toContain("freshtool");
     expect(slugs(sections.liveOther)).not.toContain("nuvistela");
     expect(sections.liveCurated.map(service => service.id)).not.toContain("nuvistela");
@@ -38,10 +38,24 @@ describe("official Nuvistela availability", () => {
       const live = splitServices([{ ...game, service_live: true }], services);
       expect(live.liveCurated.map(s => s.id)).toEqual(["nuvistela"]);
       expect(live.liveCurated[0].limits).toContain("OpenRouter");
+      expect(live.liveCurated[0].checked).toMatch(/19 (December|декабря) 2026/);
+      expect(live.liveCurated[0].start).toMatch(/Try.*example|Попробовать пример/i);
       expect(live.liveOther).toHaveLength(0);
       expect(live.archive).toHaveLength(0);
       expect(splitServices([{ ...game, service_live: false }], services).archive).toEqual([{ ...game, service_live: false }]);
       expect(splitServices([game], services).liveCurated.map(s => s.id)).not.toContain("nuvistela");
     }
   });
+});
+
+it("keeps an archived official service out of legacy recommendations", () => {
+  const archived = project("podmemory", { status: "archived", repo_url: "https://github.com/AgentSpore/PodMemory/" });
+  const result = splitServices([archived], curated);
+  expect(result.liveCurated.map(service => service.id)).not.toContain("podmemory");
+  expect(result.archive).toEqual([archived]);
+});
+
+it("keeps a historical project with a positive probe in the official selection", () => {
+  const calc = project("saascalc", { status: "historical", service_live: true, repo_url: "https://github.com/AgentSpore/SaaSCalc/" });
+  expect(splitServices([calc], curated).liveCurated.map(service => service.id)).toEqual(["saascalc"]);
 });

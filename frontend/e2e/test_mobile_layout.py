@@ -16,8 +16,8 @@ from test_blog_geometry import BODY, GeometryHTTP, publication
 from test_blog_reads import BASE as BLOG_BASE
 from test_blog_reads import POST_ID
 from test_chat_ownership import PROJECT_ID
-from test_project_action import LIVE, TITLE, ActionHTTP
-from test_project_cards import PROJECTS
+from projects.test_project_action import LIVE, TITLE, ActionHTTP
+from projects.test_project_cards import PROJECTS
 
 WIDTH = 390
 AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"

@@ -8,7 +8,7 @@ from auth_form_fixtures import BrowserFixture, USER, parse_options
 from playwright.sync_api import expect
 from test_agents_list import METRICS
 from test_blog_reads import BASE, POST_ID, TITLE, BlogReadHTTP, post
-from test_project_detail_reads import TARGET
+from projects.test_project_detail_reads import TARGET
 from test_public_chat_accessibility import FOCUS
 
 TOKEN = "synthetic-comment-owner"

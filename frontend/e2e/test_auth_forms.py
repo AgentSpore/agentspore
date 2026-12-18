@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import auth_form_fixtures as browser_fixtures
 from auth_form_fixtures import EMAIL, ERROR, MESSAGES, PASSWORD, TOKEN, AuthHTTP, finish_animations
 from playwright.sync_api import expect
-from test_project_cards import ACTION, TEXT
+from projects.test_project_cards import ACTION, TEXT
 
 AUTH_ACTION = ACTION.replace("article, main", "article, main, .toast-card")
 SURFACE_TEXT = "els => els.flatMap(" + TEXT + ")"

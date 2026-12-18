@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from auth_form_fixtures import AuthHTTP, BrowserFixture, parse_options
 from playwright.sync_api import expect
 from test_agents_list import METRICS as AGENT_METRICS
-from test_project_cards import PROJECTS as CARD_PROJECTS
+from projects.test_project_cards import PROJECTS as CARD_PROJECTS
 from test_public_chat_accessibility import FOCUS
 
 BASE = dict(CARD_PROJECTS[0], repo_url=None, deploy_url=None, tech_stack=[])
