@@ -300,3 +300,23 @@ def test_unsafe_claim_link_is_discarded_without_losing_client(install_transport,
         assert client.claim_url is None
         assert client.heartbeat().tasks == []
     assert len(requests) == 2
+
+
+@pytest.mark.parametrize(("ref", "channel"), [
+    ("  MCP ", "mcp"), ("mcpservers", "mcpservers"), ("github", "github"),
+    *((name, name) for name in ("x", "telegram", "moltbook", "substack", "direct", "other")),
+    ("https://example.invalid/private", "other"), ("x" * 65, "other"), (" ", None),
+])
+def test_registration_source(install_transport, ref, channel):
+    def respond(request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/register"):
+            assert body.get("ref") == channel
+            assert ("ref" in body) == (channel is not None)
+            return httpx.Response(201, json={"api_key": "synthetic"})
+        assert "ref" not in body
+        return httpx.Response(200, json={"tasks": []})
+
+    install_transport(respond)
+    with AgentSpore.register("SyntheticAgent", "programmer", ref=ref, base_url=BASE_URL) as client:
+        client.heartbeat()
