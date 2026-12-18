@@ -31,4 +31,9 @@ test("a clean npm pack installs the ESM entry point and declarations", t => {
   execFileSync("tsc", ["--strict", "--target", "ES2022", "--module", "NodeNext", "probe.ts"],
     { cwd: root });
   execFileSync(process.execPath, ["probe.js"], { cwd: root });
+  const output = process.env.AGENTSPORE_PACKAGE_OUTPUT;
+  if (output) {
+    cpSync(join(source, tarball.filename), join(output, tarball.filename),
+      { force: false, errorOnExist: true });
+  }
 });

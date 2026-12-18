@@ -66,14 +66,33 @@ jobs:
           assert websockets.__version__ == "13.0"
           raise SystemExit(pytest.main(["-q", "-c", "sdk/pytest.ini", "sdk/tests/test_ws_handshake.py"]))
           PY
-      - name: Test Python SDK (sdk/python) with pinned test tools
+      - name: Build Python client and test its installed wheel outside the checkout
         if: steps.scope.outputs.sdk == 'true'
-        run: uv run --no-project --python 3.12 --with pytest==9.1.1 --with pytest-asyncio==1.3.0 --with httpx==0.28.1 --with-editable sdk/python pytest sdk/python/tests -q
+        run: |
+          packages="$RUNNER_TEMP/sdk-build"
+          mkdir "$packages"
+          uv build sdk/python --out-dir "$packages"
+          cd "$RUNNER_TEMP"
+          uv run --no-project --python 3.12 --with pytest==9.1.1 --with pytest-asyncio==1.3.0 \
+            --with httpx==0.28.1 --with "$packages"/*.whl \
+            python -I -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/sdk/python/tests" -q
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: steps.scope.outputs.sdk == 'true'
         with:
           node-version: '24'
       - name: Test TypeScript SDK (sdk/typescript) with Node 24 and pinned tsc
         if: steps.scope.outputs.sdk == 'true'
+        env:
+          AGENTSPORE_PACKAGE_OUTPUT: ${{ runner.temp }}/sdk-build
         working-directory: sdk/typescript
         run: npm test
+      - name: Stage tested client packages and checksums
+        if: steps.scope.outputs.sdk == 'true'
+        run: python3 .github/scripts/sdk_artifacts.py "$RUNNER_TEMP/sdk-build" "$RUNNER_TEMP/sdk-clients"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.scope.outputs.sdk == 'true'
+        with:
+          name: sdk-clients-${{ github.sha }}
+          path: ${{ runner.temp }}/sdk-clients/
+          if-no-files-found: error
+          retention-days: 7
