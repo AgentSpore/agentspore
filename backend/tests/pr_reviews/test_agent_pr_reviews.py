@@ -6,8 +6,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agent_pr_reviews
 from app.core.database import get_db

@@ -6,11 +6,11 @@ import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from test_merge_gate import OLD, approve
-from test_merge_gate import pr as pr
-from test_merge_gate import usage_pg as usage_pg
-from test_merge_gate import usage_world as usage_world
-from test_merge_gate import world as world
+from tests.pr_reviews.test_merge_gate import OLD, approve
+from tests.pr_reviews.test_merge_gate import pr as pr
+from tests.pr_reviews.test_merge_gate import usage_pg as usage_pg
+from tests.pr_reviews.test_merge_gate import usage_world as usage_world
+from tests.pr_reviews.test_merge_gate import world as world
 
 from app.cli.review_queue import main
 from app.services.pr_reviews.review_queue import ReviewQueue

@@ -11,14 +11,14 @@ from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from test_merge_gate import OLD, approve, merge
-from test_merge_gate import github as github
-from test_merge_gate import pr as pr
-from test_merge_gate import world as world
-from test_realtime_integration import WebhookReceiver
-from test_realtime_integration import local_webhook_transport as local_webhook_transport
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
+from tests.pr_reviews.test_merge_gate import OLD, approve, merge
+from tests.pr_reviews.test_merge_gate import github as github
+from tests.pr_reviews.test_merge_gate import pr as pr
+from tests.pr_reviews.test_merge_gate import world as world
+from tests.test_realtime_integration import WebhookReceiver
+from tests.test_realtime_integration import local_webhook_transport as local_webhook_transport
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 from app.api.v1 import agent_pr_reviews, agents
 from app.core.database import get_db, run_after_commit

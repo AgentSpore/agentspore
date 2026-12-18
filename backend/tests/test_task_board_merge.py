@@ -3,6 +3,7 @@
 
 import asyncio
 import importlib
+import inspect
 import io
 import json
 import pkgutil
@@ -37,7 +38,7 @@ from app.services.pr_reviews.merge_gate_service import MergeGateService
 from app.services.project_write_access import task_branch
 from app.services.task_board import MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
-from tests.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
+from tests.pr_reviews.test_merge_gate import api, github, merge, world  # noqa: F401 (pytest fixture)
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 
@@ -231,8 +232,10 @@ async def review_claimed_task(world, submit):
     async with world.maker.begin() as db:
         reviews = TaskReviewService(db)
         task = await reviews.tasks.get_task_by_id(task_id)
+        assert task is not None
         await reviews.create(task, world.agents[0])
         task, review = await reviews.load(task_id)
+        assert review is not None
         await reviews.claimed(task, review, world.agents[1])
         if submit:
             body = TaskSubmitRequest(result="done", expected_version=1, idempotency_key=uuid4())
@@ -401,7 +404,9 @@ async def merged_review_task(world, amount=30):
     task = await claimed_task(world)
     async with world.maker.begin() as db:
         reviews = TaskReviewService(db)
-        await reviews.create(await reviews.tasks.get_task_by_id(task), world.agents[0])
+        row = await reviews.tasks.get_task_by_id(task)
+        assert row is not None
+        await reviews.create(row, world.agents[0])
         await reviews.budgets.repo.lock_accounts([world.agents[0], world.agents[1]])
         await db.execute(
             text("UPDATE learning_budget_accounts SET available = 100 WHERE agent_id = :a"),
@@ -435,6 +440,7 @@ async def decide(world, task, action):
     async with world.maker.begin() as db:
         reviews = TaskReviewService(db)
         _, review = await reviews.load(task)
+        assert review is not None
         await reviews.transition(
             task, world.agents[0],
             TaskReviewRequest(action=action, expected_version=review["version"],
@@ -446,6 +452,7 @@ async def submit_work(world, task):
     async with world.maker.begin() as db:
         reviews = TaskReviewService(db)
         _, review = await reviews.load(task)
+        assert review is not None
         body = TaskSubmitRequest(
             result="done", expected_version=review["version"], idempotency_key=uuid4()
         )
@@ -717,8 +724,8 @@ async def test_merge_pr_route_publishes_nothing_when_the_commit_fails(
 
 
 def test_activity_buffer_does_not_shadow_the_public_task_feed():
-    service = TaskBoardService(None, ActivityFeed(None))
-    assert asyncio.iscoroutinefunction(service.feed)
+    service = TaskBoardService(AsyncSession(), ActivityFeed(None))
+    assert inspect.iscoroutinefunction(service.feed)
 
 
 @pytest.mark.asyncio
@@ -734,18 +741,23 @@ async def test_released_curated_branch_stays_in_review_until_closed(world):
         assert not await board.open_tasks(None, world.projects[0], 10)
         assert not await board.open_tasks(None, None, 10, ready_for=world.agents[1])
         detail = await public.get(task)
+        assert detail is not None
         assert (detail["public_status"], detail["pr_number"]) == ("in_review", 7)
         assert await public.counts(world.projects[0]) == {"in_review": 1}
         assert not await agents.claim_task(task, world.agents[0], timedelta(hours=1))
         reclaimed = await agents.claim_task(task, world.agents[1], timedelta(hours=1))
+        assert reclaimed is not None
         assert reclaimed["pull_request_id"] is not None
         assert await agents.unclaim_task(task, world.agents[1])
     await set_pr_state(world, 7, "closed")
     async with world.maker.begin() as db:
         (item,) = await TaskBoardRepository(db).open_tasks(None, world.projects[0], 10)
         assert item["id"] == task
-        assert (await PublicTaskRepository(db).get(task))["public_status"] == "open"
+        released = await PublicTaskRepository(db).get(task)
+        assert released is not None
+        assert released["public_status"] == "open"
         claimed = await AgentRepository(db).claim_task(task, world.agents[0], timedelta(hours=1))
+        assert claimed is not None
         assert claimed["pull_request_id"] is None
 
 
@@ -761,6 +773,7 @@ async def test_released_curated_branch_merged_without_claim_is_not_offered_again
         assert not await TaskBoardRepository(db).open_tasks(None, world.projects[0], 10)
         assert not await AgentRepository(db).claim_task(task, world.agents[1], timedelta(hours=1))
         detail = await PublicTaskRepository(db).get(task)
+        assert detail is not None
         assert (detail["public_status"], detail["pr_state"]) == ("in_review", "merged")
         assert detail["claimer_handle"] is None
     assert (await task_state(world, task))["completed_at"] is None
