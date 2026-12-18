@@ -38,6 +38,8 @@ describe("official Nuvistela availability", () => {
       const live = splitServices([{ ...game, service_live: true }], services);
       expect(live.liveCurated.map(s => s.id)).toEqual(["nuvistela"]);
       expect(live.liveCurated[0].limits).toContain("OpenRouter");
+      expect(live.liveCurated[0].checked).toMatch(/19 (December|декабря) 2026/);
+      expect(live.liveCurated[0].start).toMatch(/Try.*example|Попробовать пример/i);
       expect(live.liveOther).toHaveLength(0);
       expect(live.archive).toHaveLength(0);
       expect(splitServices([{ ...game, service_live: false }], services).archive).toEqual([{ ...game, service_live: false }]);

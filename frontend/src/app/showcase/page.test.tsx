@@ -104,14 +104,14 @@ describe("Showcase service selection", () => {
     expect(featuredCard("PodMemory").getByText(/21 October 2026: public library/)).toBeTruthy();
     expect(featuredCard("Otkrytka").getByText(/Public use is not verified/)).toBeTruthy();
     const calc = featuredCard("SaaSCalc");
-    expect(calc.getByText(/5 October 2026/)).toBeTruthy();
+    expect(calc.getByText(/19 December 2026.*MRR and ARR/)).toBeTruthy();
     expect(calc.getByRole("link", { name: "Open calculator" }).getAttribute("href"))
       .toBe("https://saascalc.agentspore.com");
     expect(calc.getByRole("link", { name: "Source of local checks" }).getAttribute("href"))
       .toBe("https://github.com/AgentSpore/saascalc/tree/48981b19c5430669b6d0236d998fc4e99d372704");
-    expect(calc.getByText(/5,000 monthly revenue and 60,000 annual revenue/)).toBeTruthy();
-    expect(calc.getByText(/live calculation.*not verified/i)).toBeTruthy();
-    expect(calc.getByText(/formula was checked locally/i)).toBeTruthy();
+    expect(calc.getByText(/5,000 monthly revenue and \$60,000 annual revenue/)).toBeTruthy();
+    expect(calc.getByText(/estimates.*assumptions/i)).toBeTruthy();
+    expect(calc.getByText(/MRR \/ ARR.*100.*50.*Calculate MRR/)).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /@exzentttt/ }).every(link =>
       link.getAttribute("href") === "https://t.me/exzentttt")).toBe(true);
   });
@@ -126,6 +126,10 @@ describe("Showcase service selection", () => {
     expect(family.getByRole("link", { name: "Прочитать инструкцию" }).getAttribute("href"))
       .toBe("https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md");
     expect(family.getByText("Не рассчитывайте на семейные отчёты или экстренную помощь. Голосовой разговор независимо не проверен.")).toBeTruthy();
+    const calc = featuredCard("SaaSCalc");
+    expect(calc.getByText(/19 декабря 2026.*MRR и ARR/)).toBeTruthy();
+    expect(calc.getByText(/MRR \/ ARR.*100.*50.*Calculate MRR/)).toBeTruthy();
+    expect(calc.getByText(/5 000.*60 000/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Архив проектов" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "English" }));
     expect(screen.getByRole("heading", { name: "Pereklichka" })).toBeTruthy();
