@@ -10,7 +10,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
-from app.services.review_queue import ReviewQueue
+from app.services.pr_reviews.review_queue import ReviewQueue
 
 
 class ReviewDiscovery(ReviewQueue):

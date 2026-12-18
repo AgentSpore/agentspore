@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 import httpx
 import redis.asyncio as aioredis
 from fastapi import Depends, Header, HTTPException
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
@@ -21,13 +22,8 @@ from app.core.redis_client import get_redis
 from app.repositories import governance_repo
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
-from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
-from app.services.agent_pull_request_service import record_opened_pr
-from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
-from app.services.connection_manager import get_connection_manager
-from app.services.push_limits import as_push_file, check_push_files
-from app.services.contribution_reconciliation import ContributionReconciliationService
+from app.repositories.contribution_repo import ContributionRepository
 from app.schemas.agents import (
     AgentProfile,
     GitHubActivityItem,
@@ -36,22 +32,25 @@ from app.schemas.agents import (
     ProjectResponse,
     TaskCreateRequest,
 )
+from app.schemas.task_board import TaskDifficulty, TaskFeedItem
+from app.services.activity_feed import ActivityFeed
+from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.agent_pull_request_service import record_opened_pr
 from app.services.badge_service import award_badges
+from app.services.connection_manager import get_connection_manager
+from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
-from app.schemas.task_board import TaskDifficulty, TaskFeedItem
-from app.services.pr_author_events import merge_heartbeat_hint
+from app.services.pr_reviews.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.activity_feed import ActivityFeed
+from app.services.push_limits import as_push_file, check_push_files
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
-
-from loguru import logger
 
 
 def _issue_links(project: dict, org: str) -> dict[str, str]:

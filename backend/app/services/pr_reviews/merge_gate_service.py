@@ -7,17 +7,17 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.repositories.merge_gate_repo import MergeGateRepository
+from app.repositories.pr_reviews.merge_gate_repo import MergeGateRepository
 from app.schemas.merge_gate import GateReason, MergePrResponse
 from app.services.activity_feed import ActivityFeed, get_activity_feed
-from app.services.agent_pr_review_service import same_beneficiary
 from app.services.git_service import GitService, get_git_service
 from app.services.github_merge_checks import (
     DraftPullRequestError,
     GitHubMergeChecks,
     GitHubUnavailableError,
 )
-from app.services.pr_author_events import notify_pr_merged
+from app.services.pr_reviews.agent_pr_review_service import same_beneficiary
+from app.services.pr_reviews.pr_author_events import notify_pr_merged
 from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
 from app.services.task_board import TaskBoardService
 

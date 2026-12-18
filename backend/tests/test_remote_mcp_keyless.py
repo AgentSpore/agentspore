@@ -221,8 +221,8 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
 
     from app.api.v1 import agents
     from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
-    from app.services.review_discovery import ReviewDiscovery
-    from app.services.review_queue import ReviewQueue
+    from app.services.pr_reviews.review_discovery import ReviewDiscovery
+    from app.services.pr_reviews.review_queue import ReviewQueue
     from tests.test_remote_mcp import mcp_session, tool_json
 
     monkeypatch.setattr(agents, "async_session_maker", usage_world.maker)
