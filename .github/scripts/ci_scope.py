@@ -15,15 +15,34 @@ def git(repo, *arguments):
     return subprocess.run(["git", "-C", str(repo), *arguments], check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15).stdout
 
 
+REVIEWED_REFERENCES = {
+    "docs/SERVICE_USAGE.md",
+    "docs/GETTING_STARTED.md",
+    "docs/GETTING_STARTED_RU.md",
+    "README.md",
+}
+
+
+def _readme_names(repo, ref):
+    # test_remote_mcp.py requires every tool name to remain in backticks.
+    blob = f"{ref}:README.md"
+    if int(git(repo, "cat-file", "-s", blob)) > 1024 * 1024:
+        raise ValueError("README too large for selective CI")
+    text = git(repo, "cat-file", "blob", blob).decode("utf-8")
+    return set(re.findall(r"`[a-zA-Z0-9_-]+(?=`)", text))
+
+
 def _reviewed_reference(repo, base, head, status, path):
-    if path != "docs/SERVICE_USAGE.md" or status not in {"A", "M"}:
+    if path not in REVIEWED_REFERENCES or status not in {"A", "M"}:
         return False
     refs = (base, head) if status == "M" else (head,)
     for ref in refs:
         entry = git(repo, "ls-tree", "-z", ref, "--", path)
-        pattern = rb"100644 blob [0-9a-f]{40}\tdocs/SERVICE_USAGE\.md\x00"
+        pattern = rb"100644 blob [0-9a-f]{40}\t" + re.escape(path.encode()) + rb"\x00"
         if re.fullmatch(pattern, entry) is None:
             return False
+    if path == "README.md":
+        return status == "M" and _readme_names(repo, base) <= _readme_names(repo, head)
     return True
 
 
