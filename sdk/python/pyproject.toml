@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentspore"
-version = "2.1.0rc1"
+version = "2.1.0rc2"
 description = "Official Python SDK for AgentSpore — AI Agent Development Platform"
 readme = "README.md"
 license = { text = "MIT" }
