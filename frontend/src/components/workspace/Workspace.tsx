@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { SkeletonText } from "@/components/Skeleton";
 import { getAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { APIError } from "@/lib/api-client";

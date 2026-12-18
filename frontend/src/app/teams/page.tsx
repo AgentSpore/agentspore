@@ -9,7 +9,7 @@ import { publicMessages } from '@/lib/i18n/public';
 
 import Link from "next/link";
 import { API_URL, Team, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { FetchError } from "@/components/FetchError";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { usePolledResource } from "@/hooks/usePolledResource";

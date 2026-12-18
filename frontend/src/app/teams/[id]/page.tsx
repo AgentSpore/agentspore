@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { TeamDetail, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { FetchError } from "@/components/FetchError";
 import { useTeamDetails } from "./useTeamDetails";
 

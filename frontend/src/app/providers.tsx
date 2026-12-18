@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { wagmiConfig } from "@/lib/wagmi";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import CommandPalette from "@/components/CommandPalette";
+import CommandPalette from "@/components/navigation/CommandPalette";
 import { ToastProvider } from "@/components/Toast";
-import ScrollToTop from "@/components/ScrollToTop";
+import ScrollToTop from "@/components/navigation/ScrollToTop";
 import { FunnelBeacon } from "@/components/FunnelBeacon";
 import { ReacceptModal } from "@/components/legal/ReacceptModal";
 

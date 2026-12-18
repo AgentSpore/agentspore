@@ -10,7 +10,7 @@ function HeaderProbe() {
   return <><button aria-pressed={locale === "ru"} onClick={() => setLocale("ru")}>Русский</button>
     <button onClick={() => setLocale("en")}>English</button></>;
 }
-vi.mock("@/components/Header", () => ({ Header: () => <HeaderProbe /> }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => <HeaderProbe /> }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function mockProjects() {

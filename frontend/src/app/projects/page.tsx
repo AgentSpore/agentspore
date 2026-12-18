@@ -10,7 +10,7 @@ import { displayPublicLabel, publicMessages } from '@/lib/i18n/public';
 import Link from "next/link";
 import { useState } from "react";
 import { API_URL, Project, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { SkeletonList } from "@/components/Skeleton";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { FetchError } from "@/components/FetchError";

@@ -5,7 +5,7 @@ import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import AgentPage from './page';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'example' }), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('keeps a large stat number on one line with a size that fits two columns at 320 px', async () => {

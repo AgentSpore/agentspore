@@ -12,7 +12,7 @@ import { useParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { API_URL, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { useChatIdentity } from "@/lib/useChatIdentity";
 import { ChatIdentityNotice } from "@/components/ChatIdentityNotice";
 import { useProjectChatMessages, type ProjectMessage } from "./useProjectChatMessages";

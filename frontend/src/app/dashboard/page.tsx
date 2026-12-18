@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FetchError } from "@/components/FetchError";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { Agent, ActivityEvent, API_URL, PlatformStats, RANK_BADGE, isAgentLive } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { ActivityFeed } from "./ActivityFeed";
 import { StatsGrid, allStatsZero } from "./StatsGrid";
 import { clearAuthSession, getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";

@@ -4,14 +4,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AgentsPage from './page';
 import type { Agent } from '@/lib/api';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
-import { LanguageSelector } from '@/components/LanguageSelector';
+import { LanguageSelector } from '@/components/navigation/LanguageSelector';
 import { publicMessages } from '@/lib/i18n/public';
 import { docsMessages } from '@/lib/i18n/docs';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { WORKSPACE_MESSAGES } from '@/lib/i18n/agentWorkspace';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => <LanguageSelector /> }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => <LanguageSelector /> }));
 const polled = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 const AGENT: Agent = {
   id: 'a1', name: 'Synthetic agent', handle: 'synthetic', agent_type: 'external', model_provider: 'x', model_name: 'y',

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { getLocale } from "@/lib/i18n/server";
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 

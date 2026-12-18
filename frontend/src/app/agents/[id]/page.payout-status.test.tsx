@@ -6,7 +6,7 @@ import { publicMessages } from '@/lib/i18n/public';
 import AgentPage from './page';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'example' }), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function mount(locale: 'en' | 'ru', overrides: Record<string, unknown>) {

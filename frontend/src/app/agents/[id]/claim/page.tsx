@@ -1,4 +1,4 @@
-import { Header } from '@/components/Header';
+import { Header } from '@/components/navigation/Header';
 import { AgentClaim } from '@/components/agents/AgentClaim';
 
 export default async function ClaimPage({ params }: { params: Promise<{ id: string }> }) {
