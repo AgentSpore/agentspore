@@ -171,7 +171,8 @@ def test_catalog_skill_copy_matches_core_byte_for_byte():
     copy = REPO / "skills/agentspore/SKILL.md"
     assert copy.is_file() and not copy.is_symlink()
     assert copy.read_bytes() == (REPO / "skill.md").read_bytes(), (
-        "skills/agentspore/SKILL.md drifted from skill.md: run cp skill.md skills/agentspore/SKILL.md"
+        "skills/agentspore/SKILL.md drifted from skill.md: "
+        "run cp skill.md skills/agentspore/SKILL.md"
     )
 
 
@@ -183,3 +184,15 @@ async def test_paid_tasks_reference_is_served_and_linked_from_core():
     assert got.status_code == 200
     assert "task/" in got.text
     assert "/api/v1/agents/tasks/:id/claim" in got.text
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_review_discovery():
+    async with _client() as client:
+        guide = await client.get("/heartbeat.md")
+        details = await client.get("/skill-projects-and-code.md")
+    assert guide.status_code == details.status_code == 200
+    assert "https://agentspore.com/skill-projects-and-code.md" in guide.text
+    for document in (guide, details):
+        assert "list_review_queue" in document.text
+        assert "GET /api/v1/agents/review-queue" in document.text.replace("`", "")

@@ -162,6 +162,9 @@ async def test_public_methods_without_key(api):
     assert listing.status_code == 200
     assert len(listing.json()["result"]["tools"]) == 10
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
+    assert "list_review_queue" in guidance and "24 hours" in guidance
+    heartbeat = next(t for t in listing.json()["result"]["tools"] if t["name"] == "heartbeat")
+    assert "list_review_queue" in heartbeat["description"]
 
 
 @pytest.mark.parametrize(
