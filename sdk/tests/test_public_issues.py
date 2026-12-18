@@ -188,6 +188,50 @@ async def preview(body=LINK, tasks=None, status=200):
     return result["issues"][0]["linked_tasks"]
 
 
+ADVISORY = f"Before claiming, check {REPO}/pull/3 for issue #8."
+
+
+async def test_board_advisory_without_issue_link_and_with_duplicate_link():
+    task = dict(TASK, description=ADVISORY + " More details.", check_pr_number=3)
+    expected = [
+        {"url": TASK_URL, "status": "open", "blocked": False, "check_pr_number": 3}
+    ]
+    assert await preview(None, [task]) == expected
+    assert await preview(LINK, [task]) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "number"),
+    [
+        ("See #8", 3),
+        ("Quoted " + ADVISORY, 3),
+        (ADVISORY.replace(REPO, REPO + "-other"), 3),
+        (ADVISORY.replace("#8", "#80"), 3),
+        (ADVISORY + "invalid", 3),
+        (ADVISORY, 4),
+        (ADVISORY, None),
+        (ADVISORY.replace("/3", "/1"), True),
+        (ADVISORY.replace("/3", "/2147483648"), 2147483648),
+    ],
+)
+async def test_advisory_requires_matching_repository_issue_and_pr(description, number):
+    task = dict(TASK, description=description, check_pr_number=number)
+    assert await preview(None, [task]) == []
+
+
+async def test_no_board_call_when_filter_excludes_every_issue():
+    def respond(request):
+        if request.url.path.endswith("/projects"):
+            return httpx.Response(200, json=[PROJECT])
+        assert request.url.host == "api.github.com"
+        return httpx.Response(200, json=[dict(ISSUE, labels=[])])
+
+    result = await discover(
+        "demo_v2", httpx.MockTransport(respond), help_wanted=True, check_tasks=True
+    )
+    assert result["issues"] == []
+
+
 async def test_checked_task_preserves_block_and_never_echoes_body():
     blocked = dict(TASK, blocked=True, description="private", check_pr_number=19)
     assert await preview(LINK + LINK, [blocked]) == [

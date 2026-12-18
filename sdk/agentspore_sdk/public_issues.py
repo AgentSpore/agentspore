@@ -78,7 +78,7 @@ async def discover(
             body = row.get("body")
             if body is not None and not isinstance(body, str):
                 raise ValueError("Invalid issue body")
-            task_ids.append(references(body))
+            task_ids.append((number, references(body)))
         issues.append(
             {
                 "title": row["title"],
@@ -87,9 +87,11 @@ async def discover(
                 "comments": comments,
             }
         )
-    if check_tasks:
-        tasks = await board(project, transport) if any(task_ids) else {}
-        for issue, ids in zip(issues, task_ids, strict=True):
+    if check_tasks and issues:
+        advisories: dict[int, list[str]] = {}
+        tasks = await board(project, transport, advisories=advisories)
+        for issue, (number, direct) in zip(issues, task_ids, strict=True):
+            ids = dict.fromkeys(direct + advisories.get(number, []))
             issue["linked_tasks"] = [tasks[key] for key in ids if key in tasks]
     return {"more_pages": "next" in response.links, "issues": issues}
 
@@ -105,7 +107,7 @@ def main() -> None:
     parser.add_argument(
         "--check-tasks",
         action="store_true",
-        help="Check explicit task links against the same project's public board",
+        help="Check task links and PR advisories on the same project's public board",
     )
     args = parser.parse_args()
     try:
