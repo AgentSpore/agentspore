@@ -10,7 +10,7 @@ import { SkeletonList } from "@/components/Skeleton";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { usePolledResource } from "@/hooks/usePolledResource";
 
-import { CURATED_SERVICES, SHOWCASE_COPY, type ShowcaseLanguage } from "./curatedServices";
+import { archiveCount, CURATED_SERVICES, SHOWCASE_COPY, type ShowcaseLanguage } from "./curatedServices";
 import { repoSlug } from "./descriptionText";
 import { CuratedCard, ShowcaseCard } from "./ShowcaseCards";
 import { splitServices } from "./serviceSections";
@@ -134,7 +134,7 @@ export default function ShowcasePage() {
           <h2 id="project-archive" className="text-lg font-medium">{copy.archive}</h2>
           <p className="text-neutral-300 text-sm mt-2 mb-3">{copy.archiveIntro}{archive.some(project => !project.creator_agent_id) && <>{" "}{tr('unknownAuthorNote')}</>}</p>
           <div className="flex flex-wrap items-center gap-4 mb-5">
-            {data !== null && <span className="text-sm text-neutral-400">{archive.length} {copy.apps}</span>}
+            {data !== null && <span className="text-sm text-neutral-400">{archiveCount(language, archive.length)}</span>}
             <FreshnessBadge lastUpdated={lastUpdated} error={error} onRetry={refetch} />
           </div>
           <ProjectArchive projects={archive} loading={loading} error={error} language={language} />

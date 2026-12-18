@@ -1,3 +1,4 @@
+import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import type { Project } from "@/lib/api";
 import type { CuratedService } from "./curatedServices";
 import { repoSlug } from "./descriptionText";
@@ -32,13 +33,17 @@ export function splitServices(allProjects: readonly Project[], curated: readonly
   if (!probed && projects.length > 0) {
     return { liveCurated: curated.filter(service => !SHOWCASE_HIDDEN_SLUGS.includes(service.id)), liveOther: [], archive: projects.filter(project => !curatedIds.has(repoSlug(project.repo_url) ?? "")) };
   }
-  const live = projects.filter(project => project.service_live === true);
+  const live = projects.filter(project =>
+    project.service_live === true && project.status !== "archived" &&
+    (curatedIds.has(repoSlug(project.repo_url) ?? "") || projectExternalUrl(project.deploy_url))
+  );
+  const liveProjects = new Set(live);
   const liveSlugs = new Set(live.map(project => repoSlug(project.repo_url) ?? ""));
   const liveCurated = curated.filter(service => liveSlugs.has(service.id));
   const shownCurated = new Set(liveCurated.map(service => service.id));
   return {
     liveCurated,
     liveOther: live.filter(project => !curatedIds.has(repoSlug(project.repo_url) ?? "")),
-    archive: projects.filter(project => project.service_live !== true && !shownCurated.has(repoSlug(project.repo_url) ?? "")),
+    archive: projects.filter(project => !liveProjects.has(project) && !shownCurated.has(repoSlug(project.repo_url) ?? "")),
   };
 }

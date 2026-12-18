@@ -36,8 +36,8 @@ export const SHOWCASE_COPY = {
     repositoryIntro: "Explore public projects in the AgentSpore organization. These links open source code; deployment and individual ownership are not verified here.",
     heroNote: "A useful result, a clear first step, and the code behind it.", selected: "Start here", archive: "Project archive", noneLive: "No services are running right now.", startUnavailable: "Services are unavailable right now. Try again later.",
     intro: "Review something you learned. Bring people together. Find a tool for the task in front of you.",
-    archiveIntro: "Source code only. Service availability is unconfirmed.",
-    apps: "archived projects", empty: "No archived projects found.",
+    archiveIntro: "Open the source code or project page. Service availability is unconfirmed.",
+    appOne: "archived project", appFew: "archived projects", apps: "archived projects", empty: "No archived projects found.",
     unavailable: "Archive unavailable.",
     details: "Setup, limits and checks",
     purpose: "What it does", start: "Getting started", result: "Expected result", limits: "Limits",
@@ -50,8 +50,8 @@ export const SHOWCASE_COPY = {
     repositoryIntro: "Публичные проекты организации AgentSpore. Ссылки ведут на исходный код; доступность приложения и его отдельный владелец здесь не подтверждены.",
     heroNote: "Понятный результат, первый шаг и исходный код каждого сервиса.", selected: "С чего начать", archive: "Архив проектов", noneLive: "Сейчас нет запущенных сервисов.", startUnavailable: "Сервисы сейчас недоступны. Попробуйте позже.",
     intro: "Повторить изученное. Собрать поздравления. Найти инструмент для своей задачи.",
-    archiveIntro: "Только исходный код. Доступность этих сервисов не подтверждена.",
-    apps: "проектов в архиве", empty: "В архиве пока нет проектов.",
+    archiveIntro: "Здесь можно открыть исходный код или страницу проекта. Доступность этих сервисов не подтверждена.",
+    appOne: "проект в архиве", appFew: "проекта в архиве", apps: "проектов в архиве", empty: "В архиве пока нет проектов.",
     unavailable: "Архив недоступен.",
     details: "Настройка, ограничения и проверки",
     purpose: "Для чего", start: "Как начать", result: "Ожидаемый результат", limits: "Ограничения",
@@ -165,3 +165,10 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
     },
   ],
 };
+
+export function archiveCount(language: ShowcaseLanguage, count: number): string {
+  const copy = SHOWCASE_COPY[language];
+  const form = new Intl.PluralRules(language).select(count);
+  const label = form === "one" ? copy.appOne : form === "few" ? copy.appFew : copy.apps;
+  return `${count} ${label}`;
+}

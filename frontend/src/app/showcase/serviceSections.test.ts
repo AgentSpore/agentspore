@@ -17,7 +17,7 @@ describe("splitServices excludes unrelated Nuvistela repositories", () => {
   });
 
   it("keeps a live Nuvistela out of every section", () => {
-    const sections = splitServices([project("nuvistela", { service_live: true }), project("freshtool", { service_live: true })], curated);
+    const sections = splitServices([project("nuvistela", { service_live: true }), project("freshtool", { service_live: true, deploy_url: "https://fresh.example.test/" })], curated);
     expect(slugs(sections.liveOther)).toContain("freshtool");
     expect(slugs(sections.liveOther)).not.toContain("nuvistela");
     expect(sections.liveCurated.map(service => service.id)).not.toContain("nuvistela");

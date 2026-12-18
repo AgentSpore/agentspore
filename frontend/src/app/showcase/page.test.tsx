@@ -73,7 +73,7 @@ describe("Showcase service selection", () => {
   it("does not promise all catalog services are running today", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(LEGACY)));
     render(<LocaleProvider initialLocale="en"><ShowcasePage /></LocaleProvider>);
-    await screen.findByText(/1 archived projects/);
+    await screen.findByText(/^1 archived project$/);
     expect(screen.queryByText(/running service today/i)).toBeNull();
     expect(screen.getAllByRole("article")).toHaveLength(5);
   });
