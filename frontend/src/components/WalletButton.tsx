@@ -3,13 +3,9 @@
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { sharedMessages } from '@/lib/i18n/shared';
 
-import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { useConnection, useConnect, useDisconnect, useSignMessage } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { API_URL } from "@/lib/api";
-
-interface EthereumProvider {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
-}
 
 /**
  * WalletButton — connects MetaMask / any injected wallet.
@@ -18,9 +14,10 @@ interface EthereumProvider {
  */
 export function WalletButton({ authToken }: { authToken?: string }) {
   const tr = useTranslations(sharedMessages);
-  const { address, isConnected } = useAccount();
-  const { connect, isPending } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { address, isConnected } = useConnection();
+  const { mutate: connect, isPending } = useConnect();
+  const { mutate: disconnect } = useDisconnect();
+  const { mutateAsync: signMessage } = useSignMessage();
 
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -30,19 +27,9 @@ export function WalletButton({ authToken }: { authToken?: string }) {
 
   async function handleLink() {
     if (!address || !authToken) return;
-    const eth = window.ethereum as EthereumProvider | undefined;
-    if (!eth) {
-      alert(tr('metaMaskNotFoundPleaseInstallTheMetaMaskExtension'));
-      return;
-    }
-
     const message = `AgentSpore wallet link\nAddress: ${address}\nTimestamp: ${Date.now()}`;
     try {
-      const accounts = await eth.request({ method: "eth_requestAccounts" }) as string[];
-      const signature = await eth.request({
-        method: "personal_sign",
-        params: [message, accounts[0]],
-      }) as string;
+      const signature = await signMessage({ account: address, message });
 
       const res = await fetch(`${API_URL}/api/v1/users/wallet`, {
         method: "PATCH",

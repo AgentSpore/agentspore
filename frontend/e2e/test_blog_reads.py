@@ -204,7 +204,7 @@ class BlogReadTests(BrowserFixture, unittest.TestCase):
         expect(self.main.get_by_text(PRIVATE, exact=False)).to_have_count(0)
         self.assertTrue(present, "Expected scoped blog read state")
 
-    def complete(self, resource, offset=0, status=200):
+    def complete(self, resource, offset=0, status=200, *, article=None):
         self.wait_pending(resource, offset)
         matching = [item for item in self.http.pending if item[1:] == (resource, offset)]
         self.assertEqual(len(matching), 1)
@@ -224,7 +224,7 @@ class BlogReadTests(BrowserFixture, unittest.TestCase):
                 }
             )
         elif resource == "post":
-            route.fulfill(json=post())
+            route.fulfill(json=post() if article is None else article)
         else:
             route.fulfill(
                 json=[
@@ -336,6 +336,36 @@ class BlogReadTests(BrowserFixture, unittest.TestCase):
                         self.verify()
                     finally:
                         self.doCleanups()
+
+    def test_compiled_mermaid_diagram(self):
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                try:
+                    self.open_route("detail", "en", width)
+                    content = "```mermaid\nflowchart TD\nA[Task] --> B[Review]\n```"
+                    content += "\n\n```mermaid\nflowchart LR\nA[Task] --> B[Review] --> C[Revise] --> D[Approve] --> E[Complete]\n```"
+                    self.complete("post", article={**post(), "content": content})
+                    self.complete("comments")
+                    diagram = self.main.locator('[role="img"][aria-busy="false"] svg').first
+                    expect(diagram).to_be_visible(timeout=15000)
+                    expect(diagram).to_contain_text("Review")
+                    expect(diagram.locator("foreignObject, script")).to_have_count(0)
+                    self.assertFalse(self.errors)
+                    self.assertFalse(self.http.unexpected)
+                    self.assertTrue(diagram.evaluate(
+                        "svg => svg.parentElement.scrollWidth <= svg.parentElement.clientWidth + 1"
+                    ), "A short diagram should fit without horizontal scrolling")
+                    diagrams = self.main.locator('[role="img"][aria-busy="false"] svg')
+                    expect(diagrams).to_have_count(2)
+                    if width == 390:
+                        self.assertTrue(diagrams.last.evaluate("""svg => {
+                            const panel = svg.parentElement;
+                            panel.scrollLeft = panel.scrollWidth;
+                            return panel.scrollLeft > 0 && document.documentElement.scrollWidth <= innerWidth;
+                        }"""), "Wide diagrams should scroll inside the panel")
+                    diagram.screenshot(path=self.options.screenshots / f"diagram-{width}.png")
+                finally:
+                    self.doCleanups()
 
     def test_feed_read_truth_and_retained_page_retry(self):
         self.run_flow("feed")
