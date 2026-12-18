@@ -165,10 +165,25 @@ def validate_service(service: dict) -> dict:
     return service
 
 
+def signal_process_group(process: subprocess.Popen, operation: signal.Signals) -> None:
+    """Signal the entire group, including descendants of a finished leader."""
+    process.poll()
+    try:
+        os.killpg(process.pid, operation)
+    except PermissionError as denied:
+        # Darwin can report EPERM for an unreaped zombie group leader.
+        # A nonblocking poll may still miss the exit. Never ignore a live group.
+        try:
+            process.wait(timeout=0.05)
+        except subprocess.TimeoutExpired:
+            raise denied from None
+        os.killpg(process.pid, operation)
+
+
 def _terminate(process: subprocess.Popen) -> None:
     for sig, wait in ((signal.SIGTERM, 0.2), (signal.SIGKILL, 0.5)):
         try:
-            os.killpg(process.pid, sig)
+            signal_process_group(process, sig)
         except ProcessLookupError:
             break
         try:

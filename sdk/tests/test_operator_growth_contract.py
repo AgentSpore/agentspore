@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -258,3 +259,29 @@ def test_receipt_matches_exact_original_manifest_bytes(service):
     receipt = verify_prototype(service, time.monotonic() + 5)
     assert receipt == {"service_digest": expected, "tests_passed": 1}
     assert service == original
+
+
+@pytest.mark.parametrize("outcome", ["exit", "live", "denied"])
+def test_group_permission_race_requires_reap_and_retry(monkeypatch, outcome):
+    calls = []
+
+    leader = Mock(spec=contract.subprocess.Popen, pid=123)
+    leader.poll.return_value = None
+    leader.wait.return_value = 0
+    if outcome == "live":
+        leader.wait.side_effect = contract.subprocess.TimeoutExpired("leader", 0.05)
+
+    def send(pid, operation):
+        calls.append((pid, operation))
+        if len(calls) == 1 or outcome == "denied":
+            raise PermissionError
+
+    monkeypatch.setattr(contract.os, "killpg", send)
+    operation = contract.signal.SIGTERM
+    if outcome == "exit":
+        contract.signal_process_group(leader, operation)
+    else:
+        with pytest.raises(PermissionError):
+            contract.signal_process_group(leader, operation)
+    leader.wait.assert_called_once_with(timeout=0.05)
+    assert calls == [(123, operation)] * (1 if outcome == "live" else 2)

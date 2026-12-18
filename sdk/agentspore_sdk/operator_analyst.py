@@ -14,7 +14,7 @@ import time
 from contextlib import suppress
 from typing import Any
 
-from .operator_growth_contract import parse_growth, verify_prototype
+from .operator_growth_contract import parse_growth, signal_process_group, verify_prototype
 
 WORK = "/opt/agentspore-codex/operator-workspace"
 WORK_SECONDS = 118
@@ -375,14 +375,7 @@ def _exchange(
 def _terminate(process: subprocess.Popen[bytes]) -> None:
     for operation, grace in ((signal.SIGTERM, TERM_SECONDS), (signal.SIGKILL, 1)):
         with suppress(ProcessLookupError):
-            try:
-                process.poll()
-                os.killpg(process.pid, operation)
-            except PermissionError:
-                # Darwin can report EPERM for an unreaped zombie group leader.
-                if process.poll() is None:
-                    raise
-                os.killpg(process.pid, operation)
+            signal_process_group(process, operation)
         try:
             process.wait(timeout=grace)
         except subprocess.TimeoutExpired:
