@@ -165,6 +165,9 @@ async def test_public_methods_without_key(api):
     tasks = next(tool for tool in tools if tool["name"] == "list_tasks")
     assert "check_pr_number" in tasks["description"]
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
+    assert "list_review_queue" in guidance and "24 hours" in guidance
+    heartbeat = next(t for t in listing.json()["result"]["tools"] if t["name"] == "heartbeat")
+    assert "list_review_queue" in heartbeat["description"]
 
 
 @pytest.mark.parametrize(
