@@ -2,7 +2,7 @@ import { projectExternalUrl } from "./projects/projectExternalUrl";
 import type { Project } from "./api";
 import type { Locale } from "./i18n/locale";
 import { CURATED_SERVICES, type CuratedService } from "@/app/showcase/curatedServices";
-import { isShowcaseHidden } from "@/app/showcase/serviceSections";
+import { isShowcaseHidden, officialRepoSlug, SHOWCASE_HIDDEN_SLUGS } from "./projects/projectRepository";
 
 export type HomeServiceProject = Pick<Project, "id" | "title" | "description" | "status" | "repo_url" | "deploy_url" | "service_live">;
 export interface HomeServicesData {
@@ -47,15 +47,16 @@ export function parseHomeProjects(value: unknown): HomeServiceProject[] {
  */
 export function visibleHomeServices(projects: HomeServiceProject[]): HomeServiceProject[] {
   const probed = projects.some(project => typeof project.service_live === "boolean");
-  const running = (project: HomeServiceProject) => probed ? project.service_live === true : project.status === "deployed";
-  return projects.filter(project => !isShowcaseHidden(project.repo_url) && running(project) && projectExternalUrl(project.deploy_url)).slice(0, 6);
+  return projects.filter(project => {
+    if (project.status === "archived" || isShowcaseHidden(project.repo_url)) return false;
+    const needsProbe = probed || SHOWCASE_HIDDEN_SLUGS.includes(officialRepoSlug(project.repo_url) ?? "");
+    const running = needsProbe ? project.service_live === true : project.status === "deployed";
+    return running && projectExternalUrl(project.deploy_url);
+  }).slice(0, 6);
 }
 
 /** Reuse instructions only for an exact AgentSpore repository, never a similar external name. */
 export function curatedHomeService(project: HomeServiceProject, locale: Locale): CuratedService | undefined {
-  const source = projectExternalUrl(project.repo_url);
-  if (!source) return undefined;
-  const repo = new URL(source);
-  if (repo.hostname !== "github.com" || repo.search || repo.hash) return undefined;
-  return CURATED_SERVICES[locale].find(service => repo.pathname.replace(/\/$/, "").toLowerCase() === `/agentspore/${service.id}`);
+  const slug = officialRepoSlug(project.repo_url);
+  return CURATED_SERVICES[locale].find(service => service.id === slug);
 }

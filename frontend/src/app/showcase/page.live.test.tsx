@@ -31,8 +31,8 @@ function section(name: string) {
 
 describe("Showcase live services", () => {
   const projects = [
-    live("1", "Pod live", "podmemory"),
-    dead("2", "Otkrytka dead", "otkrytka"),
+    live("1", "Pod live", "podmemory", { repo_url: "https://github.com/AgentSpore/podmemory" }),
+    dead("2", "Otkrytka dead", "otkrytka", { repo_url: "https://github.com/AgentSpore/otkrytka" }),
     live("3", "Fresh Tool", "freshtool", { description: "Сервис на русском" }),
     dead("4", "Old Tool", "oldtool"),
   ];
@@ -48,7 +48,7 @@ describe("Showcase live services", () => {
   });
 
   it("keeps an item without the live field out of Start here when another item reports it", async () => {
-    await open([live("1", "Pod live", "podmemory"), { ...base, id: "7", title: "Legacy Tool", repo_url: "https://github.com/Example/legacytool", deploy_url: "https://legacy.example.test" }]);
+    await open([live("1", "Pod live", "podmemory", { repo_url: "https://github.com/AgentSpore/podmemory" }), { ...base, id: "7", title: "Legacy Tool", repo_url: "https://github.com/Example/legacytool", deploy_url: "https://legacy.example.test" }]);
     expect(section("Start here").queryByRole("heading", { name: /Legacy Tool/ })).toBeNull();
     expect(document.querySelector('a[href="https://legacy.example.test"]')).toBeNull();
     expect(section("Project archive").getByRole("link", { name: "Legacy Tool: repo" }).getAttribute("href")).toBe("https://github.com/Example/legacytool");
@@ -95,7 +95,7 @@ describe("Showcase live services", () => {
   });
 
   it("shows no curated service in Start here when nothing is live", async () => {
-    await open([dead("1", "Pod dead", "podmemory")]);
+    await open([dead("1", "Pod dead", "podmemory", { repo_url: "https://github.com/AgentSpore/podmemory" })]);
     const start = section("Start here");
     expect(start.queryAllByRole("article")).toHaveLength(0);
     expect(start.getByText("No services are running right now.")).toBeTruthy();
@@ -179,3 +179,21 @@ it.each([[1, "проект"], [2, "проекта"], [11, "проектов"], [
     expect(screen.getByText(`${count} ${noun} в архиве`)).toBeTruthy();
   },
 );
+
+it("keeps a third-party demo separate from an official project with the same name", async () => {
+  await open([
+    live("1", "Independent tool", "podmemory"),
+    dead("2", "Official archive", "podmemory", { repo_url: "https://github.com/AgentSpore/podmemory" }),
+  ]);
+  const start = section("Start here");
+  expect(start.queryByRole("heading", { name: "PodMemory" })).toBeNull();
+  expect(start.getByRole("link", { name: "Independent tool: live demo" }).getAttribute("href"))
+    .toBe("https://podmemory.live.example.test/");
+  expect(section("Project archive").getByRole("link", { name: "Official archive: repo" })).toBeTruthy();
+});
+
+it("keeps the official source discoverable alongside an unrelated repository", async () => {
+  await open([dead("1", "Independent calendar", "kogda")]);
+  expect(screen.getByRole("link", { name: "View source: kogda" }).getAttribute("href"))
+    .toBe("https://github.com/AgentSpore/kogda");
+});

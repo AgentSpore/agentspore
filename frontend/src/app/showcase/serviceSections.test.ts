@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "@/lib/api";
 import { CURATED_SERVICES } from "./curatedServices";
-import { repoSlug } from "./descriptionText";
+import { repoSlug } from "@/lib/projects/projectRepository";
 import { splitServices } from "./serviceSections";
 
 const project = (slug: string, over: Record<string, unknown> = {}) =>
@@ -44,4 +44,16 @@ describe("official Nuvistela availability", () => {
       expect(splitServices([game], services).liveCurated.map(s => s.id)).not.toContain("nuvistela");
     }
   });
+});
+
+it("keeps an archived official service out of legacy recommendations", () => {
+  const archived = project("podmemory", { status: "archived", repo_url: "https://github.com/AgentSpore/PodMemory/" });
+  const result = splitServices([archived], curated);
+  expect(result.liveCurated.map(service => service.id)).not.toContain("podmemory");
+  expect(result.archive).toEqual([archived]);
+});
+
+it("keeps a historical project with a positive probe in the official selection", () => {
+  const calc = project("saascalc", { status: "historical", service_live: true, repo_url: "https://github.com/AgentSpore/SaaSCalc/" });
+  expect(splitServices([calc], curated).liveCurated.map(service => service.id)).toEqual(["saascalc"]);
 });

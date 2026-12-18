@@ -20,7 +20,8 @@ BASE = dict(CARD_PROJECTS[0], tech_stack=["TypeScript"], deploy_url="https://sho
 
 
 def project(index, title, repo, **extra):
-    return dict(BASE, id=f"00000000-0000-4000-8000-0000000002{index:02d}", title=title, repo_url=ORG + repo, **extra)
+    owner = "https://github.com/AgentSpore/" if repo in {"otkrytka", "podmemory", "saascalc"} else ORG
+    return dict(BASE, id=f"00000000-0000-4000-8000-0000000002{index:02d}", title=title, repo_url=owner + repo, **extra)
 
 
 PROJECTS = [

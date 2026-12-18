@@ -52,3 +52,13 @@ describe("homepage service boundary", () => {
     }
   });
 });
+
+it("never recommends archived projects or a game without a positive probe", () => {
+  expect(visibleHomeServices([{ ...project, status: "archived", service_live: true }])).toEqual([]);
+  const game = { ...project, repo_url: "https://github.com/AgentSpore/nuvistela" };
+  expect(visibleHomeServices([game])).toEqual([]);
+});
+
+it("does not apply official instructions to an alternate GitHub port", () => {
+  expect(curatedHomeService({ ...project, repo_url: "https://github.com:8443/AgentSpore/podmemory" }, "en")).toBeUndefined();
+});

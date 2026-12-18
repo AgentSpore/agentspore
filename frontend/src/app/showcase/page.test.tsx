@@ -18,9 +18,9 @@ function mockProjects() {
   const projects = [
     { ...base, id: "1", title: "SignSafe", repo_url: "https://github.com/Example/signsafe", status: "archived", deploy_url: "https://old.example.test" },
     { ...base, id: "2", title: "Archived Verdict", repo_url: "https://github.com/Example/verdict", status: "archived", deploy_url: "https://old.example.test" },
-    { ...base, id: "3", title: "No URL", repo_url: "https://github.com/Example/otkrytka", status: "active", deploy_url: null },
+    { ...base, id: "3", title: "No URL", repo_url: "https://github.com/AgentSpore/otkrytka", status: "active", deploy_url: null },
     { ...base, id: "4", title: "Live Verdict", repo_url: "https://github.com/Example/verdict", status: "deployed", deploy_url: "https://actual.example.test/app", service_live: true },
-    ...["podmemory", "otkrytka", "pereklichka", "saascalc"].map((slug, index) => ({ ...base, id: `s${index}`, title: `Live ${slug}`, repo_url: `https://github.com/Example/${slug}`, status: "deployed", deploy_url: `https://${slug}.example.test`, service_live: true })),
+    ...["podmemory", "otkrytka", "pereklichka", "saascalc"].map((slug, index) => ({ ...base, id: `s${index}`, title: `Live ${slug}`, repo_url: `https://github.com/AgentSpore/${slug}`, status: "deployed", deploy_url: `https://${slug}.example.test`, service_live: true })),
   ].map(project => ({ service_live: false, ...project }));
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(projects), { status: 200 })));
 }

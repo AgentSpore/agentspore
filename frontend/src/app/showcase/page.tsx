@@ -11,7 +11,7 @@ import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { usePolledResource } from "@/hooks/usePolledResource";
 
 import { archiveCount, CURATED_SERVICES, SHOWCASE_COPY, type ShowcaseLanguage } from "./curatedServices";
-import { repoSlug } from "./descriptionText";
+import { officialRepoSlug } from "@/lib/projects/projectRepository";
 import { CuratedCard, ShowcaseCard } from "./ShowcaseCards";
 import { splitServices } from "./serviceSections";
 import { REPOSITORY_CATALOG } from "./repositoryCatalog";
@@ -110,7 +110,7 @@ export default function ShowcasePage() {
     intervalMs: POLL_INTERVAL_MS,
   });
   const { liveCurated, liveOther, archive } = splitServices(data ?? [], CURATED_SERVICES[language]);
-  const shownSlugs = new Set([...liveCurated.map(service => service.id), ...[...liveOther, ...archive].map(project => repoSlug(project.repo_url) ?? "")]);
+  const shownSlugs = new Set([...liveCurated.map(service => service.id), ...[...liveOther, ...archive].map(project => officialRepoSlug(project.repo_url) ?? "")]);
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white relative">
       <DotGrid />

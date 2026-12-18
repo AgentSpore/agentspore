@@ -13,9 +13,9 @@ const PROJECTS = [
   { ...base, service_live: true, id: "1", title: "Live Verdict", description: "A verdict tool", repo_url: "https://github.com/Example/verdict" },
   { ...base, service_live: false, id: "2", title: "Empty Dawn", description: "", repo_url: "https://github.com/Example/dawntask" },
   { ...base, service_live: false, id: "3", title: "Russian Vibe", description: "Сервис для проверки настроения", repo_url: "https://github.com/Example/vibecheck" },
-  { ...base, service_live: true, id: "4", title: "Duplicate Otkrytka", description: "Greeting cards", repo_url: "https://github.com/Example/otkrytka" },
+  { ...base, service_live: true, id: "4", title: "Duplicate Otkrytka", description: "Greeting cards", repo_url: "https://github.com/AgentSpore/otkrytka" },
   { ...base, service_live: false, id: "5", title: "Repo Only", description: "Only source", repo_url: "https://github.com/Example/reviewray", deploy_url: null },
-  { ...base, service_live: true, id: "6", title: "Duplicate Calc", description: "Calculator", repo_url: "https://github.com/Example/saascalc" },
+  { ...base, service_live: true, id: "6", title: "Duplicate Calc", description: "Calculator", repo_url: "https://github.com/AgentSpore/saascalc" },
 ];
 
 async function renderPage(locale: "en" | "ru") {

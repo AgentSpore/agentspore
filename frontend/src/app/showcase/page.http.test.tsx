@@ -82,7 +82,7 @@ it.each([{ locale: 'en', mode: 'http' }, { locale: 'ru', mode: 'network' }] as c
 
 it.each(['en', 'ru'] as const)('SC.HTTP a successful response holding only a curated service in %s is archive zero, not a data failure', async locale => {
   const http = catalogHTTP(), initial = http.hold(), catalog = openCatalog(locale), copy = SHOWCASE_COPY[locale];
-  await finish(initial, [{ ...PROJECT, repo_url: 'https://github.com/Example/podmemory' }]);
+  await finish(initial, [{ ...PROJECT, repo_url: 'https://github.com/AgentSpore/podmemory' }]);
   expect(catalog.getByText(`0 ${copy.apps}`)).toBeTruthy(); expect(catalog.getByText(copy.empty)).toBeTruthy();
   expect(catalog.queryByText(copy.unavailable)).toBeNull(); expect(catalog.queryByRole('status')).toBeNull();
   expect(catalog.queryByRole('heading', { name: new RegExp(`^${PROJECT.title}`) })).toBeNull(); expect(http.unexpected).toEqual([]);
