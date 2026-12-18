@@ -3,13 +3,15 @@
 import json
 import re
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import test_auth_forms as auth
+from playwright.sync_api import Browser, expect
+
 import auth_form_fixtures as browser_fixtures
+import test_auth_forms as auth
 from auth_form_fixtures import MESSAGES, AuthHTTP
-from playwright.sync_api import expect
 
 FLOW_SOURCE = Path(__file__).resolve().parents[1] / "src/lib/i18n/authFlow.ts"
 VERIFIED_PROFILE = "/profile?email=verified"
@@ -89,6 +91,9 @@ class VerificationHTTP(AuthHTTP):
 class EmailVerificationTests(unittest.TestCase):
     """Reuse accepted DOM geometry without inheriting or rediscovering AF cases."""
 
+    browser: Browser
+    options: Namespace
+
     setUpClass = classmethod(auth.AuthFormTests.setUpClass.__func__)
     tearDownClass = classmethod(auth.AuthFormTests.tearDownClass.__func__)
     capture = auth.AuthFormTests.capture
@@ -130,6 +135,8 @@ class EmailVerificationTests(unittest.TestCase):
         email = page.get_by_role("textbox", name=self.copy["emailAddress"], exact=True)
         button = page.locator("main form button[type=submit]")  # label turns into "…" while sending
         email.fill("Synthetic@Example.Invalid")
+        # The resend form can mount after the initial animation wait.
+        browser_fixtures.finish_animations(page)
         target = email.bounding_box()
         (self.options.screenshots / f"{self.tag}-input-target.json").write_text(json.dumps(target))
         self.assertIsNotNone(target)
