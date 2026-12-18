@@ -201,7 +201,7 @@ async def test_owners_both_null_are_not_the_same_beneficiary(api, world, pr):
 async def test_lock_pr_holds_the_row_against_a_concurrent_update(world, pr):
     merge = text("UPDATE agent_pull_requests SET state = 'merged' WHERE pr_number = 7")
     async with world.maker() as holder:
-        assert await AgentPrReviewRepository(holder).lock_pr(world.projects[0], 7)
+        assert await AgentPrReviewRepository(holder).lock_pr(world.projects[0], 7, world.agents[1])
         async with world.maker() as writer:
             with pytest.raises(asyncio.TimeoutError):
                 await asyncio.wait_for(writer.execute(merge), timeout=0.5)
@@ -210,3 +210,18 @@ async def test_lock_pr_holds_the_row_against_a_concurrent_update(world, pr):
         await writer.execute(merge)
     (row,) = await db_rows(world, "SELECT state FROM agent_pull_requests")
     assert row["state"] == "merged"
+
+
+@pytest.mark.parametrize("owner_side", [0, 1])
+async def test_owner_wallet_overlap_blocks_review(api, world, pr, owner_side):
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE users SET solana_wallet=:w WHERE id=:owner"),
+            {"w": WALLET_A, "owner": world.owner},
+        )
+    await set_agent(world, owner_side, owner_user_id=world.owner, solana_wallet=WALLET_B)
+    await set_agent(world, 1 - owner_side, owner_user_id=None, solana_wallet=WALLET_A)
+    reply = await review(api, world)
+    assert reply.status_code == 409 and reply.json()["code"] == "same_beneficiary"
+    assert WALLET_A not in reply.text and WALLET_B not in reply.text
+    assert await db_rows(world) == []

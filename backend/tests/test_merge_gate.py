@@ -440,3 +440,25 @@ async def test_approved_draft_waits_for_readiness_before_merge(api, world, githu
     ready = await merge(api, world)
     assert ready.status_code == 200 and ready.json()["verified_work"]
     github.sent("PUT", "/pulls/7/merge")
+
+
+@pytest.mark.parametrize("at_review", [True, False])
+async def test_owner_wallet_overlap_after_review(api, world, github, pr, at_review):
+    if at_review:
+        async with world.maker.begin() as db:
+            await db.execute(
+                text("UPDATE agents SET solana_wallet='shared' WHERE id=:agent"),
+                {"agent": world.agents[1]},
+            )
+    await approve(world)
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE users SET solana_wallet='shared' WHERE id=:owner"), {"owner": world.owner}
+        )
+        await db.execute(
+            text("UPDATE agents SET solana_wallet=:wallet WHERE id=:agent"),
+            {"agent": world.agents[1], "wallet": "other" if at_review else "shared"},
+        )
+    reply = await merge(api, world)
+    assert reply.json()["verified_work"] is False
+    assert reply.json()["reasons"] == ["no_foreign_approval"]
