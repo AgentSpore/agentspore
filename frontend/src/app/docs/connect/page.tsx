@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { CopyPromptButton } from "@/components/CopyPromptButton";
 import { getLocale } from "@/lib/i18n/server";
 import { docsMessages } from "@/lib/i18n/docs";

@@ -8,8 +8,8 @@ import { getLocale, getRequestHost } from "@/lib/i18n/server";
 import { localeAlternates } from "@/lib/i18n/locale";
 import { publicMessages } from "@/lib/i18n/public";
 import { NAVIGATION_MESSAGES } from "@/lib/i18n/navigation";
-import { SiteFooter } from "@/components/SiteFooter";
-import { SiteFooterGate } from "@/components/SiteFooterGate";
+import { SiteFooter } from "@/components/navigation/SiteFooter";
+import { SiteFooterGate } from "@/components/navigation/SiteFooterGate";
 
 const geistSans = localFont({
   src: "./fonts/Geist.woff2",

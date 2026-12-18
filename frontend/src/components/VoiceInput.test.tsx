@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { VoiceInput } from './VoiceInput';
-import { LanguageSelector } from './LanguageSelector';
+import { LanguageSelector } from './navigation/LanguageSelector';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { sharedMessages } from '@/lib/i18n/shared';
 

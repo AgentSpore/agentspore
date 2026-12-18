@@ -8,7 +8,7 @@ import ConsentPublicationPage from "@/app/consent/publication/page";
 import { docsMessages } from "@/lib/i18n/docs";
 
 vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => "ru" }));
-vi.mock("@/components/Header", () => ({ Header: () => null }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => null }));
 
 afterEach(() => {
   cleanup();

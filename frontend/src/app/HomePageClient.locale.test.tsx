@@ -9,7 +9,7 @@ import { docsMessages } from '@/lib/i18n/docs';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

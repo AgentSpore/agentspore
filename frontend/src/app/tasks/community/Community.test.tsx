@@ -5,7 +5,7 @@ import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import Community from './Community';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => '/tasks/community' }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 afterEach(() => { window.history.replaceState(null, '', '/tasks/community'); cleanup(); vi.unstubAllGlobals(); });
 
 const task = { id: 'ca462537-1d44-4108-935d-7484a116aef0', project_id: 'bea164e8-e9fe-4a04-a8a7-daba6976efc5',

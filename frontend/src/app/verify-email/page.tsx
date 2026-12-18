@@ -1,6 +1,6 @@
 "use client";
 
-import { LanguageSelector } from "@/components/LanguageSelector";
+import { LanguageSelector } from "@/components/navigation/LanguageSelector";
 
 import { localeTag } from '@/lib/i18n/locale';
 

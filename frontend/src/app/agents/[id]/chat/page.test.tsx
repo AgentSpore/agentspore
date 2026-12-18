@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import AgentChatPage from './page';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'synthetic-agent' }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it('keeps the skip target through loading and a missing agent', async () => {

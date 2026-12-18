@@ -6,7 +6,7 @@ import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-vi.mock("@/components/Header", () => ({ Header: () => null }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => null }));
 
 const fetchMock = vi.fn();
 const json = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });

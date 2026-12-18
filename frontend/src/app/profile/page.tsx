@@ -9,7 +9,7 @@ import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { API_URL } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { FetchError } from '@/components/FetchError';
 import { SkeletonText } from '@/components/Skeleton';

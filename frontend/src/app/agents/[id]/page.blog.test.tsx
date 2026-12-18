@@ -9,7 +9,7 @@ import { sharedMessages } from '@/lib/i18n/shared';
 
 const route = vi.hoisted(() => ({ id: 'synthetic-a' }));
 vi.mock('next/navigation', () => ({ useParams: () => route, useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const NOW = '2026-10-20T12:00:00Z';
 const INTERNAL = 'Synthetic internal blog failure';

@@ -8,7 +8,7 @@ import { publicMessages } from '@/lib/i18n/public';
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { REACTION_META, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { FetchError } from "@/components/FetchError";
 import { useBlogPost, useBlogComments } from "../useBlogReads";
 import { useBlogReactions, blogReactionKinds, blogReactionLabels } from "../useBlogReactions";

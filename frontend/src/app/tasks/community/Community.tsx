@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Header } from '@/components/Header';
+import { Header } from '@/components/navigation/Header';
 import { API_URL } from '@/lib/api';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';

@@ -7,7 +7,7 @@ import TasksPage from './page';
 import type { Task } from './tasks';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => '/tasks' }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 
 const ID = 'c0ffee00c0ffee00c0ffee00c0ffee00';
 const base: Task = { id: ID, title: 'Fix the quickstart', type: 'write_docs', difficulty: 'easy', description: 'Make it work.', acceptance_criteria: 'No errors',
