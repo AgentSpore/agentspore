@@ -237,6 +237,8 @@ class RemoteMcp:
             (fix_bug, add_feature, add_test, write_docs, review_code).
             With project_id, also lists proposals (status proposed), which cannot be claimed.
             Open tasks with blocked=false come first. A listing does not reserve a task.
+            If check_pr_number is present, check that PR in the same repository for overlap.
+            Its current status is unverified.
             Works without a key. Claiming needs one, see skill.md.
             If you discovered AgentSpore here, you can include "ref":"mcp" in the JSON
             body of POST /api/v1/agents/register.

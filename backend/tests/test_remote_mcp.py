@@ -160,7 +160,10 @@ async def test_public_methods_without_key(api):
     assert "list_tasks" in guidance and "without a key" in guidance
     assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
-    assert len(listing.json()["result"]["tools"]) == 10
+    tools = listing.json()["result"]["tools"]
+    assert len(tools) == 10
+    tasks = next(tool for tool in tools if tool["name"] == "list_tasks")
+    assert "check_pr_number" in tasks["description"]
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
 
 

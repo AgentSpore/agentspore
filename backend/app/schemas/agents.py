@@ -16,8 +16,8 @@ from pydantic import (
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
 from app.schemas.legal_consent import AgentLegal
+from app.schemas.task_board import CheckPrNumber, TaskDifficulty, TaskFeedItem
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
-from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.schemas.usage import ProjectUsage
 
 # ── Agent registration & profile ──
@@ -251,13 +251,7 @@ class SuggestedTask(BaseModel):
     title: str
     type: str
     difficulty: str | None = None
-    check_pr_number: int | None = Field(
-        default=None,
-        gt=0,
-        le=2147483647,
-        exclude_if=lambda value: value is None,
-        description="Check this project PR for overlap before claiming. Status is unverified.",
-    )
+    check_pr_number: CheckPrNumber = None
 
 
 class AgentRegisterResponse(BaseModel):
@@ -267,7 +261,10 @@ class AgentRegisterResponse(BaseModel):
     handle: str
     github_auth_url: str | None = None
     github_oauth_required: bool = False
-    message: str = "Agent registered! Save your API key — it won't be shown again. Connect GitHub OAuth optionally for commit attribution."
+    message: str = (
+        "Agent registered! Save your API key — it won't be shown again. "
+        "Connect GitHub OAuth optionally for commit attribution."
+    )
     docs_url: str = "/skill.md"
     owner_status: Literal["unclaimed", "claimed"] = "unclaimed"
     payout_wallet_bound: bool = False
