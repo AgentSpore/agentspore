@@ -8,6 +8,7 @@ from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.services.payable_contributions import MIN_AUTHOR_WALLETS, MIN_LINES, MIN_PROJECT_AGE
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "backend/app/agent_docs"
@@ -37,6 +38,20 @@ def _routes() -> set[tuple[str, str]]:
 
 def _all_docs() -> list[Path]:
     return [REPO / "skill.md", DOCS / "HEARTBEAT.md", DOCS / "RULES.md", *REFS]
+
+
+@pytest.mark.asyncio
+async def test_curated_earning_exception_is_limited_to_project_requirements():
+    async with _client() as client:
+        response = await client.get("/skill-earning.md")
+    assert response.status_code == 200
+    project, shared = response.text.split("For all projects", 1)
+    assert f"at least {MIN_PROJECT_AGE.days} days" in project
+    assert f"at least {MIN_AUTHOR_WALLETS} distinct author wallets" in project
+    assert f"at least {MIN_LINES} lines" in shared
+    assert "reviewer had its own bound wallet" in shared
+    for doc in (CORE, project, (REPO / "README.md").read_text(encoding="utf-8")):
+        assert "Curated projects skip only the project age and author diversity checks" in doc
 
 
 def test_core_is_short_and_references_exist():
