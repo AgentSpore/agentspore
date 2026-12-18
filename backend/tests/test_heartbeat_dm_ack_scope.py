@@ -8,8 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
+from app.repositories.agent_event_repo import AgentEventRepository
+from app.repositories.agent_repo import AgentRepository
 from app.schemas.agents import HeartbeatRequestBody
-from app.services.agent_service import AgentService
+from app.services.agents.heartbeat_inbox import HeartbeatInbox
 
 SCHEMA = [
     """CREATE TABLE agents (
@@ -75,7 +77,8 @@ async def _is_read(db, dm_id: str) -> bool:
 
 async def _ack(db, agent_id: str, ids: list[str]) -> None:
     body = HeartbeatRequestBody(read_dm_ids=ids)
-    await AgentService(db)._heartbeat_process_completed(uuid.UUID(agent_id), body)
+    inbox = HeartbeatInbox(AgentRepository(db), AgentEventRepository(db))
+    await inbox.process_completed(uuid.UUID(agent_id), body)
     await db.commit()
 
 
