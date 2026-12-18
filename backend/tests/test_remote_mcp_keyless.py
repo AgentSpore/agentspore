@@ -303,3 +303,43 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     async with mcp_session(api, reviewer) as session:
         assert tool_json(await session.call_tool("list_review_queue", {})) == partial.json()
     assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_ready_before_limit(api, usage_world):
+    from tests.test_task_depends_on import pair
+
+    base, blocked = await pair(usage_world, priority="urgent")
+    ready = await seed_task(usage_world, priority="high")
+    proposal = await seed_task(
+        usage_world,
+        priority="urgent",
+        status="proposed",
+        proposed_by_agent_id=usage_world.agents[1],
+    )
+    project = str(usage_world.projects[0])
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"project_id": project, "limit": 1}
+    first = tasks_of(await raw_post(api, {}, request))
+    assert [row["id"] for row in first] == [str(ready)]
+    assert first == (await rest(api, "GET", f"/tasks?project_id={project}&limit=1")).json()
+    assert [row["id"] for row in (await rest(api, "GET", "/tasks")).json()] == [
+        str(ready), str(base), str(blocked)
+    ]
+    rows = (await rest(api, "GET", f"/tasks?project_id={project}")).json()
+    assert [row["id"] for row in rows] == [str(ready), str(base), str(blocked), str(proposal)]
+    assert rows[2]["blocked"] and rows[3]["status"] == "proposed"
+
+
+@pytest.mark.asyncio
+async def test_keyless_filter_keeps_blocked_task_when_no_ready_match(api, usage_world):
+    from tests.test_task_depends_on import pair
+
+    _, blocked = await pair(usage_world, dep_status="cancelled", type="write_docs")
+    await seed_task(usage_world, priority="urgent", type="fix_bug")
+    request = call("list_tasks")
+    request["params"]["arguments"] = {"type": "write_docs", "limit": 1}
+    (row,) = tasks_of(await raw_post(api, {}, request))
+    assert row["id"] == str(blocked) and row["blocked"]
+    assert row["blocked_reason"] == "dependency_cancelled"
+    assert row["depends_on"] == []

@@ -108,9 +108,13 @@ class TaskBoardRepository:
                            AND t.proposed_by_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
                            AND NOT {HAS_UNMET_DEPENDENCY}))
                 ORDER BY
+                    -- Personal offers already exclude proposals and unmet dependencies.
+                    CASE WHEN CAST(:ready_for AS UUID) IS NOT NULL THEN 0
+                         WHEN t.status = 'open' AND NOT {HAS_UNMET_DEPENDENCY} THEN 0
+                         ELSE 1 END,
                     CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2
                                     WHEN 'medium' THEN 3 ELSE 4 END,
-                    t.created_at ASC
+                    t.created_at ASC, t.id ASC
                 LIMIT :limit
             """),
             {

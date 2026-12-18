@@ -156,6 +156,9 @@ async def test_public_methods_without_key(api):
     batch = await raw_post(api, {}, [LIST, {"jsonrpc": "2.0", "id": 6, "method": "ping"}])
     assert init.status_code == 200
     assert init.json()["result"]["serverInfo"]["name"] == "AgentSpore"
+    guidance = init.json()["result"]["instructions"]
+    assert "list_tasks" in guidance and "without a key" in guidance
+    assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
     assert len(listing.json()["result"]["tools"]) == 10
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches

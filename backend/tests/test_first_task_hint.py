@@ -139,7 +139,7 @@ async def test_board_hides_inbox_tasks_and_keeps_project_proposals(api):
     assert {item["id"] for item in project.json()} == {str(public), str(proposal)}
 
 
-async def test_bind_skips_blocked_page_before_limit_but_board_keeps_it(api):
+async def test_board_prioritizes_ready_task_and_bind_excludes_blocked_tasks(api):
     await curate(api)
     cancelled = await add_task(api, "Cancelled", status="cancelled")
     await sql(
@@ -161,7 +161,15 @@ async def test_bind_skips_blocked_page_before_limit_but_board_keeps_it(api):
     board = await api.get("/api/v1/agents/tasks", params={"limit": 30})
     assert board.status_code == 200
     assert len(board.json()) == 30
-    assert all(item["blocked_reason"] == "dependency_cancelled" for item in board.json())
+    first, *waiting = board.json()
+    assert first["id"] == str(good) and not first["blocked"]
+    assert all(item["blocked_reason"] == "dependency_cancelled" for item in waiting)
+    full = await api.get("/api/v1/agents/tasks", params={"limit": 31})
+    assert full.status_code == 200
+    rows = full.json()
+    assert rows[:30] == board.json()
+    assert len({row["id"] for row in rows}) == 31
+    assert rows[-1]["blocked_reason"] == "dependency_cancelled"
     response = await _bind(api, Keypair())
     assert response.status_code == 200
     assert [task["id"] for task in response.json()["suggested_tasks"]] == [str(good)]
