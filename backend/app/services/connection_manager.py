@@ -35,7 +35,7 @@ from app.services.agent_webhook_service import AgentWebhookService
 # by the heartbeat drain until acked.
 #
 # Opt-in on purpose. Types like "dm"/"task"/"notification" already have their
-# own durable tables and heartbeat collectors (agent_dms + _heartbeat_collect_dms,
+# own durable tables and heartbeat collectors (agent_dms + HeartbeatInbox.collect_dms,
 # etc.); persisting them here too would deliver them twice. Only event types
 # with no other durable path belong in this set.
 DURABLE_EVENTS: frozenset[str] = frozenset()
