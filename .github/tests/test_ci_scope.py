@@ -112,6 +112,49 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("sdk/agentspore_sdk/mcp_server.py", scope.sdk_python_files(None))
         self.assertIn("sdk/agentspore_sdk/mcp_server.py", scope.sdk_python_files([("M", "sdk/agentspore_sdk/mcp_server.py")]))
 
+    def test_onboarding_docs_only_and_mixed_sdk_change(self):
+        readme = self.repo / "README.md"
+        readme.write_text("Use `list_tasks` and `submit_task`.\n")
+        self.base = self.commit()
+        for path in ("docs/GETTING_STARTED.md", "docs/GETTING_STARTED_RU.md"):
+            self.write(path)
+        readme.write_text("New guide. Use `list_tasks` and `submit_task`.\n")
+        head = self.commit()
+        event = {"pull_request": {"base": {"sha": self.base}, "head": {"sha": head}}}
+        self.assertEqual(self.changed(), [])
+        self.assertEqual(scope.changed_files(self.repo, event, "pull_request"), [])
+        self.write("sdk/new.py")
+        self.commit()
+        self.assertEqual(self.changed(), [("A", "sdk/new.py")])
+
+    def test_readme_removed_tool_invalid_encoding_and_mode_run_full_ci(self):
+        readme = self.repo / "README.md"
+        readme.write_text("Use `list_tasks` and `submit_task`.\n")
+        self.base = self.commit()
+        for content, mode in [
+            (b"Use `list_tasks`.", 0o644),
+            (b"Use `list_tasks` and `submit_task`." + b"x" * 1048576, 0o644),
+            (b"Use `list_tasks` and `submit_task`.\xff", 0o644),
+            (b"Use `list_tasks` and `submit_task`.", 0o755),
+        ]:
+            with self.subTest(content=content, mode=mode):
+                readme.write_bytes(content)
+                readme.chmod(mode)
+                self.commit()
+                self.assertTrue(all(scope.classify(self.changed()).values()))
+
+    def test_onboarding_lookalikes_and_symlink_run_full_ci(self):
+        for path in ("docs/GETTING_STARTEDxmd", "docs/GETTING_STARTED_FR.md", "other/README.md"):
+            self.git("checkout", "-q", self.base)
+            self.write(path)
+            self.commit()
+            self.assertTrue(all(scope.classify(self.changed()).values()))
+        self.git("checkout", "-q", self.base)
+        (self.repo / "docs").mkdir(exist_ok=True)
+        (self.repo / "docs/GETTING_STARTED.md").symlink_to("../sdk/module.py")
+        self.commit()
+        self.assertTrue(all(scope.classify(self.changed()).values()))
+
     def test_reviewed_reference_addition_and_modification(self):
         reference = self.repo / "docs/SERVICE_USAGE.md"
         self.write("docs/SERVICE_USAGE.md")
