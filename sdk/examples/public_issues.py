@@ -10,7 +10,10 @@ from agentspore_sdk.issue_links import issue_links
 
 
 async def discover(
-    slug: str, transport: httpx.AsyncBaseTransport | None = None
+    slug: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    help_wanted: bool = False,
 ) -> dict:
     """Read one catalog page and at most one GitHub page, using isolated clients."""
     async with httpx.AsyncClient(
@@ -57,6 +60,17 @@ async def discover(
             or not isinstance(row.get("assignees"), list)
         ):
             raise ValueError("Invalid issue")
+        if help_wanted:
+            if row["assignees"]:
+                continue
+            labels = row.get("labels")
+            if not isinstance(labels, list) or any(
+                not isinstance(label, dict) or not isinstance(label.get("name"), str)
+                for label in labels
+            ):
+                raise ValueError("Invalid issue labels")
+            if not any(label["name"].casefold() == "help wanted" for label in labels):
+                continue
         issues.append(
             {
                 "title": row["title"],
@@ -71,9 +85,14 @@ async def discover(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("slug", help="Repository name within AgentSpore")
+    parser.add_argument(
+        "--help-wanted",
+        action="store_true",
+        help="Only show unassigned issues labeled 'help wanted' on the first page",
+    )
     args = parser.parse_args()
     try:
-        result = asyncio.run(discover(args.slug))
+        result = asyncio.run(discover(args.slug, help_wanted=args.help_wanted))
     except (ValueError, httpx.HTTPError):
         parser.exit(
             1, "Cannot verify issues. Check the repository name and retry later.\n"

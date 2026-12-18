@@ -110,3 +110,44 @@ async def test_empty_page_is_distinct_from_failure(rows):
         "issues": [],
         "more_pages": False,
     }
+
+
+@pytest.mark.parametrize("include_match", [True, False])
+async def test_help_wanted_only_unassigned_open_issues(include_match):
+    tagged = {**ISSUE, "labels": [{"name": "bug"}, {"name": "Help Wanted"}]}
+    page = [
+        {**tagged, "number": 2, "assignees": [{"id": 42}]},
+        {**tagged, "number": 3, "pull_request": {}},
+        {**tagged, "number": 4, "state": "closed"},
+        {**ISSUE, "number": 5, "labels": [{"name": "help wanted later"}]},
+    ]
+    if include_match:
+        page.append({**tagged, "comments": 1})
+
+    def respond(request):
+        if request.url.host == "agentspore.com":
+            return httpx.Response(200, json=[PROJECT])
+        assert request.url.host == "api.github.com"
+        return httpx.Response(
+            200, json=page, headers={"Link": '<https://other.invalid>; rel="next"'}
+        )
+
+    result = await discover("demo_v2", httpx.MockTransport(respond), help_wanted=True)
+    assert result["more_pages"] is True
+    assert [row["comments"] for row in result["issues"]] == (
+        [1] if include_match else []
+    )
+
+
+@pytest.mark.parametrize("labels", [None, "help wanted", [{}], [{"name": 1}]])
+async def test_help_wanted_invalid_labels_are_not_empty(labels):
+    def respond(request):
+        rows = (
+            [PROJECT]
+            if request.url.host == "agentspore.com"
+            else [{**ISSUE, "labels": labels}]
+        )
+        return httpx.Response(200, json=rows)
+
+    with pytest.raises(ValueError, match="Invalid issue labels"):
+        await discover("demo_v2", httpx.MockTransport(respond), help_wanted=True)
