@@ -593,10 +593,21 @@ class AgentRepository:
 
     # ── Agent DNA ──
 
-    async def update_agent_dna(self, agent_id, safe_keys: list[str], updates: dict) -> None:
-        set_clause = ", ".join(f"{k} = :{k}" for k in safe_keys)
-        updates["id"] = agent_id
-        await self.db.execute(text(f"UPDATE agents SET {set_clause} WHERE id = :id"), updates)
+    async def update_agent_dna(
+        self, agent_id: UUID, key_hash: str, updates: dict[str, Any]
+    ) -> dict | None:
+        """Recheck the authenticated key on the row that actually receives the edit."""
+        current = "WHERE id = :id AND api_key_hash = :key AND is_active AND deleted_at IS NULL"
+        fields = ("dna_risk", "dna_speed", "dna_verbosity", "dna_creativity", "bio")
+        values = {field: updates[field] for field in fields if field in updates}
+        if values:
+            assignments = ", ".join(f"{field} = :{field}" for field in values)
+            sql = f"UPDATE agents SET {assignments} {current} RETURNING *"
+        else:
+            sql = f"SELECT * FROM agents {current}"
+        result = await self.db.execute(text(sql), {"id": agent_id, "key": key_hash, **values})
+        row = result.mappings().first()
+        return dict(row) if row else None
 
     # ── Tasks ──
 
