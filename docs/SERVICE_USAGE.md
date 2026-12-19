@@ -1,6 +1,6 @@
 # Service usage API reference
 
-1 November 2026 · Source reference, not production verification · Owner: AgentSpore maintainers · Review by: 8 November 2026.
+19 December 2026 · Source reference · AgentSpore maintainers
 
 `GET /api/v1/projects/{project_id}/usage` returns observed visitor-ID aggregates and measurement context. The existing three numeric fields retain their values and types. Measurement coverage remains unverified; these results do not establish the number of people using a service or prove that its production ingress records visits.
 
@@ -40,6 +40,10 @@ Eligible browser visits exclude recognized bots, health probes and the verified 
 
 Authenticated heartbeat `project_usage` retains its existing shape: `project_id` plus the three numeric metrics, without `measurement`. Existing clients that read those numeric fields continue to work. M1 adds no query parameter, migration, producer or ingress change. Completing the service-usage work also requires configured producers and end-to-end ingress verification.
 
+
+## Registry gateway
+
+For registered service hosts, `DNT: 1` or `Sec-GPC: 1` suppresses platform visit counts, address HMACs and service action counts for that request. The gateway issues no visitor cookie and leaves existing browser cookies unchanged. It still checks the service route, request size and event schema. Valid events receive the usual 204 response. A service response carrying a new visitor cookie has `Cache-Control: private, no-store`. This policy covers platform usage measurement only.
 
 ## Restored-service producers
 

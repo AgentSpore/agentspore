@@ -4,19 +4,23 @@ import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
+import test_service_gateway as gateway_fixtures
+import test_service_usage as usage_fixtures
 from sqlalchemy import text
-from test_service_gateway import gateway_api as gateway_api
-from test_service_gateway import gateway_boundaries as gateway_boundaries
-from test_service_gateway import gateway_redis as gateway_redis
-from test_service_gateway import gateway_redis_container as gateway_redis_container
-from test_service_gateway import gateway_route as gateway_route
 from test_service_usage import TODAY, ZERO
-from test_service_usage import usage_api as usage_api
-from test_service_usage import usage_clock as usage_clock
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.core.security import create_access_token
+
+gateway_api = gateway_fixtures.gateway_api
+gateway_boundaries = gateway_fixtures.gateway_boundaries
+gateway_redis = gateway_fixtures.gateway_redis
+gateway_redis_container = gateway_fixtures.gateway_redis_container
+gateway_route = gateway_fixtures.gateway_route
+usage_api = usage_fixtures.usage_api
+usage_clock = usage_fixtures.usage_clock
+usage_pg = usage_fixtures.usage_pg
+usage_world = usage_fixtures.usage_world
 
 EVENTS = "/_agentspore/events"
 OPEN = {"event": "form_open", "model": "iphone-x", "lang": "en"}
@@ -49,6 +53,54 @@ EXPECTED_STATS = {
         },
     ],
 }
+
+
+@pytest.mark.parametrize(
+    "signals",
+    [
+        [("DNT", "1")],
+        [("Sec-GPC", "1")],
+        [("DNT", "0"), ("dnt", "1")],
+        [("Sec-GPC", "0, 1")],
+    ],
+)
+async def test_opt_out_preserves_service_and_validation_without_usage(
+    gateway_api, usage_world, gateway_redis, signals
+):
+    client, upstream = gateway_api
+    response = await client.get("/", headers=signals)
+    assert response.status_code == 200 and response.content == b"".join(upstream["chunks"])
+    assert "set-cookie" not in response.headers
+    existing = [*signals, ("cookie", f"__Host-visitor={uuid4()}")]
+    repeat, event, invalid = await asyncio.gather(
+        client.get("/", headers=existing),
+        client.post(EVENTS, headers=existing, json=OPEN),
+        client.post(EVENTS, headers=existing, json={**OPEN, "contact": PRIVATE}),
+    )
+    assert (repeat.status_code, event.status_code, invalid.status_code) == (200, 204, 422)
+    assert all("set-cookie" not in r.headers for r in (repeat, event, invalid))
+    assert len(upstream["requests"]) == 2
+    assert all("cookie" not in req.headers for req in upstream["requests"])
+    async with usage_world.maker() as db:
+        assert await db.scalar(text("SELECT count(*) FROM service_visits")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM service_event_counts")) == 0
+    assert await gateway_redis.dbsize() == 0
+
+
+async def test_no_opt_out_keeps_accounting_and_protects_new_cookie(gateway_api, usage_world):
+    client, upstream = gateway_api
+    upstream["headers"]["cache-control"] = "public, max-age=3600"
+    signals = {"DNT": "0", "Sec-GPC": "0"}
+    response = await client.get("/", headers=signals)
+    assert "__Host-visitor" in response.cookies
+    assert response.headers["cache-control"] == "private, no-store"
+    repeat = await client.get("/", headers=signals)
+    assert "set-cookie" not in repeat.headers
+    assert repeat.headers["cache-control"] == "public, max-age=3600"
+    assert (await client.post(EVENTS, headers=signals, json=OPEN)).status_code == 204
+    async with usage_world.maker() as db:
+        assert await db.scalar(text("SELECT count(*) FROM service_visits")) == 1
+        assert await db.scalar(text("SELECT sum(count) FROM service_event_counts")) == 1
 
 
 async def test_reserved_events_exclude_owner_bots_without_forwarding_or_visit_identity(

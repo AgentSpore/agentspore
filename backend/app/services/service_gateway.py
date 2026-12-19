@@ -64,6 +64,16 @@ class ServiceGateway:
             raise HTTPException(status_code=404, detail="Service not found")
         return route
 
+    @staticmethod
+    def usage_opted_out(request: Request) -> bool:
+        """Honor an affirmative privacy signal even across repeated or combined headers."""
+        return any(
+            token.strip() == "1"
+            for name in ("dnt", "sec-gpc")
+            for value in request.headers.getlist(name)
+            for token in value.split(",")
+        )
+
     async def record_event(
         self, request: Request, route: ServiceRoute, event: ServiceEvent
     ) -> None:
