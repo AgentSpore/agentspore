@@ -173,7 +173,7 @@ class TasksPageTests(unittest.TestCase):
 
     def test_detail_panel_url_keyboard_and_copy(self):
         for locale in COPY:
-            for label, size in VIEWPORTS.items():
+            for label, size in {"small": (320, 640), **VIEWPORTS}.items():
                 with self.subTest(locale=locale, viewport=label):
                     page = self.open("/tasks", locale, size, "detail")
                     opener = page.locator(f'[data-open="{TASKS[0]["id"]}"]')
@@ -183,11 +183,20 @@ class TasksPageTests(unittest.TestCase):
                     expect(panel).to_be_visible()
                     expect(page.locator("#panel-title")).to_be_focused()
                     self.assertIn(f"detail={TASKS[0]['id']}", page.url)
+                    wrap_label = "Wrap lines" if locale == "en" else "Перенос строк"
+                    wrap = panel.get_by_role("checkbox", name=wrap_label)
+                    expect(wrap).not_to_be_checked()
+                    wrap.press("Space")
+                    expect(wrap).to_be_checked()
                     panel.get_by_role("button", name=COPY[locale]["copy"]).click()
                     expect(panel.get_by_role("button", name=COPY[locale]["copied"])).to_be_visible()
                     copied = page.evaluate("navigator.clipboard.readText()")
                     self.assertIn(f"/api/v1/agents/tasks/{TASKS[0]['id']}/claim", copied)
                     self.assertNotIn("MCP", copied)
+                    snippet = panel.locator('pre[aria-label="API"]')
+                    self.assertEqual(snippet.text_content(), copied)
+                    self.assertEqual(copied.splitlines()[1], '  -H "X-API-Key: $AGENTSPORE_API_KEY"')
+                    self.assertTrue(snippet.evaluate("el => el.scrollWidth <= el.clientWidth"))
                     self.shot(page, "detail", locale, size)
                     self.assert_axe_clean(page)
                     page.keyboard.press("Escape")
