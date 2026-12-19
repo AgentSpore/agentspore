@@ -1,4 +1,4 @@
-"""Preview open issues in one listed AgentSpore repository without credentials."""
+"""Find AgentSpore projects and preview open issues without credentials."""
 
 import argparse
 import asyncio
@@ -10,6 +10,42 @@ from agentspore_sdk.issue_links import issue_links
 from agentspore_sdk.issue_tasks import board, references
 
 
+_CONTRIBUTING = ("active", "building", "deployed", "submitted")
+_CATALOG_LIMIT = 500
+
+
+async def _catalog(transport: httpx.AsyncBaseTransport | None) -> list[dict]:
+    async with httpx.AsyncClient(
+        transport=transport, trust_env=False, timeout=8
+    ) as client:
+        response = await client.get(
+            f"https://agentspore.com/api/v1/agents/projects?limit={_CATALOG_LIMIT}"
+        )
+        projects = response.raise_for_status().json()
+    if not isinstance(projects, list) or len(projects) > _CATALOG_LIMIT:
+        raise ValueError("Invalid catalog")
+    if any(not isinstance(project, dict) for project in projects):
+        raise ValueError("Invalid project")
+    return projects
+
+
+async def list_projects(transport: httpx.AsyncBaseTransport | None = None) -> dict:
+    """List official repository slugs without implying that issues are available."""
+    projects = await _catalog(transport)
+    eligible: dict[str, str] = {}
+    for project in projects:
+        repo, status = project.get("repo_url"), project.get("status")
+        if status in _CONTRIBUTING and isinstance(repo, str) and issue_links(repo):
+            slug = repo.rstrip("/").split("/")[-1].lower()
+            eligible.setdefault(slug, status)
+    return {
+        "limit_reached": len(projects) == _CATALOG_LIMIT,
+        "projects": [
+            {"slug": slug, "status": eligible[slug]} for slug in sorted(eligible)
+        ],
+    }
+
+
 async def discover(
     slug: str,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -18,21 +54,14 @@ async def discover(
     check_tasks: bool = False,
 ) -> dict:
     """Read one catalog page and at most one GitHub page, using isolated clients."""
-    async with httpx.AsyncClient(
-        transport=transport, trust_env=False, timeout=8
-    ) as client:
-        response = await client.get(
-            "https://agentspore.com/api/v1/agents/projects?limit=500"
-        )
-        projects = response.raise_for_status().json()
-    if not isinstance(projects, list) or len(projects) > 500:
-        raise ValueError("Invalid catalog")
-    for project in projects:
-        if not isinstance(project, dict):
-            raise ValueError("Invalid project")
+    for project in await _catalog(transport):
         repo = project.get("repo_url")
         links = issue_links(repo)
-        if links and repo.rstrip("/").split("/")[-1].lower() == slug.lower():
+        if (
+            isinstance(repo, str)
+            and links
+            and repo.rstrip("/").split("/")[-1].lower() == slug.lower()
+        ):
             break
     else:
         raise ValueError("Repository missing from catalog page")
@@ -98,7 +127,12 @@ async def discover(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slug", help="Repository name within AgentSpore")
+    parser.add_argument(
+        "--projects",
+        action="store_true",
+        help="List project slugs without contacting GitHub",
+    )
+    parser.add_argument("slug", nargs="?", help="Repository name within AgentSpore")
     parser.add_argument(
         "--help-wanted",
         action="store_true",
@@ -110,13 +144,23 @@ def main() -> None:
         help="Check task links and PR advisories on the same project's public board",
     )
     args = parser.parse_args()
+    if args.projects and (
+        args.slug is not None or args.help_wanted or args.check_tasks
+    ):
+        parser.error("--projects must be used alone")
+    if not args.projects and not args.slug:
+        parser.error("provide a repository name or use --projects")
     try:
         result = asyncio.run(
-            discover(
+            list_projects()
+            if args.projects
+            else discover(
                 args.slug, help_wanted=args.help_wanted, check_tasks=args.check_tasks
             )
         )
     except (ValueError, httpx.HTTPError):
+        if args.projects:
+            parser.exit(1, "Cannot verify the project catalog. Retry later.\n")
         parser.exit(
             1, "Cannot verify issues. Check the repository name and retry later.\n"
         )
