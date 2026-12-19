@@ -253,3 +253,68 @@ def test_approve_clean_defaults_to_twenty_rows(monkeypatch):
     assert cli.main_approve_clean([], StringIO()) == 0
     assert cli.main_approve_clean(["--max", "3"], StringIO()) == 0
     assert seen == [20, 3]
+
+
+async def test_wallet_precedes_older_incomplete_application(pending):
+    async with pending.maker.begin() as db:
+        newest = await db.scalar(
+            text(
+                "SELECT owner_user_id FROM welcome_reward_grants "
+                "ORDER BY created_at DESC, id DESC LIMIT 1"
+            )
+        )
+        await db.execute(
+            text("UPDATE users SET solana_wallet=NULL WHERE id=:o"), {"o": pending.owner}
+        )
+        await db.execute(
+            text("UPDATE users SET solana_wallet=:w WHERE id=:o"), {"w": WALLET, "o": newest}
+        )
+        service = cli.review_service(db)
+        (row,) = await service.rows(limit=1)
+        assert row.owner_user_id == newest and row.clean
+        assert await service.total() == 2
+
+
+async def test_pending_alias_outside_review_page_blocks_clean_status(pending):
+    async with pending.maker.begin() as db:
+        await db.execute(text("UPDATE reward_programs SET enabled=true"))
+        await db.execute(
+            text("""
+            WITH applicants AS (
+                INSERT INTO users(id,email)
+                SELECT gen_random_uuid(), 'waiting' || n || '@example.com'
+                FROM generate_series(1, 400) AS n RETURNING id
+            )
+            INSERT INTO welcome_reward_grants(program_id,owner_user_id,source_event)
+            SELECT 'welcome',id,id FROM applicants
+            """)
+        )
+        await db.execute(text("UPDATE reward_programs SET enabled=false"))
+        await db.execute(
+            text("""
+            UPDATE users SET email='Synthetic+alias@example.com' WHERE id=(
+                SELECT owner_user_id FROM welcome_reward_grants WHERE owner_user_id<>:o
+                ORDER BY created_at DESC, id DESC LIMIT 1
+            )
+            """),
+            {"o": pending.owner},
+        )
+        service = cli.review_service(db)
+        rows = await service.rows()
+        assert len(rows) == 200 and await service.total() == 402
+        assert rows[0].owner_user_id == pending.owner
+        assert rows[0].email_match and not rows[0].clean
+        assert not any(row.email_match for row in rows[1:])
+
+
+async def test_alias_committed_after_review_blocks_single_approval(pending):
+    async with pending.maker.begin() as db:
+        target = next(row for row in await cli.review_service(db).rows() if row.clean)
+    async with pending.maker.begin() as db:
+        await db.execute(
+            text("UPDATE users SET email='Synthetic+late@example.com' WHERE id=:o"),
+            {"o": pending.other},
+        )
+    async with pending.maker() as db:
+        assert await cli.approve_clean_one(db, target.grant_id, True) == {"outcome": "left"}
+    assert await count(pending.maker) == 0

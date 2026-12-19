@@ -1,6 +1,6 @@
 """Batch reads for operator review of undecided welcome applications."""
 
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -24,19 +24,33 @@ class WelcomeReviewRepository:
         self.db = db
 
     async def pending(self, limit: int, only: UUID | None = None) -> list[dict]:
-        """Oldest undecided or expired-allow grants on the database clock; `only` picks one."""
+        """Wallets first, oldest first within each group. Expiry uses the database clock."""
         rows = await self.db.execute(
             text(f"""
             SELECT g.id AS grant_id, g.owner_user_id, g.created_at,
                    floor(extract(epoch FROM clock_timestamp() - g.created_at))::bigint AS age,
                    COALESCE((SELECT max(revision) FROM reward_eligibility_decisions d
                              WHERE d.grant_id=g.id), 0) AS revision
-            FROM welcome_reward_grants g
+            FROM welcome_reward_grants g JOIN users u ON u.id=g.owner_user_id
             WHERE {WAITING} AND (CAST(:only AS uuid) IS NULL OR g.id = CAST(:only AS uuid))
-            ORDER BY g.created_at, g.id LIMIT :limit"""),
+            ORDER BY (NULLIF(u.solana_wallet, '') IS NOT NULL) DESC, g.created_at, g.id
+            LIMIT :limit"""),
             {"limit": limit, "only": only},
         )
         return [dict(row) for row in rows.mappings()]
+
+    async def other_waiting_emails(self, shown: Collection[UUID]) -> AsyncIterator[str]:
+        """Stream only the addresses needed to check the rest of the waiting queue."""
+        query = text(f"""
+            SELECT u.email FROM welcome_reward_grants g JOIN users u ON u.id=g.owner_user_id
+            WHERE {WAITING} AND NOT (g.id = ANY(CAST(:shown AS uuid[])))
+        """).execution_options(yield_per=200)
+        emails = await self.db.stream_scalars(query, {"shown": list(shown)})
+        try:
+            async for email in emails:
+                yield email
+        finally:
+            await emails.close()
 
     async def matching(self, prefix: str) -> list[dict]:
         """Up to two waiting grants whose id starts with `prefix` (the caller validates it)."""
