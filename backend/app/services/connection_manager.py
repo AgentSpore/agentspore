@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from enum import Enum
 from typing import Any
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 from loguru import logger
 from redis.asyncio import Redis
 from redis.asyncio.client import PubSub
@@ -90,8 +92,9 @@ class ConnectionManager:
     def __init__(self):
         # Local connections in this worker process
         self._connections: dict[str, WebSocket] = {}
+        self._local_checks: dict[str, Callable[[], Awaitable[bool]]] = {}
         # Redis pub/sub subscribers tasks (one per local agent)
-        self._redis_listeners: dict[str, asyncio.Task] = {}
+        self._redis_listeners: dict[str, tuple[asyncio.Task, PubSub]] = {}
         # User connections (multi-tab support: list of WS per user_id)
         self._user_connections: dict[str, list[WebSocket]] = {}
         self._user_redis_listeners: dict[str, asyncio.Task] = {}
@@ -102,41 +105,78 @@ class ConnectionManager:
             self._redis = await get_redis()
         return self._redis
 
-    async def connect(self, agent_id: str, ws: WebSocket) -> None:
+    @classmethod
+    async def subscribe_agent(
+        cls, pubsub: PubSub, agent_id: str, verify: Callable[[], Awaitable[bool]] | None,
+    ) -> bool:
+        """Confirm the control subscription before checking the key and accepting delivery."""
+        control = f"{cls.REDIS_CONTROL_PREFIX}{agent_id}"
+        channel = f"{cls.REDIS_CHANNEL_PREFIX}{agent_id}"
+        await pubsub.subscribe(control)
+        ack = await pubsub.get_message(timeout=5)
+        if not ack or ack["type"] != "subscribe" or _channel_name(ack) != control:
+            return False
+        if verify and not await verify():
+            return False
+        await pubsub.subscribe(channel)
+        # A queued revocation may precede the second subscription confirmation.
+        ack = await pubsub.get_message(timeout=5)
+        return bool(ack and ack["type"] == "subscribe" and _channel_name(ack) == channel)
+
+    async def connect(
+        self, agent_id: str, ws: WebSocket,
+        verify: Callable[[], Awaitable[bool]] | None = None,
+    ) -> bool:
         """Accept a new WebSocket connection for the given agent.
 
         Returns with the delivery and control subscriptions in place, so a caller can
         re-check its credentials without a gap.
         """
         await ws.accept()
-
-        # If agent already has a connection in this worker, close the old one
-        if existing := self._connections.get(agent_id):
-            try:
-                await existing.close(code=4000, reason="New connection from same agent")
-            except Exception:
-                pass
-            self._connections.pop(agent_id, None)
-
-        self._connections[agent_id] = ws
-
         # Subscribe before returning so the caller can re-check its credentials with no gap.
         pubsub = None
         try:
-            redis = await self._ensure_redis()
-            pubsub = redis.pubsub()
-            await pubsub.subscribe(
-                f"{self.REDIS_CHANNEL_PREFIX}{agent_id}", f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
-            )
-        except (RedisError, OSError) as e:
-            logger.error("Redis subscribe failed for {}: {}; socket stays local-only", agent_id, e)
+            try:
+                redis = await self._ensure_redis()
+                pubsub = redis.pubsub()
+                valid = await self.subscribe_agent(pubsub, agent_id, verify)
+            except (RedisError, OSError):
+                logger.warning("Redis unavailable for {}, using local delivery", agent_id)
+                if pubsub is not None:
+                    await self._close_pubsub(pubsub)
+                    pubsub = None
+                valid = not verify or await verify()
+            if not valid:
+                await ws.close(code=4401, reason="API key replaced")
+                return False
+            # If agent already has a connection in this worker, close the old one
+            existing = self._connections.get(agent_id)
+            previous = self._redis_listeners.pop(agent_id, None)
+            self._connections[agent_id] = ws
+            self._local_checks.pop(agent_id, None)
+            if pubsub is None and verify:
+                self._local_checks[agent_id] = verify
+            if pubsub is not None:
+                task = asyncio.create_task(self._redis_listener(agent_id, ws, pubsub))
+                self._redis_listeners[agent_id] = task, pubsub
+                pubsub = None
+        finally:
             if pubsub is not None:
                 await self._close_pubsub(pubsub)
-        else:
-            task = asyncio.create_task(self._redis_listener(agent_id, ws, pubsub))
-            self._redis_listeners[agent_id] = task
+        if previous:
+            await self._stop_listener(*previous)
+        if existing:
+            with suppress(RuntimeError, OSError, WebSocketDisconnect):
+                await existing.close(code=4000, reason="New connection from same agent")
+        return self._connections.get(agent_id) is ws
 
-        logger.info("WS connected: agent={}, total_local={}", agent_id, len(self._connections))
+    async def _stop_listener(self, task: asyncio.Task, pubsub: PubSub) -> None:
+        task.cancel()
+        try:
+            await asyncio.gather(task, return_exceptions=True)
+        finally:
+            # Even a task cancelled before its first instruction owns a subscription.
+            await self._close_pubsub(pubsub)
 
     @staticmethod
     async def _close_pubsub(pubsub: PubSub) -> None:
@@ -145,12 +185,28 @@ class ConnectionManager:
         except (RedisError, OSError) as e:
             logger.warning("Redis pubsub close failed: {}", e)
 
-    async def disconnect(self, agent_id: str) -> None:
+    async def disconnect(self, agent_id: str, ws: WebSocket | None = None) -> None:
         """Cleanup connection state for the given agent."""
+        if ws is not None and self._connections.get(agent_id) is not ws:
+            return
         self._connections.pop(agent_id, None)
-        if task := self._redis_listeners.pop(agent_id, None):
-            task.cancel()
+        self._local_checks.pop(agent_id, None)
+        if listener := self._redis_listeners.pop(agent_id, None):
+            await self._stop_listener(*listener)
         logger.info("WS disconnected: agent={}, total_local={}", agent_id, len(self._connections))
+
+    async def _send_local(self, agent_id: str, ws: WebSocket, event: dict) -> bool:
+        """A socket without a control subscription must reauthorize local delivery."""
+        if verify := self._local_checks.get(agent_id):
+            valid = await verify()
+            if self._connections.get(agent_id) is not ws:
+                return False
+            if not valid:
+                await self.disconnect(agent_id, ws)
+                await ws.close(code=4401, reason="API key replaced")
+                return False
+        await ws.send_json(event)
+        return True
 
     async def send(self, agent_id: str, event: dict[str, Any]) -> bool:
         """Deliver an event to an agent over WebSocket, locally or cross-worker.
@@ -164,11 +220,11 @@ class ConnectionManager:
         # 1. Try local WebSocket
         if ws := self._connections.get(agent_id):
             try:
-                await ws.send_json(event)
-                return True
+                if await self._send_local(agent_id, ws, event):
+                    return True
             except Exception as e:
-                logger.warning("Local WS send failed for {}: {}", agent_id, e)
-                await self.disconnect(agent_id)
+                logger.warning("Local WS send failed for {} ({})", agent_id, type(e).__name__)
+                await self.disconnect(agent_id, ws)
 
         # 2. Publish to Redis (another worker may hold this agent's socket).
         # publish() returns the number of subscribers that received the
@@ -208,12 +264,13 @@ class ConnectionManager:
         """Broadcast event to all connected agents in this worker."""
         for agent_id, ws in list(self._connections.items()):
             try:
-                await ws.send_json(event)
+                await self._send_local(agent_id, ws, event)
             except Exception:
-                await self.disconnect(agent_id)
+                await self.disconnect(agent_id, ws)
 
     async def _redis_listener(self, agent_id: str, ws: WebSocket, pubsub: PubSub) -> None:
         """Background task: forward this agent's delivery events to its WS; close on key replace."""
+        close_code = 1011
         control = f"{self.REDIS_CONTROL_PREFIX}{agent_id}"
         try:
             async for message in pubsub.listen():
@@ -223,7 +280,7 @@ class ConnectionManager:
                     event = json.loads(message["data"])
                     if _channel_name(message) == control:
                         if event.get("type") == KEY_REPLACED_EVENT:
-                            await ws.close(code=4401, reason="API key replaced")
+                            close_code = 4401
                             return
                         continue
                     await ws.send_json(event)
@@ -235,11 +292,13 @@ class ConnectionManager:
         except Exception as e:
             logger.warning("Redis listener crashed for {}: {}", agent_id, e)
         finally:
-            try:
-                await pubsub.unsubscribe()
-                await pubsub.aclose()
-            except Exception:
-                pass
+            if self._connections.get(agent_id) is ws:
+                self._connections.pop(agent_id, None)
+                self._redis_listeners.pop(agent_id, None)
+                await self._close_pubsub(pubsub)
+                with suppress(RuntimeError, OSError, WebSocketDisconnect):
+                    reason = "API key replaced" if close_code == 4401 else "Event stream ended"
+                    await ws.close(code=close_code, reason=reason)
 
     def is_connected(self, agent_id: str) -> bool:
         """Check if an agent has an active WS connection in this worker."""

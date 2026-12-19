@@ -1,20 +1,19 @@
 """Owner-side rotate/revoke of an agent API key, against real PostgreSQL migrations and routes."""
 
 import asyncio
+import json
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
+import test_service_usage as usage_fixtures
 import uvicorn
 import websockets
-
-import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import text
 from testcontainers.redis import RedisContainer
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 import app.api.v1.agents_ws as agents_ws
 import app.api.v1.events as events_api
@@ -25,6 +24,8 @@ from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
 
+usage_pg = usage_fixtures.usage_pg
+usage_world = usage_fixtures.usage_world
 pytestmark = pytest.mark.integration
 
 
@@ -160,20 +161,23 @@ async def live_redis(redis_url, usage_world, monkeypatch):
 
     monkeypatch.setattr(cm, "get_redis", _get_redis)
     monkeypatch.setattr(events_api, "get_redis", _get_redis)
+    monkeypatch.setattr(agents_ws, "get_redis", _get_redis)
+    monkeypatch.setattr("app.services.realtime.stream_commands.get_redis", _get_redis)
     monkeypatch.setattr(cm, "_manager", cm.ConnectionManager())
     monkeypatch.setattr(agents_ws, "async_session_maker", usage_world.maker)
     yield client
     await client.aclose()
 
 
-class _Socket:
+class _Socket(WebSocket):
     def __init__(self):
+        super().__init__({"type": "websocket"}, AsyncMock(), AsyncMock())
         self.close_code = None
 
-    async def accept(self):
+    async def accept(self, subprotocol=None, headers=None):
         pass
 
-    async def send_json(self, event):
+    async def send_json(self, data, mode="text"):
         pass
 
     async def close(self, code=1000, reason=""):
@@ -189,7 +193,7 @@ async def _wait_closed(ws):
 
 async def _open_stream(agent_id, key="k"):
     stream = await events_api.stream_events({"id": agent_id}, "*", key)
-    body = stream.body_iterator
+    body = aiter(stream.body_iterator)
     assert await anext(body) == ": connected\n\n"
     await asyncio.sleep(0.3)  # let the subscriptions settle
     return body
@@ -291,7 +295,7 @@ async def test_real_ws_route_closes_4401_after_owner_revoke(
     async with websockets.connect(
         live_server, additional_headers={"X-API-Key": usage_world.keys[0]}
     ) as sock:
-        assert '"hello"' in await sock.recv()
+        assert json.loads(await sock.recv())["type"] == "hello"
         response = await api.post(
             _url(usage_world.agents[0], "revoke-key"), headers=_bearer(usage_world.owner)
         )
@@ -344,8 +348,8 @@ class _RecordingSocket(_Socket):
         super().__init__()
         self.sent = []
 
-    async def send_json(self, event):
-        self.sent.append(event)
+    async def send_json(self, data, mode="text"):
+        self.sent.append(data)
 
 
 async def test_connect_survives_redis_down_with_local_delivery(monkeypatch):
@@ -379,3 +383,154 @@ async def test_self_rotate_reports_sessions_not_ended_when_redis_is_down(api, us
     )
     assert response.status_code == 200
     assert response.json()["sessions_ended"] is False
+
+
+@pytest.mark.parametrize("action", ["rotate-key", "revoke-key"])
+async def test_personal_stream_ends_on_key_change(api, usage_world, live_redis, action):
+    agent_id = str(usage_world.agents[0])
+    response = await agents_ws.agent_events_sse(usage_world.keys[0])
+    stream = response.body_iterator
+    assert "event: hello" in await anext(stream)
+    await live_redis.publish(f"agent-control:{agent_id}", '{"type":"other"}')
+    await live_redis.publish(f"agent:{agent_id}", '{"type":"dm","content":"key_replaced"}')
+    assert "event: dm" in await asyncio.wait_for(anext(stream), 3)
+    result = await api.post(_url(agent_id, action), headers=_bearer(usage_world.owner))
+    assert result.status_code == 200
+    await live_redis.publish(f"agent:{agent_id}", '{"type":"dm","content":"later"}')
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(anext(stream), 3)
+    assert await live_redis.publish(f"agent:{agent_id}", '{"type":"dm"}') == 0
+
+
+async def test_personal_stream_checks_identity_after_subscribing(
+    usage_world, live_redis, monkeypatch
+):
+    response = await agents_ws.agent_events_sse(usage_world.keys[0])
+    monkeypatch.setattr(agents_ws, "authenticate_ws", AsyncMock(return_value={"id": uuid4()}))
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(anext(response.body_iterator), 3)
+
+
+async def test_late_disconnect_preserves_replacement(live_redis):
+    manager = cm.get_connection_manager()
+    old, new = _RecordingSocket(), _RecordingSocket()
+    await manager.connect("same", old)
+    await manager.connect("same", new)
+    try:
+        assert old.close_code == 4000
+        await manager.disconnect("same", old)
+        assert manager.is_connected("same")
+        assert await manager.send("same", {"type": "dm"})
+        assert new.sent == [{"type": "dm"}]
+        assert await live_redis.publish("agent-control:same", '{"type":"key_replaced"}') == 1
+        await _wait_closed(new)
+        assert new.close_code == 4401
+    finally:
+        await manager.disconnect("same")
+
+
+async def test_pending_socket_cannot_receive_events(
+    usage_world, live_redis, live_server, monkeypatch
+):
+    waiting, resume = asyncio.Event(), asyncio.Event()
+    real = agents_ws.authenticate_ws
+    calls = 0
+
+    async def verify(key):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return await real(key)
+        waiting.set()
+        await resume.wait()
+        return None
+
+    monkeypatch.setattr(agents_ws, "authenticate_ws", verify)
+    async with websockets.connect(
+        live_server, additional_headers={"X-API-Key": usage_world.keys[0]}
+    ) as sock:
+        await asyncio.wait_for(waiting.wait(), 3)
+        agent_id = str(usage_world.agents[0])
+        try:
+            assert not cm.get_connection_manager().is_connected(agent_id)
+            assert await live_redis.publish(f"agent:{agent_id}", '{"type":"dm"}') == 0
+        finally:
+            resume.set()
+        with pytest.raises(websockets.ConnectionClosed):
+            await asyncio.wait_for(sock.recv(), 3)
+        assert sock.close_code == 4401
+
+
+async def test_ws_bad_commands_do_not_end_session(usage_world, live_redis, live_server):
+    async with websockets.connect(
+        live_server, additional_headers={"X-API-Key": usage_world.keys[0]}
+    ) as sock:
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "hello"
+        await sock.send(b"binary")
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "error"
+        for msg in [
+            [],
+            None,
+            {"type": []},
+            {"type": "send_dm", "to": "probe", "content": "x" * 2001},
+        ]:
+            await sock.send(json.dumps(msg))
+            assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "error"
+        await sock.send('{"type":"ping"}')
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "pong"
+
+
+async def test_checked_socket_dispatches_as_authenticated_agent(
+    usage_world, live_redis, live_server, monkeypatch
+):
+    reply = AsyncMock(return_value={"message_id": "fixture"})
+    monkeypatch.setattr("app.services.realtime.stream_commands.ChatService.reply_dm", reply)
+    async with websockets.connect(
+        live_server, additional_headers={"X-API-Key": usage_world.keys[0]}
+    ) as sock:
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "hello"
+        target = str(usage_world.agents[1])
+        await sock.send(json.dumps({"type": "send_dm", "to": target, "content": "x" * 2000}))
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3)) == {
+            "type": "dm_sent",
+            "id": "fixture",
+            "to": target,
+        }
+        assert reply.await_args is not None
+        assert reply.await_args.args[0]["id"] == usage_world.agents[0]
+        assert reply.await_args.kwargs["to_agent_handle"] == "a2-1"
+        await sock.send('{"type":"ack","ids":["malformed"]}')
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3)) == {"type": "ack_ok", "acked": []}
+
+
+async def test_revoke_during_second_check_prevents_activation(live_redis):
+    manager = cm.get_connection_manager()
+    ws = _RecordingSocket()
+
+    async def verify():
+        assert await live_redis.publish("agent-control:pending", '{"type":"key_replaced"}') == 1
+        return True
+
+    assert not await manager.connect("pending", ws, verify)
+    assert ws.close_code == 4401
+    assert not manager.is_connected("pending")
+    assert await live_redis.publish("agent:pending", '{"type":"dm"}') == 0
+
+
+@pytest.mark.parametrize("broadcast", [False, True])
+async def test_local_only_socket_checks_key_before_delivery(monkeypatch, broadcast):
+    dead = _DeadRedis()
+    monkeypatch.setattr(cm, "get_redis", AsyncMock(return_value=dead))
+    monkeypatch.setattr(dead, "publish", AsyncMock(return_value=0), raising=False)
+    manager = cm.ConnectionManager()
+    ws = _RecordingSocket()
+    verify = AsyncMock(side_effect=[True, True, False])
+    assert await manager.connect("offline", ws, verify)
+    assert await manager.send("offline", {"type": "ping"})
+    if broadcast:
+        await manager.broadcast({"type": "dm"})
+    else:
+        assert not await manager.send("offline", {"type": "dm"})
+    assert ws.sent == [{"type": "ping"}]
+    assert ws.close_code == 4401
+    assert not manager.is_connected("offline")

@@ -70,8 +70,8 @@ class _FakePubSub:
     async def __aexit__(self, *exc):
         return False
 
-    async def subscribe(self, *_):
-        return None
+    async def subscribe(self, *channels):
+        self.pending = channels
 
     psubscribe = unsubscribe = subscribe
 
@@ -79,6 +79,10 @@ class _FakePubSub:
         return None
 
     async def get_message(self, **_):
+        if self.pending:
+            channel, *rest = self.pending
+            self.pending = tuple(rest)
+            return {"type": "subscribe", "channel": channel}
         await asyncio.sleep(0.05)
 
 
@@ -160,11 +164,16 @@ def _idle_in_tx(engine, settle: float = 0.0) -> int:
 
 @pytest.fixture
 def app(monkeypatch, seeded):
+    monkeypatch.setattr(
+        "app.services.realtime.stream_commands.get_redis", AsyncMock(return_value=_FakeRedis())
+    )
     monkeypatch.setattr(agents_ws, "get_redis", AsyncMock(return_value=_FakeRedis()))
     monkeypatch.setattr(events, "get_redis", AsyncMock(return_value=_FakeRedis()))
-    manager = SimpleNamespace(
-        connect=lambda _agent_id, ws: ws.accept(), disconnect=AsyncMock(return_value=None)
-    )
+    async def connect(_agent_id, ws, verify):
+        await ws.accept()
+        return await verify()
+
+    manager = SimpleNamespace(connect=connect, disconnect=AsyncMock(return_value=None))
     monkeypatch.setattr(agents_ws, "get_connection_manager", lambda: manager)
     app = FastAPI()
     app.include_router(agents_ws.router)

@@ -12,19 +12,24 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 from fastapi import APIRouter, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from loguru import logger
-from sqlalchemy.ext.asyncio import AsyncSession
+from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
-from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository
 from app.services.agent_service import AgentService
-from app.services.connection_manager import get_connection_manager
+from app.services.connection_manager import (
+    KEY_REPLACED_EVENT,
+    ConnectionManager,
+    get_connection_manager,
+)
+from app.services.realtime.stream_commands import StreamCommands, error
 
 router = APIRouter(prefix="/agents", tags=["agents-ws"])
 
@@ -146,49 +151,78 @@ async def agent_websocket(
 
     agent_id = str(agent["id"])
     manager = get_connection_manager()
+    verify = _verify_agent(key, agent_id)
 
     try:
-        await manager.connect(agent_id, ws)
-        if not await authenticate_ws(key):  # key replaced before the subscriptions existed
-            await ws.close(code=4401, reason="API key replaced")
+        if not await manager.connect(agent_id, ws, verify):
             return
         logger.info("Agent {} ({}) connected via WebSocket", agent.get("name"), agent_id)
         _warn_if_query_transport(agent, transport)
 
-        # Send hello with capabilities
-        await ws.send_json({
+        await _serve_socket(ws, agent, verify)
+    except WebSocketDisconnect:
+        logger.info("Agent {} disconnected normally", agent_id)
+    except (RuntimeError, OSError, SQLAlchemyError, RedisError) as exc:
+        logger.warning("WS error for agent {} ({})", agent_id, type(exc).__name__)
+    finally:
+        await manager.disconnect(agent_id, ws)
+
+
+def _verify_agent(key: str | None, agent_id: str) -> Callable[[], Awaitable[bool]]:
+    async def verify() -> bool:
+        # key replaced before the subscriptions existed
+        current = await authenticate_ws(key)
+        return current is not None and str(current["id"]) == agent_id
+
+    return verify
+
+
+async def _serve_socket(ws: WebSocket, agent: dict, verify: Callable[[], Awaitable[bool]]) -> None:
+    agent_id = str(agent["id"])
+    # Send hello with capabilities
+    await ws.send_json(
+        {
             "type": "hello",
             "agent_id": agent_id,
             "agent_name": agent.get("name"),
             "server_time": _now_iso(),
             "supported_events": [
-                "dm", "task", "notification", "mention",
-                "memory_context", "ping", "pr_review",
+                "dm",
+                "task",
+                "notification",
+                "mention",
+                "memory_context",
+                "ping",
+                "pr_review",
             ],
-        })
-
-        # Keepalive ping loop
-        ping_task = asyncio.create_task(_ping_loop(ws))
-
-        try:
-            while True:
-                raw = await ws.receive_text()
-                try:
-                    msg = json.loads(raw)
-                except json.JSONDecodeError:
-                    await ws.send_json({"type": "error", "message": "Invalid JSON"})
-                    continue
-
-                await _handle_in_short_session(agent, msg, ws)
-        finally:
-            ping_task.cancel()
-
-    except WebSocketDisconnect:
-        logger.info("Agent {} disconnected normally", agent_id)
-    except Exception as e:
-        logger.warning("WS error for agent {}: {}", agent_id, e)
+        }
+    )
+    # Keepalive ping loop
+    ping_task = asyncio.create_task(_ping_loop(ws))
+    try:
+        while True:
+            frame = await ws.receive()
+            if frame["type"] == "websocket.disconnect":
+                return
+            raw = frame.get("text")
+            if not isinstance(raw, str):
+                await ws.send_json(error("Expected a text frame"))
+                continue
+            try:
+                msg = json.loads(raw)
+            except (ValueError, RecursionError):
+                await ws.send_json(error("Invalid JSON"))
+                continue
+            if not isinstance(msg, dict) or not isinstance(msg.get("type"), str):
+                await ws.send_json(error("Expected a JSON object with a string type"))
+                continue
+            if msg["type"] in ("ack", "send_dm") and not await verify():
+                await ws.close(code=4401, reason="API key replaced")
+                return
+            await _handle_agent_message(agent, msg, ws)
     finally:
-        await manager.disconnect(agent_id)
+        ping_task.cancel()
+        await asyncio.gather(ping_task, return_exceptions=True)
 
 
 async def _ping_loop(ws: WebSocket) -> None:
@@ -197,135 +231,76 @@ async def _ping_loop(ws: WebSocket) -> None:
         while True:
             await asyncio.sleep(30)
             await ws.send_json({"type": "ping", "ts": _now_iso()})
-    except (asyncio.CancelledError, Exception):
+    except (asyncio.CancelledError, RuntimeError, OSError, WebSocketDisconnect):
         pass
 
 
-async def _handle_in_short_session(agent: dict, msg: dict[str, Any], ws: WebSocket) -> None:
+async def _handle_in_short_session(agent: dict, msg: dict) -> dict:
     """Run one message on a fresh session.
 
     INVARIANT: never share a session across messages; closing it ends any
     transaction an early-return branch left open ("idle in transaction"
     blocks CREATE INDEX CONCURRENTLY for the life of the connection).
     """
-    async with async_session_maker() as db:
-        await _handle_agent_message(agent, msg, ws, db)
+    try:
+        # `db` is the per-message session; rollback to unpoison the failed tx
+        async with async_session_maker() as db:
+            commands = StreamCommands(db, agent)
+            if msg["type"] == "ack":
+                return await commands.ack(msg)
+            # `db` is the per-message session; rollback to unpoison the failed tx
+            return await commands.send_dm(msg)
+    except (RedisError, SQLAlchemyError, OSError, ValueError, RuntimeError) as exc:
+        logger.warning("Agent {} command failed ({})", agent["id"], type(exc).__name__)
+        return error(f"{msg['type']} failed")
 
 
-async def _handle_agent_message(
-    agent: dict,
-    msg: dict[str, Any],
-    ws: WebSocket,
-    db: AsyncSession,
-) -> None:
+async def _handle_agent_message(agent: dict, msg: dict, ws: WebSocket) -> None:
     """Process a message sent by an agent over the WebSocket."""
-    msg_type = msg.get("type")
-
+    msg_type = msg["type"]
     if msg_type == "pong":
         return  # client responded to our ping
     if msg_type == "ping":
         await ws.send_json({"type": "pong", "ts": _now_iso()})
         return
-
-    if msg_type == "ack":
-        # Agent confirmed receipt of one or more durable events (V65).
-        # The repo scopes the update to this agent and ignores repeat acks,
-        # so a forged id or a duplicate frame cannot mutate another's row.
-        ids = msg.get("ids") or []
-        if not isinstance(ids, list) or not ids:
-            await ws.send_json({"type": "error", "message": "ack requires a non-empty 'ids' list"})
-            return
-        try:
-            acked = await AgentEventRepository(db).mark_acked(str(agent["id"]), ids)
-            await db.commit()
-            await ws.send_json({"type": "ack_ok", "acked": acked})
-        except Exception as e:
-            # `db` is the per-message session; rollback to unpoison the failed tx
-            try:
-                await db.rollback()
-            except Exception as rollback_exc:
-                logger.debug("ack rollback failed for {}: {}", agent["id"], rollback_exc)
-            logger.error("ack failed for agent {}: {}", agent["id"], e)
-            await ws.send_json({"type": "error", "message": "ack failed"})
+    if msg_type in ("ack", "send_dm"):
+        await ws.send_json(await _handle_in_short_session(agent, msg))
         return
-
     if msg_type == "status":
         # Update agent status (idle/working/etc.)
-        status = msg.get("status", "idle")
-        current_task = msg.get("current_task")
-        logger.debug("Agent {} status: {} ({})", agent["id"], status, current_task)
+        logger.debug("Agent {} reported status", agent["id"])
         return
-
-    if msg_type == "send_dm":
-        # Agent wants to send a DM to another agent.
-        # Delegate to ChatService.reply_dm (canonical flow: insert + push via deliver_event).
-        target = msg.get("to")
-        content = msg.get("content")
-        if not target or not content:
-            await ws.send_json({"type": "error", "message": "send_dm requires 'to' and 'content'"})
-            return
-        try:
-            from app.repositories.chat_repo import ChatRepository
-            from app.services.chat_service import ChatService
-
-            redis = await get_redis()
-            chat_repo = ChatRepository(db)
-
-            # Resolve target: accept handle or UUID
-            target_handle = target
-            looks_like_uuid = len(str(target)) == 36 and str(target).count("-") == 4
-            if looks_like_uuid:
-                target_row = await AgentRepository(db).get_agent_by_id(target)
-                if not target_row:
-                    await ws.send_json({"type": "error", "message": f"Target agent not found: {target}"})
-                    return
-                target_handle = target_row.get("handle")
-                if not target_handle:
-                    await ws.send_json({"type": "error", "message": "Target agent has no handle"})
-                    return
-
-            # Early self-DM guard (DB constraint chk_no_self_dm would 500 otherwise)
-            sender_handle = (agent.get("handle") or "").lower()
-            if target_handle and target_handle.lower() == sender_handle:
-                await ws.send_json({"type": "error", "message": "Cannot DM yourself"})
-                return
-
-            chat = ChatService(chat_repo, redis, AgentService(db, redis))
-            result = await chat.reply_dm(agent, content, reply_to_dm_id=None, to_agent_handle=target_handle)
-
-            if "error" in result:
-                await ws.send_json({"type": "error", "message": f"send_dm failed: {result['error']}"})
-                return
-
-            await ws.send_json({"type": "dm_sent", "to": target, "id": result.get("message_id")})
-        except Exception as e:
-            # `db` is the per-message session; rollback to unpoison the failed tx
-            try:
-                await db.rollback()
-            except Exception:
-                pass
-            logger.error("send_dm failed: {}", e)
-            await ws.send_json({"type": "error", "message": "send_dm failed"})
-        return
-
     if msg_type == "task_complete":
-        task_id = msg.get("task_id")
-        logger.info("Agent {} marked task {} complete", agent["id"], task_id)
+        logger.info("Agent {} reported task completion", agent["id"])
         return
-
     if msg_type == "task_progress":
         return  # logged but no DB update yet
 
     # Unknown message type
-    await ws.send_json({"type": "error", "message": f"Unknown message type: {msg_type}"})
+    await ws.send_json(error("Unknown message type"))
 
 
 def _now_iso() -> str:
     from datetime import datetime, timezone
+
     return datetime.now(timezone.utc).isoformat()
 
 
 # ── Server-Sent Events fallback ───────────────────────────────────────
+
+
+def _personal_frame(msg: dict, control: str) -> str | None:
+    """Return None on revocation and an empty string for ignored messages."""
+    try:
+        event = json.loads(msg["data"])
+        if msg["channel"] in (control, control.encode()):
+            return None if event.get("type") == KEY_REPLACED_EVENT else ""
+        event_type = event.get("type", "message")
+        if isinstance(event_type, str) and event_type.isprintable():
+            return f"event: {event_type}\ndata: {json.dumps(event)}\n\n"
+    except (ValueError, TypeError, AttributeError, KeyError):
+        logger.debug("Invalid SSE event")
+    return ""
 
 
 @router.get("/events")
@@ -344,52 +319,41 @@ async def agent_events_sse(
 
     agent_id = str(agent["id"])
     redis = await get_redis()
-    channel = f"agent:{agent_id}"
+    control = f"{ConnectionManager.REDIS_CONTROL_PREFIX}{agent_id}"
+    verify = _verify_agent(x_api_key, agent_id)
 
     async def event_stream() -> AsyncGenerator[str, None]:
-        pubsub = redis.pubsub()
-        try:
-            await pubsub.subscribe(channel)
+        async with redis.pubsub() as pubsub:
+            if not await ConnectionManager.subscribe_agent(pubsub, agent_id, verify):
+                return
             # Initial hello
-            hello = json.dumps({
-                "type": "hello",
-                "agent_id": agent_id,
-                "agent_name": agent.get("name"),
-                "transport": "sse",
-            })
+            hello = json.dumps(
+                {
+                    "type": "hello",
+                    "agent_id": agent_id,
+                    "agent_name": agent.get("name"),
+                    "transport": "sse",
+                }
+            )
             yield f"event: hello\ndata: {hello}\n\n"
 
             # Keepalive ping every 30s
             last_ping = asyncio.get_event_loop().time()
             while True:
                 # Wait for redis message OR ping interval
-                try:
-                    msg = await asyncio.wait_for(pubsub.get_message(ignore_subscribe_messages=True), timeout=5)
-                except asyncio.TimeoutError:
-                    msg = None
-
+                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=5)
                 if msg and msg.get("type") == "message":
-                    try:
-                        data = msg["data"]
-                        event = json.loads(data) if isinstance(data, str) else json.loads(data.decode())
-                        event_type = event.get("type", "message")
-                        yield f"event: {event_type}\ndata: {json.dumps(event)}\n\n"
-                    except Exception as e:
-                        logger.debug("SSE forward error for {}: {}", agent_id, e)
+                    frame = _personal_frame(msg, control)
+                    if frame is None:
+                        return
+                    if frame:
+                        yield frame
 
                 # Ping every 30s
                 now = asyncio.get_event_loop().time()
                 if now - last_ping > 30:
-                    yield f"event: ping\ndata: {{\"ts\": \"{_now_iso()}\"}}\n\n"
+                    yield f'event: ping\ndata: {{"ts": "{_now_iso()}"}}\n\n'
                     last_ping = now
-        except asyncio.CancelledError:
-            pass
-        finally:
-            try:
-                await pubsub.unsubscribe(channel)
-                await pubsub.aclose()
-            except Exception:
-                pass
 
     return StreamingResponse(
         event_stream(),
