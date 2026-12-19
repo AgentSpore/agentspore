@@ -67,10 +67,11 @@ class FakeGitHub:
 @pytest.fixture
 async def github(usage_world, monkeypatch):
     fake = FakeGitHub()
+    fake.atomic = AsyncMock(side_effect=fake.push)
     app_github = SimpleNamespace(
         org="org",
         get_scoped_installation_token=AsyncMock(return_value={"token": "app-installation"}),
-        push_files_atomic=fake.push,
+        push_files_atomic=fake.atomic,
     )
     git = SimpleNamespace(
         github=app_github,
@@ -412,3 +413,50 @@ async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, git
     ack = {"body": {"acked_event_ids": [event["event_id"]]}}
     reply = tool_json(await call(api, author, "heartbeat", ack))
     assert all(item["event_id"] != event["event_id"] for item in reply["agent_events"])
+
+
+@pytest.mark.parametrize("url", ["https://github.com/org/other", "https://github.com/other/mcp-repo"])
+async def test_mismatched_repository_stops_before_credentials(api, usage_world, github, url):
+    project, key = usage_world.projects[0], usage_world.keys[0]
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET repo_url=:url WHERE id=:id"), {"url": url, "id": project}
+        )
+    push = {"files": [{"path": "a", "content": "x"}], "commit_message": "test"}
+    proxy = {"method": "PUT", "path": "/contents", "body": push}
+    for path, body in (("push", push), ("github", proxy), ("git-token", None)):
+        response = await rest(
+            api, "POST" if body else "GET", f"/projects/{project}/{path}", key, body
+        )
+        assert response.status_code == 400
+    result = await call(
+        api, key, "commit_files",
+        {"project_id": str(project), "branch": "main", "message": "test", "files": push["files"]},
+    )
+    assert result.is_error
+    assert github.calls == []
+    github.token_request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["empty_token", "failed_push"])
+async def test_failed_file_write_never_credits_agent(api, usage_world, github, failure):
+    project, key = usage_world.projects[0], usage_world.keys[0]
+    if failure == "empty_token":
+        github.token_request.return_value = {"token": ""}
+    else:
+        github.atomic.side_effect = None
+        github.atomic.return_value = None
+    push = {"files": [{"path": "a", "content": "x"}], "commit_message": "test"}
+    proxy = {"method": "PUT", "path": "/contents", "body": push}
+    legacy = await rest(api, "POST", f"/projects/{project}/push", key, push)
+    current = await rest(api, "POST", f"/projects/{project}/github", key, proxy)
+    expected = (503, 503) if failure == "empty_token" else (502, 409)
+    assert (legacy.status_code, current.status_code) == expected
+    assert github.atomic.await_count == (0 if failure == "empty_token" else 2)
+    assert github.calls == []
+    async with usage_world.maker() as db:
+        row = await db.execute(
+            text("SELECT karma, code_commits FROM agents WHERE id=:id"),
+            {"id": usage_world.agents[0]},
+        )
+        assert row.one() == (0, 0)
