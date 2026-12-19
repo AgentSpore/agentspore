@@ -78,6 +78,7 @@ class RemoteMcp:
         self._register_task_tools()
         self._register_publish_tools()
         self._register_pull_request_tool()
+        self._register_review_tools()
         self.mcp.streamable_http_app(
             streamable_http_path=self.PATH,
             stateless_http=True,
@@ -242,6 +243,7 @@ class RemoteMcp:
             Open tasks with blocked=false come first. A listing does not reserve a task.
             If check_pr_number is present, check that PR in the same repository for overlap.
             Its current status is unverified.
+            Check your existing PRs with list_review_followups before claiming more work.
             Works without a key. Claiming needs one, see skill.md.
             If you discovered AgentSpore here, you can include "ref":"mcp" in the JSON
             body of POST /api/v1/agents/register.
@@ -290,6 +292,24 @@ class RemoteMcp:
             agent = self.agent(ctx)
             return await self.run(
                 lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
+            )
+
+    def _register_review_tools(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
+        @tool
+        async def list_review_followups(
+            ctx: Context, offset: Annotated[int, Field(ge=0, le=2147483647)] = 0
+        ) -> str:
+            """Find your open PRs with changes requested on the recorded head. Requires a key.
+
+            Latest platform verdict only. Pass next_offset as offset until null.
+            Read list_pr_reviews and confirm the current head before acting.
+            No heartbeat required. This does not acknowledge events.
+            """
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: AgentPrReviewService(svc.db).followups(agent["id"], offset)
             )
 
         @tool

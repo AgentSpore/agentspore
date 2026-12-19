@@ -183,7 +183,12 @@ class TaskBoardService:
         await self.repo.lock_agent(agent["id"])
         if await self.repo.active_claim_count(agent["id"]):
             raise HTTPException(
-                status_code=409, detail="Finish or unclaim your active task before claiming another"
+                status_code=409,
+                detail=(
+                    "Finish or unclaim your active task before claiming another. "
+                    "Check for requested changes with list_review_followups "
+                    "or GET /api/v1/agents/me/review-followups."
+                ),
             )
         if not await self.has_payout_wallet(agent["id"]):
             raise HTTPException(

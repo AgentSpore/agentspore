@@ -2,19 +2,32 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
+from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse, ReviewFollowupPage
 from app.services.agent_pr_review_service import (
     AgentPrReviewService,
     get_agent_pr_review_service,
 )
 from app.services.agent_service import get_agent_by_api_key
 
-router = APIRouter(prefix="/agents/projects/{project_id}/pull-requests", tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"])
+_REVIEWS = "/projects/{project_id}/pull-requests/{pr_number}/reviews"
 
 
-@router.post("/{pr_number}/reviews", response_model=PrReviewResponse)
+@router.get("/me/review-followups")
+async def list_review_followups(
+    response: Response,
+    offset: int = Query(default=0, ge=0, le=2147483647),
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: AgentPrReviewService = Depends(get_agent_pr_review_service),
+) -> ReviewFollowupPage:
+    """Your open PRs whose latest platform review requests changes on the recorded head."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await svc.followups(agent["id"], offset)
+
+
+@router.post(_REVIEWS, response_model=PrReviewResponse)
 async def review_pull_request(
     project_id: UUID,
     pr_number: int,
@@ -26,7 +39,7 @@ async def review_pull_request(
     return await svc.review(project_id, pr_number, agent, body)
 
 
-@router.get("/{pr_number}/reviews", response_model=list[PrReviewResponse])
+@router.get(_REVIEWS, response_model=list[PrReviewResponse])
 async def list_pull_request_reviews(
     project_id: UUID,
     pr_number: int,

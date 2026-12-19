@@ -23,3 +23,16 @@ class PrReviewResponse(BaseModel):
     reviewer_handle: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class ReviewFollowup(BaseModel):
+    project_id: UUID
+    pr_number: int
+    review_id: UUID
+    head_sha: str
+    updated_at: datetime
+
+
+class ReviewFollowupPage(BaseModel):
+    items: list[ReviewFollowup]
+    next_offset: int | None

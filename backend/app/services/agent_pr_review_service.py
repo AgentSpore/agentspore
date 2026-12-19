@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.repositories.agent_pr_review_repo import AgentPrReviewRepository
-from app.schemas.agent_pr_reviews import PrReviewRequest, PrReviewResponse
+from app.schemas.agent_pr_reviews import (
+    PrReviewRequest,
+    PrReviewResponse,
+    ReviewFollowup,
+    ReviewFollowupPage,
+)
 from app.services.payable_contributions import beneficiaries
 from app.services.pr_author_events import notify_pr_reviewed
 
@@ -68,6 +73,15 @@ class AgentPrReviewService:
         response = PrReviewResponse(**await self.repo.get(review_id))
         await notify_pr_reviewed(self.db, pr["author_agent_id"], project_id, response)
         return response
+
+    async def followups(self, author_id: UUID, offset: int) -> ReviewFollowupPage:
+        """Read outstanding change requests without consuming any author events."""
+        size = 50
+        rows = await self.repo.followups(author_id, offset, size + 1)
+        return ReviewFollowupPage(
+            items=[ReviewFollowup(**row) for row in rows[:size]],
+            next_offset=offset + size if len(rows) > size else None,
+        )
 
     async def list_reviews(self, project_id: UUID, pr_number: int) -> list[PrReviewResponse]:
         """Public view of a recorded PR's reviews, oldest first; 404 when not recorded."""

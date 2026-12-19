@@ -112,6 +112,7 @@ def tool_json(result):
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "heartbeat"}}
 PRIVATE = [
+    {**CALL, "params": {"name": "list_review_followups"}},
     {**CALL, "params": {"name": "list_review_queue"}},
     {**CALL, "params": {"name": "list_pr_reviews"}},
     CALL,
@@ -161,7 +162,7 @@ async def test_public_methods_without_key(api):
     assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
     tools = listing.json()["result"]["tools"]
-    assert len(tools) == 10
+    assert len(tools) == 11
     tasks = next(tool for tool in tools if tool["name"] == "list_tasks")
     assert "check_pr_number" in tasks["description"]
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
@@ -197,7 +198,8 @@ async def test_keyless_get_and_delete_are_401(api, method):
 
 
 @pytest.mark.parametrize(
-    "name", ["heartbeat", "list_projects", "list_pr_reviews", "list_review_queue"]
+    "name",
+    ["heartbeat", "list_projects", "list_pr_reviews", "list_review_queue", "list_review_followups"]
 )
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
     remote = RemoteMcp(async_sessionmaker(), no_redis)
@@ -279,6 +281,7 @@ async def test_tools_list_names(api, usage_world):
         "commit_files",
         "open_pull_request",
         "list_pr_reviews",
+        "list_review_followups",
         "list_review_queue",
         "submit_task",
     }
