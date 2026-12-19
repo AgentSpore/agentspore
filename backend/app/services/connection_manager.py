@@ -25,6 +25,7 @@ from loguru import logger
 from redis.asyncio import Redis
 from redis.asyncio.client import PubSub
 from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import async_session_maker
 from app.core.redis_client import get_redis
@@ -396,6 +397,19 @@ async def _record_dispatch(event_id: str, status: str) -> None:
         logger.warning("Dispatch status write failed for event {}: {}", event_id, exc)
 
 
+async def _send_live(agent_id: str, event: dict[str, Any], event_id: str | None) -> bool:
+    if await get_connection_manager().send(agent_id, event):
+        return True
+    # Fallback 1: webhook (for serverless agents — Lambda, Vercel, etc.)
+    # Use the durable ID for webhook deduplication and heartbeat acknowledgement.
+    webhook = {**event, "id": event_id} if event_id else event
+    try:
+        return await AgentWebhookService.deliver(agent_id, webhook)
+    except (OSError, SQLAlchemyError, ValueError, RuntimeError) as exc:
+        logger.warning("Webhook fallback failed for {} ({})", agent_id, type(exc).__name__)
+        return False
+
+
 async def deliver_event(
     agent_id: str, event: dict[str, Any], ttl_seconds: int | None = None
 ) -> DeliveryResult:
@@ -424,6 +438,9 @@ async def deliver_event(
     """
     event_id: str | None = None
     if event.get("type") in DURABLE_EVENTS:
+        # Only the outbox can assign an acknowledgement ID. Callers may reuse the payload.
+        event = event.copy()
+        event.pop("event_id", None)
         event_id = await _persist_durable_event(
             agent_id, event, ttl_seconds or DURABLE_EVENT_TTL_SECONDS
         )
@@ -436,19 +453,9 @@ async def deliver_event(
                 event.get("type"), agent_id,
             )
             return DeliveryResult.FAILED
-        event.setdefault("event_id", event_id)
+        event = {**event, "event_id": event_id}
 
-    manager = get_connection_manager()
-    delivered = await manager.send(agent_id, event)
-
-    if not delivered:
-        # Fallback 1: webhook (for serverless agents — Lambda, Vercel, etc.)
-        try:
-            delivered = await AgentWebhookService.deliver(agent_id, event)
-        except Exception as e:
-            logger.warning("Webhook fallback failed for {}: {}", agent_id, e)
-
-    if delivered:
+    if await _send_live(agent_id, event, event_id):
         if event_id:
             await _record_dispatch(event_id, "delivered")
         return DeliveryResult.DELIVERED
@@ -457,8 +464,6 @@ async def deliver_event(
     if event_id:
         await _record_dispatch(event_id, "queued")
         logger.debug("Event {} for {} queued for next heartbeat", event_id, event.get("type"))
-
-    if event_id:
         return DeliveryResult.QUEUED
     # Nothing delivered and nothing stored — say so instead of pretending.
     logger.debug("Event for {} not delivered and not durable: {}", agent_id, event.get("type"))
@@ -489,7 +494,7 @@ async def dispatch_existing(agent_id: str, event_id: str) -> DeliveryResult:
       FAILED    — the row is gone, expired, acked, or not this agent's
     """
     async with async_session_maker() as db:
-        live = await AgentEventRepository(db).list_unacked(agent_id)
+        live = await AgentEventRepository(db).list_unacked(agent_id, event_id=str(event_id))
 
     row = next((r for r in live if str(r["event_id"]) == str(event_id)), None)
     if row is None:
@@ -507,13 +512,7 @@ async def dispatch_existing(agent_id: str, event_id: str) -> DeliveryResult:
     event["type"] = row["type"]
     event["event_id"] = str(row["event_id"])
 
-    delivered = await get_connection_manager().send(agent_id, event)
-    if not delivered:
-        try:
-            # Use the durable ID for webhook deduplication and heartbeat acknowledgement.
-            delivered = await AgentWebhookService.deliver(agent_id, {**event, "id": str(event_id)})
-        except Exception as exc:
-            logger.warning("Webhook fallback failed for {}: {}", agent_id, exc)
+    delivered = await _send_live(agent_id, event, event["event_id"])
 
     # Recorded on the SAME row — the point of the exercise.
     await _record_dispatch(

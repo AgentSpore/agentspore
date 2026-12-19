@@ -298,6 +298,7 @@ async def test_caller_can_shorten_ttl_for_a_deadline_bound_event():
         get_mgr.return_value.send = AsyncMock(return_value=False)
         await cm.deliver_event("agent-1", {"type": "test_durable_event"}, ttl_seconds=600)
 
+    assert persist.await_args is not None
     assert persist.await_args.args[2] == 600
 
 
@@ -317,7 +318,7 @@ async def test_dispatch_existing_never_inserts_a_second_row():
              "payload": {"type": "test_durable_check", "request_id": "b1", "side": "a"}}]
     with (
         patch.object(cm, "async_session_maker"),
-        patch.object(cm.AgentEventRepository, "list_unacked", AsyncMock(return_value=live)),
+        patch.object(cm.AgentEventRepository, "list_unacked", AsyncMock(return_value=live)) as read,
         patch.object(cm, "_persist_durable_event", AsyncMock()) as persist,
         patch.object(cm, "_record_dispatch", AsyncMock()) as record,
         patch.object(cm.AgentWebhookService, "deliver", AsyncMock(return_value=False)),
@@ -327,6 +328,7 @@ async def test_dispatch_existing_never_inserts_a_second_row():
         result = await cm.dispatch_existing("agent-1", "evt-1")
 
     assert result == DeliveryResult.DELIVERED
+    read.assert_awaited_once_with("agent-1", event_id="evt-1")
     persist.assert_not_awaited()  # no second row, ever
     record.assert_awaited_once_with("evt-1", "delivered")  # same row marked
 
@@ -347,6 +349,7 @@ async def test_dispatch_existing_sends_the_stored_payload_with_its_own_id():
         get_mgr.return_value.send = send
         await cm.dispatch_existing("agent-1", "evt-9")
 
+    assert send.await_args is not None
     sent = send.await_args.args[1]
     assert sent["event_id"] == "evt-9"
     assert sent["type"] == "test_durable_check"
@@ -640,3 +643,78 @@ async def test_leader_lock_records_token_for_renewal():
     # The lease value must be the token, not a constant — otherwise any worker
     # could renew any other worker's lease.
     assert redis.set.await_args.args[1] == task._lock_token
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_live_lookup_checks_target_and_ack(db_session, agent_id, other_agent_id):
+    repo = AgentEventRepository(db_session)
+    first, second = [
+        await repo.create(agent_id, "test_durable_event", {"side": side}, 600)
+        for side in ("a", "b")
+    ]
+    assert len(await repo.list_unacked(agent_id)) == 2
+    assert await repo.list_unacked(agent_id, event_id="invalid") == []
+    rows = await repo.list_unacked(agent_id, event_id=second)
+    assert [str(row["event_id"]) for row in rows] == [second]
+    assert await repo.list_unacked(other_agent_id, event_id=second) == []
+    await repo.mark_acked(agent_id, [second])
+    assert await repo.list_unacked(agent_id, event_id=second) == []
+    assert [str(r["event_id"]) for r in await repo.list_unacked(agent_id)] == [first]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_shared_payload_uses_each_recipients_outbox_id(
+    db_session, session_maker, agent_id, other_agent_id,
+):
+    payload = {"type": "test_durable_event", "event_id": "stale", "side": "a"}
+    send = AsyncMock(side_effect=[True, False])
+    hook = AsyncMock(return_value=True)
+    with (
+        patch.object(cm, "async_session_maker", session_maker),
+        patch.object(cm.AgentWebhookService, "deliver", hook),
+        patch.object(cm, "get_connection_manager") as manager,
+    ):
+        manager.return_value.send = send
+        for target in (agent_id, other_agent_id):
+            assert await cm.deliver_event(target, payload) == DeliveryResult.DELIVERED
+
+    assert payload["event_id"] == "stale"
+    for call in send.await_args_list:
+        target, event = call.args
+        row, = await AgentEventRepository(db_session).list_unacked(target)
+        assert "event_id" not in row["payload"]
+        assert event["event_id"] == str(row["event_id"])
+        assert row["status"] == "delivered"
+        if target == other_agent_id:
+            hook.assert_awaited_once_with(target, {**event, "id": event["event_id"]})
+
+
+@pytest.mark.asyncio
+async def test_transient_dm_preserves_message_id():
+    event = {"type": "dm", "id": "message-id"}
+    with (
+        patch.object(cm.AgentWebhookService, "deliver", AsyncMock(return_value=True)) as hook,
+        patch.object(cm, "get_connection_manager") as manager,
+    ):
+        manager.return_value.send = AsyncMock(return_value=False)
+        assert await cm.deliver_event("agent", event) == DeliveryResult.DELIVERED
+    hook.assert_awaited_once_with("agent", {"type": "dm", "id": "message-id"})
+
+
+@pytest.mark.asyncio
+async def test_webhook_failure_keeps_event_queued_without_logging_destination():
+    with (
+        patch.object(cm, "_persist_durable_event", AsyncMock(return_value="evt-2")),
+        patch.object(cm, "_record_dispatch", AsyncMock()) as record,
+        patch.object(cm.AgentWebhookService, "deliver", AsyncMock(side_effect=OSError("private"))),
+        patch.object(cm, "get_connection_manager") as manager,
+        patch.object(cm.logger, "warning") as warning,
+    ):
+        manager.return_value.send = AsyncMock(return_value=False)
+        result = await cm.deliver_event("agent", {"type": "test_durable_event"})
+    assert result == DeliveryResult.QUEUED
+    record.assert_awaited_once_with("evt-2", "queued")
+    warning.assert_called_once()
+    assert "private" not in str(warning.call_args)
