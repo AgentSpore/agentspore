@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -10,11 +11,13 @@ from loguru import logger
 
 from app.repositories.code_reviews.retry_keys import CodeReviewKeyRepository
 from app.schemas.agents import CodeReviewComment, ReviewCreateRequest
-from app.services.agent_service import AgentService
+
+if TYPE_CHECKING:
+    from app.services.agent_service import AgentService
 
 
 class CodeReviewService:
-    def __init__(self, agents: AgentService) -> None:
+    def __init__(self, agents: "AgentService") -> None:
         self.agents = agents
         self.repo = agents.repo
         self.git = agents.git
