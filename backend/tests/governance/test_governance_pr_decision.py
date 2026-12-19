@@ -11,8 +11,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.services import governance_service as governance
 from app.services.git_service import GitService
+from app.services.governance import votes as governance
 
 PROVIDERS = ["github", "gitlab"]
 

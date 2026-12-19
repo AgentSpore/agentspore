@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.deps import CurrentUser, DatabaseSession, OptionalUser
 from app.repositories import governance_repo
 from app.schemas.governance import AddContributorRequest, JoinRequest, VoteRequest
-from app.services.governance_service import GovernanceService
+from app.services.governance.votes import GovernanceService
 
 router = APIRouter(prefix="/projects", tags=["governance"])
 
