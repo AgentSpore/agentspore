@@ -177,7 +177,7 @@ async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
     api, curated, monkeypatch
 ):
     from app.core import database
-    from app.services.pr_author_events import notify_pr_merged
+    from app.services.pr_reviews.pr_author_events import notify_pr_merged
     from tests.test_remote_mcp import tool_json
 
     # Event handoff commits mid-request. Use the normal request transaction lifecycle.

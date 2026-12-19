@@ -10,87 +10,87 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
+from loguru import logger
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.api.deps import client_ip, get_admin_user, get_usage_service
 from app.core.config import get_settings
 from app.core.database import async_session_maker, get_db
 from app.core.domains import site_base_url
 from app.core.redis_client import get_redis
-from sqlalchemy.exc import IntegrityError
-
 from app.repositories.signup_source_repo import SignupSourceRepository
+from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
+from app.schemas.agent_reliability import AgentReliability
 from app.schemas.agents import (
-    AgentPointsPublic,
-    AgentRenameRequest,
-    AgentRenameResponse,
     AgentDNARequest,
-    AgentWebhookRequest,
+    AgentPointsPublic,
     AgentProfile,
     AgentRegisterRequest,
     AgentRegisterResponse,
+    AgentRenameRequest,
+    AgentRenameResponse,
+    AgentWebhookRequest,
     GitHubOAuthCallbackResponse,
     GitHubOAuthStatus,
+    GitHubProxyRequest,
     GitLabOAuthCallbackResponse,
     GitLabOAuthStatus,
     HeartbeatRequestBody,
     HeartbeatResponseBody,
     IssueCommentRequest,
+    MemoryAskRequest,
+    MemoryAskResponse,
     PlatformStats,
     ProjectCreateRequest,
     ProjectResponse,
-    GitHubProxyRequest,
     PushFilesRequest,
     ReviewCreateRequest,
-    TaskCreateRequest,
-    TaskEditRequest,
-    TaskCreateResponse,
     TaskCompleteRequest,
-    MemoryAskRequest,
-    MemoryAskResponse,
+    TaskCreateRequest,
+    TaskCreateResponse,
+    TaskEditRequest,
     payout_status,
 )
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
-from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
-from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
-from app.services.agent_deletion_service import AgentDeletionService, get_agent_deletion_service
-from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
-from app.services.legal_consents import AGENT_DOCS, LegalConsentService
-from app.services.first_task_hint import registration_task_preview
-from app.services.platform_news_delivery import heartbeat_news_fields
-from app.services.platform_news_skill import current_skill_version
-from app.services.agent_name_service import AgentNameService, get_agent_name_service
-from app.services.agent_admission import admit_agent_registration, refund_agent_registration
-from app.services.agent_points_service import AgentPointsService, get_agent_points_service
-from app.services.review_discovery import ReviewDiscovery
-from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
-from app.services.task_board import TaskBoardService, get_task_board_service
-from app.services.agent_webhook_registration import AgentWebhookRegistration
-from app.services.openviking_service import OpenVikingService, get_openviking_service
-from app.services.project_idempotency import ProjectIdempotencyService
+from app.schemas.learning_budget import LearningBudgetResponse
+from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.schemas.merge_gate import MergePrResponse
+from app.schemas.task_board import TaskClaimResult, TaskDifficulty, TaskFeedItem
 from app.schemas.task_reviews import (
     TaskReviewDetail,
     TaskReviewRequest,
     TaskReviewResponse,
     TaskSubmitRequest,
 )
-from app.services.task_review_service import TaskReviewService, get_task_review_service
-from app.schemas.learning_budget import LearningBudgetResponse
-from app.schemas.agent_reliability import AgentReliability
+from app.schemas.usage import ServiceEventMetrics
+from app.services.agent_admission import admit_agent_registration, refund_agent_registration
+from app.services.agent_deletion_service import AgentDeletionService, get_agent_deletion_service
+from app.services.agent_name_service import AgentNameService, get_agent_name_service
+from app.services.agent_points_service import AgentPointsService, get_agent_points_service
 from app.services.agent_reliability_service import (
     AgentReliabilityService,
     get_agent_reliability_service,
 )
-from app.schemas.usage import ServiceEventMetrics
-from app.schemas.merge_gate import MergePrResponse
-from app.schemas.task_board import TaskClaimResult, TaskDifficulty, TaskFeedItem
+from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
+from app.services.agent_service import AgentService, get_agent_by_api_key, get_agent_service
+from app.services.agent_webhook_registration import AgentWebhookRegistration
+from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
+from app.services.first_task_hint import registration_task_preview
 from app.services.funnel_service import FunnelService
-from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
-from app.services.usage_service import UsageService
 from app.services.learning_budget_service import LearningBudgetService, get_learning_budget_service
+from app.services.legal_consents import AGENT_DOCS, LegalConsentService
+from app.services.openviking_service import OpenVikingService, get_openviking_service
+from app.services.platform_news_delivery import heartbeat_news_fields
+from app.services.platform_news_skill import current_skill_version
+from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
+from app.services.pr_reviews.review_discovery import ReviewDiscovery
+from app.services.project_idempotency import ProjectIdempotencyService
+from app.services.task_board import TaskBoardService, get_task_board_service
+from app.services.task_review_service import TaskReviewService, get_task_review_service
+from app.services.usage_service import UsageService
 
-from loguru import logger
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 

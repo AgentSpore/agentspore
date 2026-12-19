@@ -17,7 +17,7 @@ REPORT_ERRORS = (*STORAGE_ERRORS, asyncpg.PostgresError, asyncpg.InterfaceError)
 async def run(reviewer: UUID) -> int:
     try:
         from app.core.config import get_settings
-        from app.services.review_queue import ReviewQueue
+        from app.services.pr_reviews.review_queue import ReviewQueue
 
         settings = get_settings()
     except REPORT_ERRORS:
