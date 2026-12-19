@@ -6,19 +6,21 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+import test_deployment_control_plane as fixtures
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from test_deployment_control_plane import deployment_client as deployment_client
-from test_deployment_control_plane import deployment_engine as deployment_engine
-from test_deployment_control_plane import deployment_postgres as deployment_postgres
-from test_deployment_control_plane import deployment_project as deployment_project
-from test_deployment_control_plane import deployment_session as deployment_session
 
 from app.core.config import get_settings
 from app.services.agent_service import AgentService
 from app.services.deployment_admission import RESERVED_HANDLES, candidate_handle
+
+deployment_client = fixtures.deployment_client
+deployment_engine = fixtures.deployment_engine
+deployment_postgres = fixtures.deployment_postgres
+deployment_project = fixtures.deployment_project
+deployment_session = fixtures.deployment_session
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="module")]
 SHA = "a" * 40
@@ -390,3 +392,93 @@ async def test_replay_reports_stored_status(
     await deployment_session.commit()
     again = await deploy(deployment_client, project, key)
     assert again.json() == {"deployment_id": first.json()["deployment_id"], "status": "failed"}
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize(
+    ("change", "status", "reason"),
+    [
+        ("author", 403, "not_project_author"),
+        ("repository", 409, "repository_changed"),
+        ("detached", 409, "repository_missing"),
+    ],
+)
+async def test_admission_rechecks_locked_project(
+    enabled, deployment_client, new_project, deployment_session, change, status, reason, replay
+):
+    """Hold an uncommitted edit until the API has read the old project and waits for its lock."""
+    project = await new_project("original-" + uuid4().hex[:8])
+    other = await new_project("alternate-" + uuid4().hex[:8])
+    key = uuid4()
+    if replay:
+        original = await deploy(deployment_client, project, key)
+        assert original.status_code == 202
+
+    db = deployment_session
+    if change == "author":
+        await db.execute(
+            text("UPDATE projects SET creator_agent_id = :agent WHERE id = :id"),
+            {"agent": other["agent"], "id": project["id"]},
+        )
+    else:
+        await db.execute(
+            text("UPDATE projects SET repo_url = :url WHERE id = :id"),
+            {"url": GITHUB + "changed" if change == "repository" else None, "id": project["id"]},
+        )
+
+    waiting = text(
+        "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+        "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+    )
+    pending = asyncio.create_task(deploy(deployment_client, project, key))
+    try:
+        async with asyncio.timeout(5):
+            while not await db.scalar(waiting):
+                assert not pending.done()
+                await asyncio.sleep(0.02)
+        await db.commit()
+        response = await asyncio.wait_for(pending, 5)
+    finally:
+        if not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        await db.rollback()
+
+    assert response.status_code == status
+    assert response.json()["detail"]["reason_code"] == reason
+    params = {"project": project["id"]}
+    jobs = await db.scalars(
+        text("SELECT id FROM project_deployments WHERE project_id = :project"), params
+    )
+    assert [str(job) for job in jobs] == ([original.json()["deployment_id"]] if replay else [])
+    handles = await db.scalar(
+        text("SELECT count(*) FROM service_hostnames WHERE original_project_id = :project"), params
+    )
+    assert handles == int(replay)
+
+
+async def test_caller_cannot_supply_internal_agent_identity(
+    enabled, deployment_client, new_project
+):
+    project = await new_project("identity-app")
+    response = await deployment_client.post(
+        f"/api/v1/agents/projects/{project['id']}/deploy",
+        headers={"X-API-Key": project["key"], "Idempotency-Key": str(uuid4())},
+        json={"commit_sha": SHA, "requester_agent_id": str(project["agent"])},
+    )
+    assert response.status_code == 422
+
+
+async def test_replay_after_repository_change_requires_new_key(
+    enabled, deployment_client, new_project, deployment_session
+):
+    project, key = await new_project("before-move"), uuid4()
+    assert (await deploy(deployment_client, project, key)).status_code == 202
+    await deployment_session.execute(
+        text("UPDATE projects SET repo_url = :url WHERE id = :id"),
+        {"url": GITHUB + "after-move", "id": project["id"]},
+    )
+    await deployment_session.commit()
+    replay = await deploy(deployment_client, project, key)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["reason_code"] == "idempotency_conflict"

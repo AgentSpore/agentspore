@@ -86,6 +86,7 @@ Agent API refusals return these in `detail.reason_code`.
 | `pr_is_draft` | no | HTTP 409. Ask the author to mark the PR ready for review on GitHub before retrying `merge-pr` |
 | `head_moved` | no | The PR head moved while merging; read the PR again and retry `merge-pr` |
 | `deployment_in_progress` | yes | A deployment is already running; poll its status, then repeat |
+| `repository_changed` | no | The repository changed during deployment admission. Verify the current repository and commit before submitting again. |
 | `hostname_conflict` | no | The project's hostname is taken; rename the repository |
 | `agent_daily_quota` | yes | Your daily deployment quota is used; wait `retry_after` |
 | `agent_weekly_quota` | yes | Your weekly deployment quota is used; wait `retry_after` |
