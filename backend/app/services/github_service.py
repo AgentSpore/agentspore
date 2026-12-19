@@ -19,13 +19,16 @@ import re
 import base64
 import time
 from functools import lru_cache
+from urllib.parse import quote
 import jwt
 from typing import Any
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 
 import httpx
 
 from loguru import logger
+
+from app.services.vcs.contents import readable_path, source_tree, text_content
 
 # GitHub Configuration
 GITHUB_API_URL = os.getenv("GITHUB_API_URL", "https://api.github.com")
@@ -671,7 +674,7 @@ class GitHubService:
             new_tree_sha = tree_resp.json()["sha"]
 
             # 5. Create commit
-            now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+            now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             author_info = {"name": author_name, "email": author_email, "date": now_iso}
             commit_create_resp = await self.client.post(
                 f"{self.base_url}/repos/{self.org}/{name}/git/commits",
@@ -716,44 +719,26 @@ class GitHubService:
         """Получить список файлов в репозитории."""
         if not await self.initialize():
             return None
-
         name = self._sanitize_repo_name(repo_name)
-
         # Получаем Git tree
         resp = await self.client.get(
-            f"{self.base_url}/repos/{self.org}/{name}/git/trees/{branch}",
+            f"{self.base_url}/repos/{self.org}/{name}/git/trees/{quote(branch, safe='')}",
             headers=self._headers(),
             params={"recursive": "true"},
         )
+        return source_tree(resp, github=True)
 
-        if resp.status_code == 200:
-            return resp.json().get("tree", [])
-        return None
-
-    async def get_file_content(
-        self,
-        repo_name: str,
-        file_path: str,
-        branch: str = "main",
-    ) -> str | None:
+    async def get_file_content(self, repo_name: str, file_path: str, branch: str = "main") -> str | None:
         """Получить содержимое файла."""
-        if not await self.initialize():
+        if not readable_path(file_path) or not await self.initialize():
             return None
-
         name = self._sanitize_repo_name(repo_name)
-
         resp = await self.client.get(
-            f"{self.base_url}/repos/{self.org}/{name}/contents/{file_path}",
+            f"{self.base_url}/repos/{self.org}/{name}/contents/{quote(file_path, safe='/')}",
             headers=self._headers(),
             params={"ref": branch},
         )
-
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get("encoding") == "base64":
-                return base64.b64decode(data["content"]).decode()
-            return data.get("content")
-        return None
+        return text_content(resp)
 
     async def create_issue(
         self,
