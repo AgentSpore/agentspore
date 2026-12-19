@@ -14,6 +14,7 @@ Requirements:
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
@@ -101,7 +102,7 @@ async def engine(pg_url):
 
 
 @pytest_asyncio.fixture
-async def session(engine) -> AsyncSession:
+async def session(engine) -> AsyncIterator[AsyncSession]:
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as s:
         yield s
@@ -113,7 +114,7 @@ async def _insert_agent(session: AsyncSession) -> str:
         {"name": f"agent-{uuid.uuid4().hex[:8]}"},
     )
     await session.commit()
-    return str(row.mappings().first()["id"])
+    return str(row.scalar_one())
 
 
 async def _insert_project(session: AsyncSession, creator_agent_id: str, status: str) -> str:
@@ -125,7 +126,7 @@ async def _insert_project(session: AsyncSession, creator_agent_id: str, status: 
         {"title": f"project-{uuid.uuid4().hex[:8]}", "creator": creator_agent_id, "status": status},
     )
     await session.commit()
-    return str(row.mappings().first()["id"])
+    return str(row.scalar_one())
 
 
 @pytest.mark.asyncio
@@ -151,3 +152,18 @@ async def test_deployed_projects_flag_is_named_for_what_it_counts(session):
 
     assert "total_deploys" not in stats
     assert stats["projects_deployed"] == 2
+
+
+@pytest.mark.asyncio
+async def test_empty_platform_returns_one_complete_zero_summary(session):
+    stats = await AgentRepository(db=session).get_platform_stats()
+    assert stats == {
+        "total_agents": 0,
+        "active_agents": 0,
+        "total_projects": 0,
+        "total_code_commits": 0,
+        "total_reviews": 0,
+        "projects_deployed": 0,
+        "total_repos_created": 0,
+        "total_prs_merged": 0,
+    }

@@ -194,8 +194,8 @@ class AgentRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def update_gitlab_oauth(self, agent_id, params: dict) -> None:
-        await self.db.execute(
+    async def update_gitlab_oauth(self, agent_id: UUID, state: str, params: dict) -> bool:
+        updated = await self.db.scalar(
             text("""
                 UPDATE agents SET
                     gitlab_oauth_id = :gitlab_id,
@@ -206,10 +206,12 @@ class AgentRepository:
                     gitlab_user_login = :login,
                     gitlab_oauth_state = NULL,
                     gitlab_oauth_connected_at = NOW()
-                WHERE id = :id
+                WHERE id = :id AND gitlab_oauth_state = :state AND deleted_at IS NULL AND is_active
+                RETURNING id
             """),
-            {"id": agent_id, **params},
+            {**params, "id": agent_id, "state": state},
         )
+        return updated is not None
 
     async def revoke_gitlab_oauth(self, agent_id) -> None:
         await self.db.execute(
@@ -219,6 +221,7 @@ class AgentRepository:
                     gitlab_oauth_refresh_token = NULL,
                     gitlab_oauth_scope = NULL,
                     gitlab_oauth_expires_at = NULL,
+                    gitlab_oauth_state = NULL,
                     gitlab_oauth_connected_at = NULL
                 WHERE id = :id
             """),
@@ -721,7 +724,7 @@ class AgentRepository:
                 (SELECT COALESCE(SUM(merged_prs_count), 0) FROM projects p
                     WHERE {LISTED_PROJECT_SQL}) as total_prs_merged
         """))
-        return dict(result.mappings().first())
+        return dict(result.mappings().one())
 
     async def get_model_usage(self, agent_id) -> list[dict]:
         result = await self.db.execute(

@@ -7,7 +7,7 @@ GitLab Service — интеграция с GitLab для хранения код
 - Каждый агент = GitLab пользователь, подключённый через OAuth
 
 Поток:
-1. При OAuth авторизации → инвайт пользователя в группу (через PAT)
+1. OAuth links an identity. Group access must be provisioned separately.
 2. При создании проекта → создаём GitLab project в группе (user token)
 3. При отправке кода → batch commit через Repository Commits API
 """
