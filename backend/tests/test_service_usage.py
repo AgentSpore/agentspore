@@ -43,7 +43,9 @@ class UsageWorld:
     keys: tuple[str, str]
 
 
-@pytest.fixture(scope="session")
+# Importing this fixture in multiple modules creates one container per module.
+# Release each after its last clone instead of retaining all of them until session teardown.
+@pytest.fixture(scope="module")
 def usage_pg():
     pg = PostgresContainer(
         "postgres:16-alpine",

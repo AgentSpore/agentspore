@@ -4,17 +4,16 @@ import asyncio
 import hashlib
 import hmac
 from datetime import timedelta
+from typing import TypedDict
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import test_service_usage as usage_fixtures
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import event, text
 from test_service_usage import BROWSER, TODAY
-from test_service_usage import usage_clock as usage_clock
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 from testcontainers.redis import RedisContainer
 
 from app.core.config import get_settings
@@ -23,7 +22,20 @@ from app.main import app
 from app.middleware.service_gateway import ServiceGatewayMiddleware
 from app.services.usage_service import UsageService
 
+usage_pg = usage_fixtures.usage_pg
+usage_world = usage_fixtures.usage_world
+usage_clock = usage_fixtures.usage_clock
+
 SERVICE_HTML = "<!doctype html><html><body><h1>A2 synthetic service</h1></body></html>"
+
+
+class GatewayControl(TypedDict):
+    requests: list[httpx.Request]
+    status: int
+    chunks: list[bytes]
+    headers: dict[str, str]
+    delay: float
+    error: httpx.HTTPError | None
 
 
 class Chunks(httpx.AsyncByteStream):
@@ -37,7 +49,7 @@ class Chunks(httpx.AsyncByteStream):
             yield chunk
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def gateway_redis_container():
     with RedisContainer(
         "redis:7-alpine",
@@ -87,7 +99,7 @@ async def gateway_route(usage_world):
 
 @pytest.fixture(autouse=True)
 async def gateway_boundaries(usage_world, gateway_route, gateway_redis, usage_clock, monkeypatch):
-    control = {
+    control: GatewayControl = {
         "requests": [],
         "status": 200,
         "chunks": [SERVICE_HTML.encode()],
