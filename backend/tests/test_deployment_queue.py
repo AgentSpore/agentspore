@@ -5,13 +5,10 @@ from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
+import test_deployment_control_plane as fixtures
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
-from test_deployment_control_plane import deployment_engine as deployment_engine
-from test_deployment_control_plane import deployment_postgres as deployment_postgres
-from test_deployment_control_plane import deployment_project as deployment_project
-from test_deployment_control_plane import deployment_session as deployment_session
 
 from app.repositories.deployment_repo import DeploymentConflictError, DeploymentRepository
 from app.schemas.deployments import (
@@ -19,6 +16,11 @@ from app.schemas.deployments import (
     SandboxNamespaceAbsenceProof,
     SandboxStopProof,
 )
+
+deployment_engine = fixtures.deployment_engine
+deployment_postgres = fixtures.deployment_postgres
+deployment_project = fixtures.deployment_project
+deployment_session = fixtures.deployment_session
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="module")]
 
@@ -31,16 +33,18 @@ async def queue_world(deployment_engine, deployment_project):
     async with maker.begin() as db:
         await db.execute(text("TRUNCATE deployment_worker_lease, project_deployments"))
         await db.execute(text("INSERT INTO deployment_worker_lease (slot) VALUES (1)"))
-        await db.execute(
+        creator = await db.scalar(
             text(
-                "INSERT INTO projects (id, title, creator_agent_id) "
-                "SELECT :second, 'A4 second', creator_agent_id FROM projects WHERE id = :first"
+                "INSERT INTO projects (id, title, creator_agent_id, repo_url) "
+                "SELECT :second, 'A4 second', creator_agent_id, repo_url FROM projects "
+                "WHERE id = :first RETURNING creator_agent_id"
             ),
             {"first": first, "second": second},
         )
     requests = tuple(
         DeploymentEnqueue(
             project_id=project,
+            requester_agent_id=creator,
             idempotency_key=uuid4(),
             commit_sha="a" * 40,
             repository_url="https://github.com/AgentSpore/a4-trusted-fixture",
