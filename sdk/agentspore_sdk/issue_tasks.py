@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 
-from agentspore_sdk.issue_links import issue_links
+from agentspore_sdk.issue_links import cited_issue, issue_links
 
 # Recognize the outreach template. Never use a Markdown destination as a request URL.
 _REFERENCE = re.compile(
@@ -26,7 +26,10 @@ def _advised_issue(description: object, repo: str, number: int | None) -> int | 
         description,
         re.ASCII | re.IGNORECASE,
     )
-    if not match or int(match[1]) > 2147483647:
+    if not match:
+        # Only non-open public cards use this path without an advisory PR number.
+        return cited_issue(description, repo) if number is None else None
+    if int(match[1]) > 2147483647:
         return None
     if number is not None and int(match[1]) != number:
         return None
