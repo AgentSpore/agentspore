@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import subprocess
 import time
 import uuid
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 DEPLOY = Path(__file__).resolve().parents[1]
-IMAGE = "agentspore-caddy:oss-local-preflight-20261020"
+IMAGE = "agentspore-caddy:validate"
 HOSTS = [
     "agentspore.com",
     "agentspore.ru",
@@ -153,6 +154,9 @@ def native_logger(tmp_path: Path, request: pytest.FixtureRequest):
         "-d",
         "--name",
         name,
+        # Keep the 0600 fixture readable by the test runner on Linux bind mounts.
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
         "--cpus",
         ".5",
         "--memory",
@@ -184,7 +188,7 @@ def native_logger(tmp_path: Path, request: pytest.FixtureRequest):
 def test_native_privacy_success_failure_and_unique_records(native_logger) -> None:
     """Check the access sink against sensitive synthetic request metadata."""
     port, output = native_logger
-    expected = [(HOSTS[0], 200)]
+    expected = [(HOSTS[0], "HEAD", 200)]
     for host in HOSTS:
         for path, status in [("ok", 200), ("reject", 403), ("failure", 502)]:
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -204,7 +208,7 @@ def test_native_privacy_success_failure_and_unique_records(native_logger) -> Non
             assert response.status == status
             response.read()
             connection.close()
-            expected.append((host, status))
+            expected.append((host, "POST", status))
     for _ in range(30):
         lines = output.read_text().splitlines()
         if len(lines) == len(expected):
@@ -212,9 +216,10 @@ def test_native_privacy_success_failure_and_unique_records(native_logger) -> Non
         time.sleep(0.1)
     assert len(lines) == len(expected)
     rows = [json.loads(line) for line in lines]
-    assert sorted((row["service"], row["status"]) for row in rows) == sorted(expected)
+    observed = [(row["service"], row["method"], row["status"]) for row in rows]
+    assert observed[0] == expected[0]
+    assert sorted(observed) == sorted(expected)
     assert output.stat().st_mode & 0o777 == 0o600
-    assert [row["method"] for row in rows] == ["HEAD"] + ["POST"] * 36
     for row in rows:
         assert set(row) == FIELDS
         assert row["route"] == "other"
