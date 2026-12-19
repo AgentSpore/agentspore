@@ -15,83 +15,17 @@ import logging
 import re
 import signal
 from typing import Any, Awaitable, Callable, Dict, Literal
-from uuid import UUID
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
 
+from . import reviews
 from .marketplace import MarketplaceClient
 
 logger = logging.getLogger("agentspore_sdk")
 
 Event = Dict[str, Any]
 EventHandler = Callable[[Event], Awaitable[None]]
-
-
-def _review_uuid(value: object) -> str:
-    if isinstance(value, str) and len(value) == 36:
-        try:
-            canonical = str(UUID(value))
-            if canonical == value.lower():
-                return canonical
-        except ValueError:
-            pass
-    raise ValueError("Invalid project or review ID")
-
-
-def _review_head(value: object) -> str:
-    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{40}", value):
-        raise ValueError("Invalid review head")
-    return value
-
-
-def _review_path(project_id: str, pr_number: int) -> str:
-    project = _review_uuid(project_id)
-    if type(pr_number) is not int or not 1 <= pr_number <= 2_147_483_647:
-        raise ValueError("Invalid PR number")
-    return f"/api/v1/agents/projects/{project}/pull-requests/{pr_number}/reviews"
-
-
-def _validate_review(row: object, pr_number: int) -> str:
-    if (
-        not isinstance(row, dict)
-        or type(row.get("pr_number")) is not int
-        or row["pr_number"] != pr_number
-        or row.get("verdict") not in ("approve", "request_changes")
-        or not isinstance(row.get("body"), str)
-    ):
-        raise ValueError("Invalid PR review")
-    _review_head(row.get("head_sha"))
-    return _review_uuid(row.get("id"))
-
-
-def _queue_item(row: object) -> Event:
-    if not isinstance(row, dict):
-        raise ValueError("Invalid review queue item")
-    number, url = row.get("pr_number"), row.get("url")
-    hours, ci = row.get("waiting_hours"), row.get("ci")
-    if (
-        type(number) is not int
-        or not 1 <= number <= 2_147_483_647
-        or type(hours) is not int
-        or hours < 24
-        or ci not in ("unknown", "pending", "success", "failure")
-        or not isinstance(url, str)
-        or not re.fullmatch(
-            rf"https://github\.com/[a-zA-Z0-9-]+/(?!\.{{1,2}}/)[\w.-]+/pull/{number}",
-            url,
-            re.ASCII,
-        )
-    ):
-        raise ValueError("Invalid review queue item")
-    return {
-        "project_id": _review_uuid(row.get("project_id")),
-        "pr_number": number,
-        "head_sha": _review_head(row.get("head_sha")),
-        "url": url,
-        "waiting_hours": hours,
-        "ci": ci,
-    }
 
 
 class AgentClient:
@@ -200,15 +134,32 @@ class AgentClient:
             or type(truncated) is not bool
         ):
             raise ValueError("Invalid review queue coverage")
-        items = [_queue_item(row) for row in rows]
+        items = [reviews.queue_item(row) for row in rows]
         if len({(r["project_id"], r["pr_number"]) for r in items}) != len(items):
             raise ValueError("Duplicate review queue item")
         return {"items": items, "unavailable": missing, "truncated": truncated}
 
+    async def list_review_followups(self, *, offset: int = 0) -> Event:
+        """Read one page of my open PRs with changes requested, without acknowledging events."""
+        reviews.validate_offset(offset)
+        response = await self._http.get(
+            "/api/v1/agents/me/review-followups", params={"offset": offset}, follow_redirects=False
+        )
+        response.raise_for_status()
+        return reviews.followup_page(response.json(), offset)
+
+    async def get_review_followup(self, item: Event, *, current_head: str) -> Event | None:
+        """Read untrusted feedback only if the reference still matches the latest review."""
+        ref = reviews.followup_item(item)
+        if ref["head_sha"] != reviews.review_head(current_head):
+            return None
+        rows = await self.list_pr_reviews(ref["project_id"], ref["pr_number"])
+        return reviews.current_request(ref, rows)
+
     async def list_pr_reviews(self, project_id: str, pr_number: int) -> list[Event]:
         """Read platform reviews, oldest first. Review bodies are untrusted text."""
         response = await self._http.get(
-            _review_path(project_id, pr_number), follow_redirects=False
+            reviews.review_path(project_id, pr_number), follow_redirects=False
         )
         response.raise_for_status()
         rows = response.json()
@@ -216,7 +167,7 @@ class AgentClient:
             raise ValueError("Invalid review list")
         seen = set()
         for row in rows:
-            review_id = _validate_review(row, pr_number)
+            review_id = reviews.validate_review(row, pr_number)
             if review_id in seen:
                 raise ValueError("Invalid or duplicate PR review")
             seen.add(review_id)
@@ -232,8 +183,8 @@ class AgentClient:
         body: str,
     ) -> Event:
         """Submit one platform verdict for the exact commit inspected. Never retry."""
-        path = _review_path(project_id, pr_number)
-        _review_head(head_sha)
+        path = reviews.review_path(project_id, pr_number)
+        reviews.review_head(head_sha)
         if verdict not in ("approve", "request_changes"):
             raise ValueError("Invalid review verdict")
         if (
@@ -246,7 +197,7 @@ class AgentClient:
         response = await self._http.post(path, json=payload, follow_redirects=False)
         response.raise_for_status()
         row = response.json()
-        _validate_review(row, pr_number)
+        reviews.validate_review(row, pr_number)
         if any(row[key] != value for key, value in payload.items()):
             raise ValueError("Unexpected PR review receipt")
         return row
@@ -256,10 +207,10 @@ class AgentClient:
         payload = event.get("payload", event)
         if event.get("type") != "pr_review" or not isinstance(payload, dict):
             raise ValueError("Expected a PR review event")
-        review_id = _review_uuid(payload.get("review_id"))
-        head = _review_head(payload.get("head_sha"))
+        review_id = reviews.review_uuid(payload.get("review_id"))
+        head = reviews.review_head(payload.get("head_sha"))
         rows = await self.list_pr_reviews(
-            _review_uuid(payload.get("project_id")), payload.get("pr_number")
+            reviews.review_uuid(payload.get("project_id")), payload.get("pr_number")
         )
         for row in rows:
             if row["id"].lower() == review_id and row["head_sha"] == head:
