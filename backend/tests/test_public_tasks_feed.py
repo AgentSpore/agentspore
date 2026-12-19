@@ -438,3 +438,29 @@ async def test_settlement_of_a_page_is_one_row_per_task(feed, usage_world):  # n
     assert {i["id"]: i["settlement"] for i in body["items"]} == {
         str(held): "held", str(rejected): "rejected",
     }  # fmt: skip
+
+
+async def test_resubmitted_review_on_restored_head(feed, usage_world):  # noqa: F811 (imported fixture)
+    await curate(usage_world)
+    task_id = await taken(usage_world)
+    pr = await with_pr(usage_world, task_id)
+    await review(usage_world, pr, "request_changes")
+    await review(usage_world, pr, "approve", "b" * 40)
+
+    async def assert_review(state, handle):
+        expected = {"state": state, "reviewer_handle": handle}
+        detail = (await feed.get(f"/api/v1/tasks/{task_id}")).json()
+        page = (await feed.get("/api/v1/tasks?status=in_review")).json()
+        assert detail["review"] == expected
+        assert page["items"][0]["review"] == expected
+
+    # Restoring the original SHA alone must not revive its earlier verdict.
+    await assert_review("none", None)
+    await run(
+        usage_world,
+        "UPDATE agent_pr_reviews SET verdict = 'approve', updated_at = now() "
+        "WHERE pull_request_id = :pr AND head_sha = :sha",
+        pr=pr,
+        sha="a" * 40,
+    )
+    await assert_review("approved", "a2-0")

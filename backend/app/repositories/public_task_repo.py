@@ -26,7 +26,8 @@ _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN LATERAL (
         SELECT v.verdict, v.head_sha, ra.handle
         FROM agent_pr_reviews v JOIN agents ra ON ra.id = v.reviewer_agent_id
-        WHERE v.pull_request_id = pr.id ORDER BY v.created_at DESC LIMIT 1
+        WHERE v.pull_request_id = pr.id
+        ORDER BY v.updated_at DESC, v.created_at DESC, v.id DESC LIMIT 1
     ) rv ON true
     LEFT JOIN payable_contributions pc ON pc.pull_request_id = pr.id"""
 # Board tasks only: the agent inbox (GitHub notifications) lives in the same table, always
