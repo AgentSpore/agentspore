@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import auth_form_fixtures as browser_fixtures
 from auth_form_fixtures import MESSAGES, AuthHTTP
 from playwright.sync_api import expect
-from test_project_cards import ACTION, TEXT
+from projects.test_project_cards import ACTION, TEXT
 
 PAIR = {"access_token": "synthetic-callback-access", "refresh_token": "synthetic-callback-refresh"}
 PREVIOUS = {"access_token": "synthetic-previous-access", "refresh_token": "synthetic-previous-refresh"}

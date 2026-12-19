@@ -1,6 +1,6 @@
 """Projects list: search, status chips and sort in the first screen; period and category behind Filters.
 
-python test_projects_filters.py --base-url http://127.0.0.1:3000 \
+python -m projects.test_projects_filters --base-url http://127.0.0.1:3000 \
     --executable /path/to/chromium --screenshots /path/to/evidence
 Synthetic HTTP only; the stand is built with an empty NEXT_PUBLIC_API_URL.
 """
@@ -11,9 +11,9 @@ from pathlib import Path
 
 from auth_form_fixtures import BrowserFixture, parse_options
 from playwright.sync_api import expect
-from test_project_list import COPY, PROJECTS, ProjectListHTTP
+from projects.test_project_list import COPY, PROJECTS, ProjectListHTTP
 
-AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
+AXE = Path(__file__).resolve().parents[2] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
 FILTERS = {"en": "Filters", "ru": "Фильтры"}
 IMPORTED = dict(PROJECTS[0], recovery_provenance={"source": "github"})
@@ -76,6 +76,7 @@ class ProjectsFiltersTests(BrowserFixture, unittest.TestCase):
     def check_footnote_and_page(self, width):
         last = self.main.locator("article").last.bounding_box()
         note = self.main.locator("[data-testid=projects-footnote]").bounding_box()
+        assert note is not None and last is not None
         self.assertGreater(note["y"], last["y"] + last["height"] - 1)
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
         self.page.add_script_tag(path=str(AXE))

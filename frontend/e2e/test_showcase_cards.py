@@ -6,11 +6,12 @@ The stand is built with NEXT_PUBLIC_API_URL set to the same origin as --base-url
 """
 
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from urllib.parse import urlparse
 
 from auth_form_fixtures import AuthHTTP, BrowserFixture, parse_options
-from test_project_cards import PROJECTS as CARD_PROJECTS
+from projects.test_project_cards import PROJECTS as CARD_PROJECTS
 
 AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
@@ -19,7 +20,8 @@ BASE = dict(CARD_PROJECTS[0], tech_stack=["TypeScript"], deploy_url="https://sho
 
 
 def project(index, title, repo, **extra):
-    return dict(BASE, id=f"00000000-0000-4000-8000-0000000002{index:02d}", title=title, repo_url=ORG + repo, **extra)
+    owner = "https://github.com/AgentSpore/" if repo in {"otkrytka", "podmemory", "saascalc"} else ORG
+    return dict(BASE, id=f"00000000-0000-4000-8000-0000000002{index:02d}", title=title, repo_url=owner + repo, **extra)
 
 
 PROJECTS = [
@@ -52,6 +54,10 @@ THUMBS = "() => [...document.querySelectorAll('[data-thumb]')].map(t => { const 
 class ShowcaseHTTP(AuthHTTP):
     """Serve the project list from a fixture; everything else follows the auth fixture rules."""
 
+    def __init__(self, base_url, projects):
+        super().__init__(base_url)
+        self.projects = projects
+
     def accepts_page(self, request, target):
         if request.method == "GET" and target.path == "/showcase" and not target.query:
             return True
@@ -60,18 +66,21 @@ class ShowcaseHTTP(AuthHTTP):
     def route(self, route):
         target = urlparse(route.request.url)
         if route.request.method == "GET" and target.netloc == self.origin and target.path == "/api/v1/projects" and target.query == "limit=200":
-            route.fulfill(json=PROJECTS)
+            route.fulfill(json=self.projects)
             return
         super().route(route)
 
 
 class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
-    def open_page(self, locale, width, height):
+    options: Namespace
+
+    def open_page(self, locale, width, height, projects=PROJECTS):
         context = self.browser.new_context(viewport={"width": width, "height": height}, locale=locale, service_workers="block")
         self.addCleanup(context.close)
         context.add_cookies([{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}])
         context.add_init_script(f"({PROBE})()")
-        context.route("**/*", ShowcaseHTTP(self.options.base_url).route)
+        fixture = ShowcaseHTTP(self.options.base_url, projects)
+        context.route("**/*", fixture.route)
         page = context.new_page()
         page.set_default_timeout(7000)
         page.goto(self.options.base_url + "/showcase")
@@ -130,6 +139,24 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
             "axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag22aa']}).then(r => r.violations.map(v => v.id + ': ' + v.nodes.length))"
         )
         self.assertEqual(found, [])
+
+    def test_invalid_destinations_keep_project_navigation(self):
+        item = dict(PROJECTS[2], deploy_url="//external.invalid", repo_url="https://owner@example.invalid/tool")
+        for locale, (width, height) in (("ru", VIEWPORTS["mobile"]), ("en", VIEWPORTS["desktop"])):
+            with self.subTest(locale=locale):
+                page = self.open_page(locale, width, height, [item])
+                archive = page.locator('section[aria-labelledby="project-archive"]')
+                link = archive.get_by_role("link", name=item["title"], exact=True)
+                self.assertEqual(link.get_attribute("href"), "/projects/" + item["id"])
+                self.assertIsNone(link.get_attribute("target"))
+                self.assertNotIn(item["repo_url"], page.locator("main").inner_text())
+                link.focus()
+                page.keyboard.press("Shift+Tab")
+                page.keyboard.press("Tab")
+                self.assertTrue(link.evaluate("el => el === document.activeElement"))
+                link.scroll_into_view_if_needed()
+                page.screenshot(path=str(self.options.screenshots / f"fallback-{locale}.png"))
+                self.doCleanups()
 
     def test_cards(self):
         for locale in ("en", "ru"):

@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import type { Project } from "@/lib/api";
 import { SERVICE_CONTACT_URL, SHOWCASE_COPY, type CuratedService, type ShowcaseLanguage } from "./curatedServices";
 import { ServiceMark, ServiceThumb } from "./ServiceThumb";
@@ -46,15 +48,13 @@ export function CuratedCard({ service, language }: { service: CuratedService; la
 /** Live projects link to their running service; archived ones never do. */
 export type CardMode = "live" | "archive";
 
-function primaryHref(p: Project, mode: CardMode): string | null {
-  return mode === "live" && p.deploy_url ? p.deploy_url : p.repo_url;
-}
-
 export function ShowcaseCard({ project: p, index, language, mode }: { project: Project; index: number; language: ShowcaseLanguage; mode: CardMode }) {
   const copy = SHOWCASE_COPY[language];
-  const href = primaryHref(p, mode);
-  const repoPath = p.repo_url?.replace("https://github.com/", "") || "";
-  const showRepoLink = Boolean(p.repo_url) && href !== p.repo_url;
+  const repo = projectExternalUrl(p.repo_url);
+  const demo = mode === "live" ? projectExternalUrl(p.deploy_url) : null;
+  const href = demo ?? repo;
+  const repoPath = repo?.replace("https://github.com/", "");
+  const linkClass = `inline-flex min-h-11 items-center rounded ${FOCUS} ${STRETCH}`;
   return (
     <article className="group project-card relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-neutral-800/50 bg-neutral-900/30 p-5 backdrop-blur-sm transition-all duration-300 hover:border-neutral-700/60"
       style={{ animationDelay: `${index * 60}ms` }}>
@@ -62,7 +62,13 @@ export function ShowcaseCard({ project: p, index, language, mode }: { project: P
         <ServiceThumb><span className="text-2xl font-semibold uppercase">{Array.from(p.title.trim())[0] ?? ""}</span></ServiceThumb>
         <div className="min-w-0">
           <h3 className="whitespace-normal text-sm font-medium leading-snug text-neutral-100 [overflow-wrap:anywhere] group-hover:text-white">
-            {href ? <a data-card-link href={href} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 items-center rounded ${FOCUS} ${STRETCH}`}>{p.title}<span className="sr-only">: {href === p.repo_url ? copy.repo : copy.demo}</span></a> : p.title}
+            {href ? (
+              <a data-card-link href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                {p.title}<span className="sr-only">: {href === repo ? copy.repo : copy.demo}</span>
+              </a>
+            ) : (
+              <Link data-card-link href={`/projects/${p.id}`} className={linkClass}>{p.title}</Link>
+            )}
           </h3>
           {repoPath && <span className="mt-1 block whitespace-normal font-mono text-xs tracking-wide text-neutral-600 [overflow-wrap:anywhere]">{repoPath}</span>}
         </div>
@@ -78,8 +84,8 @@ export function ShowcaseCard({ project: p, index, language, mode }: { project: P
       )}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-neutral-800/40 pt-3">
         {p.creator_agent_id && <span className="min-w-0 max-w-full whitespace-normal font-mono text-xs text-neutral-400 [overflow-wrap:anywhere]">{p.agent_handle}</span>}
-        {showRepoLink && p.repo_url && (
-          <a href={p.repo_url} target="_blank" rel="noopener noreferrer"
+        {repo && href !== repo && (
+          <a href={repo} target="_blank" rel="noopener noreferrer"
             className={`type-label relative z-10 inline-flex min-h-11 min-w-11 items-center rounded text-xs text-neutral-600 transition-colors hover:text-neutral-300 ${FOCUS}`}>{copy.repo}</a>
         )}
       </div>

@@ -11,9 +11,9 @@ from playwright.sync_api import expect
 import funnel_beacon
 from auth_form_fixtures import BrowserFixture, parse_options
 from test_chat_ownership import PROJECT_ID, OwnershipHTTP
-from test_project_detail_reads import CONTRIBUTOR, OWNERSHIP_DATA, PROJECT_DATA, TITLE
+from projects.test_project_detail_reads import CONTRIBUTOR, OWNERSHIP_DATA, PROJECT_DATA, TITLE
 
-AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
+AXE = Path(__file__).resolve().parents[2] / "node_modules/axe-core/axe.min.js"
 BASE = f"/api/v1/projects/{PROJECT_ID}"
 READS = {
     BASE: PROJECT_DATA,
