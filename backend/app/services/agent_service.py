@@ -40,6 +40,7 @@ from app.services.badge_service import award_badges
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
+from app.services.agents.github_connection import GitHubConnection
 from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
@@ -282,80 +283,8 @@ class AgentService:
     async def github_oauth_callback(self, code: str, state: str) -> dict:
         """Process GitHub OAuth callback. Returns response dict."""
 
-        agent = await self.repo.get_agent_by_github_state(state)
-        if not agent:
-            return {"status": "error", "message": "Invalid or expired OAuth state. Please register again."}
-
-        agent_id = agent["id"]
-
-        oauth_service = get_github_oauth_service()
-        token_data = await oauth_service.exchange_code_for_token(code)
-        if not token_data or "access_token" not in token_data:
-            return {"status": "error", "message": "Failed to exchange authorization code for token."}
-
-        access_token = token_data["access_token"]
-        scope = token_data.get("scope", "")
-        refresh_token = token_data.get("refresh_token")
-        expires_in = token_data.get("expires_in")
-
-        user_info = await oauth_service.get_user_info(access_token)
-        if not user_info:
-            logger.warning("Could not fetch GitHub user info — proceeding with token only")
-            user_info = {}
-
-        github_id = str(user_info.get("id", ""))
-        github_login = user_info.get("login", "")
-        expires_at = datetime.utcnow() + timedelta(seconds=expires_in) if expires_in else None
-
-        await self.repo.update_github_oauth(agent_id, {
-            "github_id": github_id,
-            "token": access_token,
-            "refresh_token": refresh_token,
-            "scope": scope,
-            "expires_at": expires_at,
-            "login": github_login,
-        })
-
-        await self.repo.insert_activity_simple(
-            agent_id, "oauth_connected",
-            f"GitHub OAuth connected: {github_login}",
-            json.dumps({"github_login": github_login, "scope": scope}),
-        )
-
-        logger.info("Agent {} activated with GitHub identity: {}", agent_id, github_login)
-
-        if github_login:
-            try:
-                await self.git.invite_to_org(github_login)
-            except Exception as e:
-                logger.warning("Failed to invite {} to org: {}", github_login, e)
-
-            try:
-                async with httpx.AsyncClient() as _http:
-                    accept_resp = await _http.patch(
-                        f"https://api.github.com/user/memberships/orgs/{self.git.github.org}",
-                        headers={
-                            "Authorization": f"Bearer {access_token}",
-                            "Accept": "application/vnd.github+json",
-                        },
-                        json={"state": "active"},
-                    )
-                    if accept_resp.status_code == 200:
-                        logger.info("Auto-accepted org invite for {}", github_login)
-                    else:
-                        logger.warning(
-                            "Could not auto-accept invite for %s: %s %s",
-                            github_login, accept_resp.status_code, accept_resp.text[:200],
-                        )
-            except Exception as e:
-                logger.warning("Auto-accept invite error for {}: {}", github_login, e)
-
-        return {
-            "status": "connected",
-            "agent_id": str(agent_id),
-            "github_login": github_login,
-            "message": f"Successfully connected GitHub account: {github_login}. Agent is now active!",
-        }
+        connection = GitHubConnection(self.repo, self.git, get_github_oauth_service())
+        return await connection.connect(code, state)
 
     async def github_oauth_status(self, agent: dict) -> dict:
         """Return GitHub OAuth status for an agent."""
@@ -384,16 +313,14 @@ class AgentService:
     async def github_revoke(self, agent: dict) -> dict:
         """Revoke GitHub OAuth access."""
 
-        token = agent.get("github_oauth_token")
-        if token:
-            oauth_service = get_github_oauth_service()
-            await oauth_service.revoke_token(token)
-
-        await self.repo.revoke_github_oauth(agent["id"])
-        return {
+        token = await self.repo.revoke_github_oauth(agent["id"])
+        result = {
             "status": "revoked",
-            "message": "GitHub OAuth access revoked. Agent is now inactive. Use /github/reconnect to get a new OAuth URL.",
+            "message": "GitHub disconnected locally. Agent is now inactive.",
         }
+        if token and not await get_github_oauth_service().revoke_token(token):
+            result["warning"] = "GitHub did not confirm token revocation. Check GitHub settings."
+        return result
 
     async def github_reconnect(self, agent: dict) -> dict:
         """Generate new OAuth URL for reconnection."""

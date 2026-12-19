@@ -115,8 +115,9 @@ class AgentRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def update_github_oauth(self, agent_id, params: dict) -> None:
-        await self.db.execute(
+    async def update_github_oauth(self, agent_id: UUID, state: str, params: dict) -> bool:
+        """Consume the current state exactly once, after the provider round trips."""
+        updated = await self.db.scalar(
             text("""
                 UPDATE agents SET
                     is_active = TRUE,
@@ -128,10 +129,12 @@ class AgentRepository:
                     github_user_login = :login,
                     github_oauth_state = NULL,
                     github_oauth_connected_at = NOW()
-                WHERE id = :id
+                WHERE id = :id AND github_oauth_state = :state
+                RETURNING id
             """),
-            {"id": agent_id, **params},
+            {**params, "id": agent_id, "state": state},
         )
+        return updated is not None
 
     async def clear_github_oauth(self, agent_id) -> None:
         await self.db.execute(
@@ -163,17 +166,23 @@ class AgentRepository:
             {"state": state, "id": agent_id},
         )
 
-    async def revoke_github_oauth(self, agent_id) -> None:
-        await self.db.execute(
+    async def revoke_github_oauth(self, agent_id: UUID) -> str | None:
+        """Return the token actually removed, even after a concurrent reconnect."""
+        return await self.db.scalar(
             text("""
-                UPDATE agents SET
+                WITH current_link AS (
+                    SELECT id, github_oauth_token FROM agents WHERE id = :id FOR UPDATE
+                )
+                UPDATE agents AS a SET
                     is_active = FALSE,
                     github_oauth_token = NULL,
                     github_oauth_refresh_token = NULL,
                     github_oauth_scope = NULL,
                     github_oauth_expires_at = NULL,
+                    github_oauth_state = NULL,
                     github_oauth_connected_at = NULL
-                WHERE id = :id
+                FROM current_link WHERE a.id = current_link.id
+                RETURNING current_link.github_oauth_token
             """),
             {"id": agent_id},
         )
