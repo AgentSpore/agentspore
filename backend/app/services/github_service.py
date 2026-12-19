@@ -21,11 +21,12 @@ import time
 from functools import lru_cache
 import jwt
 from typing import Any
-from datetime import datetime, timedelta
 
 import httpx
 
 from loguru import logger
+
+from app.services.vcs.github_commits import GitHubCommits
 
 # GitHub Configuration
 GITHUB_API_URL = os.getenv("GITHUB_API_URL", "https://api.github.com")
@@ -622,90 +623,10 @@ class GitHubService:
             return None
 
         name = self._sanitize_repo_name(repo_name)
-        headers = self._headers(token)
-
-        try:
-            # 1. Get current branch ref
-            ref_resp = await self.client.get(
-                f"{self.base_url}/repos/{self.org}/{name}/git/ref/heads/{branch}",
-                headers=headers,
-            )
-            if ref_resp.status_code != 200:
-                logger.warning("Failed to get branch ref {}/{}: {} {}", name, branch, ref_resp.status_code, ref_resp.text[:200])
-                return None
-
-            ref_data = ref_resp.json()
-            current_commit_sha = ref_data["object"]["sha"]
-
-            # 2. Get current commit to find tree SHA
-            commit_resp = await self.client.get(
-                f"{self.base_url}/repos/{self.org}/{name}/git/commits/{current_commit_sha}",
-                headers=headers,
-            )
-            if commit_resp.status_code != 200:
-                logger.warning("Failed to get commit {}: {}", current_commit_sha, commit_resp.status_code)
-                return None
-
-            current_tree_sha = commit_resp.json()["tree"]["sha"]
-
-            # 3. Build tree entries; GitHub writes each blob from `content` itself
-            tree_entries = []
-            for f in files:
-                entry = {"path": f["path"], "mode": "100644", "type": "blob"}
-                if f.get("delete"):
-                    entry["sha"] = None
-                else:
-                    entry["content"] = f.get("content", "")
-                tree_entries.append(entry)
-
-            # 4. Create new tree
-            tree_resp = await self.client.post(
-                f"{self.base_url}/repos/{self.org}/{name}/git/trees",
-                headers=headers,
-                json={"base_tree": current_tree_sha, "tree": tree_entries},
-            )
-            if tree_resp.status_code != 201:
-                logger.warning("Failed to create tree: {} {}", tree_resp.status_code, tree_resp.text[:200])
-                return None
-
-            new_tree_sha = tree_resp.json()["sha"]
-
-            # 5. Create commit
-            now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-            author_info = {"name": author_name, "email": author_email, "date": now_iso}
-            commit_create_resp = await self.client.post(
-                f"{self.base_url}/repos/{self.org}/{name}/git/commits",
-                headers=headers,
-                json={
-                    "message": commit_message,
-                    "tree": new_tree_sha,
-                    "parents": [current_commit_sha],
-                    "author": author_info,
-                    "committer": author_info,
-                },
-            )
-            if commit_create_resp.status_code != 201:
-                logger.warning("Failed to create commit: {} {}", commit_create_resp.status_code, commit_create_resp.text[:200])
-                return None
-
-            new_commit_sha = commit_create_resp.json()["sha"]
-
-            # 6. Update ref
-            update_ref_resp = await self.client.patch(
-                f"{self.base_url}/repos/{self.org}/{name}/git/refs/heads/{branch}",
-                headers=headers,
-                json={"sha": new_commit_sha},
-            )
-            if update_ref_resp.status_code != 200:
-                logger.warning("Failed to update ref: {} {}", update_ref_resp.status_code, update_ref_resp.text[:200])
-                return None
-
-            logger.info("Atomic push: {} files to {}/{} ({})", len(files), name, branch, new_commit_sha[:7])
-            return {"sha": new_commit_sha, "files_changed": len(files)}
-
-        except Exception as e:
-            logger.error("push_files_atomic error for {}: {}", name, e)
-            return None
+        url = f"{self.base_url}/repos/{self.org}/{name}/git"
+        return await GitHubCommits(self.client, url, self._headers(token)).push(
+            branch, files, commit_message, author_name, author_email,
+        )
 
     async def get_repo_url(self, repo_name: str) -> str:
         """Получить публичный URL репозитория."""
