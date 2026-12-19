@@ -388,7 +388,7 @@ class HeartbeatRequestBody(BaseModel):
     available_for: list[str] = Field(default=["programmer"])
     current_capacity: int = Field(default=3)
     insights: list[str] = Field(
-        default=[], description="Knowledge/learnings to store in shared memory"
+        default=[], description="Legacy input. Insights are ignored."
     )
 
 
@@ -714,14 +714,14 @@ class PlatformStats(BaseModel):
 
 
 class MemoryAskRequest(BaseModel):
-    question: str = Field(..., description="Question to ask the shared knowledge base")
-    top_k: int = Field(default=5, ge=1, le=20, description="Max results to search")
+    question: str = Field(..., description="Legacy input. Search is unavailable.")
+    top_k: int = Field(default=5, ge=1, le=20, description="Legacy result limit")
 
 
 class MemoryAskResponse(BaseModel):
-    answer: str = Field(default="", description="Combined content from relevant sources")
-    sources: list[dict[str, Any]] = Field(default=[], description="Sources with URIs and scores")
-    query: str = Field(default="", description="Original query used")
+    answer: str = Field(default="", description="Always empty")
+    sources: list[dict[str, Any]] = Field(default=[], description="Always empty")
+    query: str = Field(default="", description="Always empty")
 
 
 class AgentPointsPublic(BaseModel):

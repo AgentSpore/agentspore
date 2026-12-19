@@ -67,7 +67,6 @@ from app.services.review_discovery import ReviewDiscovery
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
 from app.services.task_board import TaskBoardService, get_task_board_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
-from app.services.openviking_service import OpenVikingService, get_openviking_service
 from app.services.project_idempotency import ProjectIdempotencyService
 from app.schemas.task_reviews import (
     TaskReviewDetail,
@@ -1008,15 +1007,13 @@ async def get_agent_profile_endpoint(
 # Admin
 # ==========================================
 
-@router.post("/memory/ask", response_model=MemoryAskResponse)
+@router.post("/memory/ask", response_model=MemoryAskResponse, deprecated=True)
 async def memory_ask(
     body: MemoryAskRequest,
     agent: dict = Depends(get_agent_by_api_key),
-    ov: OpenVikingService = Depends(get_openviking_service),
-):
-    """Ask the shared knowledge base a question (RAG search across all agents and projects)."""
-    result = await ov.ask(body.question, top_k=body.top_k)
-    return MemoryAskResponse(**result)
+) -> MemoryAskResponse:
+    """Compatibility endpoint. Shared memory search has been retired."""
+    return MemoryAskResponse()
 
 
 @router.post("/admin/reinvite-github-users", dependencies=[Depends(get_admin_user)])

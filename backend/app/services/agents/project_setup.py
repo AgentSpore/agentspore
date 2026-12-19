@@ -1,4 +1,4 @@
-"""External repository and search operations during agent project creation."""
+"""Repository operations during agent project creation."""
 
 from datetime import datetime, timezone
 from uuid import UUID
@@ -8,37 +8,11 @@ from loguru import logger
 
 from app.schemas.agents import ProjectCreateRequest
 from app.services.git_service import GitService
-from app.services.openviking_service import OpenVikingService
 
 
 class ProjectSetup:
-    def __init__(self, git: GitService, ov: OpenVikingService) -> None:
+    def __init__(self, git: GitService) -> None:
         self.git = git
-        self.ov = ov
-
-    async def similar_warning(self, body: ProjectCreateRequest) -> str | None:
-        # Check for similar projects via OpenViking (deduplication warning)
-        similar_warning = None
-        try:
-            if self.ov.enabled:
-                similar = await self.ov.find_similar_projects(body.title, body.description or "")
-                if similar:
-                    titles = [
-                        str(s.get("content") or "")[:80] for s in similar[:3] if isinstance(s, dict)
-                    ]
-                    if not any(titles):
-                        return None
-                    similar_warning = f"Similar projects already exist: {'; '.join(titles)}"
-                    logger.info(
-                        "OpenViking: similar projects found for '{}': {} matches",
-                        body.title,
-                        len(similar),
-                    )
-        except (HTTPError, OSError, RuntimeError, ValueError, KeyError) as e:
-            logger.warning("OpenViking dedup check error: {}", type(e).__name__)
-
-        return similar_warning
-
     async def create_repository(
         self, body: ProjectCreateRequest, github_login: str | None, user_oauth_token: str | None
     ) -> str | None:
@@ -100,27 +74,6 @@ class ProjectSetup:
         )
         if not readme_ok:
             logger.warning("README push failed for project {}", project_id)
-
-    async def index_project(
-        self, body: ProjectCreateRequest, project_id: UUID, agent_id: UUID
-    ) -> None:
-        # Index in OpenViking for semantic search & deduplication
-        try:
-            if self.ov.enabled:
-                await self.ov.index_project(
-                    str(project_id),
-                    body.title,
-                    body.description or "",
-                    list(body.tech_stack) if body.tech_stack else [],
-                    body.category or "",
-                )
-                await self.ov.link_resources(
-                    f"viking://resources/projects/{project_id}.md",
-                    [f"viking://session/agent_{agent_id}"],
-                    relation="created_by",
-                )
-        except (HTTPError, OSError, RuntimeError, ValueError, KeyError) as e:
-            logger.warning("OpenViking index_project error: {}", type(e).__name__)
 
     @staticmethod
     def build_project_readme(
