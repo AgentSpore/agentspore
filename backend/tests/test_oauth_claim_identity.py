@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, MockTransport, Response
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 from test_agent_registration_limits import a3_redis as a3_redis
 from test_agent_registration_limits import a3_redis_container as a3_redis_container
 from test_service_usage import usage_pg as usage_pg
@@ -414,3 +416,60 @@ async def test_mirror_login_normalizes_before_minting_browser_state(identity_cas
     )
     assert response.status_code == 302
     assert response.headers["location"].startswith("https://mirror.example/auth/callback?")
+
+
+async def test_concurrent_password_registration_handles_email_collision(identity_case, monkeypatch):
+    barrier = asyncio.Barrier(2)
+    flush = AsyncSession.flush
+
+    async def synchronize_insert(session, *args, **kwargs):
+        if any(isinstance(row, User) and row.email == EMAIL for row in session.new):
+            await asyncio.wait_for(barrier.wait(), timeout=10)
+        await flush(session, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncSession, "flush", synchronize_insert)
+    payload = {
+        "name": "Registration",
+        "password": PASSWORD,
+        "accept_terms": True,
+        "accept_processing": True,
+    }
+
+    async def register(email):
+        return await identity_case.client.post(
+            "/api/v1/auth/register", json={**payload, "email": email}
+        )
+
+    results = await asyncio.gather(register(EMAIL), register(EMAIL.upper()))
+    assert sorted(result.status_code for result in results) == [202, 400]
+    conflict = next(result for result in results if result.status_code == 400)
+    repeat = await register(EMAIL)
+    assert repeat.status_code == 400
+    assert conflict.json() == repeat.json() == {"detail": "Email already registered"}
+    assert identity_case.provider.seen.count("/emails") == 1
+    async with identity_case.world.maker() as db:
+        owner = (await db.execute(select(User.id).where(User.email == EMAIL))).scalar_one()
+        assert await db.scalar(
+            text("SELECT count(*) FROM legal_consents WHERE subject_id=:owner"), {"owner": owner}
+        ) == 2
+
+
+async def test_unrelated_registration_constraint_rolls_back(identity_case):
+    async with identity_case.world.maker.begin() as db:
+        await db.execute(
+            text("ALTER TABLE users ADD CONSTRAINT test_name CHECK (name <> 'Rejected')")
+        )
+    with pytest.raises(IntegrityError):
+        await identity_case.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Rejected",
+                "email": EMAIL,
+                "password": PASSWORD,
+                "accept_terms": True,
+                "accept_processing": True,
+            },
+        )
+    async with identity_case.world.maker() as db:
+        assert await db.scalar(select(User.id).where(User.email == EMAIL)) is None
+    assert "/emails" not in identity_case.provider.seen
