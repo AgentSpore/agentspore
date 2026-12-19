@@ -1,0 +1,1 @@
+"""Shared repository provider adapters."""

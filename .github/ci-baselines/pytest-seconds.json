@@ -1,4 +1,6 @@
 {
+  "tests/governance/test_governance_pr_decision.py": 0.1,
+  "tests/governance/test_governance_public_pii.py": 10.3,
   "tests/test_a2a.py": 0.2,
   "tests/test_a4_base_image_policy.py": 0.1,
   "tests/test_a4_builder_compose.py": 0.1,
@@ -114,8 +116,6 @@
   "tests/test_git_token_access.py": 0.1,
   "tests/test_github_sync_merged_prs.py": 9.0,
   "tests/test_github_sync_pr_outcomes.py": 1.6,
-  "tests/test_governance_pr_decision.py": 0.1,
-  "tests/test_governance_public_pii.py": 10.3,
   "tests/test_health.py": 0.1,
   "tests/test_heartbeat_dm_ack_scope.py": 2.7,
   "tests/test_heartbeat_news.py": 7.6,

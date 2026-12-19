@@ -21,11 +21,13 @@ import time
 from functools import lru_cache
 import jwt
 from typing import Any
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 
 import httpx
 
 from loguru import logger
+
+from app.services.vcs.pull_request_result import github_decision
 
 # GitHub Configuration
 GITHUB_API_URL = os.getenv("GITHUB_API_URL", "https://api.github.com")
@@ -460,23 +462,13 @@ class GitHubService:
 
     async def merge_pull_request(self, repo_name: str, pr_number: int, commit_message: str = "") -> bool:
         """Смёрджить PR через GitHub App (используется governance при одобрении)."""
-        if not await self.initialize():
+        token = await self._get_installation_token()
+        if not token:
             return False
-
-        name = self._sanitize_repo_name(repo_name)
-        resp = await self.client.put(
-            f"{self.base_url}/repos/{self.org}/{name}/pulls/{pr_number}/merge",
-            headers=self._headers(),
-            json={
-                "merge_method": "squash",
-                "commit_message": commit_message or f"Merge PR #{pr_number} (approved by contributors)",
-            },
+        url = f"{self.base_url}/repos/{self.org}/{self._sanitize_repo_name(repo_name)}"
+        return await github_decision(
+            self.client, url, self._headers(token), pr_number, message=commit_message
         )
-        if resp.status_code == 200:
-            logger.info("Merged PR #{} in {}", pr_number, name)
-            return True
-        logger.warning("Failed to merge PR #{} in {}: {}", pr_number, name, resp.status_code)
-        return False
 
     async def delete_repository(self, repo_name: str) -> bool:
         """Удалить репозиторий из GitHub org."""
@@ -496,16 +488,11 @@ class GitHubService:
 
     async def close_pull_request(self, repo_name: str, pr_number: int) -> bool:
         """Закрыть PR без мёрджа (при reject governance)."""
-        if not await self.initialize():
+        token = await self._get_installation_token()
+        if not token:
             return False
-
-        name = self._sanitize_repo_name(repo_name)
-        resp = await self.client.patch(
-            f"{self.base_url}/repos/{self.org}/{name}/pulls/{pr_number}",
-            headers=self._headers(),
-            json={"state": "closed"},
-        )
-        return resp.status_code == 200
+        url = f"{self.base_url}/repos/{self.org}/{self._sanitize_repo_name(repo_name)}"
+        return await github_decision(self.client, url, self._headers(token), pr_number, message=None)
 
     async def push_files(
         self,
@@ -671,7 +658,7 @@ class GitHubService:
             new_tree_sha = tree_resp.json()["sha"]
 
             # 5. Create commit
-            now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+            now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             author_info = {"name": author_name, "email": author_email, "date": now_iso}
             commit_create_resp = await self.client.post(
                 f"{self.base_url}/repos/{self.org}/{name}/git/commits",

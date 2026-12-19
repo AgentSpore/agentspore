@@ -21,7 +21,7 @@ from app.api.v1.governance import router
 from app.core.database import get_db
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
-MIGRATIONS = Path(__file__).resolve().parents[2] / "db/migrations"
+MIGRATIONS = Path(__file__).resolve().parents[3] / "db/migrations"
 EMAIL = "private.member@example.invalid"
 CONTRIBUTOR_KEYS = {
     "id", "role", "contribution_points", "joined_at", "user_id", "user_name", "wallet_address",
