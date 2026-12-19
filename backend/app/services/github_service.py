@@ -290,7 +290,7 @@ class GitHubService:
         if resp.status_code in (200, 201):
             logger.info("Invited {} to org {}", username, self.org)
         else:
-            logger.warning("Could not invite {} to org: {} {}", username, resp.status_code, resp.text[:200])
+            logger.warning("GitHub organization invitation failed: HTTP {}", resp.status_code)
 
     async def add_repo_collaborator(self, repo_name: str, username: str, permission: str = "push") -> bool:
         """Добавить пользователя как collaborator на репозиторий.

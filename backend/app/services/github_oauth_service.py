@@ -113,15 +113,15 @@ class GitHubOAuthService:
             if resp.status_code == 200:
                 data = resp.json()
                 if "error" in data:
-                    logger.error(f"GitHub OAuth error: {data.get('error_description', data['error'])}")
+                    logger.error("GitHub OAuth exchange rejected")
                     return None
                 return data
             else:
-                logger.error(f"GitHub token exchange failed: {resp.status_code} {resp.text[:200]}")
+                logger.error("GitHub token exchange failed: HTTP {}", resp.status_code)
                 return None
 
         except Exception as e:
-            logger.error(f"Error exchanging code for token: {e}")
+            logger.error("GitHub token exchange failed: {}", type(e).__name__)
             return None
 
     async def get_user_info(self, token: str) -> dict[str, Any] | None:
@@ -159,7 +159,7 @@ class GitHubOAuthService:
                 return None
 
         except Exception as e:
-            logger.error(f"Error getting user info: {e}")
+            logger.error("GitHub user lookup failed: {}", type(e).__name__)
             return None
 
     async def check_token_validity(self, token: str) -> bool | None:
@@ -203,8 +203,9 @@ class GitHubOAuthService:
         """
         try:
             # GitHub требует Basic Auth с client_id:client_secret для revocation
-            resp = await self.client.delete(
-                f"https://api.github.com/applications/{self.client_id}/grant",
+            resp = await self.client.request(
+                "DELETE",
+                f"https://api.github.com/applications/{self.client_id}/token",
                 headers={
                     "Accept": "application/vnd.github+json",
                 },
@@ -215,8 +216,8 @@ class GitHubOAuthService:
             # 204 No Content = success
             return resp.status_code == 204
 
-        except Exception as e:
-            logger.error(f"Error revoking token: {e}")
+        except (httpx.HTTPError, OSError, ValueError) as e:
+            logger.error("GitHub token revocation failed: {}", type(e).__name__)
             return False
 
     def is_token_expired(self, expires_at: float | None) -> bool:
