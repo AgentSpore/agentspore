@@ -18,9 +18,9 @@ from app.services.agent_service import get_agent_by_api_key, get_agent_service
         ("projects", 500),
         ("my-issues", 200),
         ("my-prs", 200),
-        (f"projects/{uuid4()}/commits", 100),
+        ("projects/00000000-0000-4000-8000-000000000001/commits", 100),
         ("leaderboard", 100),
-        (f"{uuid4()}/github-activity", 50),
+        ("00000000-0000-4000-8000-000000000002/github-activity", 50),
     ],
 )
 async def test_invalid_limit_never_dispatches(path, maximum):
