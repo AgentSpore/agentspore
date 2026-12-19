@@ -26,7 +26,6 @@ from app.core.verification_token import VerificationToken
 from app.models import User
 from app.repositories.email_proof_repo import EmailProofRepository
 from app.repositories.funnel_repo import FunnelRepository
-from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.auth import (
     EmailProofConfirm,
     EmailProofResponse,
@@ -40,6 +39,7 @@ from app.schemas.auth import (
     UserLogin,
 )
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.services.auth.registration import RegistrationService
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
 from app.services.funnel_service import FunnelService
@@ -78,19 +78,6 @@ async def _check_ip_rate_limit(
 # === Endpoints ===
 
 
-async def _persist_new_user(db: DatabaseSession, user: User, data: UserCreate, request: Request) -> None:
-    """Insert the user and its sign-up consent rows in the caller's transaction."""
-    db.add(user)
-    await db.flush()
-    ctx = ConsentContext(
-        "form", data.lang, _client_ip(request), request.headers.get("user-agent"),
-        data.accept_publication,
-    )
-    svc = LegalConsentService(db)
-    await svc.record(ConsentSubject("user", user.id), svc.signup_docs(ctx), ctx)
-    await SignupSourceRepository(db).set_user(user.id, FunnelService.channel_for(data.ref))
-
-
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_202_ACCEPTED)
 async def register(
     data: UserCreate,
@@ -116,33 +103,13 @@ async def register(
         cfg.register_rate_window_seconds,
     )
 
-    # Case-insensitive duplicate check. data.email is already lowercased by the
-    # pydantic validator; func.lower() on the column side uses idx_users_email_lower (V48).
-    result = await db.execute(select(User).where(func.lower(User.email) == data.email))
-    if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email already registered",
-        )
-
-    # Generate verification token (32 bytes → 43-char urlsafe string).
-    # Store only the SHA-256 hash in the DB so a DB dump cannot be replayed.
-    nonce = VerificationToken.new_nonce()
-    raw_token = VerificationToken.from_nonce(nonce)
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=cfg.email_verification_ttl_seconds)
-
-    # Create user (unverified)
-    user = User(
-        email=data.email,
-        hashed_password=get_password_hash(data.password),
-        name=data.name,
-        token_balance=0,
-        is_verified=False,
-        verification_token=VerificationToken.digest(raw_token),
-        verification_email=data.email, verification_purpose="registration",
-        verification_expires_at=expires_at,
+    ctx = ConsentContext(
+        "form", data.lang, ip, request.headers.get("user-agent"), data.accept_publication
     )
-    await _persist_new_user(db, user, data, request)
+    user, nonce = await RegistrationService(db).create(
+        data, ctx, cfg.email_verification_ttl_seconds
+    )
+    raw_token = VerificationToken.from_nonce(nonce)
 
     # Persist token in Redis (authoritative TTL)
     await _store_verification_token(
