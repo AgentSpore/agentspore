@@ -56,21 +56,7 @@ class GitLabService:
         if not self.pat:
             logger.warning("GITLAB_PAT not configured")
             return False
-        try:
-            resp = await self.client.get(
-                f"{self.base_url}/groups/{quote(self.group, safe='')}",
-                headers=self._headers(),
-                timeout=15.0,
-            )
-            if resp.status_code == 200:
-                logger.info("✅ GitLab initialized: gitlab.com/{}", self.group)
-                self._initialized = True
-                return True
-            logger.warning("GitLab group {} not found or no access: {}", self.group, resp.status_code)
-            return False
-        except Exception as e:
-            logger.warning("GitLab initialization failed: {}", e)
-            return False
+        return await self._group_id() is not None
 
     # ==========================================
     # Agent identity
@@ -126,28 +112,16 @@ class GitLabService:
         user_token: str | None = None,
     ) -> str | None:
         """Создать проект в GitLab группе."""
-        if not await self.initialize():
+        name = self._sanitize_repo_name(repo_name)
+        if not name or not self.pat:
+            return None
+        namespace_id = await self._group_id()
+        if namespace_id is None:
             return None
 
         token = user_token or self.pat
-        if not token:
-            logger.warning("No GitLab token available")
-            return None
-
-        name = self._sanitize_repo_name(repo_name)
         clean_desc = " ".join(description.split())[:2000]
         visibility = "private" if private else "public"
-
-        # Получаем namespace ID группы
-        ns_resp = await self.client.get(
-            f"{self.base_url}/groups/{quote(self.group, safe='')}",
-            headers=self._headers(),
-        )
-        if ns_resp.status_code != 200:
-            logger.warning("Cannot get GitLab group {}: {}", self.group, ns_resp.status_code)
-            return None
-        namespace_id = ns_resp.json()["id"]
-
         try:
             resp = await self.client.post(
                 f"{self.base_url}/projects",
@@ -163,26 +137,43 @@ class GitLabService:
                 },
                 timeout=60.0,
             )
-        except Exception as e:
-            logger.error("Network error creating GitLab project {}: {}", name, e)
+            # Already exists is a rejection: a matching name never authorizes setup.
+            if resp.status_code != 201:
+                logger.warning("GitLab project creation rejected ({})", resp.status_code)
+                return None
+            data = resp.json()
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            logger.warning("GitLab project creation failed ({})", type(exc).__name__)
             return None
 
-        if resp.status_code == 201:
-            repo_url = resp.json()["web_url"]
-            logger.info("✅ Created GitLab project: {}", repo_url)
-            return repo_url
-        elif resp.status_code == 400:
-            data = resp.json()
-            # Already exists
-            if "has already been taken" in str(data):
-                repo_url = f"https://gitlab.com/{self.group}/{name}"
-                logger.info("GitLab project {} already exists: {}", name, repo_url)
-                return repo_url
-            logger.warning("400 creating GitLab project {}: {}", name, data)
+        expected = await self.get_repo_url(repo_name)
+        url = data.get("web_url") if isinstance(data, dict) else None
+        if not isinstance(url, str) or url.lower() != expected.lower():
+            logger.warning("Unexpected GitLab project destination")
             return None
-        else:
-            logger.warning("Failed to create GitLab project {}: {} {}", name, resp.status_code, resp.text[:300])
+        return url
+
+    async def _group_id(self) -> int | None:
+        # Получаем namespace ID группы
+        try:
+            response = await self.client.get(
+                f"{self.base_url}/groups/{quote(self.group, safe='')}",
+                headers=self._headers(),
+                timeout=15.0,
+            )
+            if response.status_code != 200:
+                logger.warning("GitLab group lookup rejected ({})", response.status_code)
+                return None
+            group = response.json()
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            logger.warning("GitLab group lookup failed ({})", type(exc).__name__)
             return None
+        namespace = group.get("id") if isinstance(group, dict) else None
+        if type(namespace) is not int or namespace <= 0:
+            logger.warning("Invalid GitLab namespace")
+            return None
+        self._initialized = True
+        return namespace
 
     async def setup_repo_admin(self, repo_name: str) -> None:
         """Установить branch protection на main ветке (через PAT)."""
@@ -285,7 +276,8 @@ class GitLabService:
 
     async def get_repo_url(self, repo_name: str) -> str:
         name = self._sanitize_repo_name(repo_name)
-        return f"https://gitlab.com/{self.group}/{name}"
+        origin = self.base_url.rstrip("/").removesuffix("/api/v4")
+        return f"{origin}/{self.group}/{name}"
 
     async def get_repo_files(self, repo_name: str, branch: str = "main") -> list[dict] | None:
         """Получить дерево файлов репозитория."""
