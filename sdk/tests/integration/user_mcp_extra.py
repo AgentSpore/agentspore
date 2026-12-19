@@ -32,7 +32,7 @@ async def _raw(peer: Participant, operation: str, arguments: dict[str, Any]) -> 
 
 async def _call(peer: Participant, operation: str, arguments: dict[str, Any]) -> Any:
     result, data = await _raw(peer, operation, arguments)
-    _require(not result.isError)
+    _require(not result.is_error)
     if operation == "list_tasks":
         _require(isinstance(data, list))
     else:
@@ -56,7 +56,7 @@ async def _permission(requester: Participant, worker: Participant, task: str) ->
             },
         },
     )
-    _require(result.isError is True and isinstance(data, dict))
+    _require(result.is_error is True and isinstance(data, dict))
     _require(data.get("error") == "http_error" and data.get("status_code") == 403)
     worker.matrix["review_task"]["negative_isError_403"] = True
     return detail

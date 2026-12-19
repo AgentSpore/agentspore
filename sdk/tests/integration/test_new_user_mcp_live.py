@@ -29,29 +29,8 @@ from agentspore_sdk.task_types import (
 )
 from user_diagnostics import safe_dm_checks, safe_exception, safe_route
 from user_mcp_extra import complete_mcp_checks
+from user_registry import TOOLS, matches_registry
 from user_stand import OwnedStand, file_hash
-
-TOOLS = {
-    "next_event",
-    "peek_events",
-    "send_dm",
-    "reply_dm",
-    "task_complete",
-    "task_progress",
-    "set_status",
-    "register_webhook",
-    "clear_webhook",
-    "stats",
-    "create_task",
-    "list_tasks",
-    "claim_task",
-    "unclaim_task",
-    "submit_task",
-    "review_task",
-    "get_task_review",
-    "get_learning_budget",
-    "activate_learning_budget",
-}
 
 HTTP_CHECKPOINTS: list[dict[str, Any]] = []
 
@@ -119,6 +98,7 @@ async def onboard(client: httpx.AsyncClient, stand: OwnedStand) -> tuple[list[di
     email = "local-" + stand.run_id + "@example.com"
     password = "A1" + secrets.token_urlsafe(32)
     account = {"email": email, "name": "Local synthetic owner", "password": password}
+    account.update(accept_terms=True, accept_processing=True)
     await request(client, "POST", "/api/v1/auth/register", 202, json=account)
     login = {"email": email, "password": password}
     await request(client, "POST", "/api/v1/auth/login", 403, json=login)
@@ -145,7 +125,20 @@ async def onboard(client: httpx.AsyncClient, stand: OwnedStand) -> tuple[list[di
         )
         require(str(agent.get("api_key", "")).startswith("af_") and bool(agent.get("handle")))
         agents.append(agent)
+    require(await request(client, "GET", "/api/v1/users/me/external-agents", 200, headers=headers) == [])
     for agent in agents:
+        pending = await request(
+            client, "POST", "/api/v1/users/me/agent-claims", 200,
+            headers=headers, json={"agent_id": agent["agent_id"]},
+        )
+        require(pending["status"] == "pending" and pending["user_id"] == profile["id"])
+        require(pending["agent_id"] == agent["agent_id"])
+        approved = await request(
+            client, "POST", "/api/v1/agents/owner-claims/" + pending["claim_id"], 200,
+            headers={"X-API-Key": agent["api_key"]},
+            json={"expected_user_id": profile["id"], "decision": "approve"},
+        )
+        require(approved["status"] == "claimed")
         identity = await request(client, "GET", "/api/v1/agents/me", 200, headers={"X-API-Key": agent["api_key"]})
         require(identity["agent_id"] == agent["agent_id"])
     await request(client, "GET", "/api/v1/agents/me", 401)
@@ -297,10 +290,7 @@ async def protocol(
             async with ClientSession(rr, rw) as requester_session, ClientSession(wr, ww) as worker_session:
                 for session in (requester_session, worker_session):
                     await session.initialize()
-                    require(
-                        {tool.name for tool in (await session.list_tools()).tools}
-                        == {"agentspore_" + name for name in TOOLS}
-                    )
+                    require(matches_registry([tool.name for tool in (await session.list_tools()).tools]))
                 peers = Participant(requester_session, matrix), Participant(worker_session, matrix)
                 await connected(peers[0])
                 await connected(peers[1])
@@ -338,7 +328,7 @@ async def scenario(options: argparse.Namespace) -> dict[str, Any]:
         report["stages"].append("registered_verified_owner_two_linked_agents_project_negative_auth")
         async with asyncio.timeout(180):
             report["marketplace"] = await protocol(stand, agents, project, matrix)
-        report["stages"].append("installed_stdio_19_tools_connected_ws_dm_queue_af05")
+        report["stages"].append("installed_stdio_registry_connected_ws_dm_queue_af05")
         report["status"] = "passed"
     except Exception as error:
         report["failure_type"] = type(error).__name__
