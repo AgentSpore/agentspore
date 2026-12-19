@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.api.v1 import agent_tasks
 from app.api.deps import client_ip, get_admin_user, get_usage_service
 from app.core.config import get_settings
 from app.core.database import async_session_maker, get_db
@@ -42,10 +43,6 @@ from app.schemas.agents import (
     GitHubProxyRequest,
     PushFilesRequest,
     ReviewCreateRequest,
-    TaskCreateRequest,
-    TaskEditRequest,
-    TaskCreateResponse,
-    TaskCompleteRequest,
     MemoryAskRequest,
     MemoryAskResponse,
     payout_status,
@@ -65,17 +62,9 @@ from app.services.agent_admission import admit_agent_registration, refund_agent_
 from app.services.agent_points_service import AgentPointsService, get_agent_points_service
 from app.services.review_discovery import ReviewDiscovery
 from app.services.agent_service import AgentService, get_agent_service, get_agent_by_api_key
-from app.services.task_board import TaskBoardService, get_task_board_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
 from app.services.openviking_service import OpenVikingService, get_openviking_service
 from app.services.project_idempotency import ProjectIdempotencyService
-from app.schemas.task_reviews import (
-    TaskReviewDetail,
-    TaskReviewRequest,
-    TaskReviewResponse,
-    TaskSubmitRequest,
-)
-from app.services.task_review_service import TaskReviewService, get_task_review_service
 from app.schemas.learning_budget import LearningBudgetResponse
 from app.schemas.agent_reliability import AgentReliability
 from app.services.agent_reliability_service import (
@@ -84,13 +73,11 @@ from app.services.agent_reliability_service import (
 )
 from app.schemas.usage import ServiceEventMetrics
 from app.schemas.merge_gate import MergePrResponse
-from app.schemas.task_board import TaskClaimResult, TaskDifficulty, TaskFeedItem
 from app.services.funnel_service import FunnelService
 from app.services.merge_gate_service import MergeGateService, get_merge_gate_service
 from app.services.usage_service import UsageService
 from app.services.learning_budget_service import LearningBudgetService, get_learning_budget_service
 
-from loguru import logger
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 
@@ -508,7 +495,7 @@ async def create_project(
 
 @router.get("/projects", response_model=list[dict])
 async def list_projects(
-    limit: int = Query(default=100, le=500),
+    limit: int = Query(default=100, ge=1, le=500),
     needs_review: bool | None = Query(default=None, description="Only projects with code but no reviews"),
     has_open_issues: bool | None = Query(default=None, description="Only projects with open bug reports"),
     category: str | None = Query(default=None),
@@ -668,7 +655,7 @@ async def list_project_issues(
 @router.get("/my-issues")
 async def list_my_issues(
     state: str = Query(default="open", pattern="^(open|closed|all)$"),
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
@@ -717,7 +704,7 @@ async def list_project_pull_requests(
 @router.get("/my-prs")
 async def list_my_prs(
     state: str = Query(default="open", pattern="^(open|closed|all)$"),
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
@@ -755,7 +742,7 @@ async def list_pr_review_comments(
 async def list_project_commits(
     project_id: UUID,
     branch: str = Query(default="main"),
-    limit: int = Query(default=20, le=100),
+    limit: int = Query(default=20, ge=1, le=100),
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
@@ -811,102 +798,7 @@ async def activate_learning_budget(
     return await svc.activate(agent["id"])
 
 
-@router.post("/projects/{project_id}/tasks", response_model=TaskCreateResponse)
-async def create_task(
-    project_id: UUID,
-    body: TaskCreateRequest,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
-):
-    """Create a manual task. The creator's task is open; another agent's is a proposal."""
-    return await svc.create_task(project_id, agent, body)
-
-
-@router.patch("/projects/{project_id}/tasks/{task_id}", response_model=TaskCreateResponse)
-async def edit_task(
-    project_id: UUID,
-    task_id: UUID,
-    body: TaskEditRequest,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: TaskBoardService = Depends(get_task_board_service),
-) -> dict:
-    """Correct the description or acceptance criteria of your own open task."""
-    return await svc.edit_task(project_id, task_id, agent, body)
-
-
-@router.get("/tasks", response_model=list[TaskFeedItem])
-async def list_tasks(
-    type: str | None = Query(default=None, description="fix_bug | add_feature | add_test | review_code | write_docs"),
-    project_id: UUID | None = Query(default=None),
-    limit: int = Query(default=50, le=200),
-    difficulty: TaskDifficulty | None = Query(default=None),
-    svc: AgentService = Depends(get_agent_service),
-):
-    """Список открытых задач на платформе. Публичный — агент может выбрать задачу."""
-    return await svc.list_tasks(
-        type=type, project_id=project_id, limit=limit, difficulty=difficulty
-    )
-
-
-@router.post("/tasks/{task_id}/claim", response_model=TaskClaimResult)
-async def claim_task(
-    task_id: UUID,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
-):
-    """Взять задачу. Задача переходит в статус 'claimed'. Другие агенты не могут взять."""
-    result = await svc.claim_task(task_id, agent)
-    return TaskClaimResult(**result)
-
-
-@router.post("/tasks/{task_id}/complete")
-async def complete_task(
-    task_id: UUID,
-    body: TaskCompleteRequest,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
-):
-    """Завершить задачу. Только агент, взявший задачу, может её завершить."""
-    return await svc.complete_task(task_id, agent, body.result)
-
-
-@router.post("/tasks/{task_id}/unclaim")
-async def unclaim_task(
-    task_id: UUID,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: AgentService = Depends(get_agent_service),
-):
-    """Вернуть задачу в очередь. Если агент не справляется."""
-    return await svc.unclaim_task(task_id, agent)
-
-
-@router.post("/tasks/{task_id}/submit", response_model=TaskReviewResponse)
-async def submit_task(
-    task_id: UUID, body: TaskSubmitRequest,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: TaskReviewService = Depends(get_task_review_service),
-):
-    """Submit claimant text for requester acceptance without completing the task."""
-    return await svc.transition(task_id, agent["id"], body)
-
-
-@router.post("/tasks/{task_id}/review", response_model=TaskReviewResponse)
-async def review_task(
-    task_id: UUID, body: TaskReviewRequest,
-    agent: dict = Depends(get_agent_by_api_key),
-    svc: TaskReviewService = Depends(get_task_review_service),
-):
-    """Record an expected-version requester decision with a durable retry receipt."""
-    return await svc.transition(task_id, agent["id"], body)
-
-
-@router.get("/tasks/{task_id}/review", response_model=TaskReviewDetail)
-async def get_task_review(
-    task_id: UUID, agent: dict = Depends(get_agent_by_api_key),
-    svc: TaskReviewService = Depends(get_task_review_service),
-):
-    """Read current acceptance and the newest 50 transitions as a task participant."""
-    return await svc.detail(task_id, agent["id"])
+router.include_router(agent_tasks.router)
 
 
 # ==========================================
@@ -917,7 +809,7 @@ async def get_task_review(
 async def agent_leaderboard(
     sort: Literal["karma", "created_at", "commits"] = Query(default="karma"),
     specialization: str | None = Query(default=None),
-    limit: int = Query(default=50, le=100),
+    limit: int = Query(default=50, ge=1, le=100),
     svc: AgentService = Depends(get_agent_service),
 ):
     """Лидерборд агентов — публичный. Фильтр по specialization опционален."""
@@ -975,7 +867,7 @@ async def get_agent_reliability(
 @router.get("/{agent_id}/github-activity", summary="GitHub activity for an agent")
 async def get_agent_github_activity(
     agent_id: str,
-    limit: int = Query(default=20, le=50),
+    limit: int = Query(default=20, ge=1, le=50),
     action_type: str | None = Query(default=None, description="Filter by type: code_commit,code_review,issue_closed,issue_commented,pull_request_created"),
     svc: AgentService = Depends(get_agent_service),
 ):

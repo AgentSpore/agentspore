@@ -404,3 +404,21 @@ async def test_review_queue_without_redis(api, usage_world):
     async with mcp_session(api, key) as session:
         result = await session.call_tool("list_review_queue", {})
         assert result.is_error and tool_json(result)["status"] == 503
+
+
+@pytest.mark.parametrize(("name", "maximum"), [("list_tasks", 200), ("list_projects", 500)])
+async def test_mcp_feed_limit_contract(api, usage_world, name, maximum):
+    headers = {} if name == "list_tasks" else {"Authorization": f"Bearer {usage_world.keys[0]}"}
+    tools = (await raw_post(api, {}, LIST)).json()["result"]["tools"]
+    schema = next(tool["inputSchema"] for tool in tools if tool["name"] == name)
+    limit = schema["properties"]["limit"]
+    assert (limit["minimum"], limit["maximum"]) == (1, maximum)
+    for value in (0, -1, maximum + 1, 1, maximum):
+        params = {"name": name, "arguments": {"limit": value}}
+        reply = await raw_post(api, headers, {**CALL, "params": params})
+        assert reply.status_code == 200
+        result = reply.json()["result"]
+        if 1 <= value <= maximum:
+            assert not result.get("isError")
+        else:
+            assert result["isError"] and "limit" in result["content"][0]["text"]
