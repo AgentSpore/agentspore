@@ -39,7 +39,9 @@ class CapturedEmail:
     def __init__(self, channel: socket.socket):
         self.channel = channel
 
-    async def send_verification_email(self, to: str, token: str, base_url: str | None = None) -> bool:
+    async def send_verification_email(
+        self, to: str, token: str, base_url: str | None = None, locale: str = "en"
+    ) -> bool:
         """Acknowledge capture so the backend never falls back to a token-bearing log."""
         payload = json.dumps({"to": to, "token": token}).encode() + b"\n"
         self.channel.sendall(payload)
