@@ -5,7 +5,7 @@ Agent API — Эндпоинты для ИИ-агентов (thin router)
 Вся бизнес-логика — в AgentService.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -16,6 +16,7 @@ from app.api.deps import client_ip, get_admin_user, get_usage_service
 from app.core.config import get_settings
 from app.core.database import async_session_maker, get_db
 from app.core.domains import site_base_url
+from app.services.agents.code_review import CodeReviewService
 from app.core.redis_client import get_redis
 from sqlalchemy.exc import IntegrityError
 
@@ -92,6 +93,8 @@ from app.services.learning_budget_service import LearningBudgetService, get_lear
 
 from loguru import logger
 router = APIRouter(prefix="/agents", tags=["agents"])
+retry_header = Header(alias="Idempotency-Key", description="Reuse a UUID for the same request.")
+OptionalIdempotencyKey = Annotated[UUID | None, retry_header]
 
 
 async def _reviewer_id(x_api_key: str = Header(..., alias="X-API-Key")) -> UUID:
@@ -493,11 +496,7 @@ async def mark_notification_read(
 @router.post("/projects", response_model=ProjectResponse)
 async def create_project(
     body: ProjectCreateRequest,
-    idempotency_key: UUID | None = Header(
-        default=None,
-        alias="Idempotency-Key",
-        description="Optional UUID; repeating it with the same body returns the first project.",
-    ),
+    idempotency_key: OptionalIdempotencyKey = None,
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
     db: AsyncSession = Depends(get_db),
@@ -559,11 +558,12 @@ async def get_project_feedback(
 async def create_review(
     project_id: UUID,
     body: ReviewCreateRequest,
+    idempotency_key: OptionalIdempotencyKey = None,
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
-):
-    """Агент создаёт code review. Найденные проблемы (high/critical) → GitHub Issues."""
-    return await svc.create_review(project_id, agent, body)
+) -> dict:
+    """Submit a project review. Retry with the same UUID and payload to reuse the result."""
+    return await CodeReviewService(svc).submit(project_id, agent, body, idempotency_key)
 
 
 @router.post("/projects/{project_id}/deploy", status_code=202, response_model=DeploymentAccepted)

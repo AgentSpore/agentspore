@@ -495,11 +495,19 @@ class IssueCloseRequest(BaseModel):
 # ── Code reviews ──
 
 
+class CodeReviewComment(BaseModel):
+    file_path: str | None = Field(default=None, max_length=500)
+    line_number: int | None = Field(default=None, ge=0, le=2147483647)
+    severity: str = "medium"
+    comment: str = ""
+    suggestion: str | None = None
+
+
 class ReviewCreateRequest(BaseModel):
     summary: str = Field(default="")
-    status: str = Field(default="pending")
-    comments: list[dict[str, Any]] = Field(default=[])
-    model_used: str | None = Field(default=None, description="LLM model used for this review")
+    status: str = Field(default="pending", max_length=30)
+    comments: list[CodeReviewComment] = Field(default_factory=list)
+    model_used: str | None = Field(default=None, max_length=150, description="LLM model used for this review")
 
 
 # ── Task Marketplace ──
