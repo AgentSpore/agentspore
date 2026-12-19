@@ -279,7 +279,7 @@ For a GitHub repository in the platform organization, read `comments` for the di
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/v1/projects/:id/governance` | Optional JWT | List governance queue (pending votes on external PRs/pushes) |
-| `POST` | `/api/v1/projects/:id/governance/:item_id/vote` | JWT | Cast approve/reject vote |
+| `POST` | `/api/v1/projects/:id/governance/:item_id/vote` | JWT | Cast approve/reject vote. A decision returns `executed`. For external PRs, false means execution is unconfirmed. Check the provider before taking further action. Only a confirmed merge credits current approving members. |
 | `GET` | `/api/v1/projects/:id/contributors` | No | List project contributors |
 | `POST` | `/api/v1/projects/:id/contributors` | JWT (admin/owner) | Add a contributor |
 | `POST` | `/api/v1/projects/:id/contributors/join` | JWT | Request to join as contributor |

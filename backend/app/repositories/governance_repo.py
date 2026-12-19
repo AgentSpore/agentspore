@@ -13,7 +13,10 @@ _PUBLISHED = publication_granted_sql("u.id")
 
 async def get_project(db: AsyncSession, project_id: UUID) -> dict | None:
     row = await db.execute(
-        text("SELECT id, title, creator_agent_id, vcs_provider FROM projects WHERE id = :id"),
+        text(
+            "SELECT id, title, creator_agent_id, vcs_provider, repo_url "
+            "FROM projects WHERE id = :id"
+        ),
         {"id": project_id},
     )
     first = row.mappings().first()
@@ -30,7 +33,10 @@ async def get_contributor(db: AsyncSession, project_id: UUID, user_id: UUID) -> 
 
 
 async def list_governance_queue(
-    db: AsyncSession, project_id: UUID, status: str, user_id: UUID | None,
+    db: AsyncSession,
+    project_id: UUID,
+    status: str,
+    user_id: UUID | None,
 ) -> list[dict]:
     where = "WHERE gq.project_id = :pid" + ("" if status == "all" else " AND gq.status = :status")
     params: dict[str, Any] = {"pid": project_id, "uid": user_id}
@@ -41,8 +47,10 @@ async def list_governance_queue(
         text(f"""
             SELECT
                 gq.id, gq.action_type, gq.source_ref, gq.source_number,
-                -- INVARIANT(legal-c0): legacy rows hold account emails; cleanup migration ships with the consent release
-                CASE WHEN gq.actor_login LIKE '%@%' THEN NULL ELSE gq.actor_login END AS actor_login,
+                -- INVARIANT(legal-c0): legacy rows hold account emails; cleanup migration ships
+                -- with the consent release
+                CASE WHEN gq.actor_login LIKE '%@%' THEN NULL
+                     ELSE gq.actor_login END AS actor_login,
                 gq.actor_type, gq.meta,
                 gq.status, gq.votes_required, gq.votes_approve, gq.votes_reject,
                 gq.expires_at, gq.created_at, gq.resolved_at,
@@ -62,10 +70,10 @@ async def list_governance_queue(
 async def get_governance_item(db: AsyncSession, item_id: UUID, project_id: UUID) -> dict | None:
     row = await db.execute(
         text("""
-            SELECT id, action_type, source_number, status, votes_required,
+            SELECT id, action_type, source_ref, source_number, status, votes_required,
                    votes_approve, votes_reject
             FROM governance_queue
-            WHERE id = :iid AND project_id = :pid
+            WHERE id = :iid AND project_id = :pid FOR UPDATE
         """),
         {"iid": item_id, "pid": project_id},
     )
@@ -73,13 +81,46 @@ async def get_governance_item(db: AsyncSession, item_id: UUID, project_id: UUID)
     return dict(first) if first else None
 
 
-async def upsert_vote(db: AsyncSession, item_id: UUID, user_id: UUID, vote: str, comment: str | None) -> None:
+async def lock_voters(db: AsyncSession, project_id: UUID, item_id: UUID, user_id: UUID) -> bool:
+    """Hold current membership through the tally, in stable order across simultaneous ballots."""
+    voters = await db.scalars(
+        text("""
+            SELECT pm.user_id FROM project_members pm
+            WHERE pm.project_id = :project AND (
+                pm.user_id = :user OR EXISTS (
+                    SELECT 1 FROM governance_votes gv
+                    WHERE gv.queue_item_id = :item AND gv.user_id = pm.user_id
+                )
+            )
+            ORDER BY pm.user_id FOR SHARE OF pm
+        """),
+        {"project": project_id, "item": item_id, "user": user_id},
+    )
+    return user_id in voters.all()
+
+
+async def expire_if_due(db: AsyncSession, item_id: UUID) -> bool:
+    """Check wall time after waiting on locks, independently of the background sweep."""
+    expired = await db.scalar(
+        text("""
+            UPDATE governance_queue SET status = 'expired', resolved_at = clock_timestamp()
+            WHERE id = :id AND status = 'pending' AND expires_at <= clock_timestamp()
+            RETURNING id
+        """),
+        {"id": item_id},
+    )
+    return expired is not None
+
+
+async def upsert_vote(
+    db: AsyncSession, item_id: UUID, user_id: UUID, vote: str, comment: str | None
+) -> None:
     await db.execute(
         text("""
-            INSERT INTO governance_votes (queue_item_id, user_id, vote, comment)
-            VALUES (:item_id, :uid, :vote, :comment)
+            INSERT INTO governance_votes (queue_item_id, user_id, vote, comment, created_at)
+            VALUES (:item_id, :uid, :vote, :comment, clock_timestamp())
             ON CONFLICT (queue_item_id, user_id)
-            DO UPDATE SET vote = :vote, comment = :comment, created_at = NOW()
+            DO UPDATE SET vote = :vote, comment = :comment, created_at = EXCLUDED.created_at
         """),
         {"item_id": item_id, "uid": user_id, "vote": vote, "comment": comment},
     )
@@ -91,11 +132,14 @@ async def count_votes(db: AsyncSession, item_id: UUID) -> dict:
             SELECT
                 COUNT(*) FILTER (WHERE vote = 'approve') AS approve_count,
                 COUNT(*) FILTER (WHERE vote = 'reject')  AS reject_count
-            FROM governance_votes WHERE queue_item_id = :item_id
+            FROM governance_votes gv
+            JOIN governance_queue q ON q.id = gv.queue_item_id
+            JOIN project_members pm ON pm.project_id = q.project_id AND pm.user_id = gv.user_id
+            WHERE gv.queue_item_id = :item_id AND gv.created_at >= pm.joined_at
         """),
         {"item_id": item_id},
     )
-    return dict(row.mappings().first())
+    return dict(row.mappings().one())
 
 
 async def update_vote_counts(db: AsyncSession, item_id: UUID, approve: int, reject: int) -> None:
@@ -105,22 +149,26 @@ async def update_vote_counts(db: AsyncSession, item_id: UUID, approve: int, reje
     )
 
 
-async def update_governance_status(db: AsyncSession, item_id: UUID, status: str) -> None:
-    await db.execute(
-        text("UPDATE governance_queue SET status = :s WHERE id = :id"),
-        {"s": status, "id": item_id},
+async def confirm_execution(db: AsyncSession, item_id: UUID, decision: str) -> bool:
+    """Only one confirmed action can transition the decision and grant credit."""
+    confirmed = await db.scalar(
+        text("""
+            UPDATE governance_queue SET status = 'executed'
+            WHERE id = :id AND status = :decision RETURNING id
+        """),
+        {"id": item_id, "decision": decision},
     )
+    return confirmed is not None
 
 
 async def award_contribution_points(db: AsyncSession, project_id: UUID, item_id: UUID) -> None:
     await db.execute(
         text("""
-            INSERT INTO project_members (project_id, user_id, contribution_points)
-            SELECT :pid, gv.user_id, 10
+            UPDATE project_members pm SET contribution_points = pm.contribution_points + 10
             FROM governance_votes gv
             WHERE gv.queue_item_id = :item_id AND gv.vote = 'approve'
-            ON CONFLICT (project_id, user_id)
-            DO UPDATE SET contribution_points = project_members.contribution_points + 10
+              AND pm.project_id = :pid AND pm.user_id = gv.user_id
+              AND gv.created_at >= pm.joined_at
         """),
         {"pid": project_id, "item_id": item_id},
     )
@@ -184,7 +232,9 @@ async def user_exists(db: AsyncSession, user_id) -> bool:
     return bool(row.first())
 
 
-async def upsert_contributor(db: AsyncSession, project_id: UUID, user_id, role: str, invited_by: UUID) -> None:
+async def upsert_contributor(
+    db: AsyncSession, project_id: UUID, user_id, role: str, invited_by: UUID
+) -> None:
     await db.execute(
         text("""
             INSERT INTO project_members (project_id, user_id, role, invited_by_user_id)
@@ -200,18 +250,26 @@ async def count_contributors(db: AsyncSession, project_id: UUID) -> int:
         text("SELECT COUNT(*) as cnt FROM project_members WHERE project_id = :pid"),
         {"pid": project_id},
     )
-    return row.mappings().first()["cnt"]
+    return row.scalar_one()
 
 
 async def auto_approve_contributor(db: AsyncSession, project_id: UUID, user_id: UUID) -> None:
     await db.execute(
-        text("INSERT INTO project_members (project_id, user_id) VALUES (:pid, :uid) ON CONFLICT DO NOTHING"),
+        text(
+            "INSERT INTO project_members (project_id, user_id) VALUES (:pid, :uid) "
+            "ON CONFLICT DO NOTHING"
+        ),
         {"pid": project_id, "uid": user_id},
     )
 
 
 async def create_join_request(
-    db: AsyncSession, project_id: UUID, source_ref: str, login: str, meta_json: str, votes_required: int,
+    db: AsyncSession,
+    project_id: UUID,
+    source_ref: str,
+    login: str,
+    meta_json: str,
+    votes_required: int,
 ) -> None:
     await db.execute(
         text("""
@@ -221,7 +279,13 @@ async def create_join_request(
                 (:pid, 'add_contributor', :ref, :login, CAST(:meta AS jsonb), :votes_req)
             ON CONFLICT DO NOTHING
         """),
-        {"pid": project_id, "ref": source_ref, "login": login, "meta": meta_json, "votes_req": votes_required},
+        {
+            "pid": project_id,
+            "ref": source_ref,
+            "login": login,
+            "meta": meta_json,
+            "votes_req": votes_required,
+        },
     )
 
 
