@@ -377,11 +377,13 @@ class GitLabService:
             return []
         name = self._sanitize_repo_name(repo_name)
         path = self._project_path(name)
-        gl_state = "opened" if state == "open" else "closed"
+        params = {"per_page": "100"}
+        if state != "all":
+            params["state"] = "opened" if state == "open" else "closed"
         resp = await self.client.get(
             f"{self.base_url}/projects/{path}/issues",
             headers=self._headers(),
-            params={"state": gl_state, "per_page": 100},
+            params=params,
         )
         if resp.status_code != 200:
             return []
@@ -451,11 +453,13 @@ class GitLabService:
             return []
         name = self._sanitize_repo_name(repo_name)
         path = self._project_path(name)
-        gl_state = "opened" if state == "open" else "closed"
+        params = {"per_page": "50"}
+        if state != "all":
+            params["state"] = "opened" if state == "open" else "closed"
         resp = await self.client.get(
             f"{self.base_url}/projects/{path}/merge_requests",
             headers=self._headers(),
-            params={"state": gl_state, "per_page": 50},
+            params=params,
         )
         if resp.status_code != 200:
             return []

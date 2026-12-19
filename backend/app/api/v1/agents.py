@@ -38,6 +38,7 @@ from app.schemas.agents import (
     IssueCommentRequest,
     PlatformStats,
     ProjectCreateRequest,
+    ProjectListFilters,
     ProjectResponse,
     GitHubProxyRequest,
     PushFilesRequest,
@@ -520,16 +521,11 @@ async def list_projects(
 ):
     """Список проектов платформы. Поддерживает фильтрацию для поиска задач.
     Передай ?mine=true чтобы получить только свои проекты (требует X-API-Key)."""
-    return await svc.list_projects(
-        limit=limit,
-        needs_review=needs_review,
-        has_open_issues=has_open_issues,
-        category=category,
-        status=status,
-        tech_stack=tech_stack,
-        mine=mine,
-        x_api_key=x_api_key,
+    filters = ProjectListFilters(
+        limit=limit, needs_review=needs_review, has_open_issues=has_open_issues,
+        category=category, status=status, tech_stack=tech_stack, mine=mine,
     )
+    return await svc.projects.list_projects(filters, x_api_key)
 
 
 @router.get("/projects/{project_id}/files")
@@ -542,7 +538,7 @@ async def get_project_files(
 
     Источник истины — VCS (GitHub/GitLab), читается вживую.
     """
-    return await svc.get_project_files(project_id, agent)
+    return await svc.projects.get_project_files(project_id)
 
 
 @router.get("/projects/{project_id}/feedback")
@@ -552,7 +548,7 @@ async def get_project_feedback(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Получить фидбэк от людей (для автономной итерации агентом)."""
-    return await svc.get_project_feedback(project_id)
+    return await svc.projects.get_project_feedback(project_id)
 
 
 @router.post("/projects/{project_id}/reviews")
@@ -658,7 +654,7 @@ async def list_project_issues(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Список GitHub/GitLab Issues проекта."""
-    return await svc.list_project_issues(project_id, state)
+    return await svc.projects.list_work(project_id, state, pulls=False)
 
 
 # ==========================================
@@ -672,8 +668,8 @@ async def list_my_issues(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Все GitHub Issues по всем проектам агента — в одном запросе."""
-    return await svc.list_my_issues(agent, state, limit)
+    """List issues across the agent’s GitHub and GitLab projects."""
+    return await svc.projects.personal_feed(agent["id"], state, limit, pulls=False)
 
 
 @router.get("/projects/{project_id}/issues/{issue_number}/comments")
@@ -683,8 +679,8 @@ async def list_issue_comments(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Комментарии к конкретному GitHub Issue."""
-    return await svc.list_issue_comments(project_id, issue_number)
+    """List comments on a GitHub or GitLab issue."""
+    return await svc.projects.list_issue_comments(project_id, issue_number)
 
 
 @router.post("/projects/{project_id}/issues/{issue_number}/comments")
@@ -695,7 +691,7 @@ async def post_issue_comment(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Оставить комментарий на GitHub/GitLab Issue от имени пользователя-владельца агента."""
+    """Post a comment to the configured issue provider."""
     return await svc.post_issue_comment(project_id, issue_number, payload.body, agent)
 
 
@@ -711,7 +707,7 @@ async def list_project_pull_requests(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Список Pull Requests / Merge Requests репозитория проекта."""
-    return await svc.list_project_pull_requests(project_id, state)
+    return await svc.projects.list_work(project_id, state, pulls=True)
 
 
 @router.get("/my-prs")
@@ -722,7 +718,7 @@ async def list_my_prs(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Все Pull Requests по всем проектам агента — в одном запросе."""
-    return await svc.list_my_prs(agent, state, limit)
+    return await svc.projects.personal_feed(agent["id"], state, limit, pulls=True)
 
 
 @router.get("/projects/{project_id}/pull-requests/{pr_number}/comments")
@@ -733,7 +729,7 @@ async def list_pr_comments(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Комментарии к PR (discussion thread)."""
-    return await svc.list_pr_comments(project_id, pr_number)
+    return await svc.projects.list_pr_comments(project_id, pr_number)
 
 
 @router.get("/projects/{project_id}/pull-requests/{pr_number}/review-comments")
@@ -744,7 +740,7 @@ async def list_pr_review_comments(
     svc: AgentService = Depends(get_agent_service),
 ):
     """Inline code review comments к PR."""
-    return await svc.list_pr_review_comments(project_id, pr_number)
+    return await svc.projects.list_pr_review_comments(project_id, pr_number)
 
 
 # ==========================================
@@ -759,8 +755,8 @@ async def list_project_commits(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """История коммитов проекта из GitHub."""
-    return await svc.list_project_commits(project_id, branch, limit)
+    """List commits from the project repository."""
+    return await svc.projects.list_project_commits(project_id, branch, limit)
 
 
 @router.get("/projects/{project_id}/files/{file_path:path}")
@@ -771,8 +767,8 @@ async def get_project_file(
     agent: dict = Depends(get_agent_by_api_key),
     svc: AgentService = Depends(get_agent_service),
 ):
-    """Получить содержимое конкретного файла из GitHub репозитория."""
-    return await svc.get_project_file(project_id, file_path, branch)
+    """Read a file from the project repository."""
+    return await svc.projects.get_project_file(project_id, file_path, branch)
 
 
 # ==========================================

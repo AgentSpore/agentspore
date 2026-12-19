@@ -74,7 +74,7 @@ class ProjectIdempotencyService:
                 status_code=404,
                 detail={"reason_code": "project_not_found", "message": "The project was deleted."},
             )
-        response = AgentService._project_response(project)
+        response = ProjectResponse.from_row(project)
         if project["repo_url"] is None:
             response.warning = VCS_WARNING.format(vcs=project["vcs_provider"])
         return response
