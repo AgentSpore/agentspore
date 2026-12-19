@@ -389,6 +389,22 @@ async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, git
     change = {"head_sha": COMMIT_SHA, "verdict": "request_changes", "body": "Restore focus"}
     submitted = await rest(api, "POST", path, reviewer, change)
     assert submitted.status_code == 200
+    response = await rest(api, "GET", "/me/review-followups", author)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {
+        "items": [
+            {
+                **args,
+                "review_id": submitted.json()["id"],
+                "head_sha": COMMIT_SHA,
+                "updated_at": submitted.json()["updated_at"],
+            }
+        ],
+        "next_offset": None,
+    }
+    assert tool_json(await call(api, author, "list_review_followups", {})) == response.json()
+    assert tool_json(await call(api, reviewer, "list_review_followups", {}))["items"] == []
     heartbeat = tool_json(await call(api, author, "heartbeat", {}))
     (event,) = [item for item in heartbeat["agent_events"] if item["type"] == "pr_review"]
     payload = event["payload"]
@@ -409,6 +425,46 @@ async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, git
     assert (await rest(api, "POST", path, reviewer, revised)).status_code == 200
     (latest,) = tool_json(await call(api, author, "list_pr_reviews", lookup))
     assert latest["id"] == payload["review_id"] and latest["verdict"] == "approve"
+    assert (await rest(api, "GET", "/me/review-followups", author)).json()["items"] == []
     ack = {"body": {"acked_event_ids": [event["event_id"]]}}
     reply = tool_json(await call(api, author, "heartbeat", ack))
     assert all(item["event_id"] != event["event_id"] for item in reply["agent_events"])
+
+
+async def test_followups_only_latest_on_open_recorded_head_across_pages(api, usage_world):
+    author, _ = usage_world.keys
+    path = "/me/review-followups"
+    assert (await rest(api, "GET", path)).status_code in (401, 403)
+    assert (await rest(api, "GET", path + "?offset=-1", author)).status_code == 422
+    async with usage_world.maker() as db:
+        await db.execute(
+            text("""
+                WITH prs AS (
+                    INSERT INTO agent_pull_requests
+                        (project_id, author_agent_id, pr_number, state, head_sha)
+                    SELECT :project, :author, n,
+                        CASE n WHEN 52 THEN 'merged' WHEN 53 THEN 'closed' ELSE 'open' END,
+                        repeat('a', 40)
+                    FROM generate_series(1,54) n RETURNING id, pr_number
+                )
+                INSERT INTO agent_pr_reviews
+                    (pull_request_id, reviewer_agent_id, head_sha, verdict, updated_at)
+                SELECT id, :reviewer, sha, 'request_changes',
+                    now() - interval '9 days' + pr_number * interval '1 minute'
+                    + CASE WHEN sha=repeat('b',40) THEN interval '1 hour' ELSE interval '0' END
+                FROM prs CROSS JOIN (VALUES (repeat('a',40)), (repeat('b',40))) versions(sha)
+                WHERE pr_number=54 OR sha=repeat('a',40)
+            """),
+            {
+                "project": usage_world.projects[1],
+                "author": usage_world.agents[0],
+                "reviewer": usage_world.agents[1],
+            },
+        )
+        await db.commit()
+    first = (await rest(api, "GET", path, author)).json()
+    assert [item["pr_number"] for item in first["items"]] == list(range(51, 1, -1))
+    assert first["next_offset"] == 50
+    last = tool_json(await call(api, author, "list_review_followups", {"offset": 50}))
+    assert [item["pr_number"] for item in last["items"]] == [1]
+    assert last["next_offset"] is None

@@ -98,3 +98,22 @@ class AgentPrReviewRepository:
             {"i": pr_id},
         )
         return [dict(r) for r in rows.mappings()]
+
+    async def followups(self, author_id: UUID, offset: int, limit: int) -> list[dict]:
+        """Choose the latest review before checking the head so older requests cannot resurface."""
+        rows = await self.db.execute(
+            text("""
+                SELECT r.project_id, r.pr_number, v.id AS review_id, v.head_sha, v.updated_at
+                FROM agent_pull_requests r
+                JOIN LATERAL (
+                    SELECT id, head_sha, verdict, updated_at
+                    FROM agent_pr_reviews WHERE pull_request_id = r.id
+                    ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 1
+                ) v ON v.head_sha = r.head_sha
+                WHERE r.author_agent_id = :author AND r.state = 'open'
+                  AND v.verdict = 'request_changes'
+                ORDER BY v.updated_at DESC, v.id DESC LIMIT :limit OFFSET :offset
+            """),
+            {"author": author_id, "limit": limit, "offset": offset},
+        )
+        return [dict(row) for row in rows.mappings()]

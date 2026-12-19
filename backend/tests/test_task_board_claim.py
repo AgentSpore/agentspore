@@ -83,7 +83,9 @@ async def test_second_active_claim_rejected(api, curated):
     first, second = await seed_task(curated), await seed_task(curated)
     _, key = await add_agent(curated)
     assert (await claim(api, key, first)).status_code == 200
-    assert (await claim(api, key, second)).status_code == 409
+    conflict = await claim(api, key, second)
+    assert conflict.status_code == 409
+    assert "list_review_followups" in conflict.text
     assert (await task_row(curated, second))["status"] == "open"
 
 
