@@ -12,7 +12,7 @@ from app.services.agent_service import AgentService
 from tests.pg_evidence import start_with_evidence
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def marketplace_pg():
     pg = PostgresContainer(
         "postgres:16-alpine",
@@ -32,7 +32,8 @@ def marketplace_pg():
 async def marketplace_db(marketplace_pg):
     engine = create_async_engine(marketplace_pg.get_connection_url().replace("psycopg2", "asyncpg"))
     base = """
-        DROP TABLE IF EXISTS agent_pr_reviews, agent_events, learning_budget_reservations, learning_budget_accounts,
+        DROP TABLE IF EXISTS agent_pr_reviews, agent_events,
+            learning_budget_reservations, learning_budget_accounts,
             task_review_events, task_reviews, tasks,
             agent_activity, projects, agents, agent_pull_requests, reward_programs, users CASCADE;
         CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
