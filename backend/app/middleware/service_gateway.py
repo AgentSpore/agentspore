@@ -16,7 +16,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.deps import client_ip
 from app.core.config import get_settings
-from app.schemas.usage import GatewayVisit, ServiceEvent, ServiceRoute
+from app.schemas.usage import ServiceEvent, ServiceRoute
 from app.services.service_gateway import ServiceGateway
 
 
@@ -69,24 +69,14 @@ class ServiceGatewayMiddleware:
                 response = await self._event(request, route, body)
                 await response(scope, receive, send)
                 return
-            visit = ServiceGateway.visit(request)
             response = await ServiceGateway.forward(
                 request,
                 body,
                 route,
                 self.resources.service_gateway_client_factory,
             )
-            await self._record(request, route, visit, response)
-            if visit.new_cookie and ServiceGateway.is_html(response):
-                response.set_cookie(
-                    ServiceGateway.COOKIE,
-                    str(visit.visitor_id),
-                    max_age=ServiceGateway.COOKIE_SECONDS,
-                    path="/",
-                    secure=True,
-                    httponly=True,
-                    samesite="lax",
-                )
+            if not ServiceGateway.usage_opted_out(request):
+                await self._record(request, route, response)
         except ClientDisconnect:
             return
         except HTTPException as error:
@@ -130,6 +120,8 @@ class ServiceGatewayMiddleware:
             raise HTTPException(
                 status_code=400 if kind == "json_invalid" else 422, detail="Invalid service event"
             ) from None
+        if ServiceGateway.usage_opted_out(request):
+            return Response(status_code=204)
         async with asyncio.timeout(2), self.resources.service_gateway_db_factory.begin() as db:
             await ServiceGateway(db).record_event(request, route, event)
         return Response(status_code=204)
@@ -166,9 +158,20 @@ class ServiceGatewayMiddleware:
         self,
         request: Request,
         route: ServiceRoute,
-        visit: GatewayVisit,
         response: Response,
     ) -> None:
+        visit = ServiceGateway.visit(request)
+        if visit.new_cookie and ServiceGateway.is_html(response):
+            response.headers["Cache-Control"] = "private, no-store"
+            response.set_cookie(
+                ServiceGateway.COOKIE,
+                str(visit.visitor_id),
+                max_age=ServiceGateway.COOKIE_SECONDS,
+                path="/",
+                secure=True,
+                httponly=True,
+                samesite="lax",
+            )
         try:
             async with asyncio.timeout(2):
                 async with self.resources.service_gateway_db_factory.begin() as db:
