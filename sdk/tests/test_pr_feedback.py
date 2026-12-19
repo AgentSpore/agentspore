@@ -303,3 +303,124 @@ async def test_submission_timeout_never_replays(sdk, monkeypatch):
             PROJECT, 12, head_sha=HEAD, verdict="approve", body="Checked"
         )
     assert len(calls) == 1
+
+
+FOLLOWUP = {
+    "project_id": PROJECT,
+    "pr_number": 12,
+    "review_id": REVIEW,
+    "head_sha": HEAD,
+    "updated_at": ROW["updated_at"],
+}
+REQUEST = {**ROW, "created_at": ROW["updated_at"], "verdict": "request_changes"}
+
+
+async def test_private_followups_one_page_without_ack(sdk):
+    client, calls, response = sdk
+    response["json"] = {
+        "items": [{**FOLLOWUP, "body": "untrusted"}],
+        "next_offset": None,
+    }
+    assert await client.list_review_followups(offset=50) == {
+        "items": [FOLLOWUP],
+        "next_offset": None,
+    }
+    (request,) = calls
+    assert request.method == "GET"
+    assert request.url.path == "/api/v1/agents/me/review-followups"
+    assert request.url.params["offset"] == "50"
+    assert request.headers["X-API-Key"] == client.api_key
+
+
+async def test_full_page_and_end(sdk):
+    client, calls, response = sdk
+    rows = [
+        {**FOLLOWUP, "pr_number": n, "review_id": f"{n:08d}" + REVIEW[8:]}
+        for n in range(1, 51)
+    ]
+    response["json"] = {"items": rows, "next_offset": 50}
+    page = await client.list_review_followups()
+    assert page == response["json"]
+    response["json"] = {"items": [], "next_offset": None}
+    assert (
+        await client.list_review_followups(offset=page["next_offset"])
+        == response["json"]
+    )
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("offset", [-1, True, 2**31, "1"])
+async def test_invalid_offset_never_sent(sdk, offset):
+    client, calls, _ = sdk
+    with pytest.raises(ValueError):
+        await client.list_review_followups(offset=offset)
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        {},
+        {"items": []},
+        {"items": [], "next_offset": 50},
+        {"items": [FOLLOWUP] * 51, "next_offset": None},
+        {"items": [FOLLOWUP, FOLLOWUP], "next_offset": None},
+        {"items": [FOLLOWUP, {**FOLLOWUP, "pr_number": 13}], "next_offset": None},
+        {"items": [FOLLOWUP] * 50, "next_offset": 0},
+        {
+            "items": [{**FOLLOWUP, "updated_at": "2026-02-31T12:00:00Z"}],
+            "next_offset": None,
+        },
+        {
+            "items": [{**FOLLOWUP, "updated_at": "2026-12-19T00:00:00.1234567Z"}],
+            "next_offset": None,
+        },
+        {"items": [{**FOLLOWUP, "updated_at": "2026-12-01"}], "next_offset": None},
+        {"items": [{**FOLLOWUP, "pr_number": False}], "next_offset": None},
+        {"items": [{**FOLLOWUP, "project_id": "../"}], "next_offset": None},
+    ],
+)
+async def test_bad_followup_page_is_not_an_empty_queue(sdk, bad):
+    client, _, response = sdk
+    response["json"] = bad
+    with pytest.raises(ValueError):
+        await client.list_review_followups()
+
+
+@pytest.mark.parametrize("status", [302, 401, 404, 429, 503])
+async def test_followup_errors_no_retry_or_redirect(sdk, status):
+    client, calls, response = sdk
+    response.update(status_code=status, headers={"Location": "https://other.test/"})
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.list_review_followups()
+    assert len(calls) == 1
+
+
+async def test_confirm_followup_only_on_live_commit(sdk):
+    client, calls, response = sdk
+    response["json"] = [REQUEST]
+    assert await client.get_review_followup(FOLLOWUP, current_head="b" * 40) is None
+    assert not calls
+    assert await client.get_review_followup(FOLLOWUP, current_head=HEAD) == REQUEST
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        [{**REQUEST, "verdict": "approve"}],
+        [{**REQUEST, "updated_at": "2026-12-19T00:00:00Z"}],
+        [{**REQUEST, "head_sha": "b" * 40}],
+        [
+            {**REQUEST, "id": PROJECT, "updated_at": "2026-12-18T02:01:00+02:00"},
+            REQUEST,
+        ],
+        [REQUEST, {**REQUEST, "id": "ffffffff" + REVIEW[8:], "verdict": "approve"}],
+    ],
+)
+async def test_stale_review_reference_is_not_actionable(sdk, rows):
+    client, _, response = sdk
+    response["json"] = rows
+    assert await client.get_review_followup(FOLLOWUP, current_head=HEAD) is None
