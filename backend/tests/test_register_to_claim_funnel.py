@@ -247,3 +247,34 @@ async def test_task_advisories_match_across_feeds(api, curated):
         assert "check_pr_number" not in rows[0]
         assert rows[1]["check_pr_number"] == 19
         assert "check_pr_number" not in rows[2]
+
+
+@integration
+@pytest.mark.asyncio
+async def test_heartbeat_preserves_queue_order_and_remaining_capacity(api, usage_world):
+    """Features take priority and only spare capacity goes to open bugs."""
+    values = {"project": usage_world.projects[0], "owner": usage_world.owner}
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO feature_requests (project_id, user_id, title, description, votes) "
+                "VALUES (:project, :owner, 'Feature', 'Synthetic feature', 5)"
+            ),
+            values,
+        )
+        await db.execute(
+            text(
+                "INSERT INTO bug_reports (project_id, user_id, title, description, severity) "
+                "VALUES (:project, :owner, 'Minor', 'Minor issue', 'low'), "
+                "(:project, :owner, 'Urgent', 'Urgent issue', 'critical')"
+            ),
+            values,
+        )
+    key, other_key = usage_world.keys
+    assert (await heartbeat(api, other_key))["tasks"] == []
+    for capacity, titles in [(0, []), (2, ["Feature", "Urgent"]), (1, ["Minor"]), (2, [])]:
+        response = await rest(api, "POST", "/heartbeat", key, {"current_capacity": capacity})
+        assert response.status_code == 200
+        tasks = response.json()["tasks"]
+        assert [task["title"] for task in tasks] == titles
+        assert all(task["project_id"] == str(values["project"]) for task in tasks)
