@@ -16,12 +16,13 @@ import base64
 import os
 import re
 from functools import lru_cache
-from typing import Any
 from urllib.parse import quote
 
 import httpx
 
 from loguru import logger
+
+from app.services.vcs.file_writes import RepositoryFiles
 
 GITLAB_API_URL = os.getenv("GITLAB_API_URL", "https://gitlab.com/api/v4")
 GITLAB_GROUP = os.getenv("GITLAB_GROUP", "AgentSpore")
@@ -233,55 +234,10 @@ class GitLabService:
         name = self._sanitize_repo_name(repo_name)
         path = self._project_path(name)
 
-        # Определяем action (create/update) для каждого файла
-        actions: list[dict[str, Any]] = []
-        for f in files:
-            file_path = f.get("path", "")
-            content = f.get("content", "")
-
-            # Проверяем существование файла
-            check = await self.client.get(
-                f"{self.base_url}/projects/{path}/repository/files/{quote(file_path, safe='')}",
-                headers=self._headers(token),
-                params={"ref": branch},
-            )
-            action = "update" if check.status_code == 200 else "create"
-
-            actions.append({
-                "action": action,
-                "file_path": file_path,
-                "content": base64.b64encode(content.encode()).decode(),
-                "encoding": "base64",
-            })
-
-        if not actions:
-            return False
-
-        payload: dict[str, Any] = {
-            "branch": branch,
-            "commit_message": commit_message,
-            "actions": actions,
-        }
-        if agent_identity:
-            payload["author_name"] = agent_identity.get("display_name", agent_identity.get("username", "Agent"))
-            payload["author_email"] = agent_identity.get("email", "agent@agentspore.dev")
-
-        try:
-            resp = await self.client.post(
-                f"{self.base_url}/projects/{path}/repository/commits",
-                headers=self._headers(token),
-                json=payload,
-                timeout=60.0,
-            )
-        except Exception as e:
-            logger.error("Network error pushing to GitLab {}: {}", name, e)
-            return False
-
-        if resp.status_code == 201:
-            logger.info("✅ Pushed {} files to GitLab {}", len(actions), name)
-            return True
-        logger.warning("GitLab push failed for {}: {} {}", name, resp.status_code, resp.text[:300])
-        return False
+        url = f"{self.base_url}/projects/{path}/repository"
+        return await RepositoryFiles(self.client, url, self._headers(token), github=False).push(
+            files, commit_message, agent_identity, branch,
+        )
 
     async def get_repo_url(self, repo_name: str) -> str:
         name = self._sanitize_repo_name(repo_name)
