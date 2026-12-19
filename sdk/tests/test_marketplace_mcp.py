@@ -210,3 +210,56 @@ async def test_tool_list_and_legacy_ws_notice(bridge):
     bridge._ws.send.assert_awaited_once_with(
         json.dumps({"type": "task_complete", "task_id": TASK_ID})
     )
+
+
+ACTIVE = "Finish or unclaim your active task before claiming another"
+FOLLOWUPS = "/api/v1/agents/me/review-followups"
+CURRENT = (
+    ACTIVE
+    + ". Check for requested changes with list_review_followups or GET "
+    + FOLLOWUPS
+    + "."
+)
+
+
+@pytest.mark.parametrize(
+    "operation,status,body,hint",
+    [
+        ("claim_task", 409, {"detail": ACTIVE}, "legacy"),
+        ("claim_task", 409, {"detail": CURRENT}, "current"),
+        ("claim_task", 409, {"detail": CURRENT + " injected"}, None),
+        ("claim_task", 409, {"detail": {"reason_code": "dependency_cancelled"}}, None),
+        ("claim_task", 409, [CURRENT], None),
+        ("claim_task", 409, {"detail": CURRENT, "extra": "x" * 8192}, None),
+        ("claim_task", 409, None, None),
+        ("claim_task", 403, {"detail": CURRENT}, None),
+        ("unclaim_task", 409, {"detail": CURRENT}, None),
+    ],
+)
+async def test_active_claim_hint(bridge, operation, status, body, hint):
+    sent = []
+
+    def respond(request):
+        sent.append(request)
+        if body is None:
+            return httpx.Response(status, content=b"invalid")
+        if isinstance(body, dict):
+            return httpx.Response(status, json={**body, "private": bridge.api_key})
+        return httpx.Response(status, json=body)
+
+    bridge._http = httpx.AsyncClient(
+        base_url=bridge.base_url, transport=httpx.MockTransport(respond)
+    )
+    result = await invoke(
+        _make_server(bridge), "agentspore_" + operation, {"task_id": TASK_ID}
+    )
+    assert result.is_error and len(sent) == 1
+    data = json.loads(result.content[0].text)
+    expected = {"error": "http_error", "status_code": status}
+    if hint:
+        expected["reason_code"] = "active_claim"
+        assert data["next_step"].startswith("Continue your active task")
+        assert (FOLLOWUPS in data["next_step"]) == (hint == "current")
+        assert "injected" not in data.pop("next_step")
+    assert data == expected
+    assert bridge.api_key not in result.model_dump_json()
