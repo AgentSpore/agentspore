@@ -136,7 +136,7 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
             for label, (width, height) in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=label):
                     page = self.open_page(locale, width, height)
-                    page.screenshot(path=str(self.options.screenshots / f"showcase-{locale}-{label}-fold.png"), timeout=30000)
+                    page.screenshot(animations="disabled", path=str(self.options.screenshots / f"showcase-{locale}-{label}-fold.png"), timeout=30000)
                     self.check_first_title_in_fold(page, height)
                     self.check_cards(page)
                     self.check_no_repeats(page)
@@ -144,7 +144,7 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
                     self.check_nuvistela_absent(page)
                     self.check_sections(page)
                     self.check_axe(page)
-                    page.screenshot(path=str(self.options.screenshots / f"showcase-{locale}-{label}-full.png"), full_page=True, timeout=30000)
+                    page.screenshot(animations="disabled", path=str(self.options.screenshots / f"showcase-{locale}-{label}-full.png"), full_page=True, timeout=30000)
 
 
 if __name__ == "__main__":

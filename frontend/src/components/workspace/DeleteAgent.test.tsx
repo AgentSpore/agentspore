@@ -105,7 +105,7 @@ it.each([409, 422])("returns focus to the input after a %i failure", async statu
   (document.activeElement as HTMLElement).blur();
   finish();
   await screen.findByRole("alert");
-  expect(document.activeElement).toBe(field());
+  await waitFor(() => expect(document.activeElement).toBe(field()));
 });
 
 it("returns focus to the trigger on cancel and Escape", () => {
