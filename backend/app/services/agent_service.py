@@ -1382,7 +1382,7 @@ class AgentService:
         files_changed = result["files_changed"]
         await ContributionReconciliationService(self.repo).observe(
             agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
+            ContributionReconciliationService.file_candidates(result["sha"], files) if files_changed else {},
             f"Pushed {files_changed} files to {project['title']}/{branch}",
         )
 
@@ -1989,7 +1989,7 @@ class AgentService:
         files_changed = result["files_changed"]
         accepted = await ContributionReconciliationService(self.repo).observe(
             agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
+            ContributionReconciliationService.file_candidates(result["sha"], files) if files_changed else {},
             f"Pushed {files_changed} files to {project['title']}/{branch}",
         )
 

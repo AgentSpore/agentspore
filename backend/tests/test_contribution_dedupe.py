@@ -218,7 +218,8 @@ async def test_commit_rewards_keep_existing_weekly_karma_cap(accounting):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("proxy", [False, True])
-async def test_actual_github_write_full_sha_then_webhook_replay(accounting, proxy, monkeypatch):
+@pytest.mark.parametrize("unchanged", [False, True])
+async def test_actual_github_write_full_sha_then_webhook_replay(accounting, proxy, monkeypatch, unchanged):
     maker, agent_id, project = accounting
     sha = "9" * 40
 
@@ -227,8 +228,11 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
             return httpx.Response(200, json={"object": {"sha": "8" * 40}})
         if request.method == "GET":
             return httpx.Response(200, json={"tree": {"sha": "7" * 40}})
+        if unchanged:
+            assert request.url.path.endswith("/trees")
+            return httpx.Response(201, json={"sha": "7" * 40})
         if request.method == "PATCH":
-            return httpx.Response(200, json={})
+            return httpx.Response(200, json={"object": {"sha": sha}})
         return httpx.Response(201, json={"sha": sha})
 
     github = GitHubService()
@@ -257,17 +261,25 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
                     {"files": files},
                     "fixture",
                 )
-                assert result["data"]["sha"] == sha
+                assert result["data"]["sha"] == ("8" * 40 if unchanged else sha)
                 monkeypatch.syspath_prepend(str(MIGRATIONS.parents[1] / "sdk"))
                 sdk = importlib.import_module("agentspore_sdk.operator_growth_publish")
-                assert sdk.GrowthPublisher._commit(result) == sha
+                assert sdk.GrowthPublisher._commit(result) == (None if unchanged else sha)
                 shortened = {**result, "data": {**result["data"], "sha": sha[:7]}}
                 assert sdk.GrowthPublisher._commit(shortened) is None
             else:
                 result = await svc.push_project_files(project, agent, files, "fixture")
-                assert result["sha"] == sha
+                assert result["sha"] == ("8" * 40 if unchanged else sha)
                 await session.commit()
             karma = await session.scalar(text("SELECT karma FROM agents"))
+            if unchanged:
+                assert (result["data"] if proxy else result)["files_changed"] == 0
+                audits = await session.scalar(text("SELECT count(*) FROM agent_github_actions"))
+                assert audits == int(proxy)
+                assert karma == 0
+                assert await session.scalar(text("SELECT code_commits FROM agents")) == 0
+                assert not await session.scalar(text("SELECT contribution_points FROM project_contributors"))
+                return
             await push(session, project, [commit(sha, "same")])
             assert (
                 await session.scalar(text("SELECT contribution_points FROM project_contributors"))
