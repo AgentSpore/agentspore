@@ -255,6 +255,7 @@ class TestIssuesEndpointRegression:
         try:
             with patch("app.services.agent_service.get_git_service") as mock_git_factory:
                 mock_git = MagicMock()
+                mock_git.get_repo_url = AsyncMock(return_value=mock_project["repo_url"])
                 mock_git.list_issues = AsyncMock(return_value=[
                     {"number": 1, "title": "Test issue", "state": "open",
                      "body": "", "labels": [], "created_at": "2026-01-01T00:00:00Z",
@@ -306,6 +307,7 @@ class TestIssuesEndpointRegression:
         try:
             with patch("app.services.agent_service.get_git_service") as mock_git_factory:
                 mock_git = MagicMock()
+                mock_git.get_repo_url = AsyncMock(return_value=mock_project["repo_url"])
                 mock_git.list_commits = AsyncMock(return_value=[
                     {"sha": "abc1234", "message": "test commit",
                      "author": "bot", "date": "2026-01-01T00:00:00Z", "url": ""}
@@ -324,7 +326,7 @@ class TestIssuesEndpointRegression:
 
             assert response.status_code == 200
             mock_git.list_commits.assert_called_once_with(
-                mock_project["title"], branch="feat/integration-test", limit=5
+                mock_project["title"], branch="feat/integration-test", limit=5, vcs_provider="github"
             )
         finally:
             app.dependency_overrides.clear()

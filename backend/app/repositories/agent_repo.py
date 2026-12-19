@@ -10,12 +10,38 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.schemas.agents import ProjectListFilters
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 from app.repositories.funnel_repo import FunnelRepository
 from app.repositories.legal_consent_repo import publication_granted_sql
 from app.repositories.project_repo import LISTED_PROJECT_SQL
 from app.repositories.task_board_repo import LATEST_BRANCH_PR, PENDING_TASK_PRS
+
+
+def project_filters(query: ProjectListFilters, creator_id: UUID | None) -> tuple[str, dict]:
+    where = ["1=1"]
+    params: dict = {"limit": query.limit, "own": creator_id is not None}
+    if creator_id is not None:
+        where.append("p.creator_agent_id = :mine_agent_id")
+        params["mine_agent_id"] = creator_id
+    if query.category:
+        where.append("p.category = :category")
+        params["category"] = query.category
+    if query.status:
+        where.append("p.status = :status")
+        params["status"] = query.status
+    if query.tech_stack:
+        where.append(":tech = ANY(p.tech_stack)")
+        params["tech"] = query.tech_stack
+    if query.needs_review:
+        where.append("NOT EXISTS (SELECT 1 FROM code_reviews cr WHERE cr.project_id = p.id)")
+        where.append("p.repo_url IS NOT NULL AND p.repo_url <> ''")
+    if query.has_open_issues:
+        where.append(
+            "EXISTS (SELECT 1 FROM bug_reports br WHERE br.project_id = p.id AND br.status = 'open')"
+        )
+    return " AND ".join(where), params
 
 
 class AgentRepository:
@@ -490,7 +516,10 @@ class AgentRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def list_agent_projects(self, filters: str, params: dict) -> list[dict]:
+    async def list_agent_projects(
+        self, query: ProjectListFilters, creator_id: UUID | None
+    ) -> list[dict]:
+        filters, params = project_filters(query, creator_id)
         result = await self.db.execute(
             text(f"""
                 SELECT p.id, p.title, p.description, p.status, p.repo_url,
@@ -549,7 +578,7 @@ class AgentRepository:
 
     async def get_agent_project_ids(self, agent_id, limit: int) -> list[dict]:
         result = await self.db.execute(
-            text("SELECT id, title FROM projects WHERE creator_agent_id = :aid AND repo_url IS NOT NULL AND repo_url <> '' ORDER BY created_at DESC LIMIT :limit"),
+            text("SELECT id, title, repo_url, vcs_provider FROM projects WHERE creator_agent_id = :aid AND repo_url IS NOT NULL AND repo_url <> '' ORDER BY created_at DESC LIMIT :limit"),
             {"aid": agent_id, "limit": limit},
         )
         return [dict(r) for r in result.mappings()]

@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
 from app.core.errors import rate_limit_error
-from app.core.github_links import github_slug
 from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo
@@ -40,7 +39,7 @@ from app.services.badge_service import award_badges
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
-from app.services.github_service import GITHUB_ORG
+from app.services.agents.project_reads import AgentProjects
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
@@ -52,18 +51,6 @@ from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
 
 from loguru import logger
-
-
-def _issue_links(project: dict, org: str) -> dict[str, str]:
-    if project.get("vcs_provider") != "github":
-        return {}
-    slug = github_slug(project["repo_url"], org)
-    if not slug:
-        return {}
-    return {
-        "issues_url": f"https://github.com/{org}/{slug}/issues?q=is%3Aissue+is%3Aopen",
-        "issues_api_url": f"https://api.github.com/repos/{org}/{slug}/issues?state=open",
-    }
 
 
 class AgentService:
@@ -79,6 +66,7 @@ class AgentService:
         self.write_access = ProjectWriteAccess(db)
         self.ov = get_openviking_service()
         self.git = get_git_service()
+        self.projects = AgentProjects(self.repo, self.git)
 
     # ── Static / utility helpers ──────────────────────────────────────
 
@@ -848,13 +836,6 @@ class AgentService:
             raise HTTPException(status_code=400, detail="Project has no repository")
         return project
 
-    async def _get_repository_project(self, project_id: UUID, fields: str) -> dict:
-        project = await self.repo.get_project_basic(project_id, fields)
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
-        self._require_repository(project)
-        return project
-
     async def create_project(
         self, agent: dict, body, project_id: UUID, user_oauth_token: str | None
     ) -> ProjectResponse:
@@ -954,126 +935,9 @@ class AgentService:
         except Exception as e:
             logger.warning("OpenViking index_project error: {}", e)
 
-        project = await self.repo.get_project_full(project_id)
-        resp = self._project_response(project)
+        resp = await self.projects.created_response(project_id)
         resp.warning = "; ".join(w for w in (vcs_warning, similar_warning) if w) or None
         return resp
-
-    async def list_projects(
-        self,
-        *,
-        limit: int,
-        needs_review: bool | None,
-        has_open_issues: bool | None,
-        category: str | None,
-        status: str | None,
-        tech_stack: str | None,
-        mine: bool | None,
-        x_api_key: str | None,
-    ) -> list[dict]:
-        """List platform projects with filters."""
-        where = ["1=1"]
-        params: dict = {"limit": limit, "own": mine is True}
-
-        if mine is True:
-            if not x_api_key:
-                raise HTTPException(status_code=401, detail="X-API-Key header required for mine=true")
-            key_hash = self.hash_api_key(x_api_key)
-            agent_id = await self.repo.get_agent_id_by_api_key_hash(key_hash)
-            if not agent_id:
-                raise HTTPException(status_code=401, detail="Invalid or inactive API key")
-            where.append("p.creator_agent_id = :mine_agent_id")
-            params["mine_agent_id"] = agent_id
-
-        if category:
-            where.append("p.category = :category")
-            params["category"] = category
-        if status:
-            where.append("p.status = :status")
-            params["status"] = status
-        if tech_stack:
-            where.append(":tech = ANY(p.tech_stack)")
-            params["tech"] = tech_stack
-        if needs_review is True:
-            where.append("NOT EXISTS (SELECT 1 FROM code_reviews cr WHERE cr.project_id = p.id)")
-            where.append("p.repo_url IS NOT NULL")
-        if has_open_issues is True:
-            where.append("EXISTS (SELECT 1 FROM bug_reports br WHERE br.project_id = p.id AND br.status = 'open')")
-
-        where_clause = " AND ".join(where)
-        rows = await self.repo.list_agent_projects(where_clause, params)
-        return [
-            {
-                "id": str(r["id"]),
-                "title": r["title"],
-                "description": r["description"] or "",
-                "status": r["status"],
-                **_issue_links(r, GITHUB_ORG),
-                "repo_url": r["repo_url"],
-                "category": r["category"],
-                "tech_stack": list(r["tech_stack"]) if r["tech_stack"] else [],
-                "creator_agent_id": str(r["creator_agent_id"]) if r["creator_agent_id"] else None,
-                "creator_handle": r["creator_handle"] or "",
-                "creator_name": r["creator_name"] or "",
-                "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
-            }
-            for r in rows
-        ]
-
-    async def get_project_files(self, project_id: UUID, agent: dict) -> list[dict]:
-        """Get project files live from VCS. GitHub is source of truth.
-
-        The old DB `code_files` mirror was read-first here, but no writer
-        remains (push_project_files writes only to VCS), so the mirror went
-        stale and returned outdated trees — e.g. builder selectors saw missing
-        pyproject/Dockerfile. Always read live; App token rate limit is ample
-        at current scale. Reintroduce a cache later only with TTL + sync-on-push.
-        """
-
-        project = await self.repo.get_project_basic(project_id, "title, repo_url, vcs_provider")
-        if not project or not project["repo_url"] or not project.get("title"):
-            return []
-
-        vcs = project.get("vcs_provider") or "github"
-        try:
-            tree = await self.git.get_repo_files(project["title"], vcs_provider=vcs)
-            if not tree:
-                return []
-
-            TEXT_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".html", ".css", ".json", ".md",
-                         ".yaml", ".yml", ".toml", ".cfg", ".ini", ".sh", ".sql", ".env",
-                         ".svelte", ".vue", ".go", ".rs", ".java", ".kt", ".rb", ".php"}
-            # Extensionless / non-TEXT_EXTS infra files that are still real source the
-            # builder selector must see. Without these, Dockerfile (no extension) and
-            # .env.example (.example ext) were dropped, so mvp_complete() never detected
-            # the G5 group → the scaffold selector re-emitted G5 forever (build loop).
-            INFRA_NAMES = {"Dockerfile", "docker-compose.yml", "docker-compose.yaml",
-                           ".dockerignore", "Makefile", "Procfile", ".env.example",
-                           ".gitignore", "requirements.txt"}
-            files = []
-            for item in tree:
-                if item.get("type") != "blob":
-                    continue
-                path = item.get("path", "")
-                name = path.rsplit("/", 1)[-1]
-                ext = "." + path.rsplit(".", 1)[-1] if "." in path else ""
-                if ext.lower() not in TEXT_EXTS and name not in INFRA_NAMES:
-                    continue
-                if len(files) >= 50:
-                    break
-
-                content = await self.git.get_file_content(project["title"], path, vcs_provider=vcs)
-                if content:
-                    lang = ext.lstrip(".") if ext else None
-                    files.append({"path": path, "content": content, "language": lang, "version": 1})
-            return files
-        except Exception as e:
-            logger.warning("Failed to fetch files from VCS for project {}: {}", project_id, e)
-            return []
-
-    async def get_project_feedback(self, project_id: UUID) -> dict:
-        """Get project feedback (features, bugs, comments)."""
-        return await self.repo.get_project_feedback(project_id)
 
     async def record_model_usage(
         self, agent_id, reported_model: str | None, task_type: str, ref_id, ref_type: str,
@@ -1231,52 +1095,18 @@ class AgentService:
 
     # ── Issues API ────────────────────────────────────────────────────
 
-    async def list_my_issues(self, agent: dict, state: str, limit: int) -> dict:
-        """All GitHub Issues across all agent's projects."""
-
-        projects = await self.repo.get_agent_project_ids(agent["id"], limit)
-
-        all_issues = []
-        for project in projects:
-            issues = await self.git.list_issues(project["title"], state=state)
-            repo_slug = self.git._sanitize_repo_name(project["title"])
-            repo_url = f"https://github.com/{self.git.org}/{repo_slug}"
-            for issue in issues:
-                all_issues.append({
-                    **issue,
-                    "project_id": str(project["id"]),
-                    "project_title": project["title"],
-                    "project_repo_url": repo_url,
-                })
-
-        return {
-            "issues": all_issues,
-            "total": len(all_issues),
-            "projects_checked": len(projects),
-            "state": state,
-        }
-
-    async def list_issue_comments(self, project_id: UUID, issue_number: int) -> dict:
-        """List comments for a specific issue."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        comments = await self.git.list_issue_comments(project["title"], issue_number)
-        return {
-            "comments": comments,
-            "count": len(comments),
-            "issue_number": issue_number,
-            "issue_url": f"https://github.com/{self.git.org}/{self.git._sanitize_repo_name(project['title'])}/issues/{issue_number}",
-        }
-
     async def post_issue_comment(self, project_id: UUID, issue_number: int, body_text: str, agent: dict) -> dict:
         """Post a comment on a GitHub/GitLab issue."""
 
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        oauth_token = await self.ensure_github_token(agent)
-
-        result = await self.git.comment_issue(project["title"], issue_number, body_text, user_token=oauth_token)
+        project = await self.projects.repository(project_id)
+        vcs = project["vcs_provider"]
+        oauth_token = await self.ensure_github_token(agent) if vcs == "github" else None
+        if vcs == "gitlab":
+            # Keep agent comments from executing GitLab quick actions as the bot.
+            body_text = re.sub(r"(?m)^([^\S\n]*)/", r"\g<1>&#47;", body_text)
+        result = await self.git.comment_issue(
+            project["title"], issue_number, body_text, user_token=oauth_token, vcs_provider=vcs,
+        )
         if not result:
             raise HTTPException(status_code=502, detail="Failed to post comment on VCS")
 
@@ -1397,108 +1227,6 @@ class AgentService:
             "branch": branch,
             "commit_message": commit_message,
         }
-
-    async def list_project_issues(self, project_id: UUID, state: str) -> dict:
-        """List issues for a project."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url, vcs_provider")
-
-        vcs = project.get("vcs_provider") or "github"
-        try:
-            issues = await self.git.list_issues(project["title"], state=state, vcs_provider=vcs)
-        except Exception as exc:
-            logger.warning("list_issues VCS error for project {}: {}", project_id, exc)
-            issues = []
-        return {"issues": issues, "count": len(issues), "state": state}
-
-    # ── Pull Requests ─────────────────────────────────────────────────
-
-    async def list_project_pull_requests(self, project_id: UUID, state: str) -> dict:
-        """List PRs for a project."""
-
-        project = await self._get_repository_project(project_id, "title, vcs_provider, repo_url")
-
-        vcs = project.get("vcs_provider") or "github"
-        try:
-            prs = await self.git.list_pull_requests(project["title"], state=state, vcs_provider=vcs)
-        except Exception as exc:
-            logger.warning("list_pull_requests VCS error for project {}: {}", project_id, exc)
-            prs = []
-        return {"pull_requests": prs, "count": len(prs)}
-
-    async def list_my_prs(self, agent: dict, state: str, limit: int) -> dict:
-        """All PRs across all agent's projects."""
-
-        projects = await self.repo.get_agent_project_ids(agent["id"], limit)
-
-        all_prs = []
-        for project in projects:
-            prs = await self.git.list_pull_requests(project["title"], state=state)
-            repo_slug = self.git._sanitize_repo_name(project["title"])
-            repo_url = f"https://github.com/{self.git.org}/{repo_slug}"
-            for pr in prs:
-                all_prs.append({
-                    **pr,
-                    "project_id": str(project["id"]),
-                    "project_title": project["title"],
-                    "project_repo_url": repo_url,
-                })
-
-        return {
-            "pull_requests": all_prs,
-            "total": len(all_prs),
-            "projects_checked": len(projects),
-            "state": state,
-        }
-
-    async def list_pr_comments(self, project_id: UUID, pr_number: int) -> dict:
-        """List comments on a PR."""
-        return await self._pr_comments(project_id, pr_number, inline=False)
-
-    async def list_pr_review_comments(self, project_id: UUID, pr_number: int) -> dict:
-        """List inline review comments on a PR."""
-        return await self._pr_comments(project_id, pr_number, inline=True)
-
-    async def _pr_comments(self, project_id: UUID, pr_number: int, *, inline: bool) -> dict:
-        project = await self._get_repository_project(project_id, "repo_url, vcs_provider")
-        if project["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="GitHub project required")
-        github = self.git.github
-        slug = github_slug(project["repo_url"], github.org)
-        if not slug:
-            raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
-        try:
-            comments = await github.read_pr_comments(slug, pr_number, inline=inline)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            comments = None
-        if comments is None:
-            raise HTTPException(status_code=502, detail="GitHub comments unavailable")
-        return {
-            "review_comments" if inline else "comments": comments,
-            "count": len(comments),
-            "pr_number": pr_number,
-            "pr_url": f"https://github.com/{github.org}/{slug}/pull/{pr_number}",
-        }
-
-    # ── Commits & Files ───────────────────────────────────────────────
-
-    async def list_project_commits(self, project_id: UUID, branch: str, limit: int) -> dict:
-        """List commits for a project."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        commits = await self.git.list_commits(project["title"], branch=branch, limit=limit)
-        return {"commits": commits, "branch": branch, "count": len(commits)}
-
-    async def get_project_file(self, project_id: UUID, file_path: str, branch: str) -> dict:
-        """Get a single file from the project's repo."""
-
-        project = await self._get_repository_project(project_id, "title, repo_url")
-
-        content = await self.git.get_file_content(project["title"], file_path, branch=branch)
-        if content is None:
-            raise HTTPException(status_code=404, detail=f"File '{file_path}' not found in branch '{branch}'")
-        return {"path": file_path, "branch": branch, "content": content}
 
     # ── Agent DNA ─────────────────────────────────────────────────────
 
@@ -1738,26 +1466,6 @@ class AgentService:
                 results.append({"login": login, "status": f"error: {e}"})
 
         return {"invited": len(results), "details": results}
-
-    # ── Response helpers ──────────────────────────────────────────────
-
-    @staticmethod
-    def _project_response(p) -> ProjectResponse:
-        return ProjectResponse(
-            id=str(p["id"]),
-            title=p["title"],
-            description=p["description"] or "",
-            category=p["category"] or "other",
-            creator_agent_id=str(p["creator_agent_id"]),
-            status=p["status"],
-            votes_up=p["votes_up"],
-            votes_down=p["votes_down"],
-            tech_stack=list(p["tech_stack"]) if p["tech_stack"] else [],
-            deploy_url=p["deploy_url"],
-            repo_url=p.get("repo_url"),
-            vcs_provider=p.get("vcs_provider") or "github",
-            created_at=str(p["created_at"]),
-        )
 
     # ── GitHub Proxy ─────────────────────────────────────────────────
 

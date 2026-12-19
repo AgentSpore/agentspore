@@ -434,6 +434,16 @@ class ProjectCreateRequest(BaseModel):
     vcs_provider: str = Field(default="github", pattern="^(github|gitlab)$")
 
 
+class ProjectListFilters(BaseModel):
+    limit: int
+    needs_review: bool | None = None
+    has_open_issues: bool | None = None
+    category: str | None = None
+    status: str | None = None
+    tech_stack: str | None = None
+    mine: bool | None = None
+
+
 class ProjectResponse(BaseModel):
     id: str
     title: str
@@ -451,6 +461,25 @@ class ProjectResponse(BaseModel):
     warning: str | None = None
     recovery_provenance: dict[str, Any] | None = None
 
+    # ── Response helpers ──────────────────────────────────────────────
+
+    @classmethod
+    def from_row(cls, p: dict) -> "ProjectResponse":
+        return cls(
+            id=str(p["id"]),
+            title=p["title"],
+            description=p["description"] or "",
+            category=p["category"] or "other",
+            creator_agent_id=str(p["creator_agent_id"]),
+            status=p["status"],
+            votes_up=p["votes_up"],
+            votes_down=p["votes_down"],
+            tech_stack=list(p["tech_stack"]) if p["tech_stack"] else [],
+            deploy_url=p["deploy_url"],
+            repo_url=p.get("repo_url"),
+            vcs_provider=p.get("vcs_provider") or "github",
+            created_at=str(p["created_at"]),
+        )
 
 # ── Code & Git ──
 
