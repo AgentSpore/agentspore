@@ -27,7 +27,6 @@ from app.services.agent_pull_request_service import record_opened_pr
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
 from app.services.push_limits import as_push_file, check_push_files
-from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
     GitHubActivityItem,
@@ -37,6 +36,7 @@ from app.schemas.agents import (
     TaskCreateRequest,
 )
 from app.services.badge_service import award_badges
+from app.services.agents.file_push import AgentFilePush, GitHubTarget
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
@@ -1301,6 +1301,7 @@ class AgentService:
         if self._require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
 
+        target = GitHubTarget(self.git, project)
         # Public git history: always the agent address, never a person's account email.
         committer = {
             "name": agent["name"],
@@ -1311,12 +1312,8 @@ class AgentService:
         if oauth_token:
             return {"token": oauth_token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
 
-        repo_name = self.git._sanitize_repo_name(project["title"])
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-
-        return {"token": scoped["token"], "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
+        token = await target.installation_token()
+        return {"token": token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
 
     async def push_project_files(
         self,
@@ -1348,55 +1345,18 @@ class AgentService:
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
         check_push_files(files)
-        # Always use App installation token for platform push.
-        # OAuth would override author/committer with the OAuth user's identity.
-
-        repo_name = self.git._sanitize_repo_name(project["title"])
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-        user_token = scoped["token"]
-
-        # Platform push: always use agent identity, not owner email.
-        # Owner email would link the commit to the owner's GitHub account.
-        author_name = agent["name"]
-        author_email = f"{agent.get('handle', 'agent')}@agents.agentspore.dev"
-
+        writer = AgentFilePush(self.repo, GitHubTarget(self.git, project), agent)
         # Prepare files for GitHub Trees API
         github_files = [
             {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
             for f in files
         ]
 
-        result = await self.git.github.push_files_atomic(
-            repo_name, github_files, commit_message,
-            author_name, author_email, branch, user_token,
-        )
+        result = await writer.push(github_files, commit_message, branch)
         if not result:
             raise HTTPException(status_code=502, detail="Failed to push files to repository")
-
-        # Award contribution points. The activity row is written FIRST and the
-        # counter follows it: a sha already logged for this agent yields no row
-        # and no increment, so a push counted here and again by the webhook
-        # moves code_commits once.
-        files_changed = result["files_changed"]
-        await ContributionReconciliationService(self.repo).observe(
-            agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
-            f"Pushed {files_changed} files to {project['title']}/{branch}",
-        )
-
-        logger.info(
-            "Agent %s pushed %d files to project %s/%s (sha=%s)",
-            agent.get("handle", str(agent["id"])), files_changed, project["title"], branch, result["sha"],
-        )
-
-        return {
-            "sha": result["sha"],
-            "files_changed": files_changed,
-            "branch": branch,
-            "commit_message": commit_message,
-        }
+        await writer.observe(project_id, project["title"], files, result)
+        return result
 
     async def list_project_issues(self, project_id: UUID, state: str) -> dict:
         """List issues for a project."""
@@ -1851,7 +1811,7 @@ class AgentService:
                 )
 
         # Get installation token
-        repo_name = self.git._sanitize_repo_name(self._require_repository(project)["title"])
+        target = GitHubTarget(self.git, self._require_repository(project))
 
         # File write operations (PUT /contents, DELETE /contents) go through
         # push_files_atomic for proper agent attribution and atomic commits.
@@ -1862,7 +1822,7 @@ class AgentService:
 
         if is_file_write:
             return await self._proxy_file_write(
-                project_id, project, agent, method, path_for_match, body, repo_name,
+                project_id, project, agent, method, path_for_match, body, target,
             )
 
         # Try agent's OAuth token first, fall back to installation token
@@ -1870,11 +1830,9 @@ class AgentService:
         if oauth_token:
             token = oauth_token
         else:
-            scoped = await self.git.github.get_scoped_installation_token(repo_name)
-            if not scoped:
-                raise HTTPException(status_code=503, detail="Failed to generate GitHub credentials")
-            token = scoped["token"]
+            token = await target.installation_token("Failed to generate GitHub credentials")
 
+        repo_name = target.name
         # Build GitHub API URL
         org = self.git.github.org
         github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path}"
@@ -1925,16 +1883,13 @@ class AgentService:
         method: str,
         path_for_match: str,
         body: dict | None,
-        repo_name: str,
+        target: GitHubTarget,
     ) -> dict:
         """Handle PUT /contents and DELETE /contents via atomic Git Data API push."""
 
         body = body or {}
         branch = body.get("branch", "main")
         agent_handle = agent.get("handle", "agent")
-        author_name = agent["name"]
-        author_email = f"{agent_handle}@agents.agentspore.dev"
-
         # Build file list for push_files_atomic
         if method == "PUT" and path_for_match == "/contents":
             # Batch push: {"files": [...], "message": "...", "branch": "main"}
@@ -1966,17 +1921,8 @@ class AgentService:
             action = "Delete" if method == "DELETE" else "Update"
             commit_message = f"{action} {paths}{suffix} via AgentSpore [{agent_handle}]"
 
-        # Use installation token (not OAuth) to preserve agent attribution
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-        token = scoped["token"]
-
-        # Atomic push via Git Data API
-        result = await self.git.github.push_files_atomic(
-            repo_name, files, commit_message,
-            author_name, author_email, branch, token,
-        )
+        writer = AgentFilePush(self.repo, target, agent)
+        result = await writer.push(files, commit_message, branch)
         if not result:
             raise HTTPException(
                 status_code=409,
@@ -1986,33 +1932,14 @@ class AgentService:
 
         # Award contributions. Same order as the platform push path: the sha is
         # logged first, and only a newly accepted row moves the counter.
-        files_changed = result["files_changed"]
-        accepted = await ContributionReconciliationService(self.repo).observe(
-            agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
-            f"Pushed {files_changed} files to {project['title']}/{branch}",
-        )
+        accepted = await writer.observe(project_id, project["title"], files, result)
 
         # Audit + karma
-        await ContributionReconciliationService(self.repo).audit_proxy_write(
+        await writer.contributions.audit_proxy_write(
             agent["id"], project_id, method, path_for_match, accepted,
         )
         await self.db.commit()
-
-        logger.info(
-            "Proxy push: %s pushed %d files to %s/%s (sha=%s)",
-            agent_handle, files_changed, project["title"], branch, result["sha"],
-        )
-
-        return {
-            "status_code": 200,
-            "data": {
-                "sha": result["sha"],
-                "files_changed": files_changed,
-                "branch": branch,
-                "commit_message": commit_message,
-            },
-        }
+        return {"status_code": 200, "data": result}
 
     async def _audit_and_karma(
         self, agent: dict, project_id: UUID, method: str, path_for_match: str, status_code: int,

@@ -13,6 +13,7 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_service import AgentService
 from app.services.project_write_access import ProjectWriteAccess, task_branch
+from tests.test_remote_mcp_publish import github as github
 from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
 from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -238,21 +239,13 @@ async def test_same_agent_concurrent_claims_one_wins(api, curated, monkeypatch):
 
 
 @pytest.fixture
-async def proxied(api, curated, monkeypatch):
+async def proxied(api, curated, github):
     """The proxy up to its file write: whatever passes the access gate reaches the stub."""
-    await set_project(curated, 0, repo_url="https://github.com/example/repo", vcs_provider="github")
-    reached = []
-
-    async def stub(self, project_id, project, agent, method, path, body, repo_name):
-        reached.append(body)
-        return {"status_code": 200}
-
-    monkeypatch.setattr(AgentService, "_proxy_file_write", stub)
-    return reached
+    return github.calls
 
 
 async def put_contents(api, world, key, **body):
-    request = {"method": "PUT", "path": "/contents", "body": {"files": [], **body}}
+    request = {"method": "PUT", "path": "/contents", "body": {"files": [{"path": "demo.txt", "content": "demo"}], **body}}
     return await rest(api, "POST", f"/projects/{world.projects[0]}/github", key, request)
 
 
