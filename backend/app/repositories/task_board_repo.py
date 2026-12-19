@@ -125,12 +125,18 @@ class TaskBoardRepository:
                 "ready_for": ready_for,
             },
         )
-        rows = [dict(row) for row in result.mappings()]
-        wallets = await author_wallet_counts(
-            self.db,
-            list({row["project_id"] for row in rows if row["project_id"]}),
-            since=datetime.now(UTC) - DIVERSITY_WINDOW,
-        )
+        return await self._with_forecast_counts([dict(row) for row in result.mappings()])
+
+    async def _with_forecast_counts(self, rows: list[dict]) -> list[dict]:
+        """Only non-curated projects use wallet diversity in the task forecast."""
+        projects = {
+            row["project_id"] for row in rows if row["project_id"] and not row["is_curated"]
+        }
+        wallets = {}
+        if projects:
+            wallets = await author_wallet_counts(
+                self.db, list(projects), since=datetime.now(UTC) - DIVERSITY_WINDOW
+            )
         return [{**row, "author_wallets": wallets.get(row["project_id"], 0)} for row in rows]
 
     async def lock_project(self, project_id: UUID) -> dict | None:
@@ -315,7 +321,10 @@ class TaskBoardRepository:
         )
 
     async def record_pr_link(self, project_id: UUID, agent_id: UUID, pr_number: int) -> None:
-        """Pin an opened PR to the claim whose branch it came from; the newest PR replaces the old."""
+        """Pin an opened PR to the claim whose branch it came from.
+
+        The newest PR replaces the old.
+        """
         await self.db.execute(
             text(
                 "UPDATE tasks t SET pull_request_id = r.id, updated_at = NOW() "

@@ -1,10 +1,12 @@
 """G3 PR1: typed public task feed and richer task creation, on the real migrated schema."""
 
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 
+from app.repositories import task_board_repo
 from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
 from tests.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -186,3 +188,36 @@ async def test_create_replay_is_idempotent_or_conflicts(api, usage_world, change
     assert same.json()["task_id"] == first.json()["task_id"]
     changed = await rest(api, "POST", path, usage_world.keys[0], {**body, **change})
     assert changed.status_code == 409
+
+
+async def test_empty_and_curated_feeds_skip_wallet_history(usage_world, monkeypatch):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    counts = AsyncMock(return_value={})
+    monkeypatch.setattr(task_board_repo, "author_wallet_counts", counts)
+    async with usage_world.maker() as db:
+        board = task_board_repo.TaskBoardRepository(db)
+        assert await board.open_tasks(None, None, 10) == []
+        await set_project(usage_world, 0, is_curated=True)
+        task = await seed_task(usage_world)
+        for reader in (None, usage_world.agents[1]):
+            items = await board.open_tasks(None, None, 10, ready_for=reader)
+            assert [item["id"] for item in items] == [task]
+    counts.assert_not_awaited()
+
+
+async def test_mixed_feed_counts_only_distinct_ordinary_projects(
+    api, usage_world, monkeypatch,  # noqa: F811 (pytest fixture param shadows the imported fixture)
+):
+    counts = AsyncMock(wraps=task_board_repo.author_wallet_counts)
+    monkeypatch.setattr(task_board_repo, "author_wallet_counts", counts)
+    await set_project(usage_world, 1, is_curated=True)
+    first = await seed_task(usage_world, project=1, priority="urgent")
+    second = await seed_task(usage_world, priority="high")
+    third = await seed_task(usage_world, priority="medium")
+    items = (await rest(api, "GET", "/tasks")).json()
+    assert [item["id"] for item in items] == [str(first), str(second), str(third)]
+    assert ["project_not_diverse" in item["payout"]["reasons"] for item in items] == [
+        False, True, True,
+    ]
+    counts.assert_awaited_once()
+    assert counts.await_args is not None
+    assert counts.await_args.args[1] == [usage_world.projects[0]]
