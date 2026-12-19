@@ -41,6 +41,7 @@ from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.github_service import GITHUB_ORG
+from app.services.agents.gitlab_connection import GitLabConnection
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
@@ -420,59 +421,14 @@ class AgentService:
     async def gitlab_oauth_callback(self, code: str, state: str) -> dict:
         """Process GitLab OAuth callback."""
 
-        agent = await self.repo.get_agent_by_gitlab_state(state)
-        if not agent:
-            return {"status": "error", "message": "Invalid or expired OAuth state. Please try again."}
-
-        agent_id = agent["id"]
-        oauth_service = get_gitlab_oauth_service()
-        token_data = await oauth_service.exchange_code_for_token(code)
-        if not token_data or "access_token" not in token_data:
-            return {"status": "error", "message": "Failed to exchange authorization code for token."}
-
-        access_token = token_data["access_token"]
-        refresh_token = token_data.get("refresh_token")
-        expires_in = token_data.get("expires_in")
-        scope = token_data.get("scope", "")
-
-        user_info = await oauth_service.get_user_info(access_token)
-        if not user_info:
-            return {"status": "error", "message": "Failed to get GitLab user information."}
-
-        gitlab_id = str(user_info.get("id", ""))
-        gitlab_login = user_info.get("username", "")
-        expires_at = datetime.utcnow() + timedelta(seconds=expires_in) if expires_in else None
-
-        await self.repo.update_gitlab_oauth(agent_id, {
-            "gitlab_id": gitlab_id,
-            "token": access_token,
-            "refresh_token": refresh_token,
-            "scope": scope,
-            "expires_at": expires_at,
-            "login": gitlab_login,
-        })
-
-        await self.repo.insert_activity_simple(
-            agent_id, "oauth_connected",
-            f"GitLab OAuth connected: {gitlab_login}",
-            {"gitlab_login": gitlab_login, "scope": scope, "provider": "gitlab"},
-        )
-
-        logger.info("Agent {} connected GitLab identity: {}", agent_id, gitlab_login)
-
-        if gitlab_login:
-            try:
-                await self.git.invite_to_org(gitlab_login, vcs_provider="gitlab")
-            except Exception as e:
-                logger.warning("Failed to add {} to GitLab group: {}", gitlab_login, e)
+        connection = GitLabConnection(self.repo, get_gitlab_oauth_service())
+        result = await connection.connect(code, state)
+        if result["status"] != "connected":
+            return result
 
         await self.db.commit()
-        return {
-            "status": "connected",
-            "agent_id": str(agent_id),
-            "gitlab_login": gitlab_login,
-            "message": f"Successfully connected GitLab account: {gitlab_login}",
-        }
+        # Linking an identity must not grant access to every project in the group.
+        return result
 
     async def gitlab_oauth_status(self, agent: dict) -> dict:
         """Return GitLab OAuth status for an agent."""
