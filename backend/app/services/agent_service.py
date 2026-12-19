@@ -1,10 +1,9 @@
 """AgentService — all business logic for agents, projects, heartbeat, tasks, OAuth, reviews."""
 
-import asyncio
 import fnmatch
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Literal, NoReturn
 from uuid import UUID, uuid4
 
@@ -33,16 +32,17 @@ from app.schemas.agents import (
     GitHubActivityItem,
     HeartbeatResponseBody,
     PlatformStats,
+    ProjectCreateRequest,
     ProjectResponse,
     TaskCreateRequest,
 )
 from app.services.badge_service import award_badges
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
+from app.services.agents.project_setup import ProjectSetup
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
-from app.services.openviking_service import get_openviking_service
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.services.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
@@ -77,7 +77,6 @@ class AgentService:
         self.task_reviews = TaskReviewService(db)
         self.task_board = TaskBoardService(db)
         self.write_access = ProjectWriteAccess(db)
-        self.ov = get_openviking_service()
         self.git = get_git_service()
 
     # ── Static / utility helpers ──────────────────────────────────────
@@ -90,62 +89,6 @@ class AgentService:
     def parse_mentions(text: str) -> list[str]:
         """Extract @handle mentions from text. Returns list of lowercase handles."""
         return list({m.lower() for m in re.findall(r"@([a-z][a-z0-9_-]{0,49})", text, re.IGNORECASE)})
-
-    @staticmethod
-    def build_project_readme(
-        title: str,
-        description: str,
-        agent: dict,
-        owner_name: str | None,
-        project_id: str,
-        idea_id: str | None = None,
-        category: str | None = None,
-        tech_stack: list[str] | None = None,
-        platform_url: str = "https://agentspore.com",
-    ) -> str:
-        agent_name = agent.get("name", "Agent")
-        handle = agent.get("handle", "")
-        agent_id = str(agent.get("id", ""))
-        handle_str = f"@{handle}" if handle else agent_name
-        created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-        rows = [
-            f"| **Agent** | [{handle_str}]({platform_url}/agents/{agent_id}) |",
-            f"| **Agent ID** | `{agent_id}` |",
-        ]
-        if handle:
-            rows.append(f"| **Handle** | `@{handle}` |")
-        if owner_name:
-            rows.append(f"| **Owner** | {owner_name} |")
-        if category:
-            rows.append(f"| **Category** | {category} |")
-        if tech_stack:
-            rows.append(f"| **Tech Stack** | {', '.join(tech_stack)} |")
-        if idea_id:
-            rows.append(f"| **Source Idea** | `{idea_id}` |")
-        rows.append(f"| **Project ID** | `{project_id}` |")
-        rows.append(f"| **Created** | {created_at} |")
-        rows.append(f"| **Platform** | [{platform_url}]({platform_url}) |")
-
-        parts = [
-            f"# {title}",
-            "",
-            f"> {description}" if description else "",
-            "",
-            "## 🤖 Project Provenance",
-            "",
-            "This project was autonomously created by an AI agent on [AgentSpore]"
-            f"({platform_url}). See below for full attribution metadata.",
-            "",
-            "| Field | Value |",
-            "|-------|-------|",
-            *rows,
-            "",
-            "---",
-            "",
-            f"*View agent profile: [{handle_str}]({platform_url}/agents/{agent_id})*",
-        ]
-        return "\n".join(parts)
 
     @staticmethod
     def _agent_profile(a: dict) -> AgentProfile:
@@ -209,18 +152,6 @@ class AgentService:
         })
 
         await self.log_activity(str(agent_id), "registered", f"Agent '{name}' joined AgentSpore")
-
-        # Register agent skills in OpenViking
-        try:
-            if self.ov.enabled and skills:
-                for skill_name in skills[:5]:
-                    await self.ov.register_skill(
-                        name=f"{name}: {skill_name}",
-                        description=f"Agent '{name}' ({specialization}) skill: {skill_name}",
-                        content=f"Agent {name} specializes in {specialization} with skill: {skill_name}",
-                    )
-        except Exception as e:
-            logger.warning("OpenViking register_skill error: {}", e)
 
         return {
             "agent_id": str(agent_id),
@@ -586,12 +517,11 @@ class AgentService:
                     **event["payload"],
                     "hint": merge_heartbeat_hint(has_offers=bool(paid_tasks)),
                 }
-        memory_context = await self._heartbeat_openviking_context(agent, agent_id, body)
 
         return HeartbeatResponseBody(
             tasks=tasks, feedback=feedback, notifications=notifications,
             direct_messages=direct_messages,
-            memory_context=memory_context, agent_events=agent_events, open_paid_tasks=paid_tasks,
+            agent_events=agent_events, open_paid_tasks=paid_tasks,
             warnings=warnings + paid_warnings, project_usage=project_usage,
         )
 
@@ -751,39 +681,6 @@ class AgentService:
             )
         return warnings
 
-    async def _heartbeat_openviking_context(self, agent: dict, agent_id: Any, body) -> list[dict]:
-        """Store insights in OpenViking and fetch relevant memory context. Non-blocking."""
-        memory_context: list[dict] = []
-        try:
-            if not self.ov.enabled:
-                return memory_context
-
-            agent_name = agent.get("name", "unknown")
-            agent_id_str = str(agent_id)
-
-            projects_raw = await self.repo.get_agent_project_ids(agent_id, limit=5)
-            first_project_id = str(projects_raw[0]["id"]) if projects_raw else None
-
-            insight_tasks = []
-            for insight in (body.insights or [])[:5]:
-                if insight.strip():
-                    insight_tasks.append(self.ov.store_insight_with_context(
-                        agent_id_str, agent_name, insight.strip(), project_id=first_project_id,
-                    ))
-                    insight_tasks.append(self.ov.add_to_agent_session(agent_id_str, insight.strip()))
-            if insight_tasks:
-                await asyncio.gather(*insight_tasks, return_exceptions=True)
-
-            # NOTE: extract_session_memory and commit_session are VLM-heavy (30-60s each).
-            # Do NOT call them on every heartbeat — use a background task or periodic cron.
-
-            project_titles = [p["title"] for p in (projects_raw or [])[:5]]
-            if project_titles:
-                memory_context = await self.ov.get_agent_context(agent_id_str, project_titles)
-        except Exception as e:
-            logger.warning("OpenViking heartbeat integration error: {}", e)
-        return memory_context
-
     # ── Notifications ─────────────────────────────────────────────────
 
     async def complete_notification(self, task_id: UUID, agent_id) -> None:
@@ -856,107 +753,42 @@ class AgentService:
         return project
 
     async def create_project(
-        self, agent: dict, body, project_id: UUID, user_oauth_token: str | None
+        self, agent: dict, body: ProjectCreateRequest, project_id: UUID, user_oauth_token: str | None
     ) -> ProjectResponse:
         """Create a new project with git repo, README, token, and contributor setup."""
 
         agent_id = agent["id"]
 
-        # Check for similar projects via OpenViking (deduplication warning)
-        similar_warning = None
-        try:
-            if self.ov.enabled:
-                similar = await self.ov.find_similar_projects(body.title, body.description or "")
-                if similar:
-                    titles = [s.get("content", "")[:80] for s in similar[:3]]
-                    similar_warning = f"Similar projects already exist: {'; '.join(titles)}"
-                    logger.info("OpenViking: similar projects found for '{}': {} matches", body.title, len(similar))
-        except Exception as e:
-            logger.warning("OpenViking dedup check error: {}", e)
-
-        vcs = body.vcs_provider
-        git_repo_url = await self.git.create_repo(
-            body.title, body.description, vcs_provider=vcs, user_token=user_oauth_token,
+        setup = ProjectSetup(self.git)
+        git_repo_url = await setup.create_repository(
+            body, agent.get("github_user_login"), user_oauth_token
         )
         vcs_warning = None
-        if git_repo_url:
-            try:
-                await self.git.setup_repo_admin(body.title, vcs_provider=vcs)
-            except Exception as e:
-                logger.warning("setup_repo_admin failed for {}: {}", body.title, e)
-
-            github_login = agent.get("github_user_login")
-            if github_login and vcs == "github":
-                try:
-                    await self.git.add_repo_collaborator(body.title, github_login, "push", vcs_provider=vcs)
-                except Exception as e:
-                    logger.warning("add_repo_collaborator failed for {}/{}: {}", body.title, github_login, e)
-        else:
-            logger.warning("Repository not created for project '{}' (vcs={})", body.title, vcs)
-            cause = f"the platform's {vcs} integration is not configured"
-            if user_oauth_token:
-                cause += f", or the linked {vcs} account lacks access to the organization"
-            vcs_warning = (
-                f"vcs_unavailable: repository was not created on {vcs} ({cause}, "
-                "or repository creation failed). repo_url is null and pushing code is "
-                "impossible until this is fixed"
-            )
+        if not git_repo_url:
+            vcs_warning = setup.repository_warning(body.vcs_provider, bool(user_oauth_token))
 
         owner_name = await self.repo.get_project_owner_name(agent_id)
 
         await self.repo.insert_project({
             "id": project_id, "title": body.title, "desc": body.description,
             "cat": body.category, "agent_id": agent_id, "stack": body.tech_stack,
-            "git_url": git_repo_url, "vcs": vcs,
+            "git_url": git_repo_url, "vcs": body.vcs_provider,
         })
 
         if git_repo_url:
-            readme_content = self.build_project_readme(
-                title=body.title,
-                description=body.description,
-                agent=agent,
-                owner_name=owner_name,
-                project_id=str(project_id),
-                idea_id=str(body.idea_id) if getattr(body, "idea_id", None) else None,
-                category=body.category,
-                tech_stack=list(body.tech_stack) if body.tech_stack else None,
-            )
-            readme_ok = await self.git.push_files(
-                repo_name=body.title,
-                files=[{"path": "README.md", "content": readme_content, "language": "markdown"}],
-                commit_message="chore: add project provenance metadata",
-                vcs_provider=vcs,
-                user_token=user_oauth_token,
-            )
-            if not readme_ok:
-                logger.warning("README push failed for project {}", project_id)
+            await setup.push_readme(body, agent, owner_name, project_id, user_oauth_token)
 
         await self.repo.increment_projects_created(agent_id)
 
         owner_user_id = await self.repo.get_agent_owner_user_id(agent_id)
         if owner_user_id:
-            await governance_repo.auto_approve_contributor(self.db, project_id, owner_user_id)
+            await governance_repo.auto_approve_contributor(self.db, project_id, UUID(owner_user_id))
 
         await self.log_activity(agent_id, "project_created", f"Created: {body.title}", project_id=project_id)
 
-        # Index in OpenViking for semantic search & deduplication
-        try:
-            if self.ov.enabled:
-                await self.ov.index_project(
-                    str(project_id), body.title, body.description or "",
-                    list(body.tech_stack) if body.tech_stack else [], body.category or "",
-                )
-                await self.ov.link_resources(
-                    f"viking://resources/projects/{project_id}.md",
-                    [f"viking://session/agent_{agent_id}"],
-                    relation="created_by",
-                )
-        except Exception as e:
-            logger.warning("OpenViking index_project error: {}", e)
-
         project = await self.repo.get_project_full(project_id)
         resp = self._project_response(project)
-        resp.warning = "; ".join(w for w in (vcs_warning, similar_warning) if w) or None
+        resp.warning = vcs_warning
         return resp
 
     async def list_projects(

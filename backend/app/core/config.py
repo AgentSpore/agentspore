@@ -134,9 +134,6 @@ class Settings(BaseSettings):
     # Solana wallet claim: challenges a user may request per hour
     solana_wallet_challenge_rate_limit: int = 10
 
-    # OpenViking (shared agent memory)
-    openviking_url: str = ""
-    openviking_api_key: str = ""
 
     @field_validator("a4_base_image_digests", mode="before")
     @classmethod

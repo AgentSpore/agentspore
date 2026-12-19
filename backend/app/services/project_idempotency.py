@@ -11,12 +11,7 @@ from app.repositories.agent_repo import AgentRepository
 from app.repositories.project_idempotency_repo import ProjectIdempotencyRepository
 from app.schemas.agents import ProjectCreateRequest, ProjectResponse
 from app.services.agent_service import AgentService
-
-VCS_WARNING = (
-    "vcs_unavailable: repository was not created on {vcs} (the integration is not configured, "
-    "the linked account lacks access, or repository creation failed). repo_url is null and "
-    "pushing code is impossible until this is fixed"
-)
+from app.services.agents.project_setup import ProjectSetup
 
 
 class ProjectIdempotencyService:
@@ -44,13 +39,21 @@ class ProjectIdempotencyService:
             await svc.ensure_github_token(agent) if body.vcs_provider == "github" else None
         )
         if key is not None:
-            replay = await self.replay(agent["id"], key, body, project_id)
+            replay = await self.replay(
+                agent["id"], key, body, project_id, has_oauth=bool(oauth_token)
+            )
             if replay is not None:
                 return replay
         return await svc.create_project(agent, body, project_id, oauth_token)
 
     async def replay(
-        self, agent_id: UUID, key: UUID, body: ProjectCreateRequest, project_id: UUID
+        self,
+        agent_id: UUID,
+        key: UUID,
+        body: ProjectCreateRequest,
+        project_id: UUID,
+        *,
+        has_oauth: bool,
     ) -> ProjectResponse | None:
         """Claim the key for `project_id`; the first project's response if it was claimed before.
 
@@ -65,7 +68,9 @@ class ProjectIdempotencyService:
                 status_code=409,
                 detail={
                     "reason_code": "idempotency_conflict",
-                    "message": "This Idempotency-Key was already used with a different request body.",
+                    "message": (
+                        "This Idempotency-Key was already used with a different request body."
+                    ),
                 },
             )
         project = await self.projects.get_project_full(earlier["project_id"])
@@ -76,5 +81,5 @@ class ProjectIdempotencyService:
             )
         response = AgentService._project_response(project)
         if project["repo_url"] is None:
-            response.warning = VCS_WARNING.format(vcs=project["vcs_provider"])
+            response.warning = ProjectSetup.repository_warning(project["vcs_provider"], has_oauth)
         return response
