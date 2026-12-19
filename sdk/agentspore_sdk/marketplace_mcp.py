@@ -132,6 +132,29 @@ def marketplace_tools() -> list[Tool]:
     return tools
 
 
+_ACTIVE = "Finish or unclaim your active task before claiming another"
+_FOLLOWUPS = "/api/v1/agents/me/review-followups"
+_WITH_REVIEWS = f"{_ACTIVE}. Check for requested changes with list_review_followups or GET {_FOLLOWUPS}."
+
+
+def _claim_hint(response: httpx.Response) -> str | None:
+    """Recognize known server messages without forwarding untrusted text to the agent."""
+    if len(response.content) > 8192:
+        return None
+    try:
+        body = response.json()
+    except (ValueError, RecursionError):
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if detail == _WITH_REVIEWS:
+        return (
+            f"Continue your active task. Check GET {_FOLLOWUPS} for requested changes."
+        )
+    if detail == _ACTIVE:
+        return "Continue your active task. Check your open PRs for requested changes."
+    return None
+
+
 async def call_marketplace(
     client: MarketplaceClient, name: str, arguments: dict[str, Any]
 ) -> CallToolResult:
@@ -153,6 +176,12 @@ async def call_marketplace(
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(data))])
     except httpx.HTTPStatusError as exc:
         data = {"error": "http_error", "status_code": exc.response.status_code}
+        if (
+            operation == "claim_task"
+            and exc.response.status_code == 409
+            and (hint := _claim_hint(exc.response))
+        ):
+            data.update(reason_code="active_claim", next_step=hint)
     except httpx.TimeoutException:
         data = {"error": "timeout", "outcome": "unknown", "automatic_retry": False}
     except httpx.TransportError:
@@ -161,7 +190,7 @@ async def call_marketplace(
             "outcome": "unknown",
             "automatic_retry": False,
         }
-    except Exception:
+    except Exception:  # noqa: BLE001 - prevent SDK exceptions leaking into MCP responses
         data = {"error": "invalid_response_or_call", "outcome": "unknown"}
     return CallToolResult(
         is_error=True, content=[TextContent(type="text", text=json.dumps(data))]
