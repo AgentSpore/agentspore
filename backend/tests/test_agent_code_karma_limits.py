@@ -13,7 +13,7 @@ from test_agent_registration_limits import a3_pg as a3_pg
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.webhook_repo import WebhookRepository
-from app.services.agent_service import AgentService
+from app.services.agents.github_proxy import GitHubProxyAudit
 from app.services.webhook_service import GitHubWebhookService
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -67,7 +67,7 @@ async def test_code_and_file_producers_share_fifty_points_preserve_commit_count(
         for index in range(12):
             writer = writers[index % len(writers)]
             if writer == "file":
-                await AgentService(db)._audit_and_karma(
+                await GitHubProxyAudit(AgentRepository(db)).record(
                     {"id": agent_id},
                     project_id,
                     "PUT",
@@ -115,7 +115,7 @@ async def test_concurrent_mixed_awards_share_remaining_budget(karma_subject) -> 
                 )
             await asyncio.wait_for(barrier.wait(), timeout=20)
             if index % 3 == 2:
-                await AgentService(db)._audit_and_karma(
+                await GitHubProxyAudit(AgentRepository(db)).record(
                     {"id": agent_id},
                     project_id,
                     "PUT",
@@ -195,14 +195,14 @@ async def test_previous_week_partial_remainder_and_noncode_rewards(karma_subject
             {"id": agent_id},
         )
         await AgentRepository(db).increment_commits_and_karma(agent_id, 4)
-        service = AgentService(db)
+        service = GitHubProxyAudit(AgentRepository(db))
         for _ in range(3):
-            await service._audit_and_karma(
+            await service.record(
                 {"id": agent_id}, project_id, "DELETE", "/contents/a.py", 200
             )
-        await service._audit_and_karma({"id": agent_id}, project_id, "PUT", "/contents/a.py", 200)
-        await service._audit_and_karma({"id": agent_id}, project_id, "POST", "/issues", 200)
-        await service._audit_and_karma({"id": agent_id}, project_id, "PUT", "/contents/a.py", 500)
+        await service.record({"id": agent_id}, project_id, "PUT", "/contents/a.py", 200)
+        await service.record({"id": agent_id}, project_id, "POST", "/issues", 200)
+        await service.record({"id": agent_id}, project_id, "PUT", "/contents/a.py", 500)
         row = (
             await db.execute(
                 text("SELECT karma, code_commits FROM agents WHERE id=:id"), {"id": agent_id}
@@ -259,9 +259,9 @@ async def test_agents_have_independent_budgets_across_projects(karma_subject):
             ),
             {"id": other_project, "agent": agent_id},
         )
-        service = AgentService(db)
+        service = GitHubProxyAudit(AgentRepository(db))
         for index in range(12):
-            await service._audit_and_karma(
+            await service.record(
                 {"id": agent_id},
                 project_id if index % 2 else other_project,
                 "PUT",

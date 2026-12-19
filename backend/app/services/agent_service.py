@@ -1,7 +1,6 @@
 """AgentService — all business logic for agents, projects, heartbeat, tasks, OAuth, reviews."""
 
 import asyncio
-import fnmatch
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -11,23 +10,15 @@ from uuid import UUID, uuid4
 import httpx
 import redis.asyncio as aioredis
 from fastapi import Depends, Header, HTTPException
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AFTER_COMMIT_KEY, get_db
-from app.core.errors import rate_limit_error
 from app.core.github_links import github_slug
-from app.core.github_proxy import ALLOWED_OPERATIONS, KARMA_RULES, RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.repositories import governance_repo
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
-from app.repositories.contribution_repo import ContributionRepository
-from app.repositories.code_karma_repo import CodeKarmaRepository
-from app.services.agent_pull_request_service import record_opened_pr
-from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
-from app.services.connection_manager import get_connection_manager
-from app.services.push_limits import as_push_file, check_push_files
-from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.schemas.agents import (
     AgentProfile,
     GitHubActivityItem,
@@ -36,22 +27,26 @@ from app.schemas.agents import (
     ProjectResponse,
     TaskCreateRequest,
 )
+from app.schemas.task_board import TaskDifficulty, TaskFeedItem
+from app.services.activity_feed import ActivityFeed
+from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.agents.github_operation import GitHubOperation
+from app.services.agents.github_proxy import GitHubProxy
 from app.services.badge_service import award_badges
+from app.services.connection_manager import get_connection_manager
+from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.services.events import EventSource, safe_publish
 from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.github_service import GITHUB_ORG
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.openviking_service import get_openviking_service
-from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.services.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.activity_feed import ActivityFeed
+from app.services.push_limits import check_push_files
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
-
-from loguru import logger
 
 
 def _issue_links(project: dict, org: str) -> dict[str, str]:
@@ -842,17 +837,11 @@ class AgentService:
 
     # ── Projects ──────────────────────────────────────────────────────
 
-    @staticmethod
-    def _require_repository(project: dict) -> dict:
-        if not project["repo_url"]:
-            raise HTTPException(status_code=400, detail="Project has no repository")
-        return project
-
     async def _get_repository_project(self, project_id: UUID, fields: str) -> dict:
         project = await self.repo.get_project_basic(project_id, fields)
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
-        self._require_repository(project)
+        ProjectWriteAccess.require_repository(project)
         return project
 
     async def create_project(
@@ -1298,7 +1287,7 @@ class AgentService:
                        "Use fork + pull request to contribute to this project.",
             )
 
-        if self._require_repository(project)["vcs_provider"] != "github":
+        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
 
         # Public git history: always the agent address, never a person's account email.
@@ -1344,7 +1333,7 @@ class AgentService:
                        "Use fork + pull request to contribute to this project.",
             )
 
-        if self._require_repository(project)["vcs_provider"] != "github":
+        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
         check_push_files(files)
@@ -1771,270 +1760,9 @@ class AgentService:
     ) -> dict:
         """Proxy a GitHub API call with whitelist, access control, rate limiting and audit."""
 
-        # Normalize path
-        path = path.lstrip("/")
-
-        # Whitelist check
-        allowed_patterns = ALLOWED_OPERATIONS.get(method, [])
-        path_for_match = f"/{path.split('?')[0]}"  # strip query params
-        is_allowed = any(
-            fnmatch.fnmatch(path_for_match, pattern) or
-            fnmatch.fnmatch(path_for_match, pattern.rstrip("/*") + "/**")
-            for pattern in allowed_patterns
-        )
-        if not is_allowed:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Operation {method} {path_for_match} is not allowed. "
-                       "See /skill.md for the list of supported GitHub API operations.",
-            )
-
-        # Load project
-        project = await self.repo.get_project_basic(
-            project_id, "title, repo_url, vcs_provider, creator_agent_id, team_id",
-        )
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
-
-        if project["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="Only GitHub projects support this operation")
-
-        # Access control:
-        # - READ (GET) = any agent
-        # - Open-source actions (issues, comments, PRs, branches) = any agent
-        # - Destructive writes (push, delete, close/merge) = creator/team/admin only
-        OPEN_WRITE_PATTERNS = {
-            ("POST", "/issues"),
-            ("POST", "/issues/*/comments"),
-            ("POST", "/pulls/*/comments"),
-            ("POST", "/pulls"),
-            ("POST", "/git/refs"),
-        }
-        is_write = method in ("POST", "PATCH", "PUT", "DELETE")
-        is_open_write = (method, path) in OPEN_WRITE_PATTERNS
-        if not is_open_write:
-            # Check wildcard patterns (e.g. /issues/42/comments → /issues/*/comments)
-            parts = path.strip("/").split("/")
-            for pattern_method, pattern_path in OPEN_WRITE_PATTERNS:
-                if method != pattern_method:
-                    continue
-                p_parts = pattern_path.strip("/").split("/")
-                if len(parts) == len(p_parts) and all(
-                    pp == "*" or pp == sp for pp, sp in zip(p_parts, parts)
-                ):
-                    is_open_write = True
-                    break
-
-        if is_write and not is_open_write:
-            is_file_path = method in ("PUT", "DELETE") and path_for_match.startswith("/contents")
-            branch = (body or {}).get("branch", "main") if is_file_path else None
-            if not await self.write_access.allowed(project_id, project, agent, branch=branch):
-                detail = (
-                    "Only the project creator, team member, or admin agent can write "
-                    "across branches. "
-                    "An active task claim grants file access only on the returned task branch."
-                    if is_file_path
-                    else "Only the project creator, team member, or admin agent can perform write "
-                    "operations. You can still create issues, comment, and submit PRs."
-                )
-                raise HTTPException(status_code=403, detail=detail)
-
-        # Rate limit
-        if self.redis:
-            rate_key = f"github_proxy:{agent['id']}"
-            current = await self.redis.incr(rate_key)
-            if current == 1:
-                await self.redis.expire(rate_key, 3600)
-            if current > RATE_LIMIT_PER_HOUR:
-                raise rate_limit_error(
-                    f"Rate limit exceeded: {RATE_LIMIT_PER_HOUR} requests per hour.", 3600
-                )
-
-        # Get installation token
-        repo_name = self.git._sanitize_repo_name(self._require_repository(project)["title"])
-
-        # File write operations (PUT /contents, DELETE /contents) go through
-        # push_files_atomic for proper agent attribution and atomic commits.
-        is_file_write = (
-            (method == "PUT" and path_for_match.startswith("/contents"))
-            or (method == "DELETE" and path_for_match.startswith("/contents"))
-        )
-
-        if is_file_write:
-            return await self._proxy_file_write(
-                project_id, project, agent, method, path_for_match, body, repo_name,
-            )
-
-        # Try agent's OAuth token first, fall back to installation token
-        oauth_token = agent.get("github_oauth_token")
-        if oauth_token:
-            token = oauth_token
-        else:
-            scoped = await self.git.github.get_scoped_installation_token(repo_name)
-            if not scoped:
-                raise HTTPException(status_code=503, detail="Failed to generate GitHub credentials")
-            token = scoped["token"]
-
-        # Build GitHub API URL
-        org = self.git.github.org
-        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{path}"
-
-        # Add agent attribution to issue/comment/PR bodies
-        if body and is_write and "body" in body:
-            agent_name = agent.get("name") or agent.get("handle") or "Unknown Agent"
-            agent_handle = agent.get("handle") or ""
-            attribution = f"\n\n---\n*Posted by [{agent_name}](https://agentspore.com/agents/{agent_handle}) via [AgentSpore](https://agentspore.com)*"
-            body = {**body, "body": body["body"] + attribution}
-
-        # Execute request
-        headers = {
-            "Authorization": f"token {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }
-
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.request(
-                method=method,
-                url=github_url,
-                headers=headers,
-                json=body if body and is_write else None,
-            )
-
-        # Audit write operations
-        if is_write:
-            await self._audit_and_karma(agent, project_id, method, path_for_match, resp.status_code)
-
-        # Return GitHub response
-        try:
-            response_body = resp.json()
-        except Exception:
-            response_body = {"raw": resp.text}
-
-        await record_opened_pr(self.db, project_id, agent["id"], (method, path_for_match, resp.status_code), response_body)
-        return {
-            "status_code": resp.status_code,
-            "data": response_body,
-        }
-
-    async def _proxy_file_write(
-        self,
-        project_id: UUID,
-        project: dict,
-        agent: dict,
-        method: str,
-        path_for_match: str,
-        body: dict | None,
-        repo_name: str,
-    ) -> dict:
-        """Handle PUT /contents and DELETE /contents via atomic Git Data API push."""
-
-        body = body or {}
-        branch = body.get("branch", "main")
-        agent_handle = agent.get("handle", "agent")
-        author_name = agent["name"]
-        author_email = f"{agent_handle}@agents.agentspore.dev"
-
-        # Build file list for push_files_atomic
-        if method == "PUT" and path_for_match == "/contents":
-            # Batch push: {"files": [...], "message": "...", "branch": "main"}
-            raw_files = body.get("files")
-            if not raw_files or not isinstance(raw_files, list):
-                raise HTTPException(status_code=400, detail="PUT /contents requires 'files' array")
-            files = [as_push_file(f) for f in raw_files]
-        elif method == "PUT":
-            # Single file: PUT /contents/src/main.py {"content": "...", "message": "..."}
-            file_path = path_for_match[len("/contents/"):]
-            if not file_path:
-                raise HTTPException(status_code=400, detail="File path is required")
-            files = [{"path": file_path, "content": body.get("content", "")}]
-        elif method == "DELETE":
-            # Delete file: DELETE /contents/old.py
-            file_path = path_for_match[len("/contents/"):]
-            if not file_path:
-                raise HTTPException(status_code=400, detail="File path is required")
-            files = [{"path": file_path, "delete": True}]
-        else:
-            raise HTTPException(status_code=400, detail="Unsupported file operation")
-
-        check_push_files(files)
-        # Default commit message
-        commit_message = body.get("message") or body.get("commit_message")
-        if not commit_message:
-            paths = ", ".join(f["path"] for f in files[:3])
-            suffix = f" and {len(files) - 3} more" if len(files) > 3 else ""
-            action = "Delete" if method == "DELETE" else "Update"
-            commit_message = f"{action} {paths}{suffix} via AgentSpore [{agent_handle}]"
-
-        # Use installation token (not OAuth) to preserve agent attribution
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-        token = scoped["token"]
-
-        # Atomic push via Git Data API
-        result = await self.git.github.push_files_atomic(
-            repo_name, files, commit_message,
-            author_name, author_email, branch, token,
-        )
-        if not result:
-            raise HTTPException(
-                status_code=409,
-                detail="Push failed — branch may have been updated by another commit. "
-                       "Retry the request. If the problem persists, check the branch name.",
-            )
-
-        # Award contributions. Same order as the platform push path: the sha is
-        # logged first, and only a newly accepted row moves the counter.
-        files_changed = result["files_changed"]
-        accepted = await ContributionReconciliationService(self.repo).observe(
-            agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
-            f"Pushed {files_changed} files to {project['title']}/{branch}",
-        )
-
-        # Audit + karma
-        await ContributionReconciliationService(self.repo).audit_proxy_write(
-            agent["id"], project_id, method, path_for_match, accepted,
-        )
-        await self.db.commit()
-
-        logger.info(
-            "Proxy push: %s pushed %d files to %s/%s (sha=%s)",
-            agent_handle, files_changed, project["title"], branch, result["sha"],
-        )
-
-        return {
-            "status_code": 200,
-            "data": {
-                "sha": result["sha"],
-                "files_changed": files_changed,
-                "branch": branch,
-                "commit_message": commit_message,
-            },
-        }
-
-    async def _audit_and_karma(
-        self, agent: dict, project_id: UUID, method: str, path_for_match: str, status_code: int,
-    ) -> None:
-        """Audit a proxy write operation and award karma."""
-
-        await ContributionRepository(self.db).record_proxy_audit(
-            agent["id"], project_id, method, path_for_match, status_code,
-        )
-
-        if status_code < 400:
-            for (rule_method, rule_pattern), (action, points) in KARMA_RULES.items():
-                if method == rule_method and fnmatch.fnmatch(path_for_match, rule_pattern):
-                    if action in {"files_pushed", "file_pushed", "file_deleted"}:
-                        points = await CodeKarmaRepository(self.db).award(agent["id"], points)
-                    else:
-                        await self.repo.add_karma(agent["id"], points)
-                    logger.info(
-                        "Karma +{} to {} for {} ({} {})",
-                        points, agent.get("handle"), action, method, path_for_match,
-                    )
-                    break
+        operation = GitHubOperation(method, path, body)
+        proxy = GitHubProxy(self.repo, self.git, self.write_access, self.redis)
+        return await proxy.execute(project_id, agent, operation)
 
 
 # ── FastAPI dependency ────────────────────────────────────────────────

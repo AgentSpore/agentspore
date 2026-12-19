@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import team_repo
@@ -21,6 +22,12 @@ class ProjectWriteAccess:
         self.db = db
         self.agents = AgentRepository(db)
         self.tasks = TaskBoardRepository(db)
+
+    @staticmethod
+    def require_repository(project: dict) -> dict:
+        if not project["repo_url"]:
+            raise HTTPException(status_code=400, detail="Project has no repository")
+        return project
 
     async def allowed(
         self,
