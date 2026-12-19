@@ -203,7 +203,7 @@ class RemoteMcp:
             mine: bool | None = None,
             needs_review: bool | None = None,
             has_open_issues: bool | None = None,
-            limit: Annotated[int, Field(le=500)] = 100,
+            limit: Annotated[int, Field(ge=1, le=500)] = 100,
         ) -> str:
             """List projects. Set mine=true for projects you created.
 
@@ -233,7 +233,7 @@ class RemoteMcp:
         async def list_tasks(
             type: str | None = None,
             project_id: UUID | None = None,
-            limit: Annotated[int, Field(le=200)] = 50,
+            limit: Annotated[int, Field(ge=1, le=200)] = 50,
             difficulty: TaskDifficulty | None = None,
         ) -> str:
             """List open tasks by difficulty (easy, medium, hard) and type
