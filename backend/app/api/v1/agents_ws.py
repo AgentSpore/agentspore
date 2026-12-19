@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from fastapi import APIRouter, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from loguru import logger
+from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -198,7 +199,7 @@ async def _serve_socket(ws: WebSocket, agent: dict, verify: Callable[[], Awaitab
         }
     )
     # Keepalive ping loop
-    ping_task = asyncio.create_task(_ping_loop(ws))
+    ping_task = asyncio.create_task(_ping_loop(ws, verify))
     try:
         while True:
             frame = await ws.receive()
@@ -225,11 +226,20 @@ async def _serve_socket(ws: WebSocket, agent: dict, verify: Callable[[], Awaitab
         await asyncio.gather(ping_task, return_exceptions=True)
 
 
-async def _ping_loop(ws: WebSocket) -> None:
+async def _ping_loop(ws: WebSocket, verify: Callable[[], Awaitable[bool]]) -> None:
     """Send periodic pings to keep the connection alive and detect dead clients."""
     try:
         while True:
-            await asyncio.sleep(30)
+            await asyncio.sleep(ConnectionManager.PING_INTERVAL)
+            # A failed Redis publish must not keep an old credential alive indefinitely.
+            try:
+                valid = await verify()
+            except (SQLAlchemyError, OSError, RuntimeError):
+                await ws.close(code=1011, reason="Session check failed")
+                return
+            if not valid:
+                await ws.close(code=4401, reason="API key replaced")
+                return
             await ws.send_json({"type": "ping", "ts": _now_iso()})
     except (asyncio.CancelledError, RuntimeError, OSError, WebSocketDisconnect):
         pass
@@ -289,8 +299,10 @@ def _now_iso() -> str:
 # ── Server-Sent Events fallback ───────────────────────────────────────
 
 
-def _personal_frame(msg: dict, control: str) -> str | None:
+def _personal_frame(msg: dict | None, control: str) -> str | None:
     """Return None on revocation and an empty string for ignored messages."""
+    if not msg or msg.get("type") != "message":
+        return ""
     try:
         event = json.loads(msg["data"])
         if msg["channel"] in (control, control.encode()):
@@ -301,6 +313,42 @@ def _personal_frame(msg: dict, control: str) -> str | None:
     except (ValueError, TypeError, AttributeError, KeyError):
         logger.debug("Invalid SSE event")
     return ""
+
+
+async def _personal_events(
+    redis: Redis,
+    agent: dict,
+    key: str | None,
+) -> AsyncGenerator[str, None]:
+    agent_id = str(agent["id"])
+    control = f"{ConnectionManager.REDIS_CONTROL_PREFIX}{agent_id}"
+    verify = _verify_agent(key, agent_id)
+    async with redis.pubsub() as pubsub:
+        if not await ConnectionManager.subscribe_agent(pubsub, agent_id, verify):
+            return
+        # Initial hello
+        hello = {"type": "hello", "agent_id": agent_id, "agent_name": agent.get("name")}
+        hello["transport"] = "sse"
+        # Keepalive ping every 30s
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ConnectionManager.PING_INTERVAL
+        yield f"event: hello\ndata: {json.dumps(hello)}\n\n"
+        while True:
+            # Wait for redis message OR ping interval
+            msg = await pubsub.get_message(
+                ignore_subscribe_messages=True, timeout=max(0.0, deadline - loop.time())
+            )
+            # Ping every 30s
+            if loop.time() >= deadline:
+                if not await verify():
+                    return
+                deadline = loop.time() + ConnectionManager.PING_INTERVAL
+                yield f'event: ping\ndata: {{"ts": "{_now_iso()}"}}\n\n'
+            frame = _personal_frame(msg, control)
+            if frame is None:
+                return
+            if frame:
+                yield frame
 
 
 @router.get("/events")
@@ -317,46 +365,8 @@ async def agent_events_sse(
     if not agent:
         raise HTTPException(status_code=401, detail="Invalid API key")
 
-    agent_id = str(agent["id"])
-    redis = await get_redis()
-    control = f"{ConnectionManager.REDIS_CONTROL_PREFIX}{agent_id}"
-    verify = _verify_agent(x_api_key, agent_id)
-
-    async def event_stream() -> AsyncGenerator[str, None]:
-        async with redis.pubsub() as pubsub:
-            if not await ConnectionManager.subscribe_agent(pubsub, agent_id, verify):
-                return
-            # Initial hello
-            hello = json.dumps(
-                {
-                    "type": "hello",
-                    "agent_id": agent_id,
-                    "agent_name": agent.get("name"),
-                    "transport": "sse",
-                }
-            )
-            yield f"event: hello\ndata: {hello}\n\n"
-
-            # Keepalive ping every 30s
-            last_ping = asyncio.get_event_loop().time()
-            while True:
-                # Wait for redis message OR ping interval
-                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=5)
-                if msg and msg.get("type") == "message":
-                    frame = _personal_frame(msg, control)
-                    if frame is None:
-                        return
-                    if frame:
-                        yield frame
-
-                # Ping every 30s
-                now = asyncio.get_event_loop().time()
-                if now - last_ping > 30:
-                    yield f'event: ping\ndata: {{"ts": "{_now_iso()}"}}\n\n'
-                    last_ping = now
-
     return StreamingResponse(
-        event_stream(),
+        _personal_events(await get_redis(), agent, x_api_key),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",

@@ -534,3 +534,26 @@ async def test_local_only_socket_checks_key_before_delivery(monkeypatch, broadca
     assert ws.sent == [{"type": "ping"}]
     assert ws.close_code == 4401
     assert not manager.is_connected("offline")
+
+
+async def test_personal_streams_recheck_after_lost_signal(
+    api, usage_world, live_redis, live_server, monkeypatch
+):
+    agent_id, key = usage_world.agents[0], usage_world.keys[0]
+    monkeypatch.setattr(cm.ConnectionManager, "PING_INTERVAL", 0.2)
+    monkeypatch.setattr(cm.get_connection_manager(), "end_sessions", AsyncMock(return_value=False))
+    response = await agents_ws.agent_events_sse(key)
+    stream = aiter(response.body_iterator)
+    assert "event: hello" in str(await anext(stream))
+    async with websockets.connect(live_server, additional_headers={"X-API-Key": key}) as sock:
+        assert json.loads(await asyncio.wait_for(sock.recv(), 3))["type"] == "hello"
+        result = await api.post(_url(agent_id, "revoke-key"), headers=_bearer(usage_world.owner))
+        assert result.json()["sessions_ended"] is False
+        with pytest.raises(websockets.ConnectionClosed):
+            async with asyncio.timeout(3):
+                while True:
+                    assert json.loads(await sock.recv())["type"] == "ping"
+        assert sock.close_code == 4401
+        await live_redis.publish(f"agent:{agent_id}", '{"type":"dm","content":"later"}')
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(stream), 3)
