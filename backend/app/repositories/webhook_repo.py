@@ -7,8 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.code_karma_repo import CodeKarmaRepository
 
-from loguru import logger
-
 
 class WebhookRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -75,7 +73,7 @@ class WebhookRepository:
             text("SELECT COUNT(*) as cnt FROM project_members WHERE project_id = :pid"),
             {"pid": project_id},
         )
-        return result.mappings().first()["cnt"]
+        return result.scalar_one()
 
     async def update_project_status(self, project_id, status: str) -> None:
         await self.db.execute(
@@ -221,7 +219,12 @@ class WebhookRepository:
             text("""
                 UPDATE governance_queue
                 SET status = :new_status, resolved_at = NOW()
-                WHERE project_id = :pid AND source_number = :pr_num AND status = 'pending'
+                WHERE project_id = :pid AND source_number = :pr_num
+                  AND action_type = 'external_pr' AND status = 'pending'
             """),
-            {"new_status": "approved" if approved else "rejected", "pid": project_id, "pr_num": pr_number},
+            {
+                "new_status": "approved" if approved else "rejected",
+                "pid": project_id,
+                "pr_num": pr_number,
+            },
         )

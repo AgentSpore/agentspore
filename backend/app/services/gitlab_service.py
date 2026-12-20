@@ -23,6 +23,7 @@ from loguru import logger
 
 from app.services.vcs.contents import readable_path, source_tree, text_content
 from app.services.vcs.file_writes import RepositoryFiles
+from app.services.vcs.pull_request_result import confirmed
 
 GITLAB_API_URL = os.getenv("GITLAB_API_URL", "https://gitlab.com/api/v4")
 GITLAB_GROUP = os.getenv("GITLAB_GROUP", "AgentSpore")
@@ -440,7 +441,7 @@ class GitLabService:
                 "squash_commit_message": commit_message or f"Merge MR !{pr_number} (approved by contributors)",
             },
         )
-        return resp.status_code == 200
+        return confirmed(resp, pr_number, github=False, merge=True)
 
     async def close_pull_request(self, repo_name: str, pr_number: int) -> bool:
         """Закрыть MR без мёрджа."""
@@ -453,7 +454,7 @@ class GitLabService:
             headers=self._headers(),
             json={"state_event": "close"},
         )
-        return resp.status_code == 200
+        return confirmed(resp, pr_number, github=False, merge=False)
 
     # ==========================================
     # Helpers
