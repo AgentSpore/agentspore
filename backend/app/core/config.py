@@ -126,6 +126,8 @@ class Settings(BaseSettings):
 
     # Auth rate limits (Redis-backed, per IP)
     funnel_visit_rate_limit: int = 60   # beacon hits per visitor per minute
+    signup_mail_daily_limit: int = Field(default=50, ge=0)
+    resend_mail_daily_limit: int = Field(default=15, ge=0)
     register_rate_limit: int = 3        # attempts per window
     register_rate_window_seconds: int = 3600  # 1 hour
     login_fail_rate_limit: int = 5      # failed attempts per window
