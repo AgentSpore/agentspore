@@ -57,7 +57,7 @@ async def world(usage_world, monkeypatch):  # noqa: F811 - fixture imported from
 
 
 async def proxy(world, path="pulls"):
-    github = SimpleNamespace(org="org", get_scoped_installation_token=lambda name: _token())
+    github = SimpleNamespace(org=ORG, get_scoped_installation_token=lambda name: _token())
     async with world.maker() as db:
         svc = AgentService(db)
         with pytest.MonkeyPatch.context() as patch:

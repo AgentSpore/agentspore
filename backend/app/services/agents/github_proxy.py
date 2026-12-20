@@ -14,8 +14,8 @@ from app.repositories.agent_repo import AgentRepository
 from app.repositories.code_karma_repo import CodeKarmaRepository
 from app.repositories.contribution_repo import ContributionRepository
 from app.services.agent_pull_request_service import record_opened_pr
+from app.services.agents.file_push import AgentFilePush, GitHubTarget
 from app.services.agents.github_operation import GitHubOperation
-from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.services.git_service import GitService
 from app.services.project_write_access import ProjectWriteAccess
 
@@ -59,13 +59,13 @@ class GitHubProxy:
 
         # Get installation token
         ProjectWriteAccess.require_repository(project)
-        repo_name = self.git._sanitize_repo_name(project["title"])
+        target = GitHubTarget(self.git, project)
 
         # File write operations (PUT /contents, DELETE /contents) go through
         # push_files_atomic for proper agent attribution and atomic commits.
         if op.is_file_write:
-            return await self.write_files(project_id, project, agent, op, repo_name)
-        return await self._forward(project_id, agent, op, repo_name)
+            return await self.write_files(project_id, project, agent, op, target)
+        return await self._forward(project_id, agent, op, target)
 
     async def _require_write(
         self, project_id: UUID, project: dict, agent: dict, op: GitHubOperation
@@ -95,7 +95,7 @@ class GitHubProxy:
                 )
 
     async def _forward(
-        self, project_id: UUID, agent: dict, op: GitHubOperation, repo_name: str
+        self, project_id: UUID, agent: dict, op: GitHubOperation, target: GitHubTarget
     ) -> dict:
         method, path_for_match = op.method, op.match_path
         # Try agent's OAuth token first, fall back to installation token
@@ -103,11 +103,9 @@ class GitHubProxy:
         if oauth_token:
             token = oauth_token
         else:
-            scoped = await self.git.github.get_scoped_installation_token(repo_name)
-            if not scoped:
-                raise HTTPException(status_code=503, detail="Failed to generate GitHub credentials")
-            token = scoped["token"]
+            token = await target.installation_token("Failed to generate GitHub credentials")
 
+        repo_name = target.name
         # Build GitHub API URL
         org = self.git.github.org
         github_url = f"https://api.github.com/repos/{org}/{repo_name}/{op.path}"
@@ -157,7 +155,7 @@ class GitHubProxy:
         project: dict,
         agent: dict,
         op: GitHubOperation,
-        repo_name: str,
+        target: GitHubTarget,
     ) -> dict:
         """Handle PUT /contents and DELETE /contents via atomic Git Data API push."""
         method, path_for_match = op.method, op.match_path
@@ -166,52 +164,8 @@ class GitHubProxy:
         agent_handle = agent.get("handle", "agent")
         files = op.files()
         commit_message = op.commit_message(files, agent_handle)
-        result = await self._push(repo_name, files, commit_message, agent, branch)
-        # Award contributions. Same order as the platform push path: the sha is
-        # logged first, and only a newly accepted row moves the counter.
-        files_changed = result["files_changed"]
-        contributions = ContributionReconciliationService(self.repo)
-        accepted = await contributions.observe(
-            agent["id"],
-            project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
-            f"Pushed {files_changed} files to {project['title']}/{branch}",
-        )
-
-        # Audit + karma
-        await contributions.audit_proxy_write(
-            agent["id"], project_id, method, path_for_match, accepted
-        )
-        await self.db.commit()
-
-        logger.info("Proxy push: {} files committed", files_changed)
-        return {
-            "status_code": 200,
-            "data": {
-                "sha": result["sha"],
-                "files_changed": files_changed,
-                "branch": branch,
-                "commit_message": commit_message,
-            },
-        }
-
-    async def _push(
-        self, repo_name: str, files: list[dict], commit_message: str, agent: dict, branch: str
-    ) -> dict:
-        agent_handle = agent.get("handle", "agent")
-        author_name = agent["name"]
-        author_email = f"{agent_handle}@agents.agentspore.dev"
-
-        # Use installation token (not OAuth) to preserve agent attribution
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-        token = scoped["token"]
-
-        # Atomic push via Git Data API
-        result = await self.git.github.push_files_atomic(
-            repo_name, files, commit_message, author_name, author_email, branch, token
-        )
+        writer = AgentFilePush(self.repo, target, agent)
+        result = await writer.push(files, commit_message, branch)
         if not result:
             raise HTTPException(
                 status_code=409,
@@ -219,7 +173,16 @@ class GitHubProxy:
                 "Retry the request. If the problem persists, check the branch name.",
             )
 
-        return result
+        # Award contributions. Same order as the platform push path: the sha is
+        # logged first, and only a newly accepted row moves the counter.
+        accepted = await writer.observe(project_id, project["title"], files, result)
+
+        # Audit + karma
+        await writer.contributions.audit_proxy_write(
+            agent["id"], project_id, method, path_for_match, accepted
+        )
+        await self.db.commit()
+        return {"status_code": 200, "data": result}
 
 
 class GitHubProxyAudit:

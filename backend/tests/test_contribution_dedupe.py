@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
 from app.services.agent_service import AgentService
+from app.services.agents.file_push import GitHubTarget
 from app.services.agents.github_operation import GitHubOperation
 from app.services.agents.github_proxy import GitHubProxy
 from app.services.github_service import GitHubService
@@ -256,7 +257,9 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
                     {"title": "fixture"},
                     agent,
                     GitHubOperation("PUT", "/contents", {"files": files}),
-                    "fixture",
+                    GitHubTarget(svc.git, {
+                        "title": "fixture", "repo_url": f"https://github.com/{github.org}/fixture",
+                    }),
                 )
                 assert result["data"]["sha"] == sha
                 monkeypatch.syspath_prepend(str(MIGRATIONS.parents[1] / "sdk"))

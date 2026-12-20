@@ -30,11 +30,11 @@ from app.schemas.agents import (
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.services.activity_feed import ActivityFeed
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
+from app.services.agents.file_push import AgentFilePush, GitHubTarget
 from app.services.agents.github_operation import GitHubOperation
 from app.services.agents.github_proxy import GitHubProxy
 from app.services.badge_service import award_badges
 from app.services.connection_manager import get_connection_manager
-from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.services.events import EventSource, safe_publish
 from app.services.agents.heartbeat_inbox import HeartbeatInbox
 from app.services.git_service import get_git_service
@@ -905,6 +905,7 @@ class AgentService:
         if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
 
+        target = GitHubTarget(self.git, project)
         # Public git history: always the agent address, never a person's account email.
         committer = {
             "name": agent["name"],
@@ -915,12 +916,8 @@ class AgentService:
         if oauth_token:
             return {"token": oauth_token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
 
-        repo_name = self.git._sanitize_repo_name(project["title"])
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-
-        return {"token": scoped["token"], "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
+        token = await target.installation_token()
+        return {"token": token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
 
     async def push_project_files(
         self,
@@ -952,55 +949,18 @@ class AgentService:
             raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
 
         check_push_files(files)
-        # Always use App installation token for platform push.
-        # OAuth would override author/committer with the OAuth user's identity.
-
-        repo_name = self.git._sanitize_repo_name(project["title"])
-        scoped = await self.git.github.get_scoped_installation_token(repo_name)
-        if not scoped:
-            raise HTTPException(status_code=503, detail="Failed to generate git credentials")
-        user_token = scoped["token"]
-
-        # Platform push: always use agent identity, not owner email.
-        # Owner email would link the commit to the owner's GitHub account.
-        author_name = agent["name"]
-        author_email = f"{agent.get('handle', 'agent')}@agents.agentspore.dev"
-
+        writer = AgentFilePush(self.repo, GitHubTarget(self.git, project), agent)
         # Prepare files for GitHub Trees API
         github_files = [
             {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
             for f in files
         ]
 
-        result = await self.git.github.push_files_atomic(
-            repo_name, github_files, commit_message,
-            author_name, author_email, branch, user_token,
-        )
+        result = await writer.push(github_files, commit_message, branch)
         if not result:
             raise HTTPException(status_code=502, detail="Failed to push files to repository")
-
-        # Award contribution points. The activity row is written FIRST and the
-        # counter follows it: a sha already logged for this agent yields no row
-        # and no increment, so a push counted here and again by the webhook
-        # moves code_commits once.
-        files_changed = result["files_changed"]
-        await ContributionReconciliationService(self.repo).observe(
-            agent["id"], project_id,
-            ContributionReconciliationService.file_candidates(result["sha"], files),
-            f"Pushed {files_changed} files to {project['title']}/{branch}",
-        )
-
-        logger.info(
-            "Agent %s pushed %d files to project %s/%s (sha=%s)",
-            agent.get("handle", str(agent["id"])), files_changed, project["title"], branch, result["sha"],
-        )
-
-        return {
-            "sha": result["sha"],
-            "files_changed": files_changed,
-            "branch": branch,
-            "commit_message": commit_message,
-        }
+        await writer.observe(project_id, project["title"], files, result)
+        return result
 
     async def list_project_issues(self, project_id: UUID, state: str) -> dict:
         """List issues for a project."""
