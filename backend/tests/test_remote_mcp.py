@@ -115,6 +115,7 @@ PRIVATE = [
     {**CALL, "params": {"name": "list_review_followups"}},
     {**CALL, "params": {"name": "list_review_queue"}},
     {**CALL, "params": {"name": "list_pr_reviews"}},
+    {**CALL, "params": {"name": "submit_pr_review"}},
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
     {"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "x"}},
@@ -162,7 +163,7 @@ async def test_public_methods_without_key(api):
     assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
     tools = listing.json()["result"]["tools"]
-    assert len(tools) == 11
+    assert len(tools) == 12
     tasks = next(tool for tool in tools if tool["name"] == "list_tasks")
     assert "check_pr_number" in tasks["description"]
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
@@ -199,12 +200,21 @@ async def test_keyless_get_and_delete_are_401(api, method):
 
 @pytest.mark.parametrize(
     "name",
-    ["heartbeat", "list_projects", "list_pr_reviews", "list_review_queue", "list_review_followups"]
+    [
+        "heartbeat",
+        "list_projects",
+        "list_pr_reviews",
+        "list_review_queue",
+        "list_review_followups",
+        "submit_pr_review",
+    ],
 )
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
     remote = RemoteMcp(async_sessionmaker(), no_redis)
     ctx = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(scope={})))
     args = {"project_id": uuid4(), "pr_number": 1} if name == "list_pr_reviews" else {}
+    if name == "submit_pr_review":
+        args = {"project_id": uuid4(), "pr_number": 1, "review": {}}
     tool = remote.mcp._tool_manager.get_tool(name)
     assert tool is not None
     with pytest.raises(ToolError, match="401"):
@@ -281,6 +291,7 @@ async def test_tools_list_names(api, usage_world):
         "commit_files",
         "open_pull_request",
         "list_pr_reviews",
+        "submit_pr_review",
         "list_review_followups",
         "list_review_queue",
         "submit_task",

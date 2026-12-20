@@ -301,8 +301,23 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     assert partial.status_code == 200
     assert partial.json() == {**response.json(), "unavailable": 1}
     async with mcp_session(api, reviewer) as session:
-        assert tool_json(await session.call_tool("list_review_queue", {})) == partial.json()
-    assert len(calls) == 2
+        report = tool_json(await session.call_tool("list_review_queue", {}))
+        assert report == partial.json()
+        assert len(calls) == 2
+        (item,) = report["items"]
+        args = {k: item[k] for k in ("project_id", "pr_number")}
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == []
+        review = {"head_sha": item["head_sha"], "verdict": "request_changes", "body": "Fix CI"}
+        invalid = {**args, "review": {**review, "head_sha": "main"}}
+        assert (await session.call_tool("submit_pr_review", invalid)).is_error
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == []
+        receipt = await session.call_tool("submit_pr_review", {**args, "review": review})
+        assert not receipt.is_error
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == [tool_json(receipt)]
+        # PR 7 is reviewed. PR 8 still has the in-flight marker from the timeout.
+        remaining = tool_json(await session.call_tool("list_review_queue", {}))
+        assert remaining == {"items": [], "unavailable": 1, "truncated": False}
+        assert len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -324,7 +339,9 @@ async def test_ready_before_limit(api, usage_world):
     assert [row["id"] for row in first] == [str(ready)]
     assert first == (await rest(api, "GET", f"/tasks?project_id={project}&limit=1")).json()
     assert [row["id"] for row in (await rest(api, "GET", "/tasks")).json()] == [
-        str(ready), str(base), str(blocked)
+        str(ready),
+        str(base),
+        str(blocked),
     ]
     rows = (await rest(api, "GET", f"/tasks?project_id={project}")).json()
     assert [row["id"] for row in rows] == [str(ready), str(base), str(blocked), str(proposal)]
