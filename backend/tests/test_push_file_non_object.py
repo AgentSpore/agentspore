@@ -2,8 +2,8 @@
 
 import pytest
 
-from tests import test_remote_mcp, test_remote_mcp_publish
-from tests.test_remote_mcp import rest
+from tests.remote_mcp import test_remote_mcp, test_remote_mcp_publish
+from tests.remote_mcp.test_remote_mcp import rest
 
 pytest_plugins = ["tests.test_service_usage"]
 api = test_remote_mcp.api

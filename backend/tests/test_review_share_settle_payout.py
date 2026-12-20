@@ -19,9 +19,6 @@ from test_payable_contributions import add_agent, add_pr, new_wallet
 from test_payable_contributions import world as release_world  # noqa: F401 - fixture, imported
 from test_payable_release import MERGED, SHA, release, row_state, seed_held
 from test_payable_release import github as github
-from test_remote_mcp import api as api
-from test_remote_mcp import redis_provider as redis_provider
-from test_remote_mcp import rest
 from test_service_usage import usage_pg as usage_pg  # fixture, imported
 from test_service_usage import usage_world as usage_world  # fixture, imported
 
@@ -29,6 +26,9 @@ from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.repositories.review_share_repo import ReviewShareRepository
 from app.services.payable_contributions import D8_ENABLED_AT
+from tests.remote_mcp.test_remote_mcp import api as api
+from tests.remote_mcp.test_remote_mcp import redis_provider as redis_provider
+from tests.remote_mcp.test_remote_mcp import rest
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 SHARE_POINTS = 3
@@ -201,9 +201,9 @@ async def test_share_of_other_period_does_not_count_in_december(funded, paying):
     assert out["linked"] == 1
     assert [row[3] for row in await intents(funded)] == [str(10 * RATE)]
     async with funded.maker() as db:
-        assert (await ContribPayoutRepository(db).agent_period(reviewer, PERIOD, D8_ENABLED_AT))[
-            "held"
-        ] == 0
+        facts = await ContribPayoutRepository(db).agent_period(reviewer, PERIOD, D8_ENABLED_AT)
+        assert facts is not None
+        assert facts["held"] == 0
 
 
 async def test_agent_with_only_november_share_is_not_a_december_agent(funded):
@@ -225,6 +225,7 @@ async def test_unevaluated_reviewed_merge_keeps_reviewer_period_open(funded, pay
         repo = ContribPayoutRepository(db)
         facts = await repo.agent_period(reviewer, PERIOD, D8_ENABLED_AT)
         other = await repo.agent_period(stranger, PERIOD, D8_ENABLED_AT)
+    assert facts is not None and other is not None
     assert (facts["unrecorded"], facts["points"]) == (1, 0)  # the January merge is not counted
     assert other["unrecorded"] == 0  # reviewed nothing
     await make_service(funded).approve(PERIOD, True, paying)

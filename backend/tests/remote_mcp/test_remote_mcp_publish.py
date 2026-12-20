@@ -11,8 +11,9 @@ from app.core.github_proxy import RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.services import agent_service
 from app.services.agents import github_proxy
-from tests import test_agent_registration_limits, test_remote_mcp
-from tests.test_remote_mcp import mcp_session, rest, tool_json
+from tests import test_agent_registration_limits
+from tests.remote_mcp import test_remote_mcp
+from tests.remote_mcp.test_remote_mcp import mcp_session, rest, tool_json
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]

@@ -15,7 +15,9 @@ def assign(collection, weights):
     known = sum(spec[0] for name, spec in collection.items() if name in weights)
     mean = sum(weights[m] for m in collection if m in weights) / known if known else 1.0
     costs = {name: weights.get(name, spec[0] * mean) for name, spec in collection.items()}
-    for name in sorted(costs, key=lambda n: (-costs[n], n)):
+    # Preserve the measured order across file moves. Unknown modules tie by path.
+    order = {name: index for index, name in enumerate(weights)}
+    for name in sorted(costs, key=lambda n: (-costs[n], order.get(n, len(order)), n)):
         index = loads.index(min(loads))
         groups[index].add(name)
         loads[index] += costs[name]

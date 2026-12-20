@@ -8,7 +8,7 @@ from starlette.requests import ClientDisconnect
 
 from app.core.logging import setup_logging
 
-pytest_plugins = ["tests.test_remote_mcp"]  # `api` app + seeded agent keys
+pytest_plugins = ["tests.remote_mcp.test_remote_mcp"]  # `api` app + seeded agent keys
 
 MCP_LOGGER = "mcp.server.streamable_http"
 

@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.remote_mcp.auth import BearerKeyGuard
 from app.remote_mcp.server import RemoteMcp
 from app.remote_mcp.usage import UsageCounter
-from tests.test_remote_mcp import CALL, INIT, JSON_HEADERS, LIST, raw_post
+from tests.remote_mcp.test_remote_mcp import CALL, INIT, JSON_HEADERS, LIST, raw_post
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]

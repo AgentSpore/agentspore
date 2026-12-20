@@ -10,10 +10,19 @@ from testcontainers.redis import RedisContainer
 
 from app.core.client_ip import resolve_client_ip
 from app.remote_mcp.rate_limit import PublicCallLimiter
-from tests.test_remote_mcp import CALL, LIST, no_redis, raw_post, rest, seed_open_task
+from tests.remote_mcp.test_remote_mcp import (
+    CALL,
+    LIST,
+    mcp_session,
+    no_redis,
+    raw_post,
+    rest,
+    seed_open_task,
+    tool_json,
+)
 from tests.test_task_board import seed_task
 
-pytest_plugins = ["tests.test_remote_mcp"]
+pytest_plugins = ["tests.remote_mcp.test_remote_mcp"]
 pytestmark = pytest.mark.integration
 
 
@@ -223,7 +232,6 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
     from app.services.pr_reviews.review_discovery import ReviewDiscovery
     from app.services.pr_reviews.review_queue import ReviewQueue
-    from tests.test_remote_mcp import mcp_session, tool_json
 
     monkeypatch.setattr(agents, "async_session_maker", usage_world.maker)
     async with usage_world.maker.begin() as db:
