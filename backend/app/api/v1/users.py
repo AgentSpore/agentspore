@@ -16,12 +16,12 @@ from app.api.deps import (
 from app.core.redis_client import get_redis
 from app.repositories.email_proof_repo import EmailProofRepository
 from app.schemas.account_deletion import AccountDeletionRequest
+from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
 from app.schemas.agent_workspace import (
     AgentWorkspaceResponse,
     WorkspaceTaskDetail,
     WorkspaceTaskPage,
 )
-from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
 from app.schemas.agents import AgentRenameRequest, AgentRenameResponse
 from app.schemas.email_change import EmailChangeConfirm, EmailChangeRequest, EmailChangeResponse
 from app.schemas.legal_consent import ConsentContext
@@ -176,6 +176,6 @@ async def delete_account(
     body: AccountDeletionRequest, request: Request, user: CurrentUser, db: DatabaseSession
 ) -> Response:
     """Anonymise the account after the user types its email; contributions and agents stay."""
-    ctx = ConsentContext("form", "en", client_ip(request), request.headers.get("user-agent"))
+    ctx = ConsentContext("form", client_ip(request), request.headers.get("user-agent"))
     await AccountDeletionService(db).delete(user.id, body.confirm, ctx)
     return Response(status_code=204)

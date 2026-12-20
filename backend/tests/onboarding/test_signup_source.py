@@ -44,8 +44,6 @@ HUMAN = {
     "email": "new@example.com",
     "password": "Passw0rd-long",
     "name": "N",
-    "accept_terms": True,
-    "accept_processing": True,
 }
 
 

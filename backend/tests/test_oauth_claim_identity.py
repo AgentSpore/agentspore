@@ -134,8 +134,6 @@ async def test_verified_oauth_discards_preregistrant_password(identity_case, pro
             "email": EMAIL,
             "password": PASSWORD,
             "name": "Claim",
-            "accept_terms": True,
-            "accept_processing": True,
         },
     )
     assert signup.status_code == 202
@@ -279,8 +277,6 @@ async def test_signup_and_login_do_not_claim_matching_email(identity_case, actio
             "email": EMAIL,
             "password": PASSWORD,
             "name": "Claim",
-            "accept_terms": True,
-            "accept_processing": True,
         },
     )
     assert response.status_code == (202 if action == "register" else 200)
@@ -470,8 +466,6 @@ async def test_concurrent_password_registration_handles_email_collision(identity
     payload = {
         "name": "Registration",
         "password": PASSWORD,
-        "accept_terms": True,
-        "accept_processing": True,
     }
 
     async def register(email):
@@ -502,8 +496,6 @@ async def test_unrelated_registration_constraint_rolls_back(identity_case):
                 "name": "Rejected",
                 "email": EMAIL,
                 "password": PASSWORD,
-                "accept_terms": True,
-                "accept_processing": True,
             },
         )
     async with identity_case.world.maker() as db:

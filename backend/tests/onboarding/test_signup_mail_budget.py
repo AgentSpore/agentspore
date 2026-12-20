@@ -24,7 +24,7 @@ identity_case = test_oauth_claim_identity.identity_case
 provider_http = test_oauth_claim_identity.provider_http
 
 REGISTER = "/api/v1/auth/register"
-BODY = dict(email=EMAIL, password=PASSWORD, name="Test", accept_terms=True, accept_processing=True)
+BODY = dict(email=EMAIL, password=PASSWORD, name="Test")
 
 
 @pytest.mark.parametrize("status", [429, 503])

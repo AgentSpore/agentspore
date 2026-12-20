@@ -31,7 +31,7 @@ it('register request carries the stored first-touch channel as ref', async () =>
     if (!found) throw new Error('not yet');
     return found;
   });
-  expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'Ann', email: 'ann@example.com', password: 'passw0rd!', lang: 'en', ref: 'moltbook' });
+  expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'Ann', email: 'ann@example.com', password: 'passw0rd!', ref: 'moltbook' });
 });
 
 it('OAuth start URL carries the stored first-touch channel as ref', async () => {

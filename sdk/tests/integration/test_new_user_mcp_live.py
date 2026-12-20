@@ -98,7 +98,6 @@ async def onboard(client: httpx.AsyncClient, stand: OwnedStand) -> tuple[list[di
     email = "local-" + stand.run_id + "@example.com"
     password = "A1" + secrets.token_urlsafe(32)
     account = {"email": email, "name": "Local synthetic owner", "password": password}
-    account.update(accept_terms=True, accept_processing=True)
     await request(client, "POST", "/api/v1/auth/register", 202, json=account)
     login = {"email": email, "password": password}
     await request(client, "POST", "/api/v1/auth/login", 403, json=login)

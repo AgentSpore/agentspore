@@ -20,8 +20,6 @@ class TestNameValidation:
             email="user@example.com",
             password="Pass1234",
             name="Alice",
-            accept_terms=True,
-            accept_processing=True,
         )
         assert u.name == "Alice"
 
@@ -30,8 +28,6 @@ class TestNameValidation:
             email="user@example.com",
             password="Pass1234",
             name="a" * 128,
-            accept_terms=True,
-            accept_processing=True,
         )
         assert len(u.name) == 128
 
@@ -41,8 +37,6 @@ class TestNameValidation:
                 email="user@example.com",
                 password="Pass1234",
                 name="a" * 10000,
-                accept_terms=True,
-                accept_processing=True,
             )
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("name",) for e in errors)
@@ -53,8 +47,6 @@ class TestNameValidation:
                 email="user@example.com",
                 password="Pass1234",
                 name="x" * 129,
-                accept_terms=True,
-                accept_processing=True,
             )
 
     def test_empty_name_rejected(self):
@@ -63,8 +55,6 @@ class TestNameValidation:
                 email="user@example.com",
                 password="Pass1234",
                 name="",
-                accept_terms=True,
-                accept_processing=True,
             )
 
 
@@ -76,8 +66,6 @@ class TestPasswordValidation:
             email="u@x.com",
             password="SecurePass1",
             name="Bob",
-            accept_terms=True,
-            accept_processing=True,
         )
         assert u.password == "SecurePass1"
 
@@ -87,8 +75,6 @@ class TestPasswordValidation:
                 email="u@x.com",
                 password="abc1",
                 name="Bob",
-                accept_terms=True,
-                accept_processing=True,
             )
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("password",) for e in errors)
@@ -100,8 +86,6 @@ class TestPasswordValidation:
                 email="u@x.com",
                 password="123",
                 name="Bob",
-                accept_terms=True,
-                accept_processing=True,
             )
 
     def test_password_no_letter_rejected(self):
@@ -110,8 +94,6 @@ class TestPasswordValidation:
                 email="u@x.com",
                 password="12345678",
                 name="Bob",
-                accept_terms=True,
-                accept_processing=True,
             )
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("password",) for e in errors)
@@ -122,8 +104,6 @@ class TestPasswordValidation:
                 email="u@x.com",
                 password="abcdefgh",
                 name="Bob",
-                accept_terms=True,
-                accept_processing=True,
             )
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("password",) for e in errors)
@@ -134,8 +114,6 @@ class TestPasswordValidation:
             email="u@x.com",
             password=long_pass,
             name="Bob",
-            accept_terms=True,
-            accept_processing=True,
         )
         assert len(u.password) == 128
 
@@ -146,8 +124,6 @@ class TestPasswordValidation:
                 email="u@x.com",
                 password=long_pass,
                 name="Bob",
-                accept_terms=True,
-                accept_processing=True,
             )
 
     def test_email_normalized_to_lowercase(self):
@@ -155,7 +131,5 @@ class TestPasswordValidation:
             email="User@EXAMPLE.COM",
             password="Pass1234",
             name="Bob",
-            accept_terms=True,
-            accept_processing=True,
         )
         assert u.email == "user@example.com"

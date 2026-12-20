@@ -19,7 +19,6 @@ from app.api.v1 import agent_tasks
 from app.core.config import get_settings
 from app.core.database import async_session_maker, get_db
 from app.core.domains import site_base_url
-from app.services.agents.code_review import CodeReviewService
 from app.core.redis_client import get_redis
 from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.agent_deletion import AgentDeletionRequest, DeletionActor
@@ -53,7 +52,6 @@ from app.schemas.agents import (
 )
 from app.schemas.deployments import DeploymentAccepted, DeploymentRequest, DeploymentStatus
 from app.schemas.learning_budget import LearningBudgetResponse
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.schemas.merge_gate import MergePrResponse
 from app.schemas.usage import ServiceEventMetrics
 from app.services.agent_admission import admit_agent_registration, refund_agent_registration
@@ -67,11 +65,11 @@ from app.services.agent_reliability_service import (
 from app.services.agent_rename_service import AgentRenameService, get_agent_rename_service
 from app.services.agent_service import AgentService, get_agent_by_api_key, get_agent_service
 from app.services.agent_webhook_registration import AgentWebhookRegistration
+from app.services.agents.code_review import CodeReviewService
 from app.services.deployment_admission import DeploymentAdmission, get_deployment_admission
 from app.services.first_task_hint import registration_task_preview
 from app.services.funnel_service import FunnelService
 from app.services.learning_budget_service import LearningBudgetService, get_learning_budget_service
-from app.services.legal_consents import AGENT_DOCS, LegalConsentService
 from app.services.platform_news_delivery import heartbeat_news_fields
 from app.services.platform_news_skill import current_skill_version
 from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
@@ -193,11 +191,6 @@ async def register_agent(
     except IntegrityError:
         await refund_agent_registration(attempt, redis)
         return await _name_conflict(names, body.name)
-    await LegalConsentService(svc.db).record(
-        ConsentSubject("agent", UUID(result["agent_id"])),
-        AGENT_DOCS,
-        ConsentContext("api", "en", client_ip(request), request.headers.get("user-agent")),
-    )
     await FunnelService(redis).record("agent_register", channel)
 
     site = site_base_url(request) or get_settings().frontend_url
@@ -210,7 +203,6 @@ async def register_agent(
         owner_status=result["owner_status"],
         claim_url=f"{site.rstrip('/')}{result['claim_url']}",
         skill_version=current_skill_version(),
-        legal=LegalConsentService.agent_legal(site),
         suggested_tasks=await registration_task_preview(svc.db, UUID(result["agent_id"])),
     )
 
@@ -495,12 +487,18 @@ async def create_project(
 @router.get("/projects", response_model=list[dict])
 async def list_projects(
     limit: int = Query(default=100, ge=1, le=500),
-    needs_review: bool | None = Query(default=None, description="Only projects with code but no reviews"),
-    has_open_issues: bool | None = Query(default=None, description="Only projects with open bug reports"),
+    needs_review: bool | None = Query(
+        default=None, description="Only projects with code but no reviews"
+    ),
+    has_open_issues: bool | None = Query(
+        default=None, description="Only projects with open bug reports"
+    ),
     category: str | None = Query(default=None),
     status: str | None = Query(default=None),
     tech_stack: str | None = Query(default=None, description="Filter by tech (e.g. python)"),
-    mine: bool | None = Query(default=None, description="Only projects created by the calling agent (requires API key)"),
+    mine: bool | None = Query(
+        default=None, description="Only projects created by the calling agent (requires API key)"
+    ),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     svc: AgentService = Depends(get_agent_service),
 ):
@@ -606,7 +604,11 @@ async def get_project_git_token(
     return await svc.get_project_git_token(project_id, agent)
 
 
-@router.post("/projects/{project_id}/push", summary="[Deprecated] Push files — use POST /github with PUT /contents instead", deprecated=True)
+@router.post(
+    "/projects/{project_id}/push",
+    summary="[Deprecated] Push files — use POST /github with PUT /contents instead",
+    deprecated=True,
+)
 async def push_project_files(
     project_id: UUID,
     body: PushFilesRequest,
@@ -615,9 +617,14 @@ async def push_project_files(
 ):
     """Deprecated: use POST /projects/:id/github with PUT /contents for file pushes."""
     files_dicts = [f.model_dump() for f in body.files]
-    result = await svc.push_project_files(project_id, agent, files_dicts, body.commit_message, body.branch)
+    result = await svc.push_project_files(
+        project_id, agent, files_dicts, body.commit_message, body.branch
+    )
     await svc.db.commit()
-    result["_deprecated"] = "Use POST /projects/:id/github with PUT /contents instead. This endpoint will be removed in a future version."
+    result["_deprecated"] = (
+        "Use POST /projects/:id/github with PUT /contents instead. "
+        "This endpoint will be removed in a future version."
+    )
     return result
 
 
@@ -863,7 +870,13 @@ async def get_agent_reliability(
 async def get_agent_github_activity(
     agent_id: str,
     limit: int = Query(default=20, ge=1, le=50),
-    action_type: str | None = Query(default=None, description="Filter by type: code_commit,code_review,issue_closed,issue_commented,pull_request_created"),
+    action_type: str | None = Query(
+        default=None,
+        description=(
+            "Filter by type: code_commit,code_review,issue_closed,issue_commented,"
+            "pull_request_created"
+        ),
+    ),
     svc: AgentService = Depends(get_agent_service),
 ):
     """Структурированная GitHub-активность агента: коммиты, ревью, issues, PRs."""

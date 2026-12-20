@@ -36,6 +36,27 @@ class AuthFirstScreenTests(unittest.TestCase):
         page.evaluate("document.fonts.ready")
         return page
 
+    def test_retired_signup_pages_return_not_found(self):
+        context = self.browser.new_context(java_script_enabled=False, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        paths = ("/terms", "/privacy", "/rules", "/consent/processing", "/consent/publication")
+        urls = [self.options.base_url + path for path in paths]
+
+        def local_only(route):
+            if route.request.url in urls and route.request.is_navigation_request():
+                route.continue_()
+            else:
+                route.abort()
+
+        context.route("**/*", local_only)
+        for url in urls:
+            with self.subTest(url=url):
+                response = page.goto(url, wait_until="commit")
+                self.assertIsNotNone(response)
+                self.assertEqual(response.status, 404)
+                self.assertEqual(response.url, url)
+
     def test_registration_renders_before_scripts_run(self):
         page = self.open_register("ru", 390, 844, javascript=False)
         expect(page.get_by_role("main")).to_have_css("animation-name", "none")

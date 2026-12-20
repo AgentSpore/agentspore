@@ -11,7 +11,6 @@ from app.repositories.account_deletion_repo import AccountDeletionRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import LegalConsentService
-from app.services.legal_docs import LEGAL_DOCS
 from app.services.welcome_reward_decision_service import WelcomeRewardDecisionService
 
 DELETED_AUTHORITY_REF = "system:account-deleted-v1"
@@ -51,9 +50,7 @@ class AccountDeletionService:
         logger.info("Account {} anonymised", user_id)
 
     async def _withdraw_all(self, subject: ConsentSubject, ctx: ConsentContext) -> None:
-        await self.consents.repo.lock(subject)
-        for doc in LEGAL_DOCS:
-            await self.consents.repo.withdraw(subject, doc, ctx)
+        await self.consents.withdraw_all(subject, ctx)
 
     async def _deny_open_welcome(self, user_id: UUID) -> None:
         """Deny a welcome application that is undecided or allowed but not yet frozen.

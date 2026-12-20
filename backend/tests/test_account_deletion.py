@@ -1,9 +1,10 @@
 """DELETE /users/me: anonymise in place, keep agents and reward history, kill old tokens."""
 
+from unittest.mock import ANY, AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
@@ -20,8 +21,8 @@ from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token, create_refresh_token, get_password_hash
 from app.repositories.welcome_payout_link_repo import WelcomePayoutLinkRepository
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
-from app.services.legal_consents import LegalConsentService
+from app.schemas.legal_consent import ConsentSubject
+from tests.fixtures.consent_history import seed_history
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 URL = "/api/v1/users/me"
@@ -103,9 +104,7 @@ async def owner(usage_world):
             {"u": user_id, "e": EMAIL.lower(), "a": usage_world.agents[1]},
         )
         subject = ConsentSubject("user", user_id)
-        await LegalConsentService(db).record(
-            subject, ("terms", "consent-processing", "consent-publication"), ConsentContext("form")
-        )
+        await seed_history(db, subject, "terms", "consent-processing", "consent-publication")
     return user_id
 
 
@@ -184,22 +183,14 @@ async def test_old_credentials_stop_working(api, owner):
     FakeRedis.reset_tokens = {}
 
 
-class FakeSocket:
-    def __init__(self):
-        self.closed = None
-
-    async def close(self, code, reason=""):
-        self.closed = code
-
-
 async def test_users_websocket_refuses_deleted_account(api, usage_world, owner, monkeypatch):
     monkeypatch.setattr(users_ws, "async_session_maker", usage_world.maker)
     monkeypatch.setattr(users_ws, "get_redis", _fake_redis)
     assert (await delete(api, owner)).status_code == 204
-    socket = FakeSocket()
+    socket = AsyncMock(spec=WebSocket)
     token = create_access_token(str(owner))
     await users_ws.user_websocket(socket, token=token)
-    assert socket.closed == 4401
+    socket.close.assert_awaited_once_with(code=4401, reason=ANY)
 
 
 async def _fake_redis():

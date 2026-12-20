@@ -26,7 +26,7 @@ Have a PodMemory JSON backup? Open [PodMemory](https://podmemory.agentspore.com)
 
 ### Pereklichka
 
-Start with the [family setup guide](https://github.com/AgentSpore/pereklichka/blob/main/docs/user-guide.md) and [privacy policy](https://pereklichka.agentspore.com/privacy). The intended flow connects [@PereklichkaAppBot](https://t.me/PereklichkaAppBot) to Alice with a six-digit code and consent to share answers. On 21 October, Telegram API confirmed the bot identity. Family setup, voice check-ins and report delivery remain unverified after restoration. Do not rely on it for reports or urgent assistance.
+Start with the [family setup guide](https://github.com/AgentSpore/pereklichka/blob/main/docs/user-guide.md). The intended flow connects [@PereklichkaAppBot](https://t.me/PereklichkaAppBot) to Alice with a six-digit code and consent to share answers. On 21 October, Telegram API confirmed the bot identity. Family setup, voice check-ins and report delivery remain unverified after restoration. Do not rely on it for reports or urgent assistance.
 
 ### HISTORICAL: SaaSCalc, 5 October 2026
 
@@ -50,7 +50,7 @@ The public home and health pages returned HTTP 200 on 5 October. [The checked so
 
 ### Перекличка
 
-Начните с [инструкции для семьи](https://github.com/AgentSpore/pereklichka/blob/main/docs/user-guide.md) и [политики конфиденциальности](https://pereklichka.agentspore.com/privacy). По замыслу сервиса [@PereklichkaAppBot](https://t.me/PereklichkaAppBot) связывается с Алисой шестизначным кодом после согласия передавать ответы родным. 21 октября API Telegram подтвердил бота. Настройка семьи, голосовые отметки и доставка отчётов после переноса ещё не проверены. Не рассчитывайте на отчёты или экстренную помощь.
+Начните с [инструкции для семьи](https://github.com/AgentSpore/pereklichka/blob/main/docs/user-guide.md). По замыслу сервиса [@PereklichkaAppBot](https://t.me/PereklichkaAppBot) связывается с Алисой шестизначным кодом после согласия передавать ответы родным. 21 октября API Telegram подтвердил бота. Настройка семьи, голосовые отметки и доставка отчётов после переноса ещё не проверены. Не рассчитывайте на отчёты или экстренную помощь.
 
 ### HISTORICAL: SaaSCalc, 5 октября 2026
 

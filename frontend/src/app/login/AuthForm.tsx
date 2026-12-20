@@ -25,9 +25,9 @@ type AuthFormProps = {
 
 type Fields = { email: string; password: string; name: string };
 
-function authBody(tab: "login" | "register", f: Fields, lang: string, ref?: string) {
+function authBody(tab: "login" | "register", f: Fields, ref?: string) {
   if (tab === "login") return { email: f.email, password: f.password };
-  return { ...f, lang, ...(ref ? { ref } : {}) };
+  return { ...f, ...(ref ? { ref } : {}) };
 }
 
 function submitLabel(tab: "login" | "register", loading: boolean, tr: (key: keyof typeof accountMessages.en) => string) {
@@ -81,7 +81,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
 
     const action = tab === "login" ? "login" : "register";
     const url = tab === "login" ? `${API_URL}/api/v1/auth/login` : `${API_URL}/api/v1/auth/register`;
-    const body = authBody(tab, { email, password, name }, locale, readSignupSource());
+    const body = authBody(tab, { email, password, name }, readSignupSource());
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);

@@ -30,7 +30,7 @@ USER = {
 }
 POST_KEYS = {
     "login": {"email", "password"},
-    "register": {"email", "password", "name", "lang"},
+    "register": {"email", "password", "name"},
     "forgot-password": {"email"},
     "reset-password": {"token", "new_password"},
 }

@@ -31,21 +31,19 @@ from app.schemas.auth import (
     EmailProofConfirm,
     EmailProofResponse,
     ForgotPasswordRequest,
-    MeResponse,
     RegisterResponse,
     ResetPasswordRequest,
     TokenRefresh,
     TokenResponse,
     UserCreate,
     UserLogin,
+    UserResponse,
 )
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.auth.mail_budget import VerificationBudget
 from app.services.auth.registration import RegistrationService
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
 from app.services.funnel_service import FunnelService
-from app.services.legal_consents import LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -108,11 +106,8 @@ async def register(
         cfg.register_rate_window_seconds,
     )
 
-    ctx = ConsentContext(
-        "form", data.lang, ip, request.headers.get("user-agent"), data.accept_publication
-    )
     user, nonce = await RegistrationService(db, VerificationBudget(redis)).create(
-        data, ctx, cfg.email_verification_ttl_seconds
+        data, cfg.email_verification_ttl_seconds
     )
     raw_token = VerificationToken.from_nonce(nonce)
 
@@ -354,7 +349,11 @@ async def login(
     result = await db.execute(select(User).where(func.lower(User.email) == data.email))
     user = result.scalar_one_or_none()
 
-    if not user or not user.hashed_password or not verify_password(data.password, user.hashed_password):
+    if (
+        not user
+        or not user.hashed_password
+        or not verify_password(data.password, user.hashed_password)
+    ):
         # Increment fail counter
         new_count = await redis.incr(fail_key)
         if new_count == 1:
@@ -416,7 +415,9 @@ async def refresh_token(
         )
 
     # Blacklist the old refresh token (TTL = remaining lifetime)
-    remaining_seconds = max(int((payload.exp - datetime.now(payload.exp.tzinfo)).total_seconds()), 1)
+    remaining_seconds = max(
+        int((payload.exp - datetime.now(payload.exp.tzinfo)).total_seconds()), 1
+    )
     await redis.setex(f"blacklist:refresh:{token_hash}", remaining_seconds, "1")
 
     access_token = create_access_token(str(user.id))
@@ -428,15 +429,11 @@ async def refresh_token(
     )
 
 
-@router.get("/me", response_model=MeResponse)
-async def get_me(current_user: CurrentUser, db: DatabaseSession):
-    """Текущий пользователь; наружу не хеш пароля, а факт его наличия.
-
-    `consents_required` — документы регистрации без действующего согласия текущей версии.
-    """
-    required = await LegalConsentService(db).required(ConsentSubject("user", current_user.id))
-    return MeResponse.model_validate(current_user).model_copy(
-        update={"has_password": bool(current_user.hashed_password), "consents_required": required}
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: CurrentUser):
+    """Expose password availability without exposing the hash."""
+    return UserResponse.model_validate(current_user).model_copy(
+        update={"has_password": bool(current_user.hashed_password)}
     )
 
 

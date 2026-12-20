@@ -22,9 +22,10 @@ from app.core.security import create_access_token
 from app.repositories.agent_rename_repo import AgentRenameRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.chat_repo import ChatRepository
+from app.repositories.legal_consent_repo import LegalConsentRepository
 from app.repositories.team_repo import validate_agent
-from app.schemas.legal_consent import ConsentContext, ConsentSubject
-from app.services.legal_consents import LegalConsentService
+from app.schemas.legal_consent import ConsentSubject
+from tests.fixtures.consent_history import seed_history
 from tests.test_agent_points import confirm_payout, contribution
 from tests.test_problem_errors import ERRORS_DOC
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -203,13 +204,11 @@ async def test_open_claim_is_released(api, usage_world):
 async def test_agent_consents_are_withdrawn(api, usage_world):
     agent = usage_world.agents[0]
     async with usage_world.maker.begin() as db:
-        await LegalConsentService(db).record(
-            ConsentSubject("agent", agent), ("terms",), ConsentContext("api")
-        )
+        await seed_history(db, ConsentSubject("agent", agent), "terms")
     assert (await delete_self(api, usage_world)).status_code == 204
     async with usage_world.maker() as db:
-        states = await LegalConsentService(db).states(ConsentSubject("agent", agent))
-    assert {v.doc: v.state for v in states}["terms"] == "withdrawn"
+        states = await LegalConsentRepository(db).latest_per_doc(ConsentSubject("agent", agent))
+    assert {v.doc: v.action for v in states}["terms"] == "withdrawn"
 
 
 async def grant(world, agent):

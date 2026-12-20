@@ -185,7 +185,6 @@ class AuthFormTests(unittest.TestCase):
             {key: body[key] for key in ("email", "password", "name")},
             {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner"},
         )
-        self.assertEqual(body["lang"], self.locale)
         self.reply(202, {"requires_verification": True})
         expect(
             page.get_by_text(self.copy["checkYourEmailToVerifyYourAccountThen"], exact=True)
