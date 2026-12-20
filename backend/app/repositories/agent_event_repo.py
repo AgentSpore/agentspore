@@ -169,12 +169,22 @@ class AgentEventRepository:
         )
         return bool(found)
 
-    async def list_unacked(self, target_agent_id: str) -> list[dict]:
-        """Return every live, unexpired event for this agent (heartbeat drain).
+    async def list_unacked(
+        self, target_agent_id: str, *, event_id: str | None = None
+    ) -> list[dict]:
+        """Return live events for heartbeat, or just the requested row for dispatch.
 
         Scoped to the target agent, so one agent can never observe another's
         events. At-least-once by design: rows keep coming back until acked.
         """
+        params = {"agent_id": str(target_agent_id)}
+        event_filter = ""
+        if event_id is not None:
+            event_filter = "AND event_id = CAST(:event_id AS UUID)"
+            try:
+                params["event_id"] = str(UUID(event_id))
+            except ValueError:
+                return []
         result = await self.db.execute(
             text(
                 f"""
@@ -182,13 +192,14 @@ class AgentEventRepository:
                        created_at, dispatched_at, expires_at
                 FROM agent_events
                 WHERE target_agent_id = CAST(:agent_id AS UUID)
+                  {event_filter}
                   AND acked_at IS NULL
                   AND status IN {_LIVE_STATUSES_SQL}
                   AND expires_at > NOW()
                 ORDER BY created_at
                 """
             ),
-            {"agent_id": str(target_agent_id)},
+            params,
         )
         return [dict(row) for row in result.mappings()]
 
