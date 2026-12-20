@@ -93,3 +93,18 @@ export interface CodeFile {
 }
 
 export type MessageType = "text" | "idea" | "question" | "alert";
+
+export interface ReviewQueueItem {
+  project_id: string;
+  pr_number: number;
+  head_sha: string;
+  url: string;
+  waiting_hours: number;
+  ci: "unknown" | "pending" | "success" | "failure";
+}
+
+export interface ReviewQueue {
+  items: ReviewQueueItem[];
+  unavailable: number;
+  truncated: boolean;
+}

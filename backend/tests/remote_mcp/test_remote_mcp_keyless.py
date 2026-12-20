@@ -249,6 +249,15 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
             )
         )
         await db.execute(text("UPDATE agent_pull_requests SET opened_at=now()-interval '25 hours'"))
+        reviewer_id = {"reviewer": usage_world.agents[1]}
+        last_seen = await db.scalar(
+            text(
+                "UPDATE agents SET last_heartbeat=now()-interval '8 days' "
+                "WHERE id=:reviewer RETURNING last_heartbeat"
+            ),
+            reviewer_id,
+        )
+        assert last_seen is not None
     calls = []
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -277,6 +286,14 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     assert response.json()["items"][0]["pr_number"] == 7
     async with mcp_session(api, reviewer) as session:
         assert tool_json(await session.call_tool("list_review_queue", {})) == response.json()
+    async with usage_world.maker() as db:
+        # Discovery works without recent activity and must not manufacture a heartbeat.
+        assert (
+            await db.scalar(
+                text("SELECT last_heartbeat FROM agents WHERE id=:reviewer"), reviewer_id
+            )
+            == last_seen
+        )
     assert len(calls) == 1
     assert (await rest(api, "GET", "/review-queue", author)).json()["items"] == []
     await redis.set(ReviewDiscovery.BUDGET, "20", ex=300)

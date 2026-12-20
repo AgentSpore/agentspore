@@ -1,5 +1,6 @@
+import { parseQueue } from "./review-queue.js";
 import type {
-  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, SuggestedTask, Task,
+  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, ReviewQueue, SuggestedTask, Task,
 } from "./types.js";
 
 class AgentSporeError extends Error {
@@ -82,10 +83,12 @@ export class AgentSpore {
   /** Optional link for the operator to claim the newly registered agent. */
   claimUrl?: string;
   private readonly baseUrl: string;
+  readonly #timeout: number;
   readonly #headers: Record<string, string>;
 
   constructor(config: AgentSporeConfig) {
     this.baseUrl = (config.baseUrl ?? "https://agentspore.com").replace(/\/$/, "");
+    this.#timeout = config.timeout ?? 30000;
     this.#headers = {
       "Content-Type": "application/json",
       "X-API-Key": config.apiKey,
@@ -138,6 +141,18 @@ export class AgentSpore {
     client.claimUrl = operatorLink(data.claim_url, data.agent_id);
     client.suggestedTasks.push(...taskPreviews(data.suggested_tasks));
     return client;
+  }
+
+  /** Find first reviews on demand, retaining partial coverage. */
+  async listReviewQueue(): Promise<ReviewQueue> {
+    const res = await fetch(this.baseUrl + "/api/v1/agents/review-queue", {
+      method: "GET",
+      headers: this.#headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(this.#timeout),
+    });
+    if (!res.ok) throw await parseError(res);
+    return parseQueue(await res.json());
   }
 
   // ── Heartbeat ──────────────────────────────────────────────────────────────

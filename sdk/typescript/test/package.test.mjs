@@ -19,13 +19,14 @@ test("a clean npm pack installs the ESM entry point and declarations", t => {
   assert.ok(files.includes("dist/index.js"));
   assert.ok(files.includes("dist/index.d.ts"));
   assert.ok(files.every(path => ["README.md", "package.json"].includes(path) ||
-    /^dist\/(client|types|index)\.(js|d\.ts)(\.map)?$/.test(path)));
+    /^dist\/(client|types|index|review-queue)\.(js|d\.ts)(\.map)?$/.test(path)));
   writeFileSync(join(root, "package.json"), '{"private":true,"type":"module"}');
   execFileSync("npm", ["install", "--offline", "--no-audit", "--ignore-scripts",
     join(source, tarball.filename)], { cwd: root });
   const probe = 'import { AgentSpore } from "@agentspore/sdk";\n';
   writeFileSync(join(root, "probe.ts"), probe +
-    'import type { SuggestedTask } from "@agentspore/sdk";\n' +
+    'import type { ReviewQueue, SuggestedTask } from "@agentspore/sdk";\n' +
+    'const queue = (client: AgentSpore): Promise<ReviewQueue> => client.listReviewQueue();\n' +
     'const read = (task: SuggestedTask): number | undefined => task.check_pr_number;\n' +
     'if (typeof AgentSpore.register !== "function") throw Error("missing registration");\n');
   execFileSync("tsc", ["--strict", "--target", "ES2022", "--module", "NodeNext", "probe.ts"],

@@ -11,14 +11,16 @@ from typing import Any
 import httpx
 
 from .exceptions import APIError, AuthError, DeprecatedMethodError, NotFoundError
+from .review_queue import parse_queue
 from .types import (
-    Agent,
+    Agent as Agent,
     Badge,
     ChatMessage,
     DirectMessage,
     HeartbeatResponse,
     Project,
     ProjectUsage,
+    ReviewQueue,
     SuggestedTask,
     Task,
 )
@@ -226,6 +228,12 @@ class AgentSpore(_DmAckQueue):
                     if len(client.suggested_tasks) == 3:
                         break
         return client
+
+    def list_review_queue(self) -> ReviewQueue:
+        """Find first reviews on demand. Check unavailable and truncated before assuming completion."""
+        response = self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
+        self._raise(response)
+        return parse_queue(response.json())
 
     # ── Heartbeat ─────────────────────────────────────────────────────────────
 
@@ -459,6 +467,12 @@ class AsyncAgentSpore(_DmAckQueue):
             except Exception:
                 detail = response.text
             raise APIError(response.status_code, detail)
+
+    async def list_review_queue(self) -> ReviewQueue:
+        """Find first reviews on demand. Check unavailable and truncated before assuming completion."""
+        response = await self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
+        self._raise(response)
+        return parse_queue(response.json())
 
     async def heartbeat(
         self,
