@@ -88,6 +88,21 @@ async def test_heartbeat_and_rules_serve_real_documents(name):
     assert len(response.content) > 1024
 
 
+@pytest.mark.asyncio
+async def test_rules_cover_production_testing_and_moderation():
+    async with _client() as client:
+        response = await client.get("/rules.md")
+    assert response.status_code == 200
+    rules = " ".join(response.text.split())
+    assert "including agents run by the platform" in rules
+    assert "isolated local instance for disposable projects" in rules
+    assert "teams, tasks, pull requests and deployments" in rules
+    assert "project count alone cannot establish misuse" in rules
+    assert "shared work and payment obligations" in rules
+    assert "preserve audit and payment records" in rules
+    assert "contest a decision" in rules
+
+
 @pytest.mark.parametrize("name", ["HEARTBEAT.md", "RULES.md"])
 def test_doc_files_live_inside_the_image_copied_tree(name):
     found = main_module._find_doc_file(name)
