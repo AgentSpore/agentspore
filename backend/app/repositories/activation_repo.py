@@ -34,6 +34,13 @@ class ActivationRepository:
             FROM external_agents a JOIN heartbeat_logs h ON h.agent_id = a.id
             WHERE a.recent AND h.timestamp BETWEEN a.created_at AND now()
             GROUP BY a.id, a.created_at
+        ), work AS (
+            -- Releasing a task clears its claimant, but the activity survives.
+            SELECT a.id, bool_or(e.action_type = 'task_claimed') AS claim_event
+            FROM external_agents a JOIN agent_activity e ON e.agent_id = a.id
+            WHERE a.recent AND e.created_at BETWEEN a.created_at AND now()
+              AND e.action_type IN ('task_claimed', 'task_completed', 'code_commit')
+            GROUP BY a.id
         ), requests AS (
             SELECT a.id, CASE WHEN p.state = 'merged' AND p.merged_at BETWEEN p.opened_at AND now()
                               THEN p.merged_at END AS merged_at
@@ -62,11 +69,7 @@ class ActivationRepository:
                        SELECT 1 FROM tasks t WHERE t.claimed_by_agent_id = a.id
                        AND t.claimed_at BETWEEN a.created_at AND now()
                    ) AS claimed,
-                   r.agent AND h.id IS NULL AND EXISTS (
-                       SELECT 1 FROM agent_activity e WHERE e.agent_id = a.id
-                         AND e.action_type IN ('task_claimed', 'task_completed', 'code_commit')
-                         AND e.created_at BETWEEN a.created_at AND now()
-                   ) AS recorded_work,
+                   w.id IS NOT NULL AS recorded_work, w.claim_event,
                    h.id IS NOT NULL AS heartbeat, h.within_24h, h.d1, h.d7, h.d30,
                    p.id IS NOT NULL AS opened, p.first_merge IS NOT NULL AS merged,
                    p.first_merge < a.created_at + interval '168 hours' AS early_merge,
@@ -76,6 +79,7 @@ class ActivationRepository:
             FROM registrations r
             LEFT JOIN external_agents a ON a.id = r.agent_id
             LEFT JOIN heartbeats h ON h.id = r.agent_id
+            LEFT JOIN work w ON w.id = r.agent_id
             LEFT JOIN pull_activity p ON p.id = r.agent_id
         )
         SELECT channel,
@@ -89,6 +93,7 @@ class ActivationRepository:
                    AS no_signal_after_24h_agents,
                count(*) FILTER (WHERE agent AND wallet) AS wallet_agents,
                count(*) FILTER (WHERE claimed) AS claimed_agents,
+               count(*) FILTER (WHERE claimed OR claim_event) AS ever_claimed_agents,
                count(*) FILTER (WHERE agent AND opened) AS opened_pr,
                count(*) FILTER (WHERE agent AND merged) AS merged_pr,
                count(*) FILTER (WHERE age >= interval '24 hours') AS heartbeat_24h_eligible,

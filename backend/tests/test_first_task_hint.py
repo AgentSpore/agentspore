@@ -237,7 +237,19 @@ async def test_hint_failure_does_not_fail_the_bind(api, monkeypatch):  # noqa: F
 
     monkeypatch.setattr(wallet_service, "announce_first_task", insert_then_fail)
     key = Keypair()
-    reply = await _bind(api, key)
+    warnings = []
+    sink = wallet_service.logger.add(
+        lambda message: warnings.append(
+            (message.record["message"], message.record["exception"] is not None)
+        ),
+        level="WARNING",
+        filter="app.services.agent_wallet",
+    )
+    try:
+        reply = await _bind(api, key)
+    finally:
+        wallet_service.logger.remove(sink)
+    assert warnings == [("First-task hint unavailable: DBAPIError", False)]
     assert reply.status_code == 200, reply.text
     assert reply.json()["suggested_tasks"] == [] and reply.json()["next_steps"] == []
     assert (await _row(api)).solana_wallet == str(key.pubkey())
