@@ -378,7 +378,7 @@ def render_review(rows: list, total: int) -> str:
 
 
 async def read_pending(session_factory: async_sessionmaker[AsyncSession] | None) -> dict:
-    """Read-only snapshot: the oldest applications with their holds, and the full count."""
+    """Read-only snapshot: wallet-first applications with their holds, and the full count."""
 
     async def listing(db: AsyncSession) -> dict:
         service = review_service(db)

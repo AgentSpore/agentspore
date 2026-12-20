@@ -48,7 +48,7 @@ class WelcomeReviewService:
     async def rows(
         self, limit: int = SCAN_LIMIT, only: UUID | None = None, now: datetime | None = None
     ) -> list[WelcomeReviewRow]:
-        """Oldest waiting applications with holds and duplicate matches; read-only.
+        """Read-only wallet-first review with queue-wide duplicate matches.
 
         The account-age rule of the automatic path counts as a hold, so clean is never weaker.
         """
@@ -58,7 +58,7 @@ class WelcomeReviewService:
         taken = await self.review_repo.taken_keys(set(keys.values()))
         wallets = {u.solana_wallet for u in users.values() if u.solana_wallet}
         paid = await self.repo.welcome_intent_wallets(wallets)
-        seen = Counter(keys[g["owner_user_id"]] for g in grants)
+        seen = await self._email_counts(grants, keys, only is not None or len(grants) == limit)
         now = now or datetime.now(UTC)
         mx = await mx_holds({user.email.rpartition("@")[2].lower() for user in users.values()})
         found = []
@@ -86,6 +86,19 @@ class WelcomeReviewService:
                 )
             )
         return found
+
+    async def _email_counts(
+        self, grants: list[dict], keys: dict[UUID, str], partial: bool
+    ) -> Counter[str]:
+        """Keep counts only for displayed keys, including during single-grant rechecks."""
+        seen = Counter(keys[g["owner_user_id"]] for g in grants)
+        if partial and seen:
+            shown = [g["grant_id"] for g in grants]
+            async for email in self.review_repo.other_waiting_emails(shown):
+                key = WelcomeBeneficiaryService.email_key(email)
+                if key in seen:
+                    seen[key] += 1
+        return seen
 
     async def approve(self, grant_id: UUID) -> Literal["approved", "left"]:
         """Re-check one application under the auto-run lock; allow, superseding an expired allow."""
