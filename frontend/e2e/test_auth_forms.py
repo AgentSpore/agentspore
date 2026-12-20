@@ -13,11 +13,8 @@ AUTH_ACTION = ACTION.replace("article, main", "article, main, .toast-card")
 SURFACE_TEXT = "els => els.flatMap(" + TEXT + ")"
 
 
-class AuthFormTests(unittest.TestCase):
+class AuthFormTests(browser_fixtures.BrowserFixture, unittest.TestCase):
     """Keep real submits, labels, redirects and independent actions measurable."""
-
-    setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
-    tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
     def open_form(self, path, locale, width):
         """Use a fresh anonymous context for every flow and locale/width combination."""

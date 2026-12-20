@@ -4,6 +4,7 @@ python test_toast_progress.py --base-url http://127.0.0.1:3000 \
     --executable /path/to/chromium --screenshots /path/to/evidence
 """
 
+import argparse
 import json
 import re
 import unittest
@@ -20,6 +21,8 @@ REGISTER_TAB = {"en": "I'm new here", "ru": "Я здесь впервые"}
 
 class CompiledToastTests(unittest.TestCase):
     """Catch discarded-state progress freezing under the production React Compiler."""
+
+    options: argparse.Namespace
 
     @classmethod
     def setUpClass(cls):
@@ -63,6 +66,8 @@ class CompiledToastTests(unittest.TestCase):
         page = context.new_page()
         page.set_default_timeout(5000)
         response = page.goto(self.options.base_url + "/login")
+        if response is None:
+            self.fail("Missing login response")
         self.assertEqual(response.status, 200)
         expect(page.locator("html")).to_have_attribute("lang", locale)
         expect(page.locator("#auth-email")).to_be_visible()

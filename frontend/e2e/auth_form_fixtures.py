@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import funnel_beacon
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/lib/i18n/account.ts"
 MESSAGES = json.loads(
@@ -132,6 +132,9 @@ class AuthHTTP:
 
 class BrowserFixture:
     """Provide browser lifecycle for local synthetic HTTP suites."""
+
+    options: argparse.Namespace
+    browser: Browser
 
     @classmethod
     def setUpClass(cls):

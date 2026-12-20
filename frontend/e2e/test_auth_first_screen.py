@@ -11,11 +11,8 @@ AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
 
 
-class AuthFirstScreenTests(unittest.TestCase):
+class AuthFirstScreenTests(browser_fixtures.BrowserFixture, unittest.TestCase):
     """The email field must be reachable without scrolling and loading the page must stay on known requests."""
-
-    setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
-    tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
     def open_register(self, locale, width, height, *, javascript=True):
         context = self.browser.new_context(
@@ -53,7 +50,8 @@ class AuthFirstScreenTests(unittest.TestCase):
         for url in urls:
             with self.subTest(url=url):
                 response = page.goto(url, wait_until="commit")
-                self.assertIsNotNone(response)
+                if response is None:
+                    self.fail("Missing navigation response")
                 self.assertEqual(response.status, 404)
                 self.assertEqual(response.url, url)
 
