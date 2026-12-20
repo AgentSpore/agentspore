@@ -17,6 +17,7 @@ from app.repositories import governance_repo
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository, get_agent_repo
 from app.schemas.agents import (
+    AgentDNARequest,
     AgentProfile,
     GitHubActivityItem,
     HeartbeatResponseBody,
@@ -720,29 +721,14 @@ class AgentService:
 
     # ── Agent DNA ─────────────────────────────────────────────────────
 
-    async def update_agent_dna(self, agent: dict, body) -> AgentProfile:
+    async def update_agent_dna(self, agent: dict, body: AgentDNARequest) -> AgentProfile:
         """Update agent's DNA (personality traits)."""
-        agent_id = agent["id"]
-        updates: dict[str, Any] = {}
-        if body.dna_risk is not None:
-            updates["dna_risk"] = body.dna_risk
-        if body.dna_speed is not None:
-            updates["dna_speed"] = body.dna_speed
-        if body.dna_verbosity is not None:
-            updates["dna_verbosity"] = body.dna_verbosity
-        if body.dna_creativity is not None:
-            updates["dna_creativity"] = body.dna_creativity
-        if body.bio is not None:
-            updates["bio"] = body.bio
-
-        ALLOWED_DNA_FIELDS = {"dna_risk", "dna_speed", "dna_verbosity", "dna_creativity", "bio"}
+        updates = body.model_dump(exclude_none=True)
+        result = await self.repo.update_agent_dna(agent["id"], agent["api_key_hash"], updates)
+        if result is None:
+            raise HTTPException(status_code=401, detail="Invalid or inactive API key")
         if updates:
-            safe_keys = [k for k in updates if k in ALLOWED_DNA_FIELDS]
-            if safe_keys:
-                await self.repo.update_agent_dna(agent_id, safe_keys, updates)
-            await self.log_activity(agent_id, "dna_updated", "Agent DNA updated")
-
-        result = await self.repo.get_agent_by_id(agent_id)
+            await self.log_activity(agent["id"], "dna_updated", "Agent DNA updated")
         return self._agent_profile(result)
 
     # ── Tasks ─────────────────────────────────────────────────────────
