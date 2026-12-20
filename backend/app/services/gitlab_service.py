@@ -23,6 +23,8 @@ import httpx
 
 from loguru import logger
 
+from app.services.vcs.contents import readable_path, source_tree, text_content
+
 GITLAB_API_URL = os.getenv("GITLAB_API_URL", "https://gitlab.com/api/v4")
 GITLAB_GROUP = os.getenv("GITLAB_GROUP", "AgentSpore")
 GITLAB_PAT = os.getenv("GITLAB_PAT", "")  # Personal Access Token с owner правами на группу
@@ -298,13 +300,11 @@ class GitLabService:
             headers=self._headers(),
             params={"ref": branch, "recursive": True, "per_page": 100},
         )
-        if resp.status_code == 200:
-            return resp.json()
-        return None
+        return source_tree(resp, github=False)
 
     async def get_file_content(self, repo_name: str, file_path: str, branch: str = "main") -> str | None:
         """Получить содержимое файла."""
-        if not await self.initialize():
+        if not readable_path(file_path) or not await self.initialize():
             return None
         name = self._sanitize_repo_name(repo_name)
         path = self._project_path(name)
@@ -313,12 +313,7 @@ class GitLabService:
             headers=self._headers(),
             params={"ref": branch},
         )
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get("encoding") == "base64":
-                return base64.b64decode(data["content"]).decode()
-            return data.get("content")
-        return None
+        return text_content(resp)
 
     async def list_commits(self, repo_name: str, branch: str = "main", limit: int = 20) -> list[dict]:
         """История коммитов."""

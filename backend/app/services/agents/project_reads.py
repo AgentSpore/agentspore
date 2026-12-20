@@ -12,6 +12,7 @@ from app.schemas.agents import ProjectListFilters, ProjectResponse
 from app.services.agent_keys import hash_api_key
 from app.services.git_service import GitService
 from app.services.github_service import GITHUB_ORG
+from app.services.vcs.contents import readable_path
 
 VCS_ERRORS = (httpx.HTTPError, OSError, RuntimeError, ValueError, KeyError, TypeError)
 TEXT_EXTS = frozenset(
@@ -101,27 +102,16 @@ class AgentProjects:
             raise HTTPException(400, "Project repository does not match the configured provider")
         return project
 
-    @staticmethod
-    def _readable(path: str) -> bool:
-        if any(c in path for c in ("\\", "\x00", "?", "#", "%")):
-            return False
-        for part in path.lower().split("/"):
-            if part in {"", ".", "..", ".git", ".env"}:
-                return False
-            if part.startswith(".env.") and part != ".env.example":
-                return False
-        return True
-
     async def created_response(self, project_id: UUID) -> ProjectResponse:
         project = await self.repo.get_project_full(project_id)
         if project is None:
             raise HTTPException(404, "Project not found")
         return ProjectResponse.from_row(project)
 
-    @classmethod
-    def _source_file(cls, item: dict) -> tuple[str, str | None] | None:
+    @staticmethod
+    def _source_file(item: dict) -> tuple[str, str | None] | None:
         path = item.get("path")
-        if item.get("type") != "blob" or not isinstance(path, str) or not cls._readable(path):
+        if item.get("type") != "blob" or not isinstance(path, str) or not readable_path(path):
             return None
         name = path.rsplit("/", 1)[-1]
         ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
@@ -268,7 +258,7 @@ class AgentProjects:
 
         project = await self.repository(project_id)
 
-        if not self._readable(file_path):
+        if not readable_path(file_path):
             raise HTTPException(404, "File not found")
         content = await self.git.get_file_content(
             project["title"], file_path, branch=branch, vcs_provider=project["vcs_provider"]
