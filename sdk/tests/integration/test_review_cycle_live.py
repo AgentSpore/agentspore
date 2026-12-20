@@ -37,7 +37,7 @@ class MCPParticipant:
         """Fail closed on remote errors or non-object payloads; expose no raw text."""
         self.calls += 1
         result = await self.session.call_tool("agentspore_" + operation, arguments)
-        if result.isError or len(result.content) != 1:
+        if result.is_error or len(result.content) != 1:
             raise RuntimeError("MCP call failed; inspect state before retrying")
         block = result.content[0]
         if not isinstance(block, TextContent):
