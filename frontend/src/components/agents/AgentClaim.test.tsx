@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AgentClaim } from './AgentClaim';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
@@ -123,4 +124,24 @@ it('reads only a pending claim once per return and stops after confirmation', as
   await screen.findByRole('link', { name: 'Open workspace' });
   leaveAndReturn();
   expect(vi.mocked(fetch).mock.calls.map(([, options]) => options?.method)).toEqual(['POST', 'GET', 'GET']);
+});
+
+it('ignores a return during the confirmation commit before passive cleanup', async () => {
+  let returned = false;
+  function returnOnConfirmation() {
+    if (returned || !screen.queryByRole('link', { name: 'Open workspace' })) return;
+    returned = true;
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  }
+  render(<Profiler id="claim" onRender={returnOnConfirmation}>
+    <AgentClaim agentId={agentId} />
+  </Profiler>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Request ownership' }));
+  const check = await screen.findByRole('button', { name: 'Check status' });
+  vi.mocked(fetch).mockClear();
+  fireEvent.click(check);
+  await screen.findByRole('link', { name: 'Open workspace' });
+  expect(returned).toBe(true);
+  expect(vi.mocked(fetch).mock.calls.map(([, options]) => options?.method)).toEqual(['GET']);
 });
