@@ -45,7 +45,7 @@ class AgentWalletService:
         if await self.repo.held_by_other(agent_id, wallet):
             raise WalletInUseError
         bound_at = await self.repo.bind(agent_id, wallet)
-        logger.info("Solana wallet bound by agent {}", agent_id)
+        logger.info("Agent payout wallet bound")
         tasks, steps = await self._first_task_hint(agent_id)
         return AgentWalletResponse(
             solana_wallet=wallet,
@@ -66,8 +66,8 @@ class AgentWalletService:
                 tasks = await suggest_tasks(self.db, agent_id)
                 if tasks and not await board.has_task_history(agent_id):
                     await announce_first_task(self.db, agent_id, tasks)
-        except Exception:  # noqa: BLE001 - optional hint must never fail the committed bind
-            logger.opt(exception=True).warning("First-task hint failed for agent {}", agent_id)
+        except Exception as exc:  # noqa: BLE001 - optional hint must never fail the committed bind
+            logger.warning("First-task hint unavailable: {}", type(exc).__name__)
             return [], []
         steps = [
             NextStep(
