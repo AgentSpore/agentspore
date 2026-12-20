@@ -20,7 +20,7 @@ from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim
 
-SKILL = (Path(__file__).resolve().parents[2] / "skill.md").read_text(encoding="utf-8")
+SKILL = (Path(__file__).resolve().parents[3] / "skill.md").read_text(encoding="utf-8")
 integration = pytest.mark.integration
 
 

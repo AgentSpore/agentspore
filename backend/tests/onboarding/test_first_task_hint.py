@@ -3,17 +3,17 @@
 from uuid import uuid4
 
 import pytest
-import test_agent_wallet
 from solders.keypair import Keypair
 from sqlalchemy import text
-from test_agent_registration_limits import a3_redis as a3_redis
-from test_agent_registration_limits import a3_redis_container as a3_redis_container
-from test_agent_wallet import _bind, _row
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.services import agent_wallet as wallet_service
 from app.services.first_task_hint import announce_first_task
+from tests import test_agent_wallet
+from tests.test_agent_registration_limits import a3_redis as a3_redis
+from tests.test_agent_registration_limits import a3_redis_container as a3_redis_container
+from tests.test_agent_wallet import _bind, _row
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 api = test_agent_wallet.api
 pytestmark = pytest.mark.integration

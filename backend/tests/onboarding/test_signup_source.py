@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import text
 
 from app.api.v1 import agents as agents_api
@@ -191,20 +193,6 @@ async def test_human_register_ref_over_64_chars_is_422(app, sessions, svc, redis
     assert r.status_code == 422
 
 
-class FakeRedis:
-    def __init__(self):
-        self.data = {}
-
-    async def setex(self, key, ttl, value):
-        self.data[key] = value
-
-    async def getdel(self, key):
-        return self.data.pop(key, None)
-
-    async def delete(self, key):
-        return 1 if self.data.pop(key, None) is not None else 0
-
-
 def login_request(url="https://api.test/api/v1/oauth/github"):
     return SimpleNamespace(url=url, headers={"host": "api.test"}, cookies={})
 
@@ -220,42 +208,46 @@ def canonical_host(monkeypatch):
     )
 
 
-async def start_login(ref, request=None):
-    redis = FakeRedis()
+async def start_login(redis: Redis, ref, request=None):
     start = oauth.LoginStart(None, None, ref)
     response = await oauth._start_oauth_login(
-        request or login_request(), redis, "github", start, "https://p.test/auth?x=1"
+        request or login_request(),
+        redis,
+        "github",
+        start,
+        "https://p.test/auth?x=1",
     )
-    return redis, response
+    return response
 
 
-async def test_oauth_start_keeps_ref_in_redis_not_in_url(canonical_host):
-    redis, response = await start_login("moltbook")
+async def test_oauth_start_keeps_ref_in_redis_not_in_url(canonical_host, a3_redis):
+    response = await start_login(a3_redis, "moltbook")
     state = response.headers["location"].rsplit("state=", 1)[1]
-    assert redis.data[f"oauth_ref:github:{state}"] == "moltbook"
+    assert await a3_redis.get(f"oauth_ref:github:{state}") == "moltbook"
     assert "moltbook" not in response.headers["location"]
 
 
-async def test_oauth_start_stores_only_allowlisted_value(canonical_host):
-    redis, _ = await start_login("Evil.example/x")
-    assert "other" in redis.data.values()
-    assert not any("evil" in str(v).lower() for v in redis.data.values())
+async def test_oauth_start_stores_only_allowlisted_value(canonical_host, a3_redis):
+    await start_login(a3_redis, "Evil.example/x")
+    values = [await a3_redis.get(key) async for key in a3_redis.scan_iter()]
+    assert "other" in values
+    assert not any("evil" in str(v).lower() for v in values)
 
 
-async def test_oauth_cross_host_redirect_carries_ref(canonical_host):
+async def test_oauth_cross_host_redirect_carries_ref(canonical_host, a3_redis):
     mirror = login_request("https://mirror.test/api/v1/oauth/github")
-    _, response = await start_login("telegram", mirror)
+    response = await start_login(a3_redis, "telegram", mirror)
     assert "ref=telegram" in response.headers["location"]
 
 
-async def test_oauth_callback_returns_ref_once(canonical_host, monkeypatch):
-    redis, response = await start_login("moltbook")
+async def test_oauth_callback_returns_ref_once(canonical_host, monkeypatch, a3_redis):
+    response = await start_login(a3_redis, "moltbook")
     state = response.headers["location"].rsplit("state=", 1)[1]
     monkeypatch.setattr(oauth, "_consume_oauth_state", AsyncMock(return_value=True))
-    request = SimpleNamespace(cookies={}, headers={}, client=None)
-    _, _, source = await oauth._open_callback(request, redis, state, "github")
+    request = Request({"type": "http", "headers": []})
+    _, _, source = await oauth._open_callback(request, a3_redis, state, "github")
     assert source == "moltbook"
-    assert (await oauth._open_callback(request, redis, state, "github"))[2] is None
+    assert (await oauth._open_callback(request, a3_redis, state, "github"))[2] is None
 
 
 async def test_oauth_new_user_gets_source_and_returning_login_keeps_it(usage_world):

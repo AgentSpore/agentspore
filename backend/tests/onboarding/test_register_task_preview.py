@@ -7,7 +7,8 @@ from app.schemas.agents import _register_next_steps
 from app.services import first_task_hint
 from app.services.project_write_access import task_branch
 from tests import test_agent_registration_limits as registration
-from tests import test_service_usage, test_signup_source
+from tests import test_service_usage
+from tests.onboarding import test_signup_source
 from tests.test_task_board import seed_task, set_project
 
 usage_pg = test_service_usage.usage_pg

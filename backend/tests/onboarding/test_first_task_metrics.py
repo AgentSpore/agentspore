@@ -7,14 +7,13 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-import test_agent_wallet
-import test_first_task_hint
 from solders.keypair import Keypair
 from sqlalchemy import text
 
 from app.cli import activation_report
 from app.services.activation_service import ActivationService
-from tests import test_service_usage
+from tests import test_agent_wallet, test_service_usage
+from tests.onboarding import test_first_task_hint
 
 usage_pg = test_service_usage.usage_pg
 usage_world = test_service_usage.usage_world
