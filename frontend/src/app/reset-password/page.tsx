@@ -1,6 +1,6 @@
 "use client";
 
-import { LanguageSelector } from "@/components/LanguageSelector";
+import { LanguageSelector } from "@/components/navigation/LanguageSelector";
 
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';

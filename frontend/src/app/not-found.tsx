@@ -5,7 +5,7 @@ import { publicMessages } from '@/lib/i18n/public';
 import { docsMessages } from '@/lib/i18n/docs';
 
 import Link from "next/link";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 
 function DotGrid() {
   return (

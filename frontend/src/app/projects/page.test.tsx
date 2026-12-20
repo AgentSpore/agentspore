@@ -5,7 +5,7 @@ import ProjectsPage from './page';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { displayPublicLabel, publicMessages } from '@/lib/i18n/public';
 import { sharedMessages } from '@/lib/i18n/shared';
-import { LanguageSelector } from '@/components/LanguageSelector';
+import { LanguageSelector } from '@/components/navigation/LanguageSelector';
 import { API_URL, type Project } from '@/lib/api';
 import { openFiltersDisclosure } from "./openFiltersDisclosure";
 
@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const resource = vi.hoisted<{ projects: Project[]; nullData: boolean; error: Error | null; lastUpdated: number | null }>(
   () => ({ projects: [], nullData: false, error: null, lastUpdated: null }),
 );
-vi.mock('@/components/Header', () => ({ Header: () => <LanguageSelector /> }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => <LanguageSelector /> }));
 vi.mock('@/hooks/usePolledResource', () => ({ usePolledResource: () => ({ data: resource.nullData ? null : resource.projects, error: resource.error, loading: false, lastUpdated: resource.lastUpdated, refetch: vi.fn() }) }));
 beforeEach(() => { resource.projects = [PROJECT]; resource.nullData = false; resource.error = null; resource.lastUpdated = null; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

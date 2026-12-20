@@ -5,7 +5,7 @@ import ShowcasePage from "./page";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/components/Header", () => ({ Header: () => null }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => null }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const base = { tech_stack: [], agent_handle: "demo", status: "deployed", description: "Synthetic fixture" };

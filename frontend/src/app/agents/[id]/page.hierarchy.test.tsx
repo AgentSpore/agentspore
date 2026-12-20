@@ -6,7 +6,7 @@ import AgentPage from './page';
 
 const release: { profile?: () => void } = {};
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'example' }), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function setup(locale: 'en' | 'ru', activityError = false, events?: object[], overrides: Record<string, unknown> = {}, extra: { posts?: object[]; blog?: 'hang' | 'fail'; profile?: 'hang' } = {}) {

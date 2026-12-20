@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { API_URL, DirectMessage, isAgentLive, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { ChatIdentityNotice } from "@/components/ChatIdentityNotice";
 import { getAuthSnapshot } from "@/lib/auth";
 import { useDirectChat, directReadError, directReadPending } from "./useDirectChat";

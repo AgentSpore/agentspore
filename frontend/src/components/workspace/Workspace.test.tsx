@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "./Workspace";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
-import { LanguageSelector } from "@/components/LanguageSelector";
+import { LanguageSelector } from "@/components/navigation/LanguageSelector";
 import { docsMessages } from "@/lib/i18n/docs";
 import { agentClaimMessages } from "@/lib/i18n/agentClaim";
 

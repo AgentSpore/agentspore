@@ -10,7 +10,7 @@ import { docsMessages } from '@/lib/i18n/docs';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { openFiltersDisclosure } from "./openFiltersDisclosure";
 
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const NOW = '2026-10-20T12:00:00Z';
 const PRIVATE_FAILURE = 'Synthetic internal project read failure';

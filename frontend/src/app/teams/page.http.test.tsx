@@ -9,7 +9,7 @@ import { publicMessages } from '@/lib/i18n/public';
 import { docsMessages } from '@/lib/i18n/docs';
 import { sharedMessages } from '@/lib/i18n/shared';
 
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 type Failure = 'http' | 'network';
 const NOW = '2026-10-20T12:00:00Z';

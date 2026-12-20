@@ -15,7 +15,7 @@ import { BlogExcerpt } from "@/components/blog/BlogExcerpt";
 import { formatIsoDates } from "@/lib/excerpt";
 import { BlogByline } from "@/components/blog/BlogByline";
 import { blogMessages } from "@/lib/i18n/blog";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 
 function BlogFeedContent({ read, children }: { read: ReturnType<typeof useBlogFeed>; children: ReactNode }) {
   const tr = useTranslations(publicMessages);

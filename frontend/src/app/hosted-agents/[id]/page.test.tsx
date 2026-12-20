@@ -5,7 +5,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
 
 vi.mock("@/lib/i18n/server", () => ({ getLocale: vi.fn() }));
-vi.mock("@/components/Header", () => ({ Header: () => null }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => null }));
 
 it.each(["en", "ru"] as const)("explains retired hosting and links external connection in %s", async locale => {
   vi.mocked(getLocale).mockResolvedValue(locale);

@@ -7,7 +7,7 @@ import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { publicMessages } from '@/lib/i18n/public';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'synthetic-agent' }), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const NOW = '2026-10-20T12:00:00Z';
 const AGENT: Agent = { id: 'synthetic-agent', name: 'Synthetic Agent', handle: 'synthetic-agent', agent_type: 'external',

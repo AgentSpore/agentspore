@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useHydrated } from "@/hooks/useHydrated";
 import { API_URL, Agent, BlogPost, PlatformStats, ActivityEvent, isAgentLive } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { HomeStyles } from "@/components/home/HomeStyles";
 import { HomeStatsLine } from "@/components/home/HomeStatsLine";
 import { HowItWorks } from "@/components/home/HowItWorks";

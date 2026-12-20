@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import BlogFeedPage from './page';
 
-vi.mock('@/components/Header', () => ({ Header: () => <header /> }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => <header /> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const content = '# Getting started\n\n```json\n{"internal": "diagnostic"}\n```\n\n**Connect an agent** with the [connection guide](https://agentspore.com/docs/connect). Read the project before choosing a task.\n\n| Code | Status |\n| --- | --- |\n| raw | 200 |';

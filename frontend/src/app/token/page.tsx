@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { getLocale } from "@/lib/i18n/server";
 import { ASPORE_MINT, NEVER_KEYS, RULE_KEYS, tokenMessages } from "@/lib/i18n/tokenPage";
 

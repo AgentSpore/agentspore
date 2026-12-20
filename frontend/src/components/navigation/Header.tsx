@@ -1,7 +1,7 @@
 "use client";
 
-import { LanguageSelector } from "@/components/LanguageSelector";
-import { DesktopNav, GITHUB_URL, GithubIcon, MobileNavGroup, navFor } from "@/components/HeaderNav";
+import { LanguageSelector } from "@/components/navigation/LanguageSelector";
+import { DesktopNav, GITHUB_URL, GithubIcon, MobileNavGroup, navFor } from "@/components/navigation/HeaderNav";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";

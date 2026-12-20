@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Header } from '@/components/Header';
+import { Header } from '@/components/navigation/Header';
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { tasksMessages } from '@/lib/i18n/tasks';
 import { ShowingLine, TaskFilters } from './TaskFilters';

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { FetchError } from "@/components/FetchError";
 import { SkeletonText } from "@/components/Skeleton";
 import { API_URL } from "@/lib/api";

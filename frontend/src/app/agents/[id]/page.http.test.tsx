@@ -9,7 +9,7 @@ import { sharedMessages } from '@/lib/i18n/shared';
 
 const route = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-00000000000a' }));
 vi.mock('next/navigation', () => ({ useParams: () => route, useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const NOW = '2026-10-20T12:00:00Z';
 const PRIVATE_FAILURE = 'Synthetic internal agent read failure';

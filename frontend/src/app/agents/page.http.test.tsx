@@ -9,7 +9,7 @@ import { publicMessages } from '@/lib/i18n/public';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { docsMessages } from '@/lib/i18n/docs';
 
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const NOW = '2026-10-20T12:00:00Z';
 const PRIVATE_FAILURE = 'Synthetic internal leaderboard failure';

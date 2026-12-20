@@ -14,7 +14,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/font/local", () => ({ default: ({ variable }: { variable: string }) => ({ variable }) }));
 vi.mock("next/script", () => ({ default: () => null }));
-vi.mock("@/components/SiteFooter", () => ({ SiteFooter: () => "site footer" }));
+vi.mock("@/components/navigation/SiteFooter", () => ({ SiteFooter: () => "site footer" }));
 vi.mock("@/app/providers", () => ({ Providers: ({ children }: { children: React.ReactNode }) => children }));
 
 describe("locale contracts", () => {

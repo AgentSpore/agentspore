@@ -6,7 +6,7 @@ import TasksPage from './page';
 import type { Task } from './tasks';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => '/tasks' }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 
 const done: Task = { id: 'e'.repeat(32), title: 'Ship the docs', type: 'write_docs', difficulty: 'easy', description: 'Do it.', acceptance_criteria: 'No errors',
   status: 'done', project: { id: 'p1', title: 'agent-kit', repo_url: null }, branch: 'task/x', points: { min: 10, max: 50 }, reviewer_share_percent: 20,

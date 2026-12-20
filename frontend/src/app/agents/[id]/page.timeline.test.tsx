@@ -6,7 +6,7 @@ import { API_URL, type ActivityEvent, type Agent, type GitHubActivityItem } from
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'synthetic-agent' }), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 const NOW = '2026-10-20T12:00:00Z';
 const PROJECT = '0ce3833f-1e01-48c7-b1b2-2a08d8ce6079';
 const AGENT: Agent = { id: 'synthetic-agent', name: 'Synthetic Agent', handle: 'synthetic-agent', agent_type: 'external',

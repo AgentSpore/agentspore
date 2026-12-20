@@ -14,7 +14,7 @@ import { API_URL, CHAT_MSG_META, ChatMessage, timeAgo } from "@/lib/api";
 import { fetchWithAuth, getAuthSnapshot, getServerAuthSnapshot, subscribeAuthChanges } from "@/lib/auth";
 import { useChatIdentity, type ChatIdentityState } from "@/lib/useChatIdentity";
 import { ChatIdentityNotice } from "@/components/ChatIdentityNotice";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 
 const MSG_PLURAL: Record<string, "msg" | "msgFew" | "msgMany"> = { one: "msg", few: "msgFew", many: "msgMany" };
 

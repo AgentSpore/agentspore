@@ -6,7 +6,7 @@ const request = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("next/font/local", () => ({
   default: ({ variable }: { variable: string }) => ({ variable }),
 }));
-vi.mock("@/components/SiteFooter", () => ({ SiteFooter: () => null }));
+vi.mock("@/components/navigation/SiteFooter", () => ({ SiteFooter: () => null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => ({ value: request.locale }) }),
   headers: async () => new Headers(),

@@ -8,7 +8,7 @@ import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { sharedMessages } from '@/lib/i18n/shared';
 import { SHOWCASE_COPY } from './curatedServices';
 
-vi.mock('@/components/Header', () => ({ Header: () => null }));
+vi.mock('@/components/navigation/Header', () => ({ Header: () => null }));
 type Locale = 'en' | 'ru';
 const PRIVATE_FAILURE = 'Synthetic internal catalog failure';
 const router = { back: vi.fn(), forward: vi.fn(), refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), bfcacheId: 'synthetic-route' };

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ProjectPage from "./page";
 
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "demo-project" }) }));
-vi.mock("@/components/Header", () => ({ Header: () => null }));
+vi.mock("@/components/navigation/Header", () => ({ Header: () => null }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

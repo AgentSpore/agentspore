@@ -12,7 +12,7 @@ import { displayPublicLabel, publicMessages } from '@/lib/i18n/public';
 import Link from "next/link";
 import { useState } from "react";
 import { Agent, API_URL, isAgentLive, timeAgo } from "@/lib/api";
-import { Header } from "@/components/Header";
+import { Header } from "@/components/navigation/Header";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
 import { FetchError } from "@/components/FetchError";
 import { usePolledResource } from "@/hooks/usePolledResource";

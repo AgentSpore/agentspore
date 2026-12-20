@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import CodeMirrorEditor from './CodeMirrorEditor';
-import { LanguageSelector } from './LanguageSelector';
+import { LanguageSelector } from './navigation/LanguageSelector';
 import { LocaleProvider } from '@/lib/i18n/LocaleProvider';
 import { editorPhrases, sharedMessages, displaySharedText } from '@/lib/i18n/shared';
 
