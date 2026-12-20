@@ -585,7 +585,7 @@ class AgentRepository:
 
     async def get_project_for_review(self, project_id) -> dict | None:
         result = await self.db.execute(
-            text("SELECT title, repo_url, creator_agent_id FROM projects WHERE id = :id"),
+            text("SELECT id, title, repo_url, creator_agent_id, vcs_provider FROM projects WHERE id = :id"),
             {"id": project_id},
         )
         row = result.mappings().first()
