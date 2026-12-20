@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
-from app.api.deps import DatabaseSession, client_ip
+from app.api.deps import DatabaseSession
 from app.core.config import get_settings
 from app.core.domains import match_domain, request_domain
 from app.core.redis_client import get_redis
@@ -19,10 +19,8 @@ from app.core.security import create_access_token, create_refresh_token
 from app.models import User
 from app.repositories.funnel_repo import FunnelRepository
 from app.repositories.signup_source_repo import SignupSourceRepository
-from app.schemas.legal_consent import ConsentContext, ConsentSubject, LegalLang, legal_lang
 from app.services.email_proof_service import EmailProofService
 from app.services.funnel_service import FunnelService
-from app.services.legal_consents import LegalConsentService
 from app.services.welcome_reward_service import get_welcome_reward_service
 
 router = APIRouter(prefix="/oauth", tags=["oauth"])
@@ -31,10 +29,6 @@ settings = get_settings()
 FRONTEND_URL = settings.oauth_redirect_base_url.replace(":8000", ":3000")
 
 _OAUTH_STATE_TTL = 300  # 5 minutes
-
-
-class ConsentRequiredError(Exception):
-    """A new account would be created without the sign-up consents."""
 
 
 async def _store_oauth_state(
@@ -77,32 +71,23 @@ def _oauth_cookie_name(provider: str) -> str:
 
 @dataclass(frozen=True)
 class LoginStart:
-    """Query of a login start: the mirror origin and the sign-up boxes ticked on the login page."""
+    """Mirror origin and optional signup channel."""
 
     origin: str | None
-    consent: ConsentContext | None
     ref: str | None = None
 
 
 def _login_start(
     origin: str | None = Query(default=None),
-    consent: str | None = Query(default=None),
-    lang: LegalLang = Query(default="en"),
-    publication: str | None = Query(default=None),
     ref: str | None = Query(default=None),
 ) -> LoginStart:
-    """`consent=1` means both required boxes are ticked; `publication=1` the optional one."""
-    ticked = ConsentContext("oauth", lang, publication=publication == "1") if consent == "1" else None
-    return LoginStart(origin, ticked, ref)
+    """Accept only the mirror origin and signup channel."""
+    return LoginStart(origin, ref)
 
 
 def _mirror_query(origin: str | None, start: LoginStart) -> dict[str, str]:
     """Login-start parameters handed to the canonical host when the login began on a mirror."""
     query = {"origin": origin} if origin else {}
-    if start.consent:
-        query.update(consent="1", lang=start.consent.lang)
-        if start.consent.publication:
-            query["publication"] = "1"
     if start.ref:
         query["ref"] = FunnelService.channel_for(start.ref)
     return query
@@ -119,7 +104,6 @@ async def _start_oauth_login(
     origin = match_domain(start.origin, settings.domains) or request_domain(
         request, settings.domains
     )
-    ticked = start.consent
     canonical = settings.oauth_redirect_base_url.rstrip("/")
     incoming, target = urlsplit(str(request.url)), urlsplit(canonical)
     # TLS can terminate at the reverse proxy; the original Host is preserved.
@@ -131,9 +115,6 @@ async def _start_oauth_login(
         return RedirectResponse(location, status_code=302)
     state = secrets.token_urlsafe(32)
     await _store_oauth_state(redis, state, provider, origin)
-    if ticked:
-        stored = f"{ticked.lang}:publication" if ticked.publication else ticked.lang
-        await redis.setex(f"oauth_consent:{provider}:{state}", _OAUTH_STATE_TTL, stored)
     if start.ref:
         source = FunnelService.channel_for(start.ref)
         await redis.setex(f"oauth_ref:{provider}:{state}", _OAUTH_STATE_TTL, source)
@@ -150,15 +131,10 @@ async def _start_oauth_login(
     return response
 
 
-def _consent_refused_redirect(origin: str | None) -> RedirectResponse:
-    base = f"https://{origin}" if origin else FRONTEND_URL
-    return RedirectResponse(f"{base}/login?error=consent_required", status_code=302)
-
-
 async def _open_callback(
     request: Request, redis: aioredis.Redis, state: str, provider: str
-) -> tuple[str | None, ConsentContext | None, str | None]:
-    """Validate the CSRF state; return the login origin, the ticked consent and the channel."""
+) -> tuple[str | None, str | None]:
+    """Validate the browser-bound state and return the login origin and channel."""
     if not await _consume_oauth_state(
         redis, state, provider, request.cookies.get(_oauth_cookie_name(provider))
     ):
@@ -167,15 +143,7 @@ async def _open_callback(
     source = await redis.getdel(f"oauth_ref:{provider}:{state}")
     if isinstance(source, bytes):
         source = source.decode()
-    raw = await redis.getdel(f"oauth_consent:{provider}:{state}")
-    stored = raw.decode() if isinstance(raw, bytes) else raw
-    lang, _, publication = (stored or "").partition(":")
-    lang = legal_lang(lang)
-    if lang is None:
-        return origin, None, source
-    agent = request.headers.get("user-agent")
-    consent = ConsentContext("oauth", lang, client_ip(request), agent, bool(publication))
-    return origin, consent, source
+    return origin, source
 
 
 def _make_token_response_redirect(user_id: str, origin: str | None = None) -> RedirectResponse:
@@ -230,13 +198,9 @@ async def _create_oauth_user(
     db: DatabaseSession,
     ident: OAuthIdentity,
     email: str,
-    consent: ConsentContext | None,
     source: str | None = None,
 ) -> User:
-    """Create a pre-verified account (the provider vouches for the email) and log its consents."""
-    # INVARIANT(legal-consent): no account without the recorded sign-up consents.
-    if consent is None:
-        raise ConsentRequiredError
+    """Create an account using the verified provider email."""
     user = User(
         email=email,
         name=ident.name,
@@ -249,8 +213,6 @@ async def _create_oauth_user(
     EmailProofService.record(user, email, ident.provider)
     db.add(user)
     await db.flush()
-    svc = LegalConsentService(db)
-    await svc.record(ConsentSubject("user", user.id), svc.signup_docs(consent), consent)
     channel = FunnelService.channel_for(source)
     await SignupSourceRepository(db).set_user(user.id, channel)
     await FunnelRepository(db).count_event("user_register", channel)
@@ -258,25 +220,12 @@ async def _create_oauth_user(
     return user
 
 
-async def _log_existing_consent(
-    db: DatabaseSession, user: User, consent: ConsentContext | None
-) -> None:
-    """Ticked boxes on a returning sign-in fill in the sign-up consents the account lacks."""
-    if consent is not None:
-        svc = LegalConsentService(db)
-        await svc.record_missing(ConsentSubject("user", user.id), svc.signup_docs(consent), consent)
-
-
 async def _upsert_oauth_user(
     db: DatabaseSession,
     ident: OAuthIdentity,
-    consent: ConsentContext | None = None,
     source: str | None = None,
 ) -> User:
-    """Найти или создать пользователя через OAuth.
-
-    New account without ``consent`` raises ConsentRequiredError; existing one gets missing rows.
-    """
+    """Link the verified provider identity or create a new account."""
     # Normalize OAuth-provided email to lowercase — matches schema validator
     # convention so GitHub/Google accounts link to existing email-password ones.
     provider, oauth_id, avatar_url = ident.provider, ident.oauth_id, ident.avatar_url
@@ -284,19 +233,24 @@ async def _upsert_oauth_user(
 
     # Попытка найти по oauth_id
     result = await db.execute(
-        select(User).where(User.oauth_provider == provider, User.oauth_id == oauth_id)
-        .with_for_update().execution_options(populate_existing=True)
+        select(User)
+        .where(User.oauth_provider == provider, User.oauth_id == oauth_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     user = result.scalar_one_or_none()
     if user:
         EmailProofService.record(user, email, provider)
-        await _log_existing_consent(db, user, consent)
         await db.flush()
         return user
 
     # Проверить нет ли уже аккаунта с таким email (и прилинковать)
-    result = await db.execute(select(User).where(func.lower(User.email) == email)
-        .with_for_update().execution_options(populate_existing=True))
+    result = await db.execute(
+        select(User)
+        .where(func.lower(User.email) == email)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     user = result.scalar_one_or_none()
     if user:
         _bind_oauth_identity(user, provider, oauth_id)
@@ -310,14 +264,14 @@ async def _upsert_oauth_user(
             user.verification_token = None
             user.verification_expires_at = None
         EmailProofService.record(user, email, provider)
-        await _log_existing_consent(db, user, consent)
         await db.flush()
         return user
 
-    return await _create_oauth_user(db, ident, email, consent, source)
+    return await _create_oauth_user(db, ident, email, source)
 
 
 # ── Google ──────────────────────────────────────────────────────────────────
+
 
 @router.get("/providers")
 async def list_oauth_providers() -> dict[str, bool]:
@@ -336,7 +290,7 @@ async def google_login(
     redis: aioredis.Redis = Depends(get_redis),
     start: LoginStart = Depends(_login_start),
 ):
-    """Redirect → Google OAuth consent screen (CSRF-protected via state param)."""
+    """Redirect → Google authorization screen (CSRF-protected via state param)."""
     if not settings.google_oauth_client_id:
         raise HTTPException(status_code=501, detail="Google OAuth not configured")
     params = (
@@ -360,7 +314,7 @@ async def google_callback(
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """Обработать callback от Google и выдать JWT."""
-    origin, consent, source = await _open_callback(request, redis, state, "google")
+    origin, source = await _open_callback(request, redis, state, "google")
     if not settings.google_oauth_client_id:
         raise HTTPException(status_code=501, detail="Google OAuth not configured")
 
@@ -392,22 +346,20 @@ async def google_callback(
         if profile.get("email_verified") is not True:
             raise HTTPException(status_code=400, detail="Verified email required")
 
-    try:
-        ident = OAuthIdentity(
-            "google",
-            profile["sub"],
-            profile["email"],
-            profile.get("name", profile["email"].split("@")[0]),
-            profile.get("picture"),
-        )
-        user = await _upsert_oauth_user(db, ident, consent, source)
-    except ConsentRequiredError:
-        return _consent_refused_redirect(origin)
+    ident = OAuthIdentity(
+        "google",
+        profile["sub"],
+        profile["email"],
+        profile.get("name", profile["email"].split("@")[0]),
+        profile.get("picture"),
+    )
+    user = await _upsert_oauth_user(db, ident, source)
     await db.commit()
     return _make_token_response_redirect(str(user.id), origin)
 
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
+
 
 @router.get("/github")
 async def github_login(
@@ -415,7 +367,7 @@ async def github_login(
     redis: aioredis.Redis = Depends(get_redis),
     start: LoginStart = Depends(_login_start),
 ):
-    """Redirect → GitHub OAuth consent screen (CSRF-protected via state param)."""
+    """Redirect → GitHub authorization screen (CSRF-protected via state param)."""
     if not settings.user_github_oauth_client_id:
         raise HTTPException(status_code=501, detail="GitHub user OAuth not configured")
     params = (
@@ -437,7 +389,7 @@ async def github_callback(
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """Обработать callback от GitHub и выдать JWT."""
-    origin, consent, source = await _open_callback(request, redis, state, "github")
+    origin, source = await _open_callback(request, redis, state, "github")
     if not settings.user_github_oauth_client_id:
         raise HTTPException(status_code=501, detail="GitHub user OAuth not configured")
 
@@ -474,17 +426,14 @@ async def github_callback(
     if not email:
         raise HTTPException(status_code=400, detail="Could not retrieve email from GitHub")
 
-    try:
-        ident = OAuthIdentity(
-            "github",
-            str(profile["id"]),
-            email,
-            profile.get("name") or profile.get("login", email.split("@")[0]),
-            profile.get("avatar_url"),
-        )
-        user = await _upsert_oauth_user(db, ident, consent, source)
-    except ConsentRequiredError:
-        return _consent_refused_redirect(origin)
+    ident = OAuthIdentity(
+        "github",
+        str(profile["id"]),
+        email,
+        profile.get("name") or profile.get("login", email.split("@")[0]),
+        profile.get("avatar_url"),
+    )
+    user = await _upsert_oauth_user(db, ident, source)
     _record_github_account_age(user, profile)
     await db.commit()
     return _make_token_response_redirect(str(user.id), origin)
