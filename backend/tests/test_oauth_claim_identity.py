@@ -12,10 +12,6 @@ from httpx import ASGITransport, AsyncClient, MockTransport, Response
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from test_agent_registration_limits import a3_redis as a3_redis
-from test_agent_registration_limits import a3_redis_container as a3_redis_container
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.api.v1 import auth, oauth
 from app.core.database import get_db
@@ -24,6 +20,10 @@ from app.core.security import get_password_hash
 from app.core.verification_token import VerificationToken
 from app.models import User
 from app.services.email_proof_service import EmailProofService
+from tests.test_agent_registration_limits import a3_redis as a3_redis
+from tests.test_agent_registration_limits import a3_redis_container as a3_redis_container
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 EMAIL = "claim-owner@example.com"
@@ -106,7 +106,14 @@ async def callback(case, provider):
 async def test_verified_oauth_discards_preregistrant_password(identity_case, provider):
     case = identity_case
     signup = await case.client.post(
-        "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Claim", "accept_terms": True, "accept_processing": True}
+        "/api/v1/auth/register",
+        json={
+            "email": EMAIL,
+            "password": PASSWORD,
+            "name": "Claim",
+            "accept_terms": True,
+            "accept_processing": True,
+        },
     )
     assert signup.status_code == 202
     blocked = await case.client.post(
@@ -244,7 +251,14 @@ async def test_signup_and_login_do_not_claim_matching_email(identity_case, actio
                 )
             )
     response = await case.client.post(
-        f"/api/v1/auth/{action}", json={"email": EMAIL, "password": PASSWORD, "name": "Claim", "accept_terms": True, "accept_processing": True}
+        f"/api/v1/auth/{action}",
+        json={
+            "email": EMAIL,
+            "password": PASSWORD,
+            "name": "Claim",
+            "accept_terms": True,
+            "accept_processing": True,
+        },
     )
     assert response.status_code == (202 if action == "register" else 200)
     async with case.world.maker() as db:

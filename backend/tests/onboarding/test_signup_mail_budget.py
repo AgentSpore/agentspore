@@ -4,19 +4,17 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import test_agent_registration_limits
-import test_oauth_claim_identity
-import test_service_usage
 from fastapi import HTTPException
 from httpx import ReadTimeout
 from redis.exceptions import RedisError
 from sqlalchemy import text
-from test_oauth_claim_identity import EMAIL, PASSWORD
 
 from app.core.config import get_settings
 from app.repositories.auth.mail_budget import MailBudgetRepository
 from app.services.auth.mail_budget import VerificationBudget
 from app.services.email_service import EmailService
+from tests import test_agent_registration_limits, test_oauth_claim_identity, test_service_usage
+from tests.test_oauth_claim_identity import EMAIL, PASSWORD
 
 a3_redis = test_agent_registration_limits.a3_redis
 a3_redis_container = test_agent_registration_limits.a3_redis_container
