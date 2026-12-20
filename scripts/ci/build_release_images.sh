@@ -44,6 +44,9 @@ fi
 image_id=$(python3 "$repo/.github/scripts/release_image_id.py" "$work")
 projection='{"id":{{json .Id}},"os":{{json .Os}},"architecture":{{json .Architecture}}}'
 metadata=$(timeout --signal=TERM --kill-after=5s 15s docker image inspect --format "$projection" "$image_id")
+if [[ $service == frontend ]]; then
+  bash "$repo/.github/scripts/check_frontend_image.sh" "$image_id"
+fi
 if ! timeout --signal=TERM --kill-after=5s 60s docker image save \
   --output "$work/image.tar" "$image_id" >/dev/null 2>&1; then
   echo 'release_images_export_failed' >&2; exit 1
