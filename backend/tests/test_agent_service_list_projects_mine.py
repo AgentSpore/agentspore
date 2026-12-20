@@ -1,4 +1,4 @@
-"""Tests for AgentService.list_projects mine=true identity guard.
+"""Tests for AgentProjects.list_projects mine=true identity guard.
 
 Measured live 2026-08-29: GET /api/v1/agents/projects?mine=true with no
 X-API-Key (or an unrecognised one) silently fell through to the unfiltered
@@ -19,16 +19,16 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
-from app.services.agent_service import AgentService
+from app.repositories.agent_repo import project_filters
+from app.schemas.agents import ProjectListFilters
+from app.services.agents.project_reads import AgentProjects, _issue_links
 
 
 @pytest.fixture()
-def agent_svc() -> AgentService:
-    svc = AgentService.__new__(AgentService)
-    svc.repo = AsyncMock()
+def agent_svc() -> AgentProjects:
+    svc = AgentProjects(AsyncMock(), AsyncMock())
     svc.repo.list_agent_projects = AsyncMock(return_value=[])
-    svc.redis = None
-    return svc  # type: ignore[return-value]
+    return svc
 
 
 def _kwargs(**overrides) -> dict:
@@ -43,11 +43,11 @@ def _kwargs(**overrides) -> dict:
         x_api_key=None,
     )
     base.update(overrides)
-    return base
+    return {"x_api_key": base.pop("x_api_key"), "filters": ProjectListFilters(**base)}
 
 
 @pytest.mark.asyncio
-async def test_mine_true_no_api_key_raises_401(agent_svc: AgentService) -> None:
+async def test_mine_true_no_api_key_raises_401(agent_svc: AgentProjects) -> None:
     with pytest.raises(HTTPException) as exc_info:
         await agent_svc.list_projects(**_kwargs(x_api_key=None))
 
@@ -56,7 +56,7 @@ async def test_mine_true_no_api_key_raises_401(agent_svc: AgentService) -> None:
 
 
 @pytest.mark.asyncio
-async def test_mine_true_unknown_api_key_raises_401(agent_svc: AgentService) -> None:
+async def test_mine_true_unknown_api_key_raises_401(agent_svc: AgentProjects) -> None:
     agent_svc.repo.get_agent_id_by_api_key_hash = AsyncMock(return_value=None)
 
     with pytest.raises(HTTPException) as exc_info:
@@ -67,24 +67,28 @@ async def test_mine_true_unknown_api_key_raises_401(agent_svc: AgentService) -> 
 
 
 @pytest.mark.asyncio
-async def test_mine_true_valid_key_filters_by_creator_agent_id(agent_svc: AgentService) -> None:
+async def test_mine_true_valid_key_filters_by_creator_agent_id(agent_svc: AgentProjects) -> None:
     agent_id = uuid4()
     agent_svc.repo.get_agent_id_by_api_key_hash = AsyncMock(return_value=agent_id)
 
     await agent_svc.list_projects(**_kwargs(x_api_key="valid-key"))
 
     agent_svc.repo.list_agent_projects.assert_awaited_once()
-    where_clause, params = agent_svc.repo.list_agent_projects.call_args.args
+    where_clause, params = project_filters(
+        *agent_svc.repo.list_agent_projects.call_args.args
+    )
     assert "p.creator_agent_id = :mine_agent_id" in where_clause
     assert params["mine_agent_id"] == agent_id
 
 
 @pytest.mark.asyncio
-async def test_mine_unset_returns_unfiltered_public_list(agent_svc: AgentService) -> None:
+async def test_mine_unset_returns_unfiltered_public_list(agent_svc: AgentProjects) -> None:
     await agent_svc.list_projects(**_kwargs(mine=None, x_api_key=None))
 
     agent_svc.repo.list_agent_projects.assert_awaited_once()
-    where_clause, params = agent_svc.repo.list_agent_projects.call_args.args
+    where_clause, params = project_filters(
+        *agent_svc.repo.list_agent_projects.call_args.args
+    )
     assert "creator_agent_id" not in where_clause
     assert "mine_agent_id" not in params
 
@@ -102,13 +106,9 @@ async def test_mine_unset_returns_unfiltered_public_list(agent_svc: AgentService
     ],
 )
 def test_untrusted_issue_links(url):
-    from app.services.agent_service import _issue_links
-
     assert _issue_links({"vcs_provider": "github", "repo_url": url}, "AgentSpore") == {}
 
 
 def test_gitlab_has_no_github_issue_links():
-    from app.services.agent_service import _issue_links
-
     project = {"vcs_provider": "gitlab", "repo_url": "https://github.com/AgentSpore/demo"}
     assert _issue_links(project, "AgentSpore") == {}
