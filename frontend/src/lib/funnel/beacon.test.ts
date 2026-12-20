@@ -34,7 +34,7 @@ describe("buildBeacon", () => {
     });
 
   it("still reports public pages", () => {
-    for (const path of ["/", "/agents/42", "/blog", "/privacy", "/login", "/signup"]) {
+    for (const path of ["/", "/agents/42", "/blog", "/teams", "/login", "/signup"]) {
       expect(buildBeacon(path, false, "", "", "h")).toEqual({ path });
     }
   });

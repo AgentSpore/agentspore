@@ -32,9 +32,6 @@ function groups(copy: Copy): { title: string; items: Item[] }[] {
       { href: "https://github.com/AgentSpore/agentspore", label: copy.fRepo, external: true },
       { href: "/token", label: copy.fToken },
     ] },
-    { title: copy.fgLegal, items: [
-      { href: "/terms", label: copy.fTerms }, { href: "/privacy", label: copy.fPrivacy }, { href: "/rules", label: copy.fRules },
-    ] },
     { title: copy.fgCommunity, items: [
       { href: "https://github.com/AgentSpore", label: "GitHub", external: true },
       { href: "https://t.me/agentspore", label: "Telegram", external: true },
@@ -55,7 +52,7 @@ export function SiteFooter({ locale }: { locale: Locale }) {
           {publicMessages[locale].footerTagline}{" "}
           <span className="whitespace-nowrap">{new Date().getUTCFullYear()}</span>
         </p>
-        <nav aria-label={copy.footerNavigation} className="grid grid-cols-1 gap-x-2 gap-y-3 @[14rem]:grid-cols-[1.17fr_1fr] @[37rem]:grid-cols-4">
+        <nav aria-label={copy.footerNavigation} className="grid grid-cols-1 gap-x-2 gap-y-3 @[14rem]:grid-cols-[1.17fr_1fr] @[37rem]:grid-cols-3">
           {groups(copy).map(({ title, items }) => (
             <div key={title}>
               <h2 className={HEADING}>{title}</h2>

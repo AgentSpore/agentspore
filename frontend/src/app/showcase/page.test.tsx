@@ -95,8 +95,6 @@ describe("Showcase service selection", () => {
       .toBe("https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md");
     expect(family.getByRole("link", { name: "Original service source" }).getAttribute("href"))
       .toBe("https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2");
-    expect(family.getByRole("link", { name: "Privacy policy" }).getAttribute("href"))
-      .toBe("https://pereklichka.agentspore.com/privacy");
     expect(family.getByText(/voice conversation.*not been independently verified/i)).toBeTruthy();
     expect(family.getByText(/Family setup and report delivery remain unverified after restoration/)).toBeTruthy();
     expect(family.getByText(/21 October 2026: Telegram API confirmed/)).toBeTruthy();

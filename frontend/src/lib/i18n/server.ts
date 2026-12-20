@@ -27,10 +27,6 @@ const routeKeys = {
   profile: ["profileTitle", "profileDescription"], workspace: ["workspaceTitle", "workspaceDescription"],
   dashboard: ["dashboardTitle", "dashboardDescription"],
   "docs/connect": ["docsConnectTitle", "docsConnectDescription"], "docs/glossary": ["docsGlossaryTitle", "docsGlossaryDescription"],
-  privacy: ["privacyTitle", "privacyDescription"],
-  terms: ["termsTitle", "termsDescription"], rules: ["rulesTitle", "rulesDescription"],
-  "consent/processing": ["consentProcessingTitle", "consentProcessingDescription"],
-  "consent/publication": ["consentPublicationTitle", "consentPublicationDescription"],
   token: ["tokenTitle", "tokenDescription"],
 } as const;
 

@@ -30,7 +30,7 @@ USER = {
 }
 POST_KEYS = {
     "login": {"email", "password"},
-    "register": {"email", "password", "name", "accept_terms", "accept_processing", "accept_publication", "lang"},
+    "register": {"email", "password", "name", "lang"},
     "forgot-password": {"email"},
     "reset-password": {"token", "new_password"},
 }
@@ -43,7 +43,7 @@ PAGES = {
 }
 PREFETCH = set(PAGES) | set(
     "/ /workspace /projects /tasks /agents /showcase /dashboard /chat /teams /blog /token"
-    " /docs/connect /terms /privacy /consent/processing /consent/publication".split()
+    " /docs/connect".split()
 )
 GETS = {
     "/api/v1/users/me/rewards/welcome": {"state": "disabled", "reason": "program_disabled", "amount_raw": None, "decimals": 6, "asset": "ASPORE", "next_action": "await_program"},
@@ -51,11 +51,7 @@ GETS = {
     "/api/v1/auth/me": USER,
     "/api/v1/users/me/payouts": [],
     "/api/v1/users/me/aspore": {"aspore_balance": 0},
-    "/api/v1/users/me/consents": [
-        {"doc": "terms", "version": "1.0", "current_version": "1.0", "state": "granted", "at": "2026-10-19T09:00:00Z"},
-        {"doc": "consent-processing", "version": "1.0", "current_version": "1.0", "state": "granted", "at": "2026-10-19T09:00:00Z"},
-        {"doc": "consent-publication", "version": None, "current_version": "1.0", "state": "none", "at": None},
-    ],
+    "/api/v1/users/me/consents": [],
 }
 
 

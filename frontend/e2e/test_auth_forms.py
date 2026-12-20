@@ -175,16 +175,15 @@ class AuthFormTests(unittest.TestCase):
         self.fill_field(page, "email", EMAIL, "#auth-email")
         self.fill_field(page, "password", PASSWORD, "#auth-password")
         page.get_by_role("button", name=self.copy["showPassword"], exact=True).click()
-        for box in page.get_by_role("checkbox").all():
-            box.check()
+        expect(page.get_by_role("checkbox")).to_have_count(0)
         # Keep the four-second notification present through the entire keyboard traversal.
         page.clock.install(time="2026-01-01T00:00:00.000Z")
         page.clock.pause_at("2026-01-01T00:01:00.000Z")
         self.submit(page, "createAccount", "register")
         body = self.http.requests[-1]["body"]
         self.assertEqual(
-            {key: body[key] for key in ("email", "password", "name", "accept_terms", "accept_processing", "accept_publication")},
-            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner", "accept_terms": True, "accept_processing": True, "accept_publication": True},
+            {key: body[key] for key in ("email", "password", "name")},
+            {"email": EMAIL, "password": PASSWORD, "name": "Synthetic owner"},
         )
         self.assertEqual(body["lang"], self.locale)
         self.reply(202, {"requires_verification": True})

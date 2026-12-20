@@ -72,7 +72,7 @@ class AuthFirstScreenTests(unittest.TestCase):
             return el.contains(document.elementFromPoint(r.right - 12, r.top + r.height / 2));
         }"""))
 
-    def test_enlarged_text_keeps_password_entry_and_consent_links_usable(self):
+    def test_enlarged_text_keeps_password_entry_and_submit_usable(self):
         for locale in ("en", "ru"):
             for width, height in ((320, 640), (390, 844)):
                 with self.subTest(locale=locale, width=width):
@@ -91,22 +91,7 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(field).to_have_attribute("type", "text")
         form = page.locator("form").filter(has=field)
         submit = form.locator('button[type="submit"]')
-        expect(submit).to_be_disabled()
-        for path in ("/terms", "/consent/processing", "/consent/publication"):
-            label = form.locator("label").filter(has=page.locator(f'a[href="{path}"]'))
-            link = label.get_by_role("link")
-            expect(link).to_be_visible()
-            self.assertTrue(link.evaluate("""el => [...el.getClientRects()]
-                .every(r => r.left >= 0 && r.right <= innerWidth && r.height > 0)"""))
-            box = label.get_by_role("checkbox")
-            expect(box).not_to_be_checked()
-            if path != "/consent/publication":
-                box.press("Space")
-                expect(box).to_be_checked()
-            else:
-                box.focus()
-            page.keyboard.press("Tab")
-            expect(link).to_be_focused()
+        expect(form.get_by_role("checkbox")).to_have_count(0)
         expect(submit).to_be_enabled()
         self.assertEqual(self.http.unexpected, [])
 
