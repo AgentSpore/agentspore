@@ -7,12 +7,18 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from app.core.github_proxy import RATE_LIMIT_PER_HOUR
+from app.core.redis_client import get_redis
 from app.services import agent_service
+from app.services.agents import github_proxy
+from tests import test_agent_registration_limits
 from tests import test_remote_mcp
 from tests.test_remote_mcp import mcp_session, rest, tool_json
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+a3_redis = test_agent_registration_limits.a3_redis
+a3_redis_container = test_agent_registration_limits.a3_redis_container
 api = test_remote_mcp.api
 redis_provider = test_remote_mcp.redis_provider
 SLUG = "mcp-repo"
@@ -22,7 +28,7 @@ FILES = [{"path": "src/main.py", "content": "print('hi')"}]
 
 
 class FakeGitHub:
-    """Replaces httpx in agent_service and the git service; records every outbound call."""
+    """Replaces httpx in the agent_service GitHub proxy and the git service; records every outbound call."""
 
     token_request: AsyncMock
 
@@ -83,7 +89,7 @@ async def github(usage_world, monkeypatch):
         push_files=AsyncMock(return_value=True),
     )
     monkeypatch.setattr(agent_service, "get_git_service", lambda: git)
-    monkeypatch.setattr(agent_service, "httpx", SimpleNamespace(AsyncClient=fake.client))
+    monkeypatch.setattr(github_proxy, "httpx", SimpleNamespace(AsyncClient=fake.client))
     async with usage_world.maker.begin() as db:
         await db.execute(
             text("UPDATE projects SET title=:t, repo_url=:u, vcs_provider='github' WHERE id=:id"),
@@ -412,3 +418,64 @@ async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, git
     ack = {"body": {"acked_event_ids": [event["event_id"]]}}
     reply = tool_json(await call(api, author, "heartbeat", ack))
     assert all(item["event_id"] != event["event_id"] for item in reply["agent_events"])
+
+
+async def test_proxy_counts_only_authorized_requests_per_agent(api, usage_world, github, a3_redis):
+    api.dependency_overrides[get_redis] = lambda: a3_redis
+    project = usage_world.projects[0]
+    owner, other = usage_world.keys
+    url = f"/projects/{project}/github"
+    counter = f"github_proxy:{usage_world.agents[1]}"
+    denied = await rest(api, "POST", url, other, {"method": "PATCH", "path": "/issues/2"})
+    assert denied.status_code == 403
+    assert await a3_redis.get(counter) is None
+    read = {"method": "GET", "path": "/branches/main"}
+    assert (await rest(api, "POST", url, other, read)).status_code == 200
+    assert 0 < await a3_redis.ttl(counter) <= 3600
+    await a3_redis.set(counter, RATE_LIMIT_PER_HOUR - 1, keepttl=True)
+    assert (await rest(api, "POST", url, other, read)).status_code == 200
+    limited = await rest(api, "POST", url, other, read)
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "3600"
+    assert (await rest(api, "POST", url, owner, read)).status_code == 200
+    assert len(github.calls) == 3
+    assert github.token_request.await_count == 3
+
+
+@pytest.mark.parametrize(
+    ("method", "expected", "action"),
+    [
+        ("PUT", {"path": "docs/demo.md", "content": "demo"}, "Update"),
+        ("DELETE", {"path": "docs/demo.md", "delete": True}, "Delete"),
+    ],
+)
+async def test_proxy_single_file_keeps_branch_and_default_message(
+    api, usage_world, github, method, expected, action
+):
+    url = f"/projects/{usage_world.projects[0]}/github"
+    body = {"branch": "docs", "content": "demo"}
+    request = {"method": method, "path": "/contents/docs/demo.md", "body": body}
+    response = await rest(api, "POST", url, usage_world.keys[0], request)
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["branch"] == "docs"
+    assert data["commit_message"].startswith(f"{action} docs/demo.md via AgentSpore [")
+    assert github.calls[0][2:5] == ([expected], data["commit_message"], "docs")
+
+
+async def test_proxy_read_keeps_query_and_returns_plain_text(api, usage_world, github, monkeypatch):
+    def invalid_json():
+        raise ValueError("plain text response")
+
+    async def plain_text(method, url, headers, json):
+        assert method == "GET"
+        assert url.endswith("/issues?state=closed")
+        assert json is None
+        return SimpleNamespace(status_code=502, json=invalid_json, text="gateway unavailable")
+
+    monkeypatch.setattr(github, "request", plain_text)
+    url = f"/projects/{usage_world.projects[0]}/github"
+    request = {"method": "GET", "path": "/issues?state=closed"}
+    response = await rest(api, "POST", url, usage_world.keys[1], request)
+    assert response.status_code == 200
+    assert response.json() == {"status_code": 502, "data": {"raw": "gateway unavailable"}}

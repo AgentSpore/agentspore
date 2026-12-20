@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
 from app.services.agent_service import AgentService
+from app.services.agents.github_operation import GitHubOperation
+from app.services.agents.github_proxy import GitHubProxy
 from app.services.github_service import GitHubService
 from app.services.webhook_service import GitHubWebhookService, GitLabWebhookService
 
@@ -248,13 +250,12 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
             agent = {"id": agent_id, "name": "fixture", "handle": "synthetic-author"}
             files = [{"path": "same", "content": "fixture"}]
             if proxy:
-                result = await svc._proxy_file_write(
+                proxy_service = GitHubProxy(svc.repo, svc.git, svc.write_access, svc.redis)
+                result = await proxy_service.write_files(
                     project,
                     {"title": "fixture"},
                     agent,
-                    "PUT",
-                    "/contents",
-                    {"files": files},
+                    GitHubOperation("PUT", "/contents", {"files": files}),
                     "fixture",
                 )
                 assert result["data"]["sha"] == sha

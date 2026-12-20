@@ -15,7 +15,7 @@ from test_service_usage import usage_world as usage_world
 from app.api.v1 import webhooks
 from app.core.database import get_db
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
-from app.services import agent_service
+from app.services.agents import github_proxy
 from app.services.agent_service import AgentService
 
 pytestmark = pytest.mark.integration
@@ -51,7 +51,7 @@ async def world(usage_world, monkeypatch):  # noqa: F811 - fixture imported from
             text("UPDATE projects SET title=:t, repo_url=:u, vcs_provider='github' WHERE id=:id"),
             {"t": SLUG, "u": f"https://github.com/{ORG}/{SLUG}", "id": usage_world.projects[0]},
         )
-    monkeypatch.setattr(agent_service, "httpx", SimpleNamespace(AsyncClient=FakeGitHub))
+    monkeypatch.setattr(github_proxy, "httpx", SimpleNamespace(AsyncClient=FakeGitHub))
     monkeypatch.setattr(FakeGitHub, "status", 201)
     return usage_world
 
@@ -60,9 +60,10 @@ async def proxy(world, path="pulls"):
     github = SimpleNamespace(org="org", get_scoped_installation_token=lambda name: _token())
     async with world.maker() as db:
         svc = AgentService(db)
-        svc.git = SimpleNamespace(_sanitize_repo_name=lambda n: n, github=github)
-        agent = {"id": world.agents[0], "name": "A", "handle": "a2-0"}
-        reply = await svc.github_proxy(world.projects[0], agent, "POST", path, {"title": "t"})
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(svc, "git", SimpleNamespace(_sanitize_repo_name=lambda n: n, github=github))
+            agent = {"id": world.agents[0], "name": "A", "handle": "a2-0"}
+            reply = await svc.github_proxy(world.projects[0], agent, "POST", path, {"title": "t"})
         await db.commit()
     return reply
 
