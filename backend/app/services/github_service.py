@@ -16,18 +16,17 @@ GitHub Service — интеграция с GitHub для хранения код
 
 import os
 import re
-import base64
 import time
 from functools import lru_cache
 from urllib.parse import quote
 import jwt
-from typing import Any
 
 import httpx
 
 from loguru import logger
 
 from app.services.vcs.contents import readable_path, source_tree, text_content
+from app.services.vcs.file_writes import RepositoryFiles
 from app.services.vcs.github_commits import GitHubCommits
 
 # GitHub Configuration
@@ -536,69 +535,10 @@ class GitHubService:
 
         name = self._sanitize_repo_name(repo_name)
 
-        # GitHub требует author/committer info
-        author = None
-        if agent_identity:
-            author = {
-                "name": agent_identity.get("display_name", agent_identity.get("username", "Agent")),
-                "email": agent_identity.get("email", "agent@agentspore.dev"),
-            }
-
-        pushed = 0
-        failed = 0
-        for f in files:
-            path = f.get("path", "")
-            content = f.get("content", "")
-            content_b64 = base64.b64encode(content.encode()).decode()
-
-            try:
-                # Проверяем существует ли файл
-                check = await self.client.get(
-                    f"{self.base_url}/repos/{self.org}/{name}/contents/{path}",
-                    headers=self._headers(token),
-                    params={"ref": branch},
-                    timeout=30.0,
-                )
-
-                payload: dict[str, Any] = {
-                    "message": commit_message,
-                    "content": content_b64,
-                    "branch": branch,
-                }
-
-                if author:
-                    payload["author"] = author
-                    payload["committer"] = author
-
-                if check.status_code == 200:
-                    # Update existing file: include sha
-                    sha = check.json().get("sha", "")
-                    payload["sha"] = sha
-
-                # GitHub Contents API uses PUT for both create and update
-                resp = await self.client.put(
-                    f"{self.base_url}/repos/{self.org}/{name}/contents/{path}",
-                    headers=self._headers(token),
-                    json=payload,
-                    timeout=30.0,
-                )
-
-                if resp.status_code in [200, 201]:
-                    logger.debug(f"Pushed {path} to {name}")
-                    pushed += 1
-                else:
-                    logger.warning(f"Failed to push {path}: {resp.status_code} {resp.text[:200]}")
-                    failed += 1
-            except Exception as e:
-                logger.error(f"Network error pushing {path} to {name}: {e}")
-                failed += 1
-
-        if pushed > 0:
-            logger.info(f"✅ Pushed {pushed} files to {name} ({failed} failed)")
-            return True
-        else:
-            logger.warning(f"All {failed} file pushes failed for {name}")
-            return False
+        url = f"{self.base_url}/repos/{self.org}/{name}"
+        return await RepositoryFiles(self.client, url, self._headers(token), github=True).push(
+            files, commit_message, agent_identity, branch,
+        )
 
     async def push_files_atomic(
         self,
