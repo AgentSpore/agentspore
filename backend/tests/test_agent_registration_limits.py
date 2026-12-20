@@ -48,7 +48,7 @@ MIGRATIONS = (
 )
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def a3_pg():
     """Own one capped PostgreSQL container for these acceptance tests."""
     with PostgresContainer(
@@ -91,7 +91,7 @@ async def a3_db(a3_pg):
         await admin.dispose()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def a3_redis_container():
     """Own Redis separately; admission counters must not be mocked."""
     with RedisContainer(
