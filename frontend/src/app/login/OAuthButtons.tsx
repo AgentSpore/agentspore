@@ -5,26 +5,16 @@ import { accountMessages } from '@/lib/i18n/account';
 import { API_URL } from "@/lib/api";
 import { useOAuthProviders } from "@/hooks/useOAuthProviders";
 import { rememberClaimReturn } from "@/lib/agent-claim";
-import { useLocale } from '@/lib/i18n/LocaleProvider';
-import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
 import { readSignupSource, withSignupSource } from "@/lib/funnel/signup-source";
-import { ConsentChecks, type Consent } from "./ConsentChecks";
 
 const BUTTON = "flex scroll-mb-40 items-center justify-center gap-3 w-full py-3 rounded-lg border border-neutral-800/50 bg-neutral-900/50 text-sm text-neutral-300 " +
   "transition-[background-color,border-color] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300";
 
-type OAuthButtonsProps = { nextUrl: string; consent: Consent; onConsentChange: (next: Consent) => void; showChecks: boolean };
-
-/** Third-party sign-in buttons, always enabled; ticked sign-up boxes add the consent flag to the start URL. Renders nothing until a provider is enabled. */
-export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: OAuthButtonsProps) {
+export function OAuthButtons({ nextUrl }: { nextUrl: string }) {
   const tr = useTranslations(accountMessages);
-  const flowTr = useTranslations(AUTH_FLOW_MESSAGES);
-  const { locale } = useLocale();
   const oauth = useOAuthProviders();
   if (!oauth.github && !oauth.google) return null;
-  const ready = consent.terms && consent.processing;
-  const base = ready ? `?consent=1&lang=${locale}${consent.publication ? "&publication=1" : ""}` : "";
-  const query = withSignupSource(base, readSignupSource());
+  const query = withSignupSource("", readSignupSource());
   const entry = (provider: "github" | "google", icon: React.ReactNode, label: string) => (
     <a onClick={() => rememberClaimReturn(nextUrl)} href={`${API_URL}/api/v1/oauth/${provider}${query}`}
       className={`${BUTTON} hover:bg-neutral-800/50 hover:border-neutral-700/50`}>{icon} {label}</a>
@@ -36,12 +26,6 @@ export function OAuthButtons({ nextUrl, consent, onConsentChange, showChecks }: 
                 <span className="text-xs text-neutral-400">{tr('orSignInWith')}</span>
                 <div className="flex-1 h-px bg-neutral-800/50" />
               </div>
-              {showChecks && (
-                <div className="mb-4 space-y-2">
-                  <ConsentChecks value={consent} onChange={onConsentChange} />
-                  <p className="text-xs text-neutral-400">{flowTr('consentOauthHint')}</p>
-                </div>
-              )}
               <div className="space-y-2.5">
                 {oauth.github && entry("github", <GithubIcon />, tr('continueWithGitHub'))}
                 {oauth.google && entry("google", <GoogleIcon />, tr('continueWithGoogle'))}

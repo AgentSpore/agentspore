@@ -23,7 +23,7 @@ it('register request carries the stored first-touch channel as ref', async () =>
   fireEvent.change(screen.getByLabelText(accountMessages.en.name), { target: { value: 'Ann' } });
   fireEvent.change(screen.getByLabelText(accountMessages.en.email), { target: { value: 'ann@example.com' } });
   fireEvent.change(screen.getByLabelText(accountMessages.en.password), { target: { value: 'passw0rd!' } });
-  (screen.getAllByRole('checkbox') as HTMLInputElement[]).forEach(b => fireEvent.click(b));
+  expect(screen.queryByRole('checkbox')).toBeNull();
   const submit = screen.getAllByRole('button', { name: accountMessages.en.createAccount }).find(b => b.getAttribute('type') === 'submit')!;
   fireEvent.click(submit);
   const call = await vi.waitFor(() => {
@@ -31,7 +31,7 @@ it('register request carries the stored first-touch channel as ref', async () =>
     if (!found) throw new Error('not yet');
     return found;
   });
-  expect(JSON.parse(String(call[1]?.body))).toMatchObject({ ref: 'moltbook' });
+  expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'Ann', email: 'ann@example.com', password: 'passw0rd!', lang: 'en', ref: 'moltbook' });
 });
 
 it('OAuth start URL carries the stored first-touch channel as ref', async () => {
@@ -39,7 +39,5 @@ it('OAuth start URL carries the stored first-touch channel as ref', async () => 
   const label = new RegExp(accountMessages.en.continueWithGoogle);
   const link = await screen.findByRole('link', { name: label });
   expect(link.getAttribute('href')).toMatch(/\/api\/v1\/oauth\/google\?ref=moltbook$/);
-  const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-  fireEvent.click(boxes[0]); fireEvent.click(boxes[1]);
-  expect(screen.getByRole('link', { name: label }).getAttribute('href')).toContain('/api/v1/oauth/google?consent=1&lang=en&ref=moltbook');
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });

@@ -44,8 +44,8 @@ describe("captureSignupSource", () => {
 
 describe("withSignupSource", () => {
   it("appends ref to an existing query, starts one, or leaves it alone", () => {
-    expect(withSignupSource("?consent=1&lang=en", "x")).toBe("?consent=1&lang=en&ref=x");
+    expect(withSignupSource("?lang=en", "x")).toBe("?lang=en&ref=x");
     expect(withSignupSource("", "x")).toBe("?ref=x");
-    expect(withSignupSource("?consent=1", undefined)).toBe("?consent=1");
+    expect(withSignupSource("?lang=ru", undefined)).toBe("?lang=ru");
   });
 });

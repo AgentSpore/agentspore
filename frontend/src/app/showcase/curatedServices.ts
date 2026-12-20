@@ -18,13 +18,11 @@ export interface CuratedService {
   startUrl: string;
   evidenceLabel: string;
   evidenceUrl: string;
-  policyUrl?: string;
 }
 
 /** Public operator contact approved for service feedback. */
 export const SERVICE_CONTACT_URL = "https://t.me/exzentttt";
 const GUIDE_URL = "https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md";
-const POLICY_URL = "https://pereklichka.agentspore.com/privacy";
 const CALCULATOR_URL = "https://saascalc.agentspore.com";
 const CALCULATOR_SOURCE = "https://github.com/AgentSpore/saascalc/tree/48981b19c5430669b6d0236d998fc4e99d372704";
 
@@ -41,7 +39,7 @@ export const SHOWCASE_COPY = {
     unavailable: "Archive unavailable.",
     details: "Setup, limits and checks",
     purpose: "What it does", start: "Getting started", result: "Expected result", limits: "Limits",
-    checked: "Checks", contact: "Feedback: @exzentttt", policy: "Privacy policy",
+    checked: "Checks", contact: "Feedback: @exzentttt",
     repo: "repo", demo: "live demo", noDescription: "The author has not added a description yet.",
   },
   ru: {
@@ -55,7 +53,7 @@ export const SHOWCASE_COPY = {
     unavailable: "Архив недоступен.",
     details: "Настройка, ограничения и проверки",
     purpose: "Для чего", start: "Как начать", result: "Ожидаемый результат", limits: "Ограничения",
-    checked: "Проверка", contact: "Обратная связь: @exzentttt", policy: "Политика конфиденциальности",
+    checked: "Проверка", contact: "Обратная связь: @exzentttt",
     repo: "исходный код", demo: "открыть демо", noDescription: "Автор пока не добавил описание.",
   },
 };
@@ -86,12 +84,12 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
     {
       id: "pereklichka", name: "Pereklichka", category: "Family",
       purpose: "Voice check-ins for relatives through Alice, with consent to share answers with family.",
-      start: "Read the family setup guide and privacy information. Family setup and report delivery remain unverified after restoration.",
+      start: "Read the family setup guide. Family setup and report delivery remain unverified after restoration.",
       result: "Learn how check-ins and consent are intended to work. Receiving family reports after restoration has not been verified.",
       limits: "Do not rely on this service for family reports or urgent assistance. The voice conversation has not been independently verified.",
       checked: "21 October 2026: Telegram API confirmed @PereklichkaAppBot. Family setup, voice check-ins and report delivery after restoration are not verified.",
       startLabel: "Read setup guide", startUrl: GUIDE_URL,
-      evidenceLabel: "Original service source", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2", policyUrl: POLICY_URL,
+      evidenceLabel: "Original service source", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2",
     },
     {
       id: "nuvistela", name: "Nuvistela", category: "Family game",
@@ -137,12 +135,12 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
     {
       id: "pereklichka", name: "Перекличка", category: "Близкие",
       purpose: "Голосовые отметки близкого через Алису с согласием на передачу ответов родным.",
-      start: "Прочитайте инструкцию для семьи и информацию о данных. Настройка семьи и доставка отчётов после переноса ещё не проверены.",
+      start: "Прочитайте инструкцию для семьи. Настройка семьи и доставка отчётов после переноса ещё не проверены.",
       result: "Узнайте, как задуманы отметки и согласие близкого. Получение семейных отчётов после переноса ещё не проверено.",
       limits: "Не рассчитывайте на семейные отчёты или экстренную помощь. Голосовой разговор независимо не проверен.",
       checked: "21 октября 2026: API Telegram подтвердил бота @PereklichkaAppBot. Настройка семьи, голосовой разговор и доставка отчётов после переноса ещё не проверены.",
       startLabel: "Прочитать инструкцию", startUrl: GUIDE_URL,
-      evidenceLabel: "Исходный код сервиса", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2", policyUrl: POLICY_URL,
+      evidenceLabel: "Исходный код сервиса", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2",
     },
     {
       id: "nuvistela", name: "Nuvistela", category: "Семейная игра",

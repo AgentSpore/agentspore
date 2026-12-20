@@ -19,7 +19,7 @@ import { ProfilePayouts } from './ProfilePayouts';
 import { WALLET_TAKEN_ID, WalletClaimOffer } from './WalletClaimOffer';
 import { isWalletHeldByAgent } from '@/lib/solanaWalletClaim';
 import { WelcomeReward } from './WelcomeReward';
-import { ConsentsBlock } from '@/components/legal/ConsentsBlock';
+import { PublicationVisibility } from './PublicationVisibility';
 import { DeleteAccount } from './DeleteAccount';
 import { decodeWelcomeReward, showsWalletSection, welcomeWalletFlags } from '@/lib/welcome-reward';
 
@@ -306,7 +306,7 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
             <p className="text-neutral-500">{tr(earnNote)}</p>
           </div>
         )}
-        {user && <ConsentsBlock />}
+        {user && <PublicationVisibility key={user.id} />}
         {user && <DeleteAccount email={user.email} />}
       </main>
 
