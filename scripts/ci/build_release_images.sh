@@ -33,16 +33,15 @@ source_sha=$(git -C "$repo" rev-parse HEAD)
 [[ $source_sha =~ ^[a-f0-9]{40}$ ]] || { echo 'release_images_source_sha' >&2; exit 1; }
 work=$(mktemp -d "$RUNNER_TEMP/release-image.XXXXXXXX")
 exit_status=0
-trap 'exit_status=$?; rm -f -- "$work/image.id" "$work/image.tar"; rmdir -- "$work"; exit "$exit_status"' EXIT
+trap 'exit_status=$?; rm -f -- "$work/image.id" "$work/build.json" "$work/image.tar"; rmdir -- "$work"; exit "$exit_status"' EXIT
 export DOCKER_BUILDKIT=1 BUILDX_GIT_INFO=0
 
 if ! timeout --signal=TERM --kill-after=10s 600s docker buildx build \
-  "${options[@]}" --iidfile "$work/image.id" \
+  "${options[@]}" --iidfile "$work/image.id" --metadata-file "$work/build.json" \
   --file "$repo/$dockerfile" "$repo/$context" >/dev/null 2>&1; then
   echo 'release_images_build_failed' >&2; exit 1
 fi
-image_id=$(cat "$work/image.id")
-[[ $image_id =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'release_images_image_id' >&2; exit 1; }
+image_id=$(python3 "$repo/.github/scripts/release_image_id.py" "$work")
 projection='{"id":{{json .Id}},"os":{{json .Os}},"architecture":{{json .Architecture}}}'
 metadata=$(timeout --signal=TERM --kill-after=5s 15s docker image inspect --format "$projection" "$image_id")
 if ! timeout --signal=TERM --kill-after=5s 60s docker image save \
