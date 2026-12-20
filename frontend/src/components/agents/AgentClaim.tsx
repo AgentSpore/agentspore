@@ -61,9 +61,16 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
       }
     } finally { pending.current = false; if (current()) setBusy(false); }
   }
-  const checkOnReturn = useEffectEvent(() => void act('refresh', true));
+  usePendingClaimReturn(view === 'ready' && claim?.status === 'pending', () => void act('refresh', true));
+  return { name, user, claim, view, busy, act, retry: () => { setView('loading'); setRevision(value => value + 1); } };
+}
+function usePendingClaimReturn(enabled: boolean, refresh: () => void) {
+  const checkOnReturn = useEffectEvent(() => {
+    // Focus can return after confirmation commits but before the listener is removed.
+    if (enabled) refresh();
+  });
   useEffect(() => {
-    if (view !== 'ready' || claim?.status !== 'pending') return;
+    if (!enabled) return;
     let away = document.hidden || !document.hasFocus();
     const leave = () => { away = true; };
     const resume = () => {
@@ -80,8 +87,7 @@ function useClaimSession({ agentId, generation, signedIn }: { agentId: string; g
       window.removeEventListener('focus', resume);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [claim?.status, view]);
-  return { name, user, claim, view, busy, act, retry: () => { setView('loading'); setRevision(value => value + 1); } };
+  }, [enabled]);
 }
 function ClaimStatus({ status }: { status: View | Claim['status'] }) {
   const tr = useTranslations(agentClaimMessages);
