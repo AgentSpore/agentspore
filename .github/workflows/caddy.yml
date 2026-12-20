@@ -5,6 +5,8 @@ on:
     branches: [main, 'release/**']
     paths:
       - deploy/Caddyfile
+      - deploy/tests/test_service_access_logs.py
+      - docs/ACCESS_LOGS.md
       - deploy/Dockerfile.caddy
       - deploy/restored-services.caddy
       - deploy/docker-compose.prod.yml
@@ -14,6 +16,8 @@ on:
     branches: [main, 'release/**']
     paths:
       - deploy/Caddyfile
+      - deploy/tests/test_service_access_logs.py
+      - docs/ACCESS_LOGS.md
       - deploy/Dockerfile.caddy
       - deploy/restored-services.caddy
       - deploy/docker-compose.prod.yml
@@ -57,3 +61,7 @@ jobs:
             -v "$PWD/deploy/restored-services.caddy:/etc/caddy/restored-services/native.caddy:ro" \
             agentspore-caddy:validate \
             caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - name: Verify Caddy access log privacy with synthetic requests
+        timeout-minutes: 3
+        run: uv run --no-project --python 3.12 --with pytest==9.1.1 python -m pytest -q deploy/tests/test_service_access_logs.py

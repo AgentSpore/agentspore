@@ -1,9 +1,9 @@
 # Service access logs
 
-Owner: AgentSpore maintainers. Last reviewed: 2026-10-29.
+Owner: AgentSpore maintainers. Last reviewed: 2026-12-19.
 
 Caddy 2.11.2 writes one JSON record per HTTP request for the platform,
-its www/API redirects, wildcard services, and the three restored applications.
+its www/API redirects, wildcard services, and the four restored applications.
 Both .com and .ru hosts use the same `service_access_log` snippet.
 Restored applications use fixed service names; platform entries use fixed
 configured host names. Wildcard routes use their configured wildcard label.
@@ -37,17 +37,19 @@ Do not expose this volume through HTTP or mount it into application containers.
 
 ## Release checks
 
-Run the targeted native fixture from the repository root:
+The Caddy workflow runs the privacy tests against the image it builds.
+To repeat the check locally, run these commands from the repository root.
 
 ```sh
-uv run --offline --no-project --python backend/.venv/bin/python3.12 pytest -q deploy/tests/test_service_access_logs.py --basetemp "$PWD/.pytest_cache/service-access-logs"
+docker build -f deploy/Dockerfile.caddy -t agentspore-caddy:validate deploy
+mkdir -p .pytest_cache
+TMPDIR="$PWD/.pytest_cache" uv run --no-project --python 3.12 --with pytest==9.1.1 python -m pytest -q deploy/tests/test_service_access_logs.py
 ```
 
-The fixture requires the existing local preflight image and Docker.
-Its temporary directory must be shared with the Docker daemon on macOS. It adapts
+The temporary directory must be shared with the Docker daemon on macOS. It adapts
 all public production routes with a synthetic DNS token, then runs the same
 logging snippet against synthetic successes, rejected requests, and unavailable
-upstreams. It checks exact fields, service routing, one record per request,
+upstreams. It checks exact fields, one record per host, method and expected status,
 file permissions, and absence of synthetic sensitive values.
 
 Before a Caddy-only release, archive the old container-layer
