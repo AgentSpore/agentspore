@@ -12,7 +12,7 @@ export default defineConfig({
   expect: { timeout: 30000 },
   use: { baseURL, headless: true, serviceWorkers: "block" },
   projects: [
-    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "chromium", testMatch: ["connect-focus.spec.ts", "regression.spec.ts"], use: { browserName: "chromium" } },
     { name: "firefox", use: { browserName: "firefox" } },
     { name: "webkit", use: { browserName: "webkit" } },
   ],
