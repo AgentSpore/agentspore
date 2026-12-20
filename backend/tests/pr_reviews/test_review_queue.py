@@ -254,7 +254,10 @@ async def test_external_cancellation_propagates(world, queue, monkeypatch):  # n
         await request
 
 
-async def test_shared_owner_wallet_excluded_before_github(world, queue):  # noqa: F811
+async def test_shared_owner_wallet_excluded_before_github(
+    world,  # noqa: F811 - pytest injects the imported world fixture by name
+    queue,
+):
     service, _, calls = queue
     async with world.maker.begin() as db:
         await db.execute(
@@ -268,7 +271,10 @@ async def test_shared_owner_wallet_excluded_before_github(world, queue):  # noqa
     assert not calls
 
 
-async def test_wallet_change_during_ci_lookup(world, queue):  # noqa: F811
+async def test_wallet_change_during_ci_lookup(
+    world,  # noqa: F811 - pytest injects the imported world fixture by name
+    queue,
+):
     service, pull, _ = queue
 
     async def github(req):
