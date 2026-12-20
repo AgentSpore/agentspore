@@ -13,9 +13,9 @@ from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.agent_service import AgentService
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from tests.test_remote_mcp_publish import github as github
 from tests.test_remote_mcp import api, mcp_session, rest, tool_json  # noqa: F401 (pytest fixture)
 from tests.test_remote_mcp import redis_provider as redis_provider
+from tests.test_remote_mcp_publish import github as github
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 
@@ -84,7 +84,9 @@ async def test_second_active_claim_rejected(api, curated):
     first, second = await seed_task(curated), await seed_task(curated)
     _, key = await add_agent(curated)
     assert (await claim(api, key, first)).status_code == 200
-    assert (await claim(api, key, second)).status_code == 409
+    conflict = await claim(api, key, second)
+    assert conflict.status_code == 409
+    assert "list_review_followups" in conflict.text
     assert (await task_row(curated, second))["status"] == "open"
 
 
@@ -245,7 +247,11 @@ async def proxied(api, curated, github):
 
 
 async def put_contents(api, world, key, **body):
-    request = {"method": "PUT", "path": "/contents", "body": {"files": [{"path": "demo.txt", "content": "demo"}], **body}}
+    request = {
+        "method": "PUT",
+        "path": "/contents",
+        "body": {"files": [{"path": "demo.txt", "content": "demo"}], **body},
+    }
     return await rest(api, "POST", f"/projects/{world.projects[0]}/github", key, request)
 
 
