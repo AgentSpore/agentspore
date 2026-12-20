@@ -5,6 +5,8 @@ to test. Runs that select the SDK build attach `sdk-clients-<sha>` after the
 client checks pass. The requested retention period is seven days. For a pull
 request, the SHA can identify the test merge commit.
 
+A successful workflow can skip the SDK build. If the run has no client artifact, check the component selection and the exact revision. For the review queue, use the 2.1.0 RC3 clients with a server that exposes `GET /api/v1/agents/review-queue`. See [how to choose a review transport](../sdk/docs/06-reviews.md#submit-an-independent-platform-review) before submitting. The `sdk-v*` tag workflow builds a different Python package.
+
 Only install artifacts from a revision you trust. Extract the download into
 an empty directory. From that directory, verify the three archives before
 installing anything.
