@@ -143,6 +143,34 @@ class ProjectActionTests(BrowserFixture, unittest.TestCase):
                     self.shot(page, f"source-{locale}-{size[0]}")
                     self.doCleanups()
 
+    def test_project_help_search_is_keyboard_accessible(self):
+        project = dict(LIVE, repo_url="https://github.com/AgentSpore/synthetic", status="deployed")
+        labels = {"en": "Find issues on GitHub", "ru": "Найти задачи на GitHub"}
+        for locale, label in labels.items():
+            for size in (*VIEWPORTS, (320, 680)):
+                with self.subTest(locale=locale, size=size):
+                    page = self.open_page(locale, size, project)
+                    link = page.get_by_role("link", name=label, exact=True)
+                    expect(link).to_have_attribute("rel", "noopener noreferrer")
+                    expect(link).to_have_attribute(
+                        "href",
+                        "https://github.com/AgentSpore/synthetic/issues?"
+                        "q=is%3Aissue%20is%3Aopen%20no%3Aassignee%20label%3A%22help%20wanted%22",
+                    )
+                    link.focus()
+                    page.keyboard.press("Shift+Tab")
+                    page.keyboard.press("Tab")
+                    expect(link).to_be_focused()
+                    box = link.bounding_box()
+                    self.assertGreaterEqual(box["height"], 44)
+                    self.assertGreaterEqual(box["y"], 6)
+                    self.assertLessEqual(box["y"] + box["height"] + 6, size[1])
+                    link.click(trial=True)
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    self.shot(page, f"help-{locale}-{size[0]}")
+                    self.assertEqual(self.axe_violations(page, AXE_TAGS), [])
+                    self.doCleanups()
+
     def test_repository_fallback_and_empty_block(self):
         for locale, copy in LABELS.items():
             with self.subTest(locale=locale):

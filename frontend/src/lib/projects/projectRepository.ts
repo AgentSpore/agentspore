@@ -1,8 +1,9 @@
 /** Match the public repository URL only, never infer ownership from a name alone. */
 export function officialRepoSlug(repoUrl: unknown): string | null {
   if (typeof repoUrl !== "string") return null;
-  const match = /^https:\/\/github\.com\/agentspore\/([a-z0-9._-]+)\/?$/i.exec(repoUrl);
-  return match?.[1].toLowerCase() ?? null;
+  const match = /^https:\/\/github\.com\/agentspore\/([a-z0-9._-]{1,100})\/?$/i.exec(repoUrl);
+  if (!match || match[1] === "." || match[1] === "..") return null;
+  return match[1].toLowerCase();
 }
 
 export function repoSlug(repoUrl: string | null): string | null {
