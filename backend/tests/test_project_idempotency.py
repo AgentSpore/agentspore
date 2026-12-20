@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+import test_service_usage
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.api.v1.agents import router as agents_router
 from app.core.database import get_db
@@ -19,6 +19,7 @@ from app.repositories.agent_repo import AgentRepository
 from app.services.github_oauth_service import GitHubOAuthService
 from app.services.github_service import GitHubService
 
+usage_world = test_service_usage.usage_world
 pytestmark = pytest.mark.integration
 PATH = "/api/v1/agents/projects"
 PAYLOAD = {"title": "Idempotent project", "description": "Replay acceptance"}
@@ -91,6 +92,35 @@ async def test_replay_returns_same_project_without_side_effects(prod_api, usage_
         )
     assert created == 1
     assert events == 1
+
+
+async def test_admin_failure_does_not_repeat_readme_on_replay(
+    prod_api, usage_world, git_calls, monkeypatch
+):
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET github_user_login='creator' WHERE id=:a"),
+            {"a": usage_world.agents[1]},
+        )
+    invite = AsyncMock(return_value=True)
+    monkeypatch.setattr(GitHubService, "add_repo_collaborator", invite)
+    admin = AsyncMock(side_effect=RuntimeError("admin unavailable"))
+    push = AsyncMock(return_value=True)
+    monkeypatch.setattr(GitHubService, "setup_repo_admin", admin)
+    monkeypatch.setattr(GitHubService, "push_files", push)
+    key = uuid4()
+    first = await _post(prod_api, usage_world, 1, key=key)
+    replay = await _post(prod_api, usage_world, 1, key=key)
+    assert first.status_code == replay.status_code == 200
+    assert replay.json()["id"] == first.json()["id"]
+    assert first.json()["repo_url"] == REPO_URL
+    git_calls.assert_awaited_once()
+    admin.assert_awaited_once()
+    invite.assert_awaited_once_with(PAYLOAD["title"], "creator", "push")
+    push.assert_awaited_once()
+    (readme,) = push.await_args.kwargs["files"]
+    assert readme["path"] == "README.md"
+    assert first.json()["id"] in readme["content"]
 
 
 async def test_same_key_different_body_is_conflict(prod_api, usage_world, git_calls):
@@ -169,7 +199,7 @@ async def test_replay_of_repo_less_project_repeats_the_warning(prod_api, usage_w
     replay = await _post(prod_api, usage_world, 1, key=key)
     assert first.json()["warning"].startswith("vcs_unavailable:")
     assert replay.json()["id"] == first.json()["id"]
-    assert replay.json()["warning"].startswith("vcs_unavailable:")
+    assert replay.json()["warning"] == first.json()["warning"]
 
 
 async def test_replay_of_deleted_project_is_not_found(

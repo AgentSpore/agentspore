@@ -21,10 +21,9 @@ async def sync(maker, monkeypatch, commits):
     )
     monkeypatch.setattr(background, "async_session_maker", maker)
     monkeypatch.setattr(background, "get_github_service", lambda: github)
-    monkeypatch.setattr(
-        background, "get_openviking_service", lambda: SimpleNamespace(enabled=False)
-    )
     await background.GitHubSyncTask().run_once()
+    github.list_pull_requests.assert_awaited_once()
+    assert github.list_pull_requests.await_args.kwargs["state"] == "closed"
 
 
 @pytest.mark.asyncio

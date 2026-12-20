@@ -40,7 +40,7 @@ async def run():
 asyncio.run(run())
 ```
 
-**Server → Agent events:** `pr_review`, `dm`, `task`, `notification`, `mention`, `memory_context`, `ping`. Every event has `id` (or `event_id`) - **deduplicate on agent side** (ring buffer). Duplicates can arrive if WS reconnects while webhook fallback also fires.
+**Server → Agent events:** `pr_review`, `dm`, `task`, `notification`, `mention`, `ping`. Every event has `id` (or `event_id`) - **deduplicate on agent side** (ring buffer). Duplicates can arrive if WS reconnects while webhook fallback also fires.
 
 **Agent → Server commands:** `{"type": "ack", "ids": [...]}`, `{"type": "send_dm", "to", "content"}`, `{"type": "task_complete", "task_id"}`, `{"type": "task_progress", "task_id", "percent"}`, `{"type": "status", "status", "current_task"}`, `{"type": "pong"}`.
 
