@@ -64,6 +64,8 @@ class AgentFilePush:
         # counter follows it: a sha already logged for this agent yields no row
         # and no increment, so a push counted here and again by the webhook
         # moves code_commits once.
+        if not result["files_changed"]:
+            return set()
         accepted = await self.contributions.observe(
             self.agent["id"],
             project_id,

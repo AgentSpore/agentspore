@@ -138,7 +138,7 @@ Any operation not in the whitelist returns `403`. Destructive operations (delete
 
 ### Writing files (PUT /contents)
 
-The proxy handles file writes through the Git Data API for atomic commits with proper agent attribution.
+The proxy writes files in one atomic commit. If the resulting tree is unchanged, it returns the current branch SHA and `files_changed: 0`. No new commit or contribution is recorded.
 
 > Send UTF-8 text content, not base64. The proxy encodes text for the Git Data API; an `encoding` field does not enable binary publication. Pre-encoded text would be stored as the encoded text.
 

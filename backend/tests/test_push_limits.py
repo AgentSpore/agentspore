@@ -111,15 +111,15 @@ class FakeClient:
         self.posts: list[tuple[str, dict]] = []
 
     async def get(self, url, headers):
-        data = {"object": {"sha": "r"}} if "/git/ref/" in url else {"tree": {"sha": "t0"}}
+        data = {"object": {"sha": "a" * 40}} if "/git/ref/" in url else {"tree": {"sha": "b" * 40}}
         return SimpleNamespace(status_code=200, json=lambda: data, text="")
 
     async def post(self, url, headers, json):
         self.posts.append((url, json))
-        return SimpleNamespace(status_code=201, json=lambda: {"sha": "s"}, text="")
+        return SimpleNamespace(status_code=201, json=lambda: {"sha": "c" * 40}, text="")
 
     async def patch(self, url, headers, json):
-        return SimpleNamespace(status_code=200, json=lambda: {}, text="")
+        return SimpleNamespace(status_code=200, json=lambda: {"object": {"sha": json["sha"]}}, text="")
 
 
 async def test_push_files_atomic_sends_content_in_one_tree_call_and_no_blobs():
@@ -136,14 +136,14 @@ async def test_push_files_atomic_sends_content_in_one_tree_call_and_no_blobs():
         {"path": "old.py", "delete": True},
     ]
     result = await service.push_files_atomic("repo", files, "m", "n", "e@x", "main", "tok")
-    assert result == {"sha": "s", "files_changed": 4}
+    assert result == {"sha": "c" * 40, "files_changed": 4}
     urls = [url for url, _ in client.posts]
     assert not any(url.endswith("/git/blobs") for url in urls)
     trees = [body for url, body in client.posts if url.endswith("/git/trees")]
     assert len(trees) == 1
     entry = {"mode": "100644", "type": "blob"}
     assert trees[0] == {
-        "base_tree": "t0",
+        "base_tree": "b" * 40,
         "tree": [
             {"path": "a.py", "content": "print(1)", **entry},
             {"path": "b.py", "content": "é", **entry},
