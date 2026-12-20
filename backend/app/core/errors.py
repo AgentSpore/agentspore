@@ -70,6 +70,9 @@ class ProblemDetails:
 
     @staticmethod
     def title(status: int) -> str:
+        # Match Caddy's 413 body even on Python 3.13+, where the phrase changed.
+        if status == 413:
+            return "Request Entity Too Large"
         try:
             return HTTPStatus(status).phrase
         except ValueError:
