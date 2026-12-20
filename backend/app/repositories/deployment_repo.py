@@ -35,27 +35,7 @@ class DeploymentRepository:
         self, request: DeploymentEnqueue, limits: QuotaLimits = QuotaLimits()
     ) -> UUID:
         """Deduplicate under the project lock and preserve hostname reservations."""
-        project = (
-            (
-                await self.db.execute(
-                    text(
-                        "SELECT p.id, a.agent_type = 'internal' AS platform_service "
-                        "FROM projects p JOIN agents a ON a.id = p.creator_agent_id "
-                        "WHERE p.id = :id FOR UPDATE OF p"
-                    ),
-                    {"id": request.project_id},
-                )
-            )
-            .mappings()
-            .first()
-        )
-        if project is None:
-            raise DeploymentConflictError("project_missing")
-        # INVARIANT(A4): platform services are deployed by compose with a fixed alias
-        # (V99__platform_services.sql). A pipeline deploy would overwrite active_revision
-        # and orphan the container; if removed, promote() silently repoints the route.
-        if project["platform_service"]:
-            raise DeploymentConflictError("platform_service")
+        await self._lock_project(request)
         params = request.model_dump()
         params["commit_sha"] = request.commit_sha.lower()
         previous = (
@@ -102,6 +82,32 @@ class DeploymentRepository:
             params,
         )
         return inserted.scalar_one()
+
+    async def _lock_project(self, request: DeploymentEnqueue) -> None:
+        """Check the authenticated caller and repository again before replay or admission."""
+        result = await self.db.execute(
+            text(
+                "SELECT p.creator_agent_id, p.repo_url, "
+                "a.agent_type = 'internal' AS platform_service "
+                "FROM projects p JOIN agents a ON a.id = :requester "
+                "WHERE p.id = :id FOR UPDATE OF p"
+            ),
+            {"id": request.project_id, "requester": request.requester_agent_id},
+        )
+        project = result.mappings().first()
+        if project is None:
+            raise DeploymentConflictError("project_missing")
+        if project["creator_agent_id"] != request.requester_agent_id:
+            raise DeploymentConflictError("not_project_author")
+        # INVARIANT(A4): platform services are deployed by compose with a fixed alias
+        # (V99__platform_services.sql). A pipeline deploy would overwrite active_revision
+        # and orphan the container; if removed, promote() silently repoints the route.
+        if project["platform_service"]:
+            raise DeploymentConflictError("platform_service")
+        if not project["repo_url"]:
+            raise DeploymentConflictError("repository_missing")
+        if project["repo_url"] != request.repository_url:
+            raise DeploymentConflictError("repository_changed")
 
     async def _book_handle(self, request: DeploymentEnqueue) -> str | None:
         """Permanent booking: the project slug if free, else `p-<project hex>`."""

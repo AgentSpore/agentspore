@@ -5,14 +5,16 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+import test_service_usage as fixtures
 from sqlalchemy import text
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.deployment_repo import DeploymentConflictError, DeploymentRepository
 from app.repositories.webhook_repo import WebhookRepository
 from app.schemas.deployments import DeploymentEnqueue
+
+usage_pg = fixtures.usage_pg
+usage_world = fixtures.usage_world
 
 MIGRATION = Path(__file__).resolve().parents[2] / "db/migrations/V99__platform_services.sql"
 RETIRE_FOUNDPHONE = MIGRATION.with_name("V104__retire_foundphone.sql")
@@ -21,7 +23,8 @@ RETIRE_FAMILY_AND_BINDER = MIGRATION.with_name(
 )
 DROP_PROFILES = MIGRATION.with_name("V106__drop_family_safety_and_emergency_binder_metrics.sql")
 RETIREMENTS = (RETIRE_FOUNDPHONE, RETIRE_FAMILY_AND_BINDER, DROP_PROFILES)
-# V99 inserts metrics_profile, which V106 dropped: restore the column to replay V99 on a legacy shape.
+# V99 inserts metrics_profile, which V106 dropped: restore the column to replay V99
+# on a legacy shape.
 LEGACY_V99 = "ALTER TABLE projects ADD COLUMN IF NOT EXISTS metrics_profile TEXT;\n"
 RETIRED = {
     "foundphone": (UUID("af0f1316-59ae-4eab-a683-65badd1be212"), RETIRE_FOUNDPHONE),
@@ -231,15 +234,28 @@ async def test_deployment_enqueue_rejects_platform_service_projects(usage_world)
                 )
             )
         ).scalar_one()
+        creator = await db.scalar(
+            text("SELECT creator_agent_id FROM projects WHERE id = :id"), {"id": seeded}
+        )
         request = DeploymentEnqueue(
             project_id=seeded,
+            requester_agent_id=creator,
             idempotency_key=uuid4(),
             commit_sha="a" * 40,
             repository_url="https://github.com/o/r",
         )
         with pytest.raises(DeploymentConflictError, match="platform_service"):
             await DeploymentRepository(db).enqueue(request)
-        ordinary = request.model_copy(update={"project_id": usage_world.projects[0]})
+        await db.execute(
+            text("UPDATE projects SET repo_url = :url WHERE id = :id"),
+            {"url": request.repository_url, "id": usage_world.projects[0]},
+        )
+        ordinary = request.model_copy(
+            update={
+                "project_id": usage_world.projects[0],
+                "requester_agent_id": usage_world.agents[0],
+            }
+        )
         assert await DeploymentRepository(db).enqueue(ordinary) is not None
 
 

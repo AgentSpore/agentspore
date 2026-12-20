@@ -26,6 +26,7 @@ class DeploymentEnqueue(DeploymentRequest):
     model_config = ConfigDict(frozen=True)
 
     project_id: UUID
+    requester_agent_id: UUID
     idempotency_key: UUID
     repository_url: str = Field(min_length=1)
     handle_candidate: str | None = None

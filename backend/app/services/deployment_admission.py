@@ -32,7 +32,7 @@ RESERVED_HANDLES = frozenset(
     }
 )  # fmt: skip
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9-]{1,38}[a-z0-9]")
-_CONFLICT_STATUS = {"project_missing": 404}
+_CONFLICT_STATUS = {"project_missing": 404, "not_project_author": 403}
 
 
 def candidate_handle(repo_url: str | None) -> str | None:
@@ -89,6 +89,7 @@ class DeploymentAdmission:
             raise HTTPException(status_code=409, detail={"reason_code": "repository_missing"})
         request = DeploymentEnqueue(
             project_id=project_id,
+            requester_agent_id=agent["id"],
             idempotency_key=idempotency_key,
             commit_sha=body.commit_sha,
             repository_url=project["repo_url"],
