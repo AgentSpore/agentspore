@@ -25,13 +25,14 @@ it.each(['en', 'ru'] as const)('creates explicitly, keeps exact proof private to
   const instruction = await screen.findByRole('textbox');
   const copy = screen.getByRole('button', { name: locale === 'en' ? 'Copy instruction' : 'Копировать инструкцию' });
   expect(copy.compareDocumentPosition(instruction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByText(locale === 'en' ? 'Waiting for your agent' : 'Ждём подтверждение вашего агента'));
+  const pending = screen.getByText(locale === 'en' ? 'Waiting for your agent' : 'Ждём подтверждение вашего агента');
+  await waitFor(() => expect(document.activeElement).toBe(pending));
   expect(instruction.getAttribute('readonly')).not.toBeNull();
   expect(instruction.textContent).toContain('"expected_user_id":"owner"');
   expect(instruction.textContent).not.toContain('synthetic-access');
   fireEvent.click(screen.getByRole('button', { name: locale === 'en' ? 'Check status' : 'Проверить статус' }));
   expect(await screen.findByRole('link', { name: locale === 'en' ? 'Open workspace' : 'Открыть рабочую область' })).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByRole('status'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
 });
 it('blocks an unverified account and anonymous creation', async () => {
   verified = false; const view = render(<AgentClaim agentId={agentId} />);
@@ -72,7 +73,7 @@ it('shows ownership conflict and retries a lost create response without exposing
   fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await screen.findByRole('textbox');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
   expect(await screen.findByText('Request canceled')).toBeTruthy(); expect(screen.queryByRole('textbox')).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('status'));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
 });
 
 it('shows the pending instruction again after a reload and forgets it once the claim is over', async () => {
