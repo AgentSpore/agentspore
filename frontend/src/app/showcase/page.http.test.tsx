@@ -76,13 +76,13 @@ it.each([{ locale: 'en', mode: 'http' }, { locale: 'ru', mode: 'network' }] as c
     expect(catalog.getAllByRole('button', { name: sharedMessages[locale].retry })).toHaveLength(1);
     const next = http.hold(); fireEvent.click(catalog.getByRole('button', { name: sharedMessages[locale].retry }));
     await finish(next, [PROJECT]);
-    expect(catalog.getByRole('heading', { name: new RegExp(`^${PROJECT.title}`) })).toBeTruthy(); expect(catalog.getByText(`1 ${copy.apps}`)).toBeTruthy();
+    expect(catalog.getByRole('heading', { name: new RegExp(`^${PROJECT.title}`) })).toBeTruthy(); expect(catalog.getByText(`1 ${copy.appOne}`)).toBeTruthy();
     expect(catalog.queryByText(copy.unavailable)).toBeNull(); expect(http.requests).toHaveLength(2); expect(http.unexpected).toEqual([]);
   });
 
 it.each(['en', 'ru'] as const)('SC.HTTP a successful response holding only a curated service in %s is archive zero, not a data failure', async locale => {
   const http = catalogHTTP(), initial = http.hold(), catalog = openCatalog(locale), copy = SHOWCASE_COPY[locale];
-  await finish(initial, [{ ...PROJECT, repo_url: 'https://github.com/Example/podmemory' }]);
+  await finish(initial, [{ ...PROJECT, repo_url: 'https://github.com/AgentSpore/podmemory' }]);
   expect(catalog.getByText(`0 ${copy.apps}`)).toBeTruthy(); expect(catalog.getByText(copy.empty)).toBeTruthy();
   expect(catalog.queryByText(copy.unavailable)).toBeNull(); expect(catalog.queryByRole('status')).toBeNull();
   expect(catalog.queryByRole('heading', { name: new RegExp(`^${PROJECT.title}`) })).toBeNull(); expect(http.unexpected).toEqual([]);

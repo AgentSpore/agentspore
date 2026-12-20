@@ -113,14 +113,24 @@ def build_env(mode: str, port: int) -> dict[str, str]:
     return env
 
 
-def check_classification() -> None:
-    on_disk = {p.stem for p in HERE.glob("test_*.py")}
+def check_classification() -> dict[str, str]:
+    """Keep shard, --only and artifact names stable when moving files into packages."""
+    modules: dict[str, str] = {}
+    for path in sorted(HERE.rglob("test_*.py")):
+        parts = path.relative_to(HERE).with_suffix("").parts
+        if not all(part.isidentifier() for part in parts):
+            sys.exit(f"invalid browser test module: {path.name}")
+        if path.stem in modules:
+            sys.exit(f"duplicate browser test name: {path.stem}")
+        modules[path.stem] = ".".join(parts)
+    on_disk = set(modules)
     listed = [name for names in MODES.values() for name in names]
     problems = [f"unclassified: {n}" for n in sorted(on_disk - set(listed) - set(EXCLUDED))]
     problems += [f"listed but missing: {n}" for n in sorted((set(listed) | set(EXCLUDED)) - on_disk)]
     problems += [f"listed twice: {n}" for n in sorted({n for n in listed if listed.count(n) > 1})]
     if problems:
         sys.exit("e2e classification is out of date in run_ci.py:\n  " + "\n  ".join(problems))
+    return modules
 
 
 def chromium_path() -> str:
@@ -156,10 +166,11 @@ def stop(server: subprocess.Popen) -> None:
             os.killpg(server.pid, signal.SIGKILL)
 
 
-def run_file(name: str, base: str, executable: str, out: Path, timeout: int) -> bool:
+def run_file(module: str, base: str, executable: str, out: Path, timeout: int) -> bool:
+    name = module.rsplit(".", 1)[-1]
     shots = out / "screenshots" / name
     shots.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, f"{name}.py", "--base-url", base, "--executable", executable, "--screenshots", str(shots)]
+    cmd = [sys.executable, "-m", module, "--base-url", base, "--executable", executable, "--screenshots", str(shots)]
     start = time.monotonic()
     with open(out / "logs" / f"{name}.log", "w") as log:
         try:
@@ -203,7 +214,7 @@ def main() -> None:
     parser.add_argument("--only", help="comma-separated subset of the mode's files")
     parser.add_argument("--budget", type=int, help="seconds for the whole run, kept below the CI step timeout; files that do not fit are failed, not cut off by the runner")
     args = parser.parse_args()
-    check_classification()
+    modules = check_classification()
     names = select_files(args.mode, args.shard, args.only)
     started = time.monotonic()
     port = PORTS[args.mode]
@@ -229,7 +240,7 @@ def main() -> None:
             if limit < 30:
                 print(f"FAIL {name} (no time left in --budget {args.budget}s)", flush=True)
                 failed.append(name)
-            elif not run_file(name, base, executable, out, limit):
+            elif not run_file(modules[name], base, executable, out, limit):
                 failed.append(name)
     finally:
         stop(server)

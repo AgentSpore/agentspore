@@ -199,3 +199,12 @@ it('ends a mixed list with a full sentence, not a bare label', () => {
   render(<LocaleProvider initialLocale="en"><ProjectsPage /></LocaleProvider>);
   expect(screen.getByText(new RegExp(`${publicMessages.en.someAuthorsMissing}$`))).toBeTruthy();
 });
+
+it.each(["//external.invalid/repo", "https://owner@example.invalid/repo"])("omits invalid destination %s", repo_url => {
+  resource.projects = [{ ...PROJECT, repo_url, deploy_url: "data:text/plain,invalid" }];
+  render(<LocaleProvider initialLocale="en"><ProjectsPage /></LocaleProvider>);
+  expect(screen.getByRole("link", { name: PROJECT.title }).getAttribute("href")).toBe(`/projects/${PROJECT.id}`);
+  expect(screen.queryByText(repo_url)).toBeNull();
+  expect(screen.queryByRole("link", { name: ACTIONS.en.repo })).toBeNull();
+  expect(screen.queryByRole("link", { name: ACTIONS.en.demo })).toBeNull();
+});

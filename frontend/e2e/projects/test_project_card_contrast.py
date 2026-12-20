@@ -2,8 +2,8 @@ import unittest
 from argparse import Namespace
 from urllib.parse import parse_qs, urlparse
 
-import project_card_contrast_paint as paint
-import test_project_cards as cards
+from projects import project_card_contrast_paint as paint
+from projects import test_project_cards as cards
 from auth_form_fixtures import BrowserFixture
 from playwright.sync_api import Browser, expect
 

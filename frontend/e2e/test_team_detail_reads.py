@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from auth_form_fixtures import AuthHTTP, BrowserFixture, parse_options
 from playwright.sync_api import expect
 from test_agents_list import METRICS
-from test_project_detail_reads import TARGET
+from projects.test_project_detail_reads import TARGET
 from test_public_chat_accessibility import FOCUS
 
 TEAM_ID = "00000000-0000-4000-8000-000000000041"

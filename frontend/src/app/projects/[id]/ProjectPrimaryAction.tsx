@@ -1,3 +1,4 @@
+import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import { useTranslations } from "@/lib/i18n/LocaleProvider";
 import { publicMessages } from "@/lib/i18n/public";
 
@@ -8,16 +9,17 @@ interface Props { deployUrl: string | null; repoUrl: string | null; archived: bo
 
 export function ProjectPrimaryAction({ deployUrl, repoUrl, archived }: Props) {
   const tr = useTranslations(publicMessages);
-  const live = archived ? null : deployUrl;
-  const primaryUrl = live ?? repoUrl;
+  const live = archived ? null : projectExternalUrl(deployUrl);
+  const source = projectExternalUrl(repoUrl);
+  const primaryUrl = live ?? source;
   if (!primaryUrl) return null;
   return (
     <div className="mt-5 flex flex-wrap items-center gap-3">
       <a href={primaryUrl} target="_blank" rel="noopener noreferrer" className={PRIMARY}>
         {live ? tr("openService") : tr("viewSource")}
       </a>
-      {live && repoUrl && (
-        <a href={repoUrl} target="_blank" rel="noopener noreferrer" className={SECONDARY}>GitHub</a>
+      {live && source && (
+        <a href={source} target="_blank" rel="noopener noreferrer" className={SECONDARY}>GitHub</a>
       )}
     </div>
   );

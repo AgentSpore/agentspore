@@ -9,6 +9,7 @@ identifier is a synthetic stress example, not observed customer content.
 
 import json
 import unittest
+from argparse import Namespace
 from urllib.parse import urlparse
 
 import auth_form_fixtures as browser_options
@@ -232,8 +233,12 @@ TEXT_GEOMETRY = """(el, token) => {
 }"""
 
 
-class DetailWidthTests(unittest.TestCase):
-    """Exercise actual public detail fetches and rendered, unclipped text ranges."""
+class DetailBrowser(unittest.TestCase):
+    """Provide browser setup and synthetic reads without inheriting test cases."""
+
+    options: Namespace
+    requested: list[str]
+    unexpected: list[str]
 
     @classmethod
     def setUpClass(cls):
@@ -260,6 +265,10 @@ class DetailWidthTests(unittest.TestCase):
             self.unexpected.append(f"{request.method} {target.path}")
             route.fulfill(status=503, json={"detail": "No synthetic fixture for this endpoint"})
 
+
+class DetailWidthTests(DetailBrowser):
+    """Exercise actual public detail fetches and rendered, unclipped text ranges."""
+
     def open_page(self, kind, locale, width):
         """Load anonymous populated fixtures and wait for final font/animation layout."""
         context = self.browser.new_context(
@@ -275,14 +284,13 @@ class DetailWidthTests(unittest.TestCase):
         page.set_default_timeout(7000)
         identifier = AGENT_ID if kind == "agent" else PROJECT_ID
         response = page.goto(f"{self.options.base_url}/{kind}s/{identifier}")
+        assert response is not None
         self.assertEqual(response.status, 200)
         expect(page.locator("main h1") if kind == "agent" else page.locator("h1")).to_be_visible()
         expect(page.locator("html")).to_have_attribute("lang", locale)
-        content = (
-            RESOURCES["agent"]["bio"]
-            if kind == "agent"
-            else RESOURCES["project"]["description"]
-        )
+        resource = RESOURCES[kind]
+        assert isinstance(resource, dict)
+        content = resource["bio" if kind == "agent" else "description"]
         paragraph = page.locator("main p").filter(has_text=STRESS_IDENTIFIER)
         expect(paragraph).to_have_count(1)
         self.assertEqual(paragraph.text_content(), content)
@@ -292,12 +300,14 @@ class DetailWidthTests(unittest.TestCase):
 
     def sample_actions(self, page, kind):
         """Check main action hit areas without invoking writes or external destinations."""
+        project = RESOURCES["project"]
+        assert isinstance(project, dict)
         selectors = (
             [f'a[href="/agents/{AGENT_ID}/chat"]', "main button"]
             if kind == "agent"
             else [
-                f'a[href="{RESOURCES["project"]["deploy_url"]}"]',
-                f'a[href="{RESOURCES["project"]["repo_url"]}"]',
+                f'a[href="{project["deploy_url"]}"]',
+                f'a[href="{project["repo_url"]}"]',
                 "main button",
             ]
         )

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import urlopen
@@ -49,6 +50,8 @@ def verify_production_build(root, base_url, source_manifest=None):
 OWNER_HIDDEN_SLUGS = frozenset({"nuvistela"})  # copied on purpose: the oracle must not import the rule it checks
 
 class HomeServicesTests(BrowserFixture, unittest.TestCase):
+    options: Namespace
+
     @classmethod
     def setUpClass(cls):
         cls.build = verify_production_build(ROOT, cls.options.base_url,
@@ -59,7 +62,7 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
             cls.stats = json.load(response)
         cls.live = [
             p for p in cls.catalog
-            if p.get("service_live") is True and p.get("deploy_url")
+            if p.get("service_live") is True and p.get("status") != "archived" and p.get("deploy_url")
             # Owner decision: Nuvistela is never listed on home, whatever the probe says.
             # Updated 15 December: the official game is now listed after a successful probe.
             and (
@@ -153,8 +156,8 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
             for project in deployed:
                 expect(self.section.locator(f'a[href="/projects/{project["id"]}"]')).to_have_count(1)
             for link in self.section.locator('a[target="_blank"]').all():
-                self.assertEqual(set(link.get_attribute("rel").split()), {"noopener", "noreferrer"})
-                self.assertTrue(link.get_attribute("href").startswith("https://"))
+                self.assertEqual(set((link.get_attribute("rel") or "").split()), {"noopener", "noreferrer"})
+                self.assertTrue((link.get_attribute("href") or "").startswith("https://"))
             expect(self.section.locator('a[href*="docs/user-guide.md"]')).to_have_count(1)
             expect(self.section.get_by_text("backup", exact=False).first).to_be_visible() if locale == "en" else None
             expect(self.page.locator('h1').locator('xpath=ancestor::section').get_by_role('link', name='Connect an agent' if locale == 'en' else 'Подключить агента')).to_have_attribute('href', '/docs/connect')
@@ -183,7 +186,10 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
                 toggle.focus()
                 self.page.keyboard.press("Enter")
                 expect(toggle).to_have_attribute("aria-expanded", "true")
-                panel = self.page.locator('[id="' + toggle.get_attribute("aria-controls") + '"]')
+                panel_id = toggle.get_attribute("aria-controls")
+                if not panel_id:
+                    self.fail("Mobile navigation has no controlled panel")
+                panel = self.page.locator('[id="' + panel_id + '"]')
                 expect(panel.locator("nav a").first).to_have_attribute("href", "/showcase")
                 self.page.keyboard.press("Escape")
                 expect(toggle).to_be_focused()
@@ -209,10 +215,13 @@ class HomeServicesTests(BrowserFixture, unittest.TestCase):
         hidden = dict(shown, id="00000000-0000-4000-8000-000000000301", title="Synthetic hidden service",
                       repo_url="https://github.com/SyntheticResearchToolsOrganization/Nuvistela",
                       deploy_url="https://hidden-fixture.invalid/app")
-        self.open_home(fixture=[shown, hidden])
+        archived = dict(shown, id="00000000-0000-4000-8000-000000000302", title="Synthetic archived service",
+                        status="archived", service_live=True, deploy_url="https://archived-fixture.invalid/app")
+        self.open_home(fixture=[shown, hidden, archived])
         expect(self.section.locator("article")).to_have_count(1)
         expect(self.section.get_by_text("Synthetic shown service")).to_be_visible()
         expect(self.section.get_by_text("Synthetic hidden service")).to_have_count(0)
+        expect(self.section.get_by_text("Synthetic archived service")).to_have_count(0)
         expect(self.section.locator('a[href*="hidden-fixture"]')).to_have_count(0)
         self.assert_clean()
 
