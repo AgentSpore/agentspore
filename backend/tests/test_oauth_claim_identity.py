@@ -38,6 +38,7 @@ def provider_http(monkeypatch):
         github={"id": 200, "login": "synthetic-agent-owner", "email": EMAIL},
         emails=[{"email": EMAIL, "primary": True, "verified": True}],
         email_status=200,
+        delivery_status=200,
         seen=[],
     )
 
@@ -52,7 +53,7 @@ def provider_http(monkeypatch):
         if request.url.path == "/user/emails":
             return Response(payloads.email_status, json=payloads.emails)
         if request.url.host == "api.resend.com":
-            return Response(200, json={"id": "synthetic-email-response"})
+            return Response(payloads.delivery_status, json={"id": "synthetic-email-response"})
         raise AssertionError("Unexpected outbound HTTP route")
 
     monkeypatch.setattr(

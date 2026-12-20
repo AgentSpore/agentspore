@@ -12,12 +12,14 @@ from app.repositories.auth.registration import RegistrationRepository
 from app.repositories.signup_source_repo import SignupSourceRepository
 from app.schemas.auth import UserCreate
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.services.auth.mail_budget import VerificationBudget
 from app.services.funnel_service import FunnelService
 from app.services.legal_consents import LegalConsentService
 
 
 class RegistrationService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, budget: VerificationBudget) -> None:
+        self.budget = budget
         self.db = db
         self.repo = RegistrationRepository(db)
 
@@ -28,6 +30,7 @@ class RegistrationService:
         duplicate = HTTPException(status_code=400, detail="Email already registered")
         if await self.repo.email_taken(data.email):
             raise duplicate
+        await self.budget.reserve_signup()
 
         # Generate verification token (32 bytes → 43-char urlsafe string).
         # Store only the SHA-256 hash in the DB so a DB dump cannot be replayed.

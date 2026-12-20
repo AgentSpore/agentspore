@@ -30,6 +30,9 @@ class FakeRedis:
         self.data: dict[str, str] = {}
         self.counters: dict[str, int] = {}
 
+    def register_script(self, script):
+        return AsyncMock(return_value=0)
+
     async def setex(self, key, ttl, value):
         self.data[key] = value
 

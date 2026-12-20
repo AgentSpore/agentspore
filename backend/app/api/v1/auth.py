@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from loguru import logger
@@ -39,6 +40,7 @@ from app.schemas.auth import (
     UserLogin,
 )
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
+from app.services.auth.mail_budget import VerificationBudget
 from app.services.auth.registration import RegistrationService
 from app.services.email_proof_service import EmailProofService
 from app.services.email_service import EmailService, email_locale, get_email_service
@@ -64,9 +66,12 @@ async def _check_ip_rate_limit(
 
     Uses a simple INCR + EXPIRE pattern (atomic on first hit).
     """
-    current = await redis.incr(key)
-    if current == 1:
-        await redis.expire(key, window_seconds)
+    try:
+        current = await redis.incr(key)
+        if current == 1:
+            await redis.expire(key, window_seconds)
+    except RedisError:
+        raise HTTPException(503, "Registration temporarily unavailable.") from None
     if current > limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -106,7 +111,7 @@ async def register(
     ctx = ConsentContext(
         "form", data.lang, ip, request.headers.get("user-agent"), data.accept_publication
     )
-    user, nonce = await RegistrationService(db).create(
+    user, nonce = await RegistrationService(db, VerificationBudget(redis)).create(
         data, ctx, cfg.email_verification_ttl_seconds
     )
     raw_token = VerificationToken.from_nonce(nonce)
@@ -118,7 +123,12 @@ async def register(
     # Send verification email without exposing its bearer link in logs.
     sent = await _send_verification(email_svc, data.email, raw_token, request)
     if not sent:
-        logger.warning("Verification email was not sent")
+        await _drop_verification_pointer(redis, str(user.id))
+        try:
+            await redis.delete(VerificationToken.link_key(raw_token))
+        except RedisError:
+            logger.warning("Unused verification link will expire automatically")
+        raise HTTPException(503, "Email delivery temporarily unavailable. Try again later.")
 
     await FunnelRepository(db).count_event("user_register", FunnelService.channel_for(data.ref))
     await get_welcome_reward_service(db).apply_onboarding(user.id)
@@ -131,7 +141,11 @@ async def _send_verification(
     """Send the verification link in the language of the site or browser that asked."""
     base_url = site_base_url(request)
     locale = email_locale(base_url, request.headers.get("accept-language"))
-    return await email_svc.send_verification_email(to, raw_token, base_url, locale)
+    try:
+        return await email_svc.send_verification_email(to, raw_token, base_url, locale)
+    except httpx.RequestError:
+        logger.warning("Verification email transport unavailable")
+        return False
 
 
 async def _store_verification_token(
@@ -268,7 +282,7 @@ async def resend_verification(
     Always returns 200 to avoid leaking whether the account exists.
     """
     cfg = get_settings()
-    generic = {"message": "If the account exists and is unverified, a new link has been sent."}
+    generic = {"message": "If eligible, check your inbox for a verification link."}
 
     result = await db.execute(select(User).where(func.lower(User.email) == data.email))
     user = result.scalar_one_or_none()
@@ -278,10 +292,14 @@ async def resend_verification(
 
     # Rate limit: 1/min per email
     rate_key = f"verify_resend_rate:{data.email}"
-    current = await redis.incr(rate_key)
-    if current == 1:
-        await redis.expire(rate_key, cfg.email_verification_resend_cooldown_seconds)
-    if current > 1:
+    try:
+        current = await redis.incr(rate_key)
+        if current == 1:
+            await redis.expire(rate_key, cfg.email_verification_resend_cooldown_seconds)
+    except RedisError:
+        logger.warning("Verification cooldown unavailable")
+        return generic
+    if current > 1 or not await VerificationBudget(redis).reserve_resend():
         return generic  # silent — don't reveal the cooldown to scrapers
 
     # A resend re-sends the still-valid token, so a link from the first email keeps working.
