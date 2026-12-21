@@ -8,7 +8,6 @@ import CommandPalette from "@/components/navigation/CommandPalette";
 import { ToastProvider } from "@/components/Toast";
 import ScrollToTop from "@/components/navigation/ScrollToTop";
 import { FunnelBeacon } from "@/components/FunnelBeacon";
-import { ReacceptModal } from "@/components/legal/ReacceptModal";
 
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 import type { Locale } from "@/lib/i18n/locale";
@@ -27,7 +26,6 @@ export function Providers({ children, initialLocale = "en" }: { children: React.
             <CommandPalette />
             <ScrollToTop />
             <FunnelBeacon />
-            <ReacceptModal />
           </ToastProvider>
         </QueryClientProvider>
       </WagmiProvider>

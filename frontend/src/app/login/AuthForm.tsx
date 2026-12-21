@@ -8,7 +8,6 @@ import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';
 import { AUTH_FLOW_MESSAGES } from '@/lib/i18n/authFlow';
 import { API_URL } from "@/lib/api";
 import { useToast } from "@/components/Toast";
-import { ConsentChecks, type Consent } from "./ConsentChecks";
 import { readSignupSource } from "@/lib/funnel/signup-source";
 import { OAuthButtons } from "./OAuthButtons";
 import { ResendVerification } from "./VerificationNotice";
@@ -22,19 +21,13 @@ type AuthFormProps = {
   defaultEmail: string;
   focusEmail: boolean;
   onRegistered: (email: string) => void;
-  initialError: string | null;
 };
 
 type Fields = { email: string; password: string; name: string };
 
-function authBody(tab: "login" | "register", f: Fields, consent: Consent, lang: string, ref?: string) {
+function authBody(tab: "login" | "register", f: Fields, ref?: string) {
   if (tab === "login") return { email: f.email, password: f.password };
-  return { ...f, accept_terms: consent.terms, accept_processing: consent.processing, accept_publication: consent.publication, lang, ...(ref ? { ref } : {}) };
-}
-
-/** Register needs both sign-up boxes ticked; sign-in has no extra requirement. */
-function submitBlocked(tab: "login" | "register", loading: boolean, consent: Consent) {
-  return loading || (tab === "register" && !(consent.terms && consent.processing));
+  return { ...f, ...(ref ? { ref } : {}) };
 }
 
 function submitLabel(tab: "login" | "register", loading: boolean, tr: (key: keyof typeof accountMessages.en) => string) {
@@ -61,7 +54,7 @@ function AuthTabs({ tab, onTabChange }: Pick<AuthFormProps, "tab" | "onTabChange
 }
 
 /** Tabs, credentials form and third-party sign-in; reports a pending-confirmation registration to its parent. */
-export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, onRegistered, initialError }: AuthFormProps) {
+export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, onRegistered }: AuthFormProps) {
   const hydrated = useHydrated();
   const { locale } = useLocale();
   const tr = useTranslations(accountMessages);
@@ -71,10 +64,8 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(initialError);
-  const [consent, setConsent] = useState<Consent>({ terms: false, processing: false, publication: false });
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const consentMissing = tab === "register" && !loading && !(consent.terms && consent.processing);
   const [slowHint, setSlowHint] = useState(false);
   const [unverified, setUnverified] = useState<string | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -90,7 +81,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
 
     const action = tab === "login" ? "login" : "register";
     const url = tab === "login" ? `${API_URL}/api/v1/auth/login` : `${API_URL}/api/v1/auth/register`;
-    const body = authBody(tab, { email, password, name }, consent, locale, readSignupSource());
+    const body = authBody(tab, { email, password, name }, readSignupSource());
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
@@ -234,7 +225,6 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               </div>
             </div>
 
-            <ConsentChecks visible={tab === "register"} value={consent} onChange={setConsent} />
             {tab === "login" && (
               <div className="text-right">
                 <Link href="/forgot-password" className="inline-flex min-h-11 items-center px-1 text-xs text-neutral-400 hover:text-violet-400 transition-colors">
@@ -262,11 +252,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               </div>
             )}
 
-            {consentMissing && (
-              <p id="consent-required-hint" className="text-xs text-neutral-300 text-center">{flowTr('consentRegisterHint')}</p>
-            )}
-            <button type="submit" disabled={submitBlocked(tab, loading, consent)}
-              aria-describedby={consentMissing ? "consent-required-hint" : undefined}
+            <button type="submit" disabled={loading}
               className="w-full py-3 rounded-lg text-sm font-medium bg-white text-black transition-all hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center gap-2 forced-colors:border">
               {loading && (
                 <span className="inline-block w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
@@ -274,7 +260,7 @@ export function AuthForm({ tab, onTabChange, nextUrl, defaultEmail, focusEmail, 
               {submitLabel(tab, loading, tr)}
             </button>
           </form>
-      <OAuthButtons nextUrl={nextUrl} consent={consent} onConsentChange={setConsent} showChecks={tab === "login"} />
+      <OAuthButtons nextUrl={nextUrl} />
     </fieldset>
   );
 }

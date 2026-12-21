@@ -44,8 +44,6 @@ HUMAN = {
     "email": "new@example.com",
     "password": "Passw0rd-long",
     "name": "N",
-    "accept_terms": True,
-    "accept_processing": True,
 }
 
 
@@ -209,7 +207,7 @@ def canonical_host(monkeypatch):
 
 
 async def start_login(redis: Redis, ref, request=None):
-    start = oauth.LoginStart(None, None, ref)
+    start = oauth.LoginStart(None, ref)
     response = await oauth._start_oauth_login(
         request or login_request(),
         redis,
@@ -245,18 +243,17 @@ async def test_oauth_callback_returns_ref_once(canonical_host, monkeypatch, a3_r
     state = response.headers["location"].rsplit("state=", 1)[1]
     monkeypatch.setattr(oauth, "_consume_oauth_state", AsyncMock(return_value=True))
     request = Request({"type": "http", "headers": []})
-    _, _, source = await oauth._open_callback(request, a3_redis, state, "github")
+    _, source = await oauth._open_callback(request, a3_redis, state, "github")
     assert source == "moltbook"
-    assert (await oauth._open_callback(request, a3_redis, state, "github"))[2] is None
+    assert (await oauth._open_callback(request, a3_redis, state, "github"))[1] is None
 
 
 async def test_oauth_new_user_gets_source_and_returning_login_keeps_it(usage_world):
     ident = oauth.OAuthIdentity("github", "w6-1", "w6@example.com", "W6", None)
-    consent = oauth.ConsentContext("oauth", "en")
     async with usage_world.maker.begin() as db:
-        await oauth._upsert_oauth_user(db, ident, consent, "moltbook")
+        await oauth._upsert_oauth_user(db, ident, "moltbook")
     async with usage_world.maker.begin() as db:
-        await oauth._upsert_oauth_user(db, ident, consent, "telegram")
+        await oauth._upsert_oauth_user(db, ident, "telegram")
     async with usage_world.maker() as db:
         rows = (
             (
@@ -272,11 +269,10 @@ async def test_oauth_new_user_gets_source_and_returning_login_keeps_it(usage_wor
 
 async def test_oauth_signup_counts_funnel_once_per_new_account(usage_world):
     ident = oauth.OAuthIdentity("github", "w6-2", "w6f@example.com", "W6F", None)
-    consent = oauth.ConsentContext("oauth", "en")
     async with usage_world.maker.begin() as db:
-        await oauth._upsert_oauth_user(db, ident, consent, "moltbook")
+        await oauth._upsert_oauth_user(db, ident, "moltbook")
     async with usage_world.maker.begin() as db:
-        await oauth._upsert_oauth_user(db, ident, consent, "moltbook")
+        await oauth._upsert_oauth_user(db, ident, "moltbook")
     async with usage_world.maker() as db:
         rows = (
             await db.execute(
@@ -296,7 +292,7 @@ async def test_linking_oauth_to_existing_email_account_does_not_count_funnel(usa
         )
     ident = oauth.OAuthIdentity("github", "w6-link", "link@example.com", "Link", None)
     async with usage_world.maker.begin() as db:
-        await oauth._upsert_oauth_user(db, ident, oauth.ConsentContext("oauth", "en"), "moltbook")
+        await oauth._upsert_oauth_user(db, ident, "moltbook")
     async with usage_world.maker() as db:
         funnel = (
             await db.execute(text("SELECT count(*) FROM funnel_daily WHERE step = 'user_register'"))

@@ -20,10 +20,13 @@ from app.core.security import get_password_hash
 from app.core.verification_token import VerificationToken
 from app.models import User
 from app.services.email_proof_service import EmailProofService
-from tests.test_agent_registration_limits import a3_redis as a3_redis
-from tests.test_agent_registration_limits import a3_redis_container as a3_redis_container
-from tests.test_service_usage import usage_pg as usage_pg
-from tests.test_service_usage import usage_world as usage_world
+from app.services.email_service import get_email_service
+from tests import test_agent_registration_limits, test_service_usage
+
+a3_redis = test_agent_registration_limits.a3_redis
+a3_redis_container = test_agent_registration_limits.a3_redis_container
+usage_pg = test_service_usage.usage_pg
+usage_world = test_service_usage.usage_world
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 EMAIL = "claim-owner@example.com"
@@ -64,9 +67,10 @@ def provider_http(monkeypatch):
         "google_oauth_client_secret",
         "user_github_oauth_client_id",
         "user_github_oauth_client_secret",
-        "resend_api_key",
     ):
         monkeypatch.setattr(oauth.settings, name, "synthetic-test-only")
+    # A settings cache reset can leave OAuth and the mailer with different instances.
+    monkeypatch.setattr(get_email_service().settings, "resend_api_key", "synthetic-test-only")
     monkeypatch.setattr(oauth.settings, "oauth_redirect_base_url", "https://test")
     monkeypatch.setattr(oauth.settings, "debug", False)
     monkeypatch.setattr(oauth.settings, "domains", ["test", "mirror.example"])
@@ -93,13 +97,34 @@ async def identity_case(usage_world, a3_redis, provider_http):
     app.dependency_overrides.clear()
 
 
-async def callback(case, provider):
+async def callback(case, provider, params=None):
     """Redeem an actual single-use state through the mounted callback."""
-    start = await case.client.get(f"/api/v1/oauth/{provider}", params={"consent": 1})
+    start = await case.client.get(f"/api/v1/oauth/{provider}", params=params)
     state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    assert not await case.redis.exists(f"oauth_consent:{provider}:{state}")
     return await case.client.get(
         f"/api/v1/oauth/{provider}/callback", params={"code": "synthetic", "state": state}
     )
+
+
+@pytest.mark.parametrize("provider", ["google", "github"])
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_oauth_signup_without_consent_records(identity_case, provider, legacy):
+    case = identity_case
+    params = {"consent": 1, "lang": "en", "publication": 1} if legacy else {}
+    response = await callback(case, provider, params)
+    assert response.status_code == 302
+    assert "/auth/callback?" in response.headers["location"]
+    async with case.world.maker() as db:
+        user = (await db.execute(select(User).where(User.email == EMAIL))).scalar_one()
+        assert user.oauth_provider == provider and EmailProofService.has_current_proof(user)
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM legal_consents WHERE subject_id=:owner"),
+                {"owner": user.id},
+            )
+            == 0
+        )
 
 
 @pytest.mark.parametrize("provider", ["google", "github"])
@@ -111,8 +136,6 @@ async def test_verified_oauth_discards_preregistrant_password(identity_case, pro
             "email": EMAIL,
             "password": PASSWORD,
             "name": "Claim",
-            "accept_terms": True,
-            "accept_processing": True,
         },
     )
     assert signup.status_code == 202
@@ -256,8 +279,6 @@ async def test_signup_and_login_do_not_claim_matching_email(identity_case, actio
             "email": EMAIL,
             "password": PASSWORD,
             "name": "Claim",
-            "accept_terms": True,
-            "accept_processing": True,
         },
     )
     assert response.status_code == (202 if action == "register" else 200)
@@ -366,7 +387,7 @@ async def test_concurrent_email_verification_has_one_winner(unverified_identity)
 @pytest.mark.parametrize("victim_started", [False, True])
 async def test_oauth_callback_requires_initiating_browser(identity_case, provider, victim_started):
     case = identity_case
-    start = await case.client.get(f"/api/v1/oauth/{provider}", params={"consent": 1})
+    start = await case.client.get(f"/api/v1/oauth/{provider}")
     params = {
         "code": "synthetic",
         "state": parse_qs(urlsplit(start.headers["location"]).query)["state"][0],
@@ -417,10 +438,11 @@ async def test_oauth_binding_cookie_is_host_only_and_protected(identity_case):
 async def test_mirror_login_normalizes_before_minting_browser_state(identity_case):
     case = identity_case
     response = await case.client.get(
-        "https://mirror.example/api/v1/oauth/google", params={"consent": 1, "lang": "en"}
+        "https://mirror.example/api/v1/oauth/google",
+        params={"consent": 1, "lang": "en", "publication": 1, "ref": "telegram"},
     )
     assert response.headers["location"] == (
-        "https://test/api/v1/oauth/google?origin=mirror.example&consent=1&lang=en"
+        "https://test/api/v1/oauth/google?origin=mirror.example&ref=telegram"
     )
     assert "set-cookie" not in response.headers
     assert not await case.redis.keys("oauth_state:*")
@@ -446,8 +468,6 @@ async def test_concurrent_password_registration_handles_email_collision(identity
     payload = {
         "name": "Registration",
         "password": PASSWORD,
-        "accept_terms": True,
-        "accept_processing": True,
     }
 
     async def register(email):
@@ -463,10 +483,7 @@ async def test_concurrent_password_registration_handles_email_collision(identity
     assert conflict.json() == repeat.json() == {"detail": "Email already registered"}
     assert identity_case.provider.seen.count("/emails") == 1
     async with identity_case.world.maker() as db:
-        owner = (await db.execute(select(User.id).where(User.email == EMAIL))).scalar_one()
-        assert await db.scalar(
-            text("SELECT count(*) FROM legal_consents WHERE subject_id=:owner"), {"owner": owner}
-        ) == 2
+        assert (await db.execute(select(User.id).where(User.email == EMAIL))).scalar_one()
 
 
 async def test_unrelated_registration_constraint_rolls_back(identity_case):
@@ -481,8 +498,6 @@ async def test_unrelated_registration_constraint_rolls_back(identity_case):
                 "name": "Rejected",
                 "email": EMAIL,
                 "password": PASSWORD,
-                "accept_terms": True,
-                "accept_processing": True,
             },
         )
     async with identity_case.world.maker() as db:

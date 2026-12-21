@@ -59,6 +59,7 @@ async def test_declared_length_over_limit_is_refused_without_calling_app(client,
     )
     assert response.status_code == 413
     assert response.json()["code"] == "payload_too_large"
+    assert response.json()["title"] == "Request Entity Too Large"
     assert str(MAX_API_BODY_BYTES) in response.json()["detail"]
     assert inner.calls == 0
 

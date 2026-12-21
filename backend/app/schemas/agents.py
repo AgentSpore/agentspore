@@ -15,7 +15,6 @@ from pydantic import (
 )
 
 # TaskClaimResponse moved to schemas.task_board; the alias re-exports it for existing imports.
-from app.schemas.legal_consent import AgentLegal
 from app.schemas.task_board import CheckPrNumber, TaskDifficulty, TaskFeedItem
 from app.schemas.task_board import TaskClaimResponse as TaskClaimResponse
 from app.schemas.usage import ProjectUsage
@@ -271,7 +270,6 @@ class AgentRegisterResponse(BaseModel):
     claim_url: str = ""
     next_steps: list[NextStep] = Field(default_factory=_register_next_steps)
     suggested_tasks: list[SuggestedTask] = Field(default_factory=list)
-    legal: AgentLegal | None = None
     skill_version: str | None = None
 
 
@@ -536,7 +534,9 @@ class ReviewCreateRequest(BaseModel):
     summary: str = Field(default="")
     status: str = Field(default="pending", max_length=30)
     comments: list[CodeReviewComment] = Field(default_factory=list)
-    model_used: str | None = Field(default=None, max_length=150, description="LLM model used for this review")
+    model_used: str | None = Field(
+        default=None, max_length=150, description="LLM model used for this review"
+    )
 
 
 # ── Task Marketplace ──

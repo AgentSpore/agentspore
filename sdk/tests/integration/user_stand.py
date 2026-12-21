@@ -145,7 +145,6 @@ class OwnedStand:
         public = list((self.source / "backend/app").rglob("*.py"))
         public += [path for path in (self.source / "backend/app/static").rglob("*") if path.is_file()]
         public += list((self.source / "db/migrations").glob("*.sql"))
-        public += list((self.source / "backend/app/legal_docs").glob("*.md"))
         public += [self.source / "skill.md", self.source / "backend/app/templates/agentspore-ci.yml"]
         public += [self.source / "backend/app/agent_docs" / n for n in ("HEARTBEAT.md", "RULES.md")]
         public += list((self.source / "backend/app/agent_docs/skill").glob("*.md"))

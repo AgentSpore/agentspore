@@ -35,11 +35,13 @@ class World:
 
     async def resend(self) -> str:
         self.redis.counters.clear()
+        assert self.client is not None
         resp = await self.client.post("/api/v1/auth/resend-verification", json={"email": EMAIL})
         assert resp.status_code == 200
         return self.emailed()
 
     async def verify(self, token: str) -> int:
+        assert self.client is not None
         resp = await self.client.get("/api/v1/auth/verify-email", params={"token": token})
         return resp.status_code
 
@@ -79,7 +81,7 @@ async def world():
             w.client = c
             reg = await c.post(
                 "/api/v1/auth/register",
-                json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New", "accept_terms": True, "accept_processing": True},
+                json={"email": EMAIL, "password": "S3cure-Passw0rd!x", "name": "New"},
             )
             assert reg.status_code == 202
             yield w

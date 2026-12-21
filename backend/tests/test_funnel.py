@@ -381,7 +381,7 @@ async def test_register_counts_after_email_send_not_before(app, sessions, svc, r
     async with visitor(app) as c:
         r = await c.post(
             "/api/v1/auth/register",
-            json={"email": "new@example.com", "password": "Str0ng!Passw0rd", "name": "N", "accept_terms": True, "accept_processing": True},
+            json={"email": "new@example.com", "password": "Str0ng!Passw0rd", "name": "N"},
         )
     assert r.status_code == 202, r.text
     assert lock_free == [True]

@@ -23,12 +23,6 @@ const english = {
   linkConfirmedTitle: "{email} is already confirmed",
   linkOtherAccount: "Not your account? Send a link to another address", linkConfirmedBody: "Nothing more to do here.",
   linkToProfile: "Go to profile", linkSignIn: "Sign in",
-  consentTermsBefore: "I accept the ", consentTermsLink: "Terms of Service",
-  consentProcessingBefore: "I consent to the processing of my personal data. Read: ", consentProcessingLink: "Consent to data processing",
-  consentPublicationBefore: "Optional: I agree to the publication of my name and wallet address. Read: ", consentPublicationLink: "Consent to publication",
-  consentRegisterHint: "Tick the two required boxes to create an account.",
-  consentOauthHint: "The first two boxes are required to create an account.",
-  consentRequiredError: "To create an account, tick both boxes (Terms of Service and consent to processing), then try again.",
 };
 
 /** Plain-language copy for sign-in, registration and the email confirmation states. */
@@ -57,11 +51,5 @@ export const AUTH_FLOW_MESSAGES: Messages<keyof typeof english> = {
     linkConfirmedTitle: "Адрес {email} уже подтверждён",
     linkOtherAccount: "Это не ваш аккаунт? Отправить ссылку на другой адрес", linkConfirmedBody: "Больше ничего делать не нужно.",
     linkToProfile: "Перейти в профиль", linkSignIn: "Войти",
-    consentTermsBefore: "Я принимаю ", consentTermsLink: "пользовательское соглашение",
-    consentProcessingBefore: "Я даю согласие на обработку персональных данных. Подробнее: ", consentProcessingLink: "Согласие на обработку персональных данных",
-    consentPublicationBefore: "По желанию: я согласен на публикацию моего имени и адреса кошелька. Подробнее: ", consentPublicationLink: "Согласие на публикацию",
-    consentRegisterHint: "Отметьте два обязательных пункта, чтобы создать аккаунт.",
-    consentOauthHint: "Первые две галочки нужны для создания аккаунта.",
-    consentRequiredError: "Чтобы создать аккаунт, отметьте обе галочки (пользовательское соглашение и согласие на обработку), затем повторите попытку.",
   },
 };

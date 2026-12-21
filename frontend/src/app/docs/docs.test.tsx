@@ -214,19 +214,5 @@ describe.each(["en", "ru"] as const)("docs pages in %s", (locale) => {
       expect(main.textContent).toMatch(/поиск.{0,20}имен/i);
     }
   });
-  it("privacy keeps the main target, renders the fetched policy", async () => {
-    currentLocale = locale;
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ doc: "privacy", lang: locale, version: "1.0", sha256: "x", markdown: "# Policy title\n\nBody text." }))));
-    const { default: Privacy } = await import("../privacy/page");
-    const stream = await renderToReadableStream(<LocaleProvider initialLocale={locale}>{await Privacy()}</LocaleProvider>);
-    await stream.allReady;
-    document.body.innerHTML = await new Response(stream).text();
-    vi.unstubAllGlobals();
-    const main = screen.getByRole("main");
-    expect(main.id).toBe("main-content");
-    expect(main.tabIndex).toBe(-1);
-    expect(main.textContent).toContain("Body text.");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Policy title");
-  });
 
 });

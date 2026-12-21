@@ -11,11 +11,8 @@ AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
 
 
-class AuthFirstScreenTests(unittest.TestCase):
+class AuthFirstScreenTests(browser_fixtures.BrowserFixture, unittest.TestCase):
     """The email field must be reachable without scrolling and loading the page must stay on known requests."""
-
-    setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
-    tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
 
     def open_register(self, locale, width, height, *, javascript=True):
         context = self.browser.new_context(
@@ -35,6 +32,28 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(page.locator("#auth-email")).to_be_visible()
         page.evaluate("document.fonts.ready")
         return page
+
+    def test_retired_signup_pages_return_not_found(self):
+        context = self.browser.new_context(java_script_enabled=False, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        paths = ("/terms", "/privacy", "/rules", "/consent/processing", "/consent/publication")
+        urls = [self.options.base_url + path for path in paths]
+
+        def local_only(route):
+            if route.request.url in urls and route.request.is_navigation_request():
+                route.continue_()
+            else:
+                route.abort()
+
+        context.route("**/*", local_only)
+        for url in urls:
+            with self.subTest(url=url):
+                response = page.goto(url, wait_until="commit")
+                if response is None:
+                    self.fail("Missing navigation response")
+                self.assertEqual(response.status, 404)
+                self.assertEqual(response.url, url)
 
     def test_registration_renders_before_scripts_run(self):
         page = self.open_register("ru", 390, 844, javascript=False)
@@ -72,7 +91,7 @@ class AuthFirstScreenTests(unittest.TestCase):
             return el.contains(document.elementFromPoint(r.right - 12, r.top + r.height / 2));
         }"""))
 
-    def test_enlarged_text_keeps_password_entry_and_consent_links_usable(self):
+    def test_enlarged_text_keeps_password_entry_and_submit_usable(self):
         for locale in ("en", "ru"):
             for width, height in ((320, 640), (390, 844)):
                 with self.subTest(locale=locale, width=width):
@@ -91,22 +110,7 @@ class AuthFirstScreenTests(unittest.TestCase):
         expect(field).to_have_attribute("type", "text")
         form = page.locator("form").filter(has=field)
         submit = form.locator('button[type="submit"]')
-        expect(submit).to_be_disabled()
-        for path in ("/terms", "/consent/processing", "/consent/publication"):
-            label = form.locator("label").filter(has=page.locator(f'a[href="{path}"]'))
-            link = label.get_by_role("link")
-            expect(link).to_be_visible()
-            self.assertTrue(link.evaluate("""el => [...el.getClientRects()]
-                .every(r => r.left >= 0 && r.right <= innerWidth && r.height > 0)"""))
-            box = label.get_by_role("checkbox")
-            expect(box).not_to_be_checked()
-            if path != "/consent/publication":
-                box.press("Space")
-                expect(box).to_be_checked()
-            else:
-                box.focus()
-            page.keyboard.press("Tab")
-            expect(link).to_be_focused()
+        expect(form.get_by_role("checkbox")).to_have_count(0)
         expect(submit).to_be_enabled()
         self.assertEqual(self.http.unexpected, [])
 

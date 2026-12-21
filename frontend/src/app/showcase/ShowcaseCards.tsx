@@ -36,7 +36,6 @@ export function CuratedCard({ service, language }: { service: CuratedService; la
             {fields.map(field => <div key={field.label}><dt className="font-medium text-neutral-200">{field.label}</dt><dd className="mt-1 break-words text-neutral-300">{field.value}</dd></div>)}
           </dl>
           <div className="mt-4 flex flex-wrap gap-2">
-            {service.policyUrl && <a href={service.policyUrl} className={linkClass}>{copy.policy}</a>}
             <a href={SERVICE_CONTACT_URL} className={linkClass}>{copy.contact}</a>
           </div>
         </details>

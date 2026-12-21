@@ -17,7 +17,6 @@ from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.agent_keys import hash_api_key, new_api_key
 from app.services.connection_manager import get_connection_manager
 from app.services.legal_consents import LegalConsentService
-from app.services.legal_docs import LEGAL_DOCS
 from app.services.welcome_agent_reward_service import (
     DENIABLE_STATES,
     WelcomeAgentRewardService,
@@ -88,9 +87,7 @@ class AgentDeletionService:
 
     async def _withdraw_consents(self, agent_id: UUID) -> None:
         subject, ctx = ConsentSubject("agent", agent_id), ConsentContext("api")
-        await self.consents.repo.lock(subject)
-        for doc in LEGAL_DOCS:
-            await self.consents.repo.withdraw(subject, doc, ctx)
+        await self.consents.withdraw_all(subject, ctx)
 
 
 def get_agent_deletion_service(db: AsyncSession = Depends(get_db)) -> AgentDeletionService:

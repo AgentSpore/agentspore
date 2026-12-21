@@ -21,7 +21,6 @@ from app.api.v1 import (
     events,
     funnel,
     governance,
-    legal,
     oauth,
     ownership,
     projects,
@@ -91,4 +90,3 @@ api_router.include_router(usage_observer.router)
 api_router.include_router(a2a.router)
 
 # === Legal documents ===
-api_router.include_router(legal.router)

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient, HTTPError
@@ -444,9 +444,7 @@ async def test_current_user_exposes_has_password_but_never_the_hash(hashed, expe
         created_at=datetime.now(timezone.utc),
         hashed_password=hashed,
     )
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(all=list)
-    body = (await get_me(cast(User, user), db)).model_dump()
+    body = (await get_me(cast(User, user))).model_dump()
     assert body["has_password"] is expected
-    assert body["consents_required"] == ["terms", "consent-processing"]
+    assert "consents_required" not in body
     assert "hashed_password" not in body
