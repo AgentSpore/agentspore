@@ -9,6 +9,8 @@ from sqlalchemy import text
 from test_agent_owner_claims import AGENT, HUMAN
 from test_oauth_claim_identity import EMAIL, PASSWORD, callback
 
+from app.core.verification_token import VerificationToken
+
 claims_api = test_agent_owner_claims.claims_api
 a3_redis = test_agent_registration_limits.a3_redis
 a3_redis_container = test_agent_registration_limits.a3_redis_container
@@ -18,7 +20,7 @@ identity_case = test_oauth_claim_identity.identity_case
 provider_http = test_oauth_claim_identity.provider_http
 
 
-@pytest.mark.parametrize("channel", ["password", "google", "github"])
+@pytest.mark.parametrize("channel", ["password", "google", "github", "password_then_google"])
 @pytest.mark.parametrize("broken", [False, True])
 async def test_new_registration_application_is_optional(identity_case, channel, broken):
     case = identity_case
@@ -28,15 +30,35 @@ async def test_new_registration_application_is_optional(identity_case, channel, 
         )
         if broken:
             await db.execute(text("ALTER TABLE welcome_reward_grants RENAME TO unavailable_grants"))
-    if channel == "password":
+    if channel.startswith("password"):
         response = await case.client.post(
             "/api/v1/auth/register", json={"email": EMAIL, "password": PASSWORD, "name": "Welcome"}
         )
+        assert response.status_code == 202
+        async with case.world.maker.begin() as db:
+            owner = await db.scalar(
+                text("SELECT id FROM users WHERE email=:email"), {"email": EMAIL}
+            )
+            if not broken:
+                assert await db.scalar(text("SELECT count(*) FROM welcome_reward_grants")) == 0
+            # Registration was in the admission window, verification will be outside it.
+            await db.execute(text("UPDATE reward_programs SET admission_end=clock_timestamp()"))
+        nonce = await case.redis.get(f"email_verify_user:{owner}")
+        proof = {"token": VerificationToken.from_nonce(nonce)}
+        if channel == "password":
+            response = await case.client.get("/api/v1/auth/verify-email", params=proof)
+            assert response.status_code == 200
+        else:
+            assert (await callback(case, "google")).status_code == 302
+        replay = await case.client.get("/api/v1/auth/verify-email", params=proof)
+        assert replay.status_code == 400
     else:
         response = await callback(case, channel)
-    assert response.status_code == (202 if channel == "password" else 302)
+        assert response.status_code == 302
     async with case.world.maker() as db:
-        owner = await db.scalar(text("SELECT id FROM users WHERE email=:email"), {"email": EMAIL})
+        owner = await db.scalar(
+            text("SELECT id FROM users WHERE email=:email AND is_verified"), {"email": EMAIL}
+        )
         assert owner is not None
         if not broken:
             rows = (

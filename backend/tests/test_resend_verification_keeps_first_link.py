@@ -94,7 +94,8 @@ def mailer():
 
 
 @pytest.fixture
-async def client(user, redis, mailer):
+async def client(user, redis, mailer, monkeypatch):
+    monkeypatch.setattr("app.api.v1.auth.get_welcome_reward_service", lambda db: AsyncMock())
     result = MagicMock()
     result.scalar_one_or_none.return_value = user
     db = AsyncMock()
