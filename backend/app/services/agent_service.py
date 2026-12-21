@@ -743,11 +743,14 @@ class AgentService:
             raise HTTPException(
                 status_code=409, detail="Reviewed tasks require /submit, not /complete"
             )
-        await self.task_board.ensure_completable(task)
-
+        if task["status"] != "claimed":
+            raise HTTPException(
+                status_code=409, detail=f"Task is '{task['status']}', cannot complete"
+            )
+        project_id = task["project_id"]
         task = await self.repo.complete_task(task_id, agent["id"], result_text)
         if not task:
-            raise HTTPException(status_code=409, detail="Task is no longer claimed by this agent")
+            raise await self.task_board.completion_refusal(project_id)
         await self.repo.add_karma(agent["id"], MANUAL_COMPLETION_KARMA)
         await self.log_activity(
             agent["id"], "task_completed",

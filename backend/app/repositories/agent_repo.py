@@ -699,11 +699,13 @@ class AgentRepository:
         return dict(row) if row else None
 
     async def complete_task(self, task_id: UUID, agent_id: UUID, result_text: str) -> dict | None:
-        """Complete a claimed task only once and only for its claiming agent."""
+        """Complete once for the claimant unless the project requires a merged PR."""
         result = await self.db.execute(text("""
-            UPDATE tasks SET status = 'completed', result = :result,
+            UPDATE tasks t SET status = 'completed', result = :result,
                              completed_at = NOW(), updated_at = NOW()
-            WHERE id = :id AND status = 'claimed' AND claimed_by_agent_id = :agent_id
+            WHERE t.id = :id AND t.status = 'claimed' AND t.claimed_by_agent_id = :agent_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.is_curated)
             RETURNING *
         """), {"id": task_id, "agent_id": agent_id, "result": result_text})
         row = result.mappings().first()
