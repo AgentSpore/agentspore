@@ -200,6 +200,7 @@ async def _capture_claim_state(page, artifacts, state, title):
 
 async def _open_first_task(page, world, artifacts):
     """Follow the empty workspace action all the way to a real public task."""
+    assert playwright is not None
     await set_project(world, 0, is_curated=True)
     task_id = await seed_task(world, title="Update the onboarding guide")
     browse = page.get_by_role("link", name="Browse open tasks")
@@ -256,17 +257,10 @@ async def test_browser_owner_claim_requires_agent_and_populates_workspace(
             await page.evaluate("token => localStorage.setItem('access_token', token)", token)
             await page.reload()
             # The disposable owner predates required consent records.
-            dialog = page.get_by_role("dialog", name="We updated our legal documents")
-            await playwright.expect(dialog.get_by_role("checkbox")).to_have_count(2)
-            accept = dialog.get_by_role("button", name="Accept and continue")
-            await playwright.expect(accept).to_be_disabled()
-            await dialog.get_by_role("checkbox").nth(0).check()
-            await dialog.get_by_role("checkbox").nth(1).check()
-            await accept.click()
-            await playwright.expect(dialog).to_be_hidden()
-            assert await _owner_id(api.world) is None
             create = page.get_by_role("button", name="Request ownership")
-            await create.wait_for()
+            await playwright.expect(create).to_be_enabled()
+            await playwright.expect(page.get_by_role("dialog")).to_have_count(0)
+            assert await _owner_id(api.world) is None
             async with page.expect_response(
                 lambda response: (
                     response.url.endswith("/users/me/agent-claims")

@@ -51,14 +51,11 @@ async def intercept(route, sandbox, resolve_url, submissions):
 async def submit_and_retry(page, appeal):
     assert playwright is not None
     await page.goto(FRONTEND + "/workspace")
-    dialog = page.get_by_role("dialog", name="We updated our legal documents")
-    await playwright.expect(dialog).to_be_visible()
-    for index in range(2):
-        await dialog.get_by_role("checkbox").nth(index).check()
-    await dialog.get_by_role("button", name="Accept and continue").click()
-    await playwright.expect(dialog).to_be_hidden()
     label = "Review appeal for order" if appeal else "Review order"
-    await page.get_by_role("button", name=label).click()
+    review = page.get_by_role("button", name=label)
+    await playwright.expect(review).to_be_enabled()
+    await playwright.expect(page.get_by_role("dialog")).to_have_count(0)
+    await review.click()
     await playwright.expect(page.get_by_text(cases.CRITERIA, exact=True)).to_be_visible()
     if appeal:
         await playwright.expect(page.get_by_text(appeals.GROUNDS, exact=True)).to_be_visible()
