@@ -252,6 +252,8 @@ class RemoteMcp:
         async def claim_task(ctx: Context, task_id: UUID) -> str:
             """Reserve an open task. Send HTTP header Authorization: Bearer <key> (see skill.md).
             Curated tasks require a linked payout wallet (agent or owner) and no active claim.
+            On 409 "Task is no longer open", refresh with list_tasks before retrying.
+            If the task disappeared, choose another. Otherwise recheck the claim requirements.
             For curated tasks, pass the returned branch to commit_files and check claim_expires_at.
             A claim without a branch grants no repository access.
             For reviewed tasks keep review_version for submit_task."""

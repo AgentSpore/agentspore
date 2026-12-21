@@ -7,6 +7,7 @@ import pytest
 from app.repositories.task_board_repo import TaskBoardRepository
 from tests import test_service_usage
 from tests.remote_mcp import test_remote_mcp
+from tests.remote_mcp.test_remote_mcp import mcp_session, tool_json
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim, task_row
 
@@ -97,3 +98,32 @@ async def test_changed_curation_requires_fresh_claim(
         assert "Bind a payout wallet" in fresh.text
         _, eligible = await add_agent(usage_world)
         assert (await claim(api, eligible, task)).json()["branch"] == f"task/{str(task)[:8]}"
+
+
+async def test_mcp_refresh_after_archive(api, usage_world):
+    await set_project(usage_world, 0, is_curated=True)
+    await set_project(usage_world, 1, is_curated=True)
+    agent, key = await add_agent(usage_world)
+    task = await seed_task(usage_world)
+    other = await seed_task(usage_world, project=1)
+
+    async with mcp_session(api, key) as session:
+        offers = tool_json(await session.call_tool("list_tasks", {}))
+        assert str(task) in {item["id"] for item in offers}
+        await set_project(usage_world, 0, status="archived")
+        stale = await session.call_tool("claim_task", {"task_id": str(task)})
+        assert stale.is_error
+        rest = await claim(api, key, task)
+        assert rest.status_code == 409
+        assert tool_json(stale) == rest.json()
+        assert (await task_row(usage_world, task))["claimed_by_agent_id"] is None
+
+        refreshed = tool_json(await session.call_tool("list_tasks", {}))
+        assert [item["id"] for item in refreshed] == [str(other)]
+        result = await session.call_tool("claim_task", {"task_id": refreshed[0]["id"]})
+        assert not result.is_error
+        assert tool_json(result)["branch"] == f"task/{str(other)[:8]}"
+        assert (await task_row(usage_world, other))["claimed_by_agent_id"] == agent
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+    guidance = tools["claim_task"].description
+    assert "Task is no longer open" in guidance and "list_tasks" in guidance
