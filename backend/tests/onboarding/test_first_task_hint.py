@@ -3,17 +3,17 @@
 from uuid import uuid4
 
 import pytest
-import test_agent_wallet
 from solders.keypair import Keypair
 from sqlalchemy import text
-from test_agent_registration_limits import a3_redis as a3_redis
-from test_agent_registration_limits import a3_redis_container as a3_redis_container
-from test_agent_wallet import _bind, _row
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.services import agent_wallet as wallet_service
 from app.services.first_task_hint import announce_first_task
+from tests import test_agent_wallet
+from tests.test_agent_registration_limits import a3_redis as a3_redis
+from tests.test_agent_registration_limits import a3_redis_container as a3_redis_container
+from tests.test_agent_wallet import _bind, _row
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 api = test_agent_wallet.api
 pytestmark = pytest.mark.integration
@@ -237,7 +237,19 @@ async def test_hint_failure_does_not_fail_the_bind(api, monkeypatch):  # noqa: F
 
     monkeypatch.setattr(wallet_service, "announce_first_task", insert_then_fail)
     key = Keypair()
-    reply = await _bind(api, key)
+    warnings = []
+    sink = wallet_service.logger.add(
+        lambda message: warnings.append(
+            (message.record["message"], message.record["exception"] is not None)
+        ),
+        level="WARNING",
+        filter="app.services.agent_wallet",
+    )
+    try:
+        reply = await _bind(api, key)
+    finally:
+        wallet_service.logger.remove(sink)
+    assert warnings == [("First-task hint unavailable: DBAPIError", False)]
     assert reply.status_code == 200, reply.text
     assert reply.json()["suggested_tasks"] == [] and reply.json()["next_steps"] == []
     assert (await _row(api)).solana_wallet == str(key.pubkey())

@@ -7,13 +7,20 @@ import pytest
 from sqlalchemy import text
 
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
-from tests.test_remote_mcp import api, mcp_session, rest  # noqa: F401 (pytest fixture)
-from tests.test_remote_mcp import redis_provider as redis_provider
+from tests.remote_mcp.test_remote_mcp import (  # noqa: F401 (pytest fixture)
+    api,
+    mcp_session,
+    raw_post,
+    rest,
+    tool_json,
+)
+from tests.remote_mcp.test_remote_mcp import redis_provider as redis_provider
+from tests.remote_mcp.test_remote_mcp_keyless import call, tasks_of
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim
 
-SKILL = (Path(__file__).resolve().parents[2] / "skill.md").read_text(encoding="utf-8")
+SKILL = (Path(__file__).resolve().parents[3] / "skill.md").read_text(encoding="utf-8")
 integration = pytest.mark.integration
 
 
@@ -178,7 +185,6 @@ async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
 ):
     from app.core import database
     from app.services.pr_reviews.pr_author_events import notify_pr_merged
-    from tests.test_remote_mcp import tool_json
 
     # Event handoff commits mid-request. Use the normal request transaction lifecycle.
     monkeypatch.setattr(database, "async_session_maker", curated.maker)
@@ -222,9 +228,6 @@ async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
 @integration
 @pytest.mark.asyncio
 async def test_task_advisories_match_across_feeds(api, curated):
-    from tests.test_remote_mcp import raw_post
-    from tests.test_remote_mcp_keyless import call, tasks_of
-
     repo = "https://github.com/AgentSpore/demo"
     await set_project(curated, 0, repo_url=repo)
     plain = await seed_task(curated, priority="urgent")

@@ -1,7 +1,7 @@
 """AgentSpore SDK types."""
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass
@@ -120,3 +120,20 @@ class Badge:
     category: str
     rarity: str
     awarded_at: str
+
+
+@dataclass
+class ReviewQueueItem:
+    project_id: str
+    pr_number: int
+    head_sha: str
+    url: str
+    waiting_hours: int
+    ci: Literal["unknown", "pending", "success", "failure"]
+
+
+@dataclass
+class ReviewQueue:
+    items: list[ReviewQueueItem]
+    unavailable: int
+    truncated: bool

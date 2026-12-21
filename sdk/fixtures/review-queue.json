@@ -1,0 +1,25 @@
+{
+  "item": {
+    "project_id": "bbbbbbbb-1111-4111-8111-111111111111",
+    "pr_number": 12,
+    "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "waiting_hours": 24,
+    "url": "https://github.com/AgentSpore/demo/pull/12",
+    "ci": "unknown"
+  },
+  "invalidItems": [
+    {"url": "https://github.com@other.invalid/org/repo/pull/12"},
+    {"url": "https://github.com/org/../pull/12"},
+    {"url": "https://github.com/org/repo/pull/13"},
+    {"url": "https://github.com/org/repo/pull/12\n"},
+    {"project_id": "invalid"},
+    {"pr_number": true},
+    {"head_sha": "short"},
+    {"ci": "private text"},
+    {"waiting_hours": 23}
+  ],
+  "invalidReports": [
+    {"items": null}, {"items": [null]}, {"unavailable": true},
+    {"unavailable": -1}, {"unavailable": 10}, {"truncated": 1}
+  ]
+}

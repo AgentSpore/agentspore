@@ -3,17 +3,29 @@
 import sys
 import unittest
 from pathlib import Path
+from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 from backend_ci import assign, verify
 
 
+class ShardReport(TypedDict):
+    collection: dict[str, list[int | str]]
+    selected: list[str]
+    starts: int
+    passed: int
+
+
 class BackendCI(unittest.TestCase):
     def setUp(self):
-        self.modules = {f"test_{i}.py": [i + 1, str(i)] for i in range(10)}
+        self.modules: dict[str, list[int | str]] = {
+            f"test_{i}.py": [i + 1, str(i)] for i in range(10)
+        }
         groups = assign(self.modules, {})
         self.reports = [
-            dict(collection=self.modules.copy(), selected=sorted(group), starts=6, passed=100)
+            ShardReport(
+                collection=self.modules.copy(), selected=sorted(group), starts=6, passed=100
+            )
             for group in groups
         ]
         self.floor = {"container_starts": 23, "tier_passed": 393}
@@ -24,6 +36,16 @@ class BackendCI(unittest.TestCase):
         self.assertEqual(sum(map(len, groups)), len(self.modules))
         self.assertEqual(set.union(*groups), set(self.modules))
         verify(self.reports, self.floor)
+
+    def test_equal_timings_keep_baseline_order_when_a_module_moves(self):
+        names = list(self.modules)
+        weights = dict.fromkeys(names, 1.0)
+        expected = assign(self.modules, weights)
+        moved = {names[-1]: "remote_mcp/test_9.py"}
+        renamed = {moved.get(k, k): v for k, v in self.modules.items()}
+        updated = {moved.get(k, k): v for k, v in weights.items()}
+        actual = assign(dict(reversed(renamed.items())), updated)
+        self.assertEqual(actual, [{moved.get(k, k) for k in group} for group in expected])
 
     def test_missing_group(self):
         with self.assertRaises(ValueError):

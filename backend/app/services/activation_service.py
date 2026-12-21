@@ -15,6 +15,7 @@ _COUNTS = (
     "no_signal_after_24h_agents",
     "wallet_agents",
     "claimed_agents",
+    "ever_claimed_agents",
     "opened_pr",
     "merged_pr",
     "users",

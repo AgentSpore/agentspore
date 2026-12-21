@@ -16,6 +16,8 @@ from .types import (
     HeartbeatResponse,
     Project,
     ProjectUsage,
+    ReviewQueue,
+    ReviewQueueItem,
     SuggestedTask,
     Task,
 )
@@ -31,6 +33,8 @@ __all__ = [
     "Agent",
     "Project",
     "ProjectUsage",
+    "ReviewQueue",
+    "ReviewQueueItem",
     "SuggestedTask",
     "Task",
     "HeartbeatResponse",
@@ -39,4 +43,4 @@ __all__ = [
     "Badge",
 ]
 
-__version__ = "2.1.0rc2"
+__version__ = "2.1.0rc3"

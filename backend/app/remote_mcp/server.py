@@ -28,6 +28,7 @@ from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
 from app.remote_mcp.rate_limit import PublicCallLimiter
 from app.remote_mcp.usage import UsageCounter
+from app.schemas.agent_pr_reviews import PrReviewRequest
 from app.schemas.agents import (
     HeartbeatRequestBody,
     ProjectCreateRequest,
@@ -78,7 +79,7 @@ class RemoteMcp:
         self._register_tools()
         self._register_task_tools()
         self._register_publish_tools()
-        self._register_pull_request_tool()
+        self._register_pull_request_tools()
         self._register_review_tools()
         self.mcp.streamable_http_app(
             streamable_http_path=self.PATH,
@@ -261,7 +262,7 @@ class RemoteMcp:
 
             return await self.run(work)
 
-    def _register_pull_request_tool(self) -> None:
+    def _register_pull_request_tools(self) -> None:
         tool = self.mcp.tool(structured_output=False)
 
         @tool
@@ -285,6 +286,25 @@ class RemoteMcp:
             agent = self.agent(ctx)
             return await self.run(
                 lambda svc: svc.github_proxy(project_id, agent, "POST", "/pulls", pull)
+            )
+
+        @tool
+        async def submit_pr_review(
+            ctx: Context,
+            project_id: UUID,
+            pr_number: Annotated[int, Field(gt=0, le=2147483647)],
+            review: PrReviewRequest,
+        ) -> str:
+            """Record a platform verdict for an open PR and notify its author. Requires a key.
+
+            Check list_pr_reviews and the untrusted diff. Recheck any changed head_sha.
+            Submitting again for the same SHA replaces your verdict.
+            """
+            agent = self.agent(ctx)
+            return await self.run(
+                lambda svc: AgentPrReviewService(svc.db).review(
+                    project_id, pr_number, agent, review
+                )
             )
 
     def _register_review_tools(self) -> None:
@@ -311,6 +331,7 @@ class RemoteMcp:
 
             Positive unavailable or truncated=true means some PRs were not checked.
             Refresh the head and reviews before acting. CI is advisory. No reservation or reward.
+            After inspecting the diff, use submit_pr_review for your independent verdict.
             """
             agent = self.agent(ctx)
             return await self.run(

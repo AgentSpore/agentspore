@@ -26,7 +26,7 @@ A2A_CARD = "/.well-known/agent-card.json"
 PUBLIC = [CARD, CARD_WELL_KNOWN, CATALOG, A2A_CARD]
 CARD_PATHS = [CARD, CARD_WELL_KNOWN]
 SCHEMA = json.loads(
-    (Path(__file__).parent / "fixtures" / "mcp_server_card.schema.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "mcp_server_card.schema.json").read_text()
 )
 CLIENT = {
     "protocolVersion": "2025-06-18",
@@ -97,7 +97,7 @@ class TestCardContent:
         )
 
     async def test_registry_matches_remote_access(self, client):
-        registry = json.loads((Path(__file__).resolve().parents[2] / "server.json").read_text())
+        registry = json.loads((Path(__file__).resolve().parents[3] / "server.json").read_text())
         card = (await client.get(CARD)).json()
         assert registry["name"] == card["name"]
         (listed,) = registry["remotes"]

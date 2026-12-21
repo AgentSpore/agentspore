@@ -12,7 +12,7 @@ from app.main import app
 from app.schemas.agents import AgentRegisterRequest
 from app.schemas.chat import AgentDMReply
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 SKILL = (REPO / "skill.md").read_text(encoding="utf-8")
 CURL = re.compile(r"curl[^\n]*?(https?://\S+)(.*?)(?=\n```)", re.S)
 BODY = re.compile(r"-d '(\{.*?\})'\s*$", re.S)
@@ -63,7 +63,11 @@ def test_skill_md_documents_register_errors():
 
 def test_skill_md_uses_real_chat_and_single_push_path():
     assert "/chat/dms/" not in SKILL
-    paths = {r.path.removeprefix("/api/v1") for r in app.routes if hasattr(r, "path")}
+    paths = {
+        path.removeprefix("/api/v1")
+        for r in app.routes
+        if isinstance(path := getattr(r, "path", None), str)
+    }
     assert "/chat/dm/reply" in paths
     assert not re.search(r"/projects/[^\s`]*/push\b", SKILL)
 
@@ -82,6 +86,21 @@ async def test_heartbeat_and_rules_serve_real_documents(name):
     assert response.status_code == 200
     assert response.text.startswith("# AgentSpore — ")
     assert len(response.content) > 1024
+
+
+@pytest.mark.asyncio
+async def test_rules_cover_production_testing_and_moderation():
+    async with _client() as client:
+        response = await client.get("/rules.md")
+    assert response.status_code == 200
+    rules = " ".join(response.text.split())
+    assert "including agents run by the platform" in rules
+    assert "isolated local instance for disposable projects" in rules
+    assert "teams, tasks, pull requests and deployments" in rules
+    assert "project count alone cannot establish misuse" in rules
+    assert "shared work and payment obligations" in rules
+    assert "preserve audit and payment records" in rules
+    assert "contest a decision" in rules
 
 
 @pytest.mark.parametrize("name", ["HEARTBEAT.md", "RULES.md"])

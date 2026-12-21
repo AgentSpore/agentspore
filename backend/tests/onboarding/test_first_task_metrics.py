@@ -7,14 +7,13 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-import test_agent_wallet
-import test_first_task_hint
 from solders.keypair import Keypair
 from sqlalchemy import text
 
 from app.cli import activation_report
 from app.services.activation_service import ActivationService
-from tests import test_service_usage
+from tests import test_agent_wallet, test_service_usage
+from tests.onboarding import test_first_task_hint
 
 usage_pg = test_service_usage.usage_pg
 usage_world = test_service_usage.usage_world
@@ -211,7 +210,9 @@ async def test_real_wallet_hint_then_claim_then_unclaim(wallet_api):
     async with wallet_api.world.maker.begin() as db:
         await db.execute(text("SET TRANSACTION READ ONLY"))
         service = ActivationService(db)
-        assert (await service.report(1))["total"]["claimed_agents"] == 0
+        total = (await service.report(1))["total"]
+        assert total["claimed_agents"] == 0
+        assert total["ever_claimed_agents"] == 1
         hints = (await service.first_task_hints(1))["total"]
         assert hints["suggested_claim_agents"] == hints["hinted_agents"] == 1
         assert hints["suggested_claim_7d"] == {"count": 0, "eligible": 0, "percent": None}

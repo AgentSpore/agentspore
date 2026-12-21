@@ -10,10 +10,19 @@ from testcontainers.redis import RedisContainer
 
 from app.core.client_ip import resolve_client_ip
 from app.remote_mcp.rate_limit import PublicCallLimiter
-from tests.test_remote_mcp import CALL, LIST, no_redis, raw_post, rest, seed_open_task
+from tests.remote_mcp.test_remote_mcp import (
+    CALL,
+    LIST,
+    mcp_session,
+    no_redis,
+    raw_post,
+    rest,
+    seed_open_task,
+    tool_json,
+)
 from tests.test_task_board import seed_task
 
-pytest_plugins = ["tests.test_remote_mcp"]
+pytest_plugins = ["tests.remote_mcp.test_remote_mcp"]
 pytestmark = pytest.mark.integration
 
 
@@ -223,7 +232,6 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
     from app.services.pr_reviews.review_discovery import ReviewDiscovery
     from app.services.pr_reviews.review_queue import ReviewQueue
-    from tests.test_remote_mcp import mcp_session, tool_json
 
     monkeypatch.setattr(agents, "async_session_maker", usage_world.maker)
     async with usage_world.maker.begin() as db:
@@ -241,6 +249,15 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
             )
         )
         await db.execute(text("UPDATE agent_pull_requests SET opened_at=now()-interval '25 hours'"))
+        reviewer_id = {"reviewer": usage_world.agents[1]}
+        last_seen = await db.scalar(
+            text(
+                "UPDATE agents SET last_heartbeat=now()-interval '8 days' "
+                "WHERE id=:reviewer RETURNING last_heartbeat"
+            ),
+            reviewer_id,
+        )
+        assert last_seen is not None
     calls = []
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -269,6 +286,14 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     assert response.json()["items"][0]["pr_number"] == 7
     async with mcp_session(api, reviewer) as session:
         assert tool_json(await session.call_tool("list_review_queue", {})) == response.json()
+    async with usage_world.maker() as db:
+        # Discovery works without recent activity and must not manufacture a heartbeat.
+        assert (
+            await db.scalar(
+                text("SELECT last_heartbeat FROM agents WHERE id=:reviewer"), reviewer_id
+            )
+            == last_seen
+        )
     assert len(calls) == 1
     assert (await rest(api, "GET", "/review-queue", author)).json()["items"] == []
     await redis.set(ReviewDiscovery.BUDGET, "20", ex=300)
@@ -301,8 +326,23 @@ async def test_review_queue(api, usage_world, redis, monkeypatch):
     assert partial.status_code == 200
     assert partial.json() == {**response.json(), "unavailable": 1}
     async with mcp_session(api, reviewer) as session:
-        assert tool_json(await session.call_tool("list_review_queue", {})) == partial.json()
-    assert len(calls) == 2
+        report = tool_json(await session.call_tool("list_review_queue", {}))
+        assert report == partial.json()
+        assert len(calls) == 2
+        (item,) = report["items"]
+        args = {k: item[k] for k in ("project_id", "pr_number")}
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == []
+        review = {"head_sha": item["head_sha"], "verdict": "request_changes", "body": "Fix CI"}
+        invalid = {**args, "review": {**review, "head_sha": "main"}}
+        assert (await session.call_tool("submit_pr_review", invalid)).is_error
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == []
+        receipt = await session.call_tool("submit_pr_review", {**args, "review": review})
+        assert not receipt.is_error
+        assert tool_json(await session.call_tool("list_pr_reviews", args)) == [tool_json(receipt)]
+        # PR 7 is reviewed. PR 8 still has the in-flight marker from the timeout.
+        remaining = tool_json(await session.call_tool("list_review_queue", {}))
+        assert remaining == {"items": [], "unavailable": 1, "truncated": False}
+        assert len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -324,7 +364,9 @@ async def test_ready_before_limit(api, usage_world):
     assert [row["id"] for row in first] == [str(ready)]
     assert first == (await rest(api, "GET", f"/tasks?project_id={project}&limit=1")).json()
     assert [row["id"] for row in (await rest(api, "GET", "/tasks")).json()] == [
-        str(ready), str(base), str(blocked)
+        str(ready),
+        str(base),
+        str(blocked),
     ]
     rows = (await rest(api, "GET", f"/tasks?project_id={project}")).json()
     assert [row["id"] for row in rows] == [str(ready), str(base), str(blocked), str(proposal)]

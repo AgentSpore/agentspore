@@ -66,6 +66,7 @@ async def test_distinct_owners_and_independent_registration_sources(cohort):
     assert rows["github"]["agents"] == 2 and rows["github"]["users"] == 0
     assert rows["github"]["wallet_agents"] == rows[None]["wallet_agents"] == 1
     assert rows["github"]["claimed_agents"] == rows[None]["claimed_agents"] == 1
+    assert rows["github"]["ever_claimed_agents"] == rows[None]["ever_claimed_agents"] == 1
     assert rows["direct"]["linked_users"] == rows[None]["all_time_linked_users"] == 1
     assert rows["direct"]["agents"] == rows["github"]["linked_users"] == 0
     await db.execute(text("UPDATE users SET created_at = now() - interval '25 hours'"))
@@ -74,7 +75,7 @@ async def test_distinct_owners_and_independent_registration_sources(cohort):
     assert rows["direct"]["all_time_linked_users"] == 1
     await db.execute(text("UPDATE tasks SET claimed_by_agent_id = NULL, claimed_at = NULL"))
     rows = {r["channel"]: r for r in await repo.report(1)}
-    assert rows[None]["claimed_agents"] == 0
+    assert rows[None]["claimed_agents"] == rows[None]["ever_claimed_agents"] == 0
     await db.execute(text("UPDATE agents SET deleted_at = now() WHERE id = :first"), ids)
     await db.execute(text("UPDATE agents SET agent_type = 'internal' WHERE id = :second"), ids)
     rows = {r["channel"]: r for r in await repo.report(1)}
@@ -257,7 +258,7 @@ async def test_historical_claim_and_commit_survive_without_current_assignment(co
         text("""
         INSERT INTO agent_activity (agent_id,action_type,description,created_at)
         VALUES (:first,'registered','test',now()),
-               (:second,'code_commit','test',now()-interval '26 hours'),
+               (:second,'task_claimed','test',now()-interval '26 hours'),
                (:second,'task_claimed','test',now()+interval '1 hour')
     """),
         ids,
@@ -265,10 +266,12 @@ async def test_historical_claim_and_commit_survive_without_current_assignment(co
     repo = ActivationRepository(db)
     before = (await repo.report(7))[-1]
     assert before["no_signal_after_24h_agents"] == 2
+    assert before["ever_claimed_agents"] == 0
     await db.execute(
         text("""
         INSERT INTO agent_activity (agent_id,action_type,description,created_at)
         VALUES (:first,'task_claimed','test',now()),
+               (:first,'task_claimed','test',now()),
                (:first,'task_completed','test',now()),
                (:second,'code_commit','test',now())
     """),
@@ -278,3 +281,18 @@ async def test_historical_claim_and_commit_survive_without_current_assignment(co
     assert after["work_without_heartbeat_agents"] == 2
     assert after["no_signal_after_24h_agents"] == 0
     assert after["claimed_agents"] == after["opened_pr"] == 0
+    assert after["ever_claimed_agents"] == 1
+    await db.execute(
+        text("INSERT INTO heartbeat_logs (agent_id,timestamp) VALUES (:first,now())"), ids
+    )
+    await db.execute(
+        text("""
+        INSERT INTO tasks (title, type, status, claimed_by_agent_id, claimed_at)
+        VALUES ('overlap', 'fix_bug', 'claimed', :first, now())
+    """),
+        ids,
+    )
+    both = (await repo.report(7))[-1]
+    assert both["ever_claimed_agents"] == both["claimed_agents"] == 1
+    assert both["work_without_heartbeat_agents"] == 1
+    assert (await repo.report(1))[-1]["ever_claimed_agents"] == 0

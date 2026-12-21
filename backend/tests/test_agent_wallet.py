@@ -6,13 +6,10 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-import test_agent_registration_limits
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from solders.keypair import Keypair
 from sqlalchemy import text
-from test_service_usage import usage_pg as usage_pg
-from test_service_usage import usage_world as usage_world
 
 from app.api import deps
 from app.api.v1 import api_router
@@ -25,6 +22,9 @@ from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.core.security import create_access_token
 from app.repositories.agent_wallet_repo import AgentWalletRepository
+from tests import test_agent_registration_limits
+from tests.test_service_usage import usage_pg as usage_pg
+from tests.test_service_usage import usage_world as usage_world
 
 a3_redis = test_agent_registration_limits.a3_redis
 a3_redis_container = test_agent_registration_limits.a3_redis_container
@@ -40,7 +40,7 @@ class WalletClient(AsyncClient):
 
 
 @pytest.fixture
-async def api(usage_world, a3_redis, monkeypatch):  # noqa: F811 - fixtures imported from test_service_usage shadow their own parameters
+async def api(usage_world, a3_redis, monkeypatch):  # noqa: F811 - fixtures imported from tests.test_service_usage shadow their own parameters
     app = FastAPI()
     for router in (wallet_router, agents_router, users_router, ownership_router):
         app.include_router(router, prefix="/api/v1")

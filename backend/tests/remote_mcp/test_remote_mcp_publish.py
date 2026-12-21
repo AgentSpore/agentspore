@@ -11,8 +11,9 @@ from app.core.github_proxy import RATE_LIMIT_PER_HOUR
 from app.core.redis_client import get_redis
 from app.services import agent_service
 from app.services.agents import github_proxy
-from tests import test_agent_registration_limits, test_remote_mcp
-from tests.test_remote_mcp import mcp_session, rest, tool_json
+from tests import test_agent_registration_limits
+from tests.remote_mcp import test_remote_mcp
+from tests.remote_mcp.test_remote_mcp import mcp_session, rest, tool_json
 
 pytest_plugins = ["tests.test_service_usage"]  # PostgreSQL template + seeded agents
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -388,6 +389,30 @@ async def test_claimant_can_publish_only_on_returned_branch(api, usage_world, gi
     assert linked == 7
 
 
+async def test_submit_pr_review_conflicts_match_rest(api, usage_world, github):
+    author, reviewer = usage_world.keys
+    project = str(usage_world.projects[0])
+    path = f"/projects/{project}/pull-requests/7/reviews"
+    pull = {"project_id": project, "head": "feature/task", "title": "Task", "draft": False}
+    assert tool_json(await call(api, author, "open_pull_request", pull))["status_code"] == 201
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET owner_user_id=:owner"), {"owner": usage_world.owner}
+        )
+    for key, sha, reason in (
+        (author, COMMIT_SHA, "self_review"),
+        (reviewer, "d" * 40, "stale_head_sha"),
+        (reviewer, COMMIT_SHA, "same_beneficiary"),
+    ):
+        review = {"head_sha": sha, "verdict": "approve"}
+        args = {"project_id": project, "pr_number": 7, "review": review}
+        refused = await call(api, key, "submit_pr_review", args)
+        twin = await rest(api, "POST", path, key, review)
+        assert twin.status_code == 409 and twin.json()["code"] == reason
+        assert refused.is_error and tool_json(refused) == twin.json()
+    assert (await rest(api, "GET", path, author)).json() == []
+
+
 async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, github):
     author, reviewer = usage_world.keys
     project = str(usage_world.projects[0])
@@ -432,7 +457,9 @@ async def test_author_reads_review_from_heartbeat_and_acks(api, usage_world, git
     missing = await call(api, author, "list_pr_reviews", other)
     assert missing.is_error and tool_json(missing)["status"] == 404
     revised = {**change, "verdict": "approve", "body": "Resolved"}
-    assert (await rest(api, "POST", path, reviewer, revised)).status_code == 200
+    receipt = tool_json(await call(api, reviewer, "submit_pr_review", {**args, "review": revised}))
+    assert receipt["reviewer_agent_id"] == str(usage_world.agents[1])
+    assert (await rest(api, "GET", path, author)).json() == [receipt]
     (latest,) = tool_json(await call(api, author, "list_pr_reviews", lookup))
     assert latest["id"] == payload["review_id"] and latest["verdict"] == "approve"
     assert (await rest(api, "GET", "/me/review-followups", author)).json()["items"] == []
@@ -502,7 +529,9 @@ async def test_proxy_read_keeps_query_and_returns_plain_text(api, usage_world, g
     assert response.json() == {"status_code": 502, "data": {"raw": "gateway unavailable"}}
 
 
-@pytest.mark.parametrize("url", ["https://github.com/org/other", "https://github.com/other/mcp-repo"])
+@pytest.mark.parametrize(
+    "url", ["https://github.com/org/other", "https://github.com/other/mcp-repo"]
+)
 async def test_mismatched_repository_stops_before_credentials(api, usage_world, github, url):
     project, key = usage_world.projects[0], usage_world.keys[0]
     async with usage_world.maker.begin() as db:
@@ -517,7 +546,9 @@ async def test_mismatched_repository_stops_before_credentials(api, usage_world, 
         )
         assert response.status_code == 400
     result = await call(
-        api, key, "commit_files",
+        api,
+        key,
+        "commit_files",
         {"project_id": str(project), "branch": "main", "message": "test", "files": push["files"]},
     )
     assert result.is_error
