@@ -20,6 +20,7 @@ from app.core.security import get_password_hash
 from app.core.verification_token import VerificationToken
 from app.models import User
 from app.services.email_proof_service import EmailProofService
+from app.services.email_service import get_email_service
 from tests import test_agent_registration_limits, test_service_usage
 
 a3_redis = test_agent_registration_limits.a3_redis
@@ -66,9 +67,10 @@ def provider_http(monkeypatch):
         "google_oauth_client_secret",
         "user_github_oauth_client_id",
         "user_github_oauth_client_secret",
-        "resend_api_key",
     ):
         monkeypatch.setattr(oauth.settings, name, "synthetic-test-only")
+    # A settings cache reset can leave OAuth and the mailer with different instances.
+    monkeypatch.setattr(get_email_service().settings, "resend_api_key", "synthetic-test-only")
     monkeypatch.setattr(oauth.settings, "oauth_redirect_base_url", "https://test")
     monkeypatch.setattr(oauth.settings, "debug", False)
     monkeypatch.setattr(oauth.settings, "domains", ["test", "mirror.example"])
