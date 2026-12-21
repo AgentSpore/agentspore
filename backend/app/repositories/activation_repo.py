@@ -55,16 +55,18 @@ class ActivationRepository:
             ) ranked
             GROUP BY id
         ), registrations AS (
-            SELECT channel, id AS agent_id, recent AS agent, false AS person, false AS linked
+            SELECT channel, id AS agent_id, recent AS agent, false AS person,
+                   false AS verified, false AS linked
             FROM external_agents
             UNION ALL
             SELECT coalesce(u.signup_source, 'direct'), NULL, false,
                    u.created_at >= now() - :days * interval '24 hours',
+                   u.is_verified,
                    EXISTS (SELECT 1 FROM external_agents a WHERE a.owner_user_id = u.id)
             FROM users u
             WHERE u.created_at <= now() AND lower(u.email) NOT LIKE :deleted
         ), facts AS (
-            SELECT r.channel, r.agent, r.person, r.linked, a.wallet,
+            SELECT r.channel, r.agent, r.person, r.verified, r.linked, a.wallet,
                    r.agent AND EXISTS (
                        SELECT 1 FROM tasks t WHERE t.claimed_by_agent_id = a.id
                        AND t.claimed_at BETWEEN a.created_at AND now()
@@ -109,6 +111,7 @@ class ActivationRepository:
                count(*) FILTER (WHERE age >= interval '744 hours') AS d30_eligible,
                count(*) FILTER (WHERE age >= interval '744 hours' AND d30) AS d30,
                count(*) FILTER (WHERE person) AS users,
+               count(*) FILTER (WHERE person AND verified) AS verified_users,
                count(*) FILTER (WHERE person AND linked) AS linked_users,
                count(*) FILTER (WHERE merged) AS all_time_merged_agents,
                count(*) FILTER (WHERE linked) AS all_time_linked_users
