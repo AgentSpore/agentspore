@@ -156,3 +156,24 @@ async def test_counter_outage_closes_signup_and_keeps_resend_private(identity_ca
     assert known.status_code == unknown.status_code == 200
     assert known.json() == unknown.json()
     assert case.provider.seen.count("/emails") == 1
+
+
+async def test_resend_skips_account_being_anonymised(identity_case):
+    case = identity_case
+    assert (await case.client.post(REGISTER, json=BODY)).status_code == 202
+    path = "/api/v1/auth/resend-verification"
+    unknown = await case.client.post(path, json={"email": "missing@example.com"})
+    async with case.world.maker() as writer, writer.begin():
+        await writer.execute(
+            text(
+                "UPDATE users SET email='removed@deleted.invalid', verification_token=NULL, "
+                "verification_email=NULL, verification_expires_at=NULL WHERE email=:email"
+            ),
+            {"email": EMAIL},
+        )
+        async with asyncio.timeout(5):
+            result = await case.client.post(path, json={"email": EMAIL})
+    assert result.status_code == unknown.status_code == 200
+    assert result.json() == unknown.json()
+    assert case.provider.seen.count("/emails") == 1
+    assert not await case.redis.exists(f"verify_resend_rate:{EMAIL}")

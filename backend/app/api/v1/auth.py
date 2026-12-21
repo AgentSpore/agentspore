@@ -124,7 +124,6 @@ async def register(
         raise HTTPException(503, "Email delivery temporarily unavailable. Try again later.")
 
     await FunnelRepository(db).count_event("user_register", FunnelService.channel_for(data.ref))
-    await get_welcome_reward_service(db).apply_onboarding(user.id)
     return RegisterResponse()
 
 
@@ -244,19 +243,18 @@ async def verify_email(
     user.verification_purpose = None
     user.verification_token = None
     user.verification_expires_at = None
+    if EmailProofService.has_current_proof(user):
+        await get_welcome_reward_service(db).apply_onboarding(user.id)
     await db.commit()
     await _drop_verification_pointer(redis, str(user.id))
 
     logger.info("Email verification completed")
 
-    access_token = create_access_token(str(user.id))
-    refresh_token = create_refresh_token(str(user.id))
-
     return {
         "message": "Email verified successfully.",
         **TokenResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
+            access_token=create_access_token(str(user.id)),
+            refresh_token=create_refresh_token(str(user.id)),
         ).model_dump(),
     }
 
@@ -277,7 +275,10 @@ async def resend_verification(
     cfg = get_settings()
     generic = {"message": "If eligible, check your inbox for a verification link."}
 
-    result = await db.execute(select(User).where(func.lower(User.email) == data.email))
+    # Skip profiles being verified or anonymised before reserving any mail budget.
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == data.email).with_for_update(skip_locked=True)
+    )
     user = result.scalar_one_or_none()
 
     if not user or user.is_verified:
@@ -304,6 +305,10 @@ async def resend_verification(
         await _store_verification_token(
             redis, nonce, str(user.id), cfg.email_verification_ttl_seconds
         )
+
+    else:
+        # Release the row lock before contacting the mail provider.
+        await db.commit()
 
     await _send_verification(email_svc, data.email, raw_token, request)
     return generic

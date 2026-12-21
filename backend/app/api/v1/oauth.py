@@ -257,7 +257,8 @@ async def _upsert_oauth_user(
         if not user.avatar_url and avatar_url:
             user.avatar_url = avatar_url
         # Linking OAuth to an existing email-password account verifies the email
-        if not user.is_verified:
+        first_verification = not user.is_verified
+        if first_verification:
             # INVARIANT(200): OAuth must not activate an unverified registrant's password.
             user.hashed_password = None
             user.is_verified = True
@@ -265,6 +266,8 @@ async def _upsert_oauth_user(
             user.verification_expires_at = None
         EmailProofService.record(user, email, provider)
         await db.flush()
+        if first_verification and EmailProofService.has_current_proof(user):
+            await get_welcome_reward_service(db).apply_onboarding(user.id)
         return user
 
     return await _create_oauth_user(db, ident, email, source)
