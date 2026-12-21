@@ -40,6 +40,27 @@ async def test_empty_population_still_has_zero_total(cohort):
     assert set(total.values()) == {0}
 
 
+async def test_verified_users_follow_registration_window_and_user_source(cohort):
+    db, _ = cohort
+    await db.execute(text("UPDATE users SET is_verified = false, signup_source = 'direct'"))
+    await db.execute(
+        text("""
+        INSERT INTO users (id, email, hashed_password, name, created_at, is_verified, signup_source)
+        SELECT gen_random_uuid(), email, 'synthetic', 'Test', now() + age, true, 'github'
+        FROM (VALUES
+            ('edge@example.invalid', interval '-24 hours'),
+            ('old@example.invalid', interval '-25 hours'),
+            ('future@example.invalid', interval '1 second'),
+            ('removed@DELETED.INVALID', interval '-2 hours')
+        ) AS sample(email, age)
+        """)
+    )
+    rows = {r["channel"]: r for r in await ActivationRepository(db).report(1, listed_only=True)}
+    assert rows[None]["users"] == 2
+    assert rows[None]["verified_users"] == rows["github"]["verified_users"] == 1
+    assert rows["direct"]["verified_users"] == 0
+
+
 async def test_distinct_owners_and_independent_registration_sources(cohort):
     db, ids = cohort
     await db.execute(

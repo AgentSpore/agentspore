@@ -19,6 +19,7 @@ _COUNTS = (
     "opened_pr",
     "merged_pr",
     "users",
+    "verified_users",
     "linked_users",
     "all_time_merged_agents",
     "all_time_linked_users",

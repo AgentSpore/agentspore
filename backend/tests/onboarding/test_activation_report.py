@@ -60,7 +60,7 @@ def test_storage_failure_is_silent(monkeypatch, capsys, failure):
 async def test_operator_sees_only_counts_and_known_channels(usage_world):
     async with usage_world.maker.begin() as db:
         await db.execute(text("UPDATE agents SET signup_source = 'unknown_private'"))
-        await db.execute(text("UPDATE users SET signup_source = 'other'"))
+        await db.execute(text("UPDATE users SET signup_source = 'other', is_verified = true"))
         await db.execute(
             text("UPDATE agents SET created_at = now() - interval '40 days' WHERE id = :agent"),
             {"agent": usage_world.agents[0]},
@@ -80,6 +80,7 @@ async def test_operator_sees_only_counts_and_known_channels(usage_world):
     assert result["days"] == 60
     assert result["channels"]["other"]["agents"] == 2
     assert result["channels"]["other"]["users"] == 1
+    assert result["channels"]["other"]["verified_users"] == result["total"]["verified_users"] == 1
     assert result["channels"]["other"]["linked_users"] == 1
     assert result["channels"]["other"]["heartbeat_24h"] == {
         "count": 1,
