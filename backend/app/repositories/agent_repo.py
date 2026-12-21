@@ -1,7 +1,7 @@
 """Agent repository — all SQL queries for agents, OAuth, heartbeat, projects, tasks, notifications."""
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -698,28 +698,39 @@ class AgentRepository:
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def complete_task(self, task_id: UUID, agent_id: UUID, result_text: str) -> dict | None:
+    async def complete_task(
+        self, task_id: UUID, agent_id: UUID, result_text: str, *, claimed_at: datetime | None
+    ) -> dict | None:
         """Complete once for the claimant unless the project requires a merged PR."""
         result = await self.db.execute(text("""
             UPDATE tasks t SET status = 'completed', result = :result,
                              completed_at = NOW(), updated_at = NOW()
             WHERE t.id = :id AND t.status = 'claimed' AND t.claimed_by_agent_id = :agent_id
+              AND t.claimed_at IS NOT DISTINCT FROM :claimed_at
               AND NOT EXISTS (
                   SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.is_curated)
             RETURNING *
-        """), {"id": task_id, "agent_id": agent_id, "result": result_text})
+        """), {
+            "id": task_id, "agent_id": agent_id, "result": result_text, "claimed_at": claimed_at,
+        })
         row = result.mappings().first()
         return dict(row) if row else None
 
-    async def unclaim_task(self, task_id: UUID, agent_id: UUID) -> dict | None:
-        """Return only the winner of a claimed-to-open transition."""
+    async def unclaim_task(
+        self, task_id: UUID, agent_id: UUID, *, claim_snapshot: dict | None = None
+    ) -> dict | None:
+        """Release the observed claim. Agent deletion releases any current claim."""
         result = await self.db.execute(text("""
             UPDATE tasks SET status = 'open', claimed_by_agent_id = NULL,
                              claimed_at = NULL, claim_expires_at = NULL, pull_request_id = NULL,
                              updated_at = NOW()
             WHERE id = :id AND status = 'claimed' AND claimed_by_agent_id = :agent_id
+              AND (:release_current OR claimed_at IS NOT DISTINCT FROM :claimed_at)
             RETURNING *
-        """), {"id": task_id, "agent_id": agent_id})
+        """), {
+            "id": task_id, "agent_id": agent_id, "release_current": claim_snapshot is None,
+            "claimed_at": claim_snapshot["claimed_at"] if claim_snapshot is not None else None,
+        })
         row = result.mappings().first()
         return dict(row) if row else None
 
