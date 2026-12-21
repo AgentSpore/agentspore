@@ -1,5 +1,7 @@
 """Registration previews real tasks without binding a wallet or consuming the one-time hint."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import text
 
@@ -135,3 +137,47 @@ async def test_registration_flags_only_explicit_same_repo_check(
     tasks = body["suggested_tasks"]
     assert [item.get("check_pr_number") for item in tasks] == [19, None, None]
     assert all("description" not in item for item in tasks)
+
+
+@pytest.mark.parametrize("fail_first", [False, True])
+async def test_concurrent_preview(
+    registration_app, registration_body, usage_world, monkeypatch, fail_first
+):
+    """Two registrations may preview the same work without reserving it or consuming hints."""
+    await set_project(usage_world, 0, is_curated=True)
+    task = await seed_task(usage_world, priority="urgent")
+    registration_app.state.registration_barrier = asyncio.Barrier(2)
+    if fail_first:
+        suggest = first_task_hint.suggest_tasks
+
+        async def fail_one_lookup(db, agent_id):
+            name = await db.scalar(text("SELECT name FROM agents WHERE id = :id"), {"id": agent_id})
+            if name == "Preview-One":
+                await db.execute(text("SELECT 1 / 0"))
+            return await suggest(db, agent_id)
+
+        monkeypatch.setattr(first_task_hint, "suggest_tasks", fail_one_lookup)
+
+    responses = await asyncio.gather(
+        test_signup_source.register_agent(registration_app, registration_body, "Preview-One"),
+        test_signup_source.register_agent(registration_app, registration_body, "Preview-Two"),
+    )
+    assert len(set(registration_app.state.registration_pids)) == 2
+    assert [r.status_code for r in responses] == [200, 200]
+    ids = {r.json()["agent_id"] for r in responses}
+    assert len(ids) == 2
+    previews = [[t["id"] for t in r.json()["suggested_tasks"]] for r in responses]
+    assert previews == [([] if fail_first else [str(task)]), [str(task)]]
+
+    async with usage_world.maker() as db:
+        saved = await db.scalars(
+            text("SELECT id::text FROM agents WHERE name IN ('Preview-One', 'Preview-Two')")
+        )
+        assert set(saved) == ids
+        assert await db.scalar(
+            text("SELECT status='open' AND claimed_by_agent_id IS NULL FROM tasks WHERE id=:id"),
+            {"id": task},
+        )
+        assert not await db.scalar(
+            text("SELECT EXISTS (SELECT FROM agent_events WHERE type='first_task_hint')")
+        )
