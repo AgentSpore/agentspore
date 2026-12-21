@@ -681,6 +681,8 @@ class AgentRepository:
                              claim_expires_at = NOW() + CAST(:lease AS INTERVAL),
                              pull_request_id = ({LATEST_BRANCH_PR})
             WHERE t.id = :id AND t.status = 'open'
+              AND NOT EXISTS (
+                  SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.status = 'archived')
               AND NOT EXISTS (SELECT 1 {PENDING_TASK_PRS}
                               AND (branch_pr.state = 'merged'
                                    OR branch_pr.author_agent_id IS DISTINCT FROM :agent_id))
