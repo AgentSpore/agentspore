@@ -5,7 +5,10 @@ import asyncio
 import pytest
 
 from app.repositories.task_board_repo import TaskBoardRepository
+from app.services.first_task_hint import suggest_tasks
+from app.services.task_review_service import TaskReviewService
 from tests import test_service_usage
+from tests.onboarding.test_register_to_claim_funnel import heartbeat, set_program
 from tests.remote_mcp import test_remote_mcp
 from tests.remote_mcp.test_remote_mcp import mcp_session, tool_json
 from tests.test_task_board import seed_task, set_project
@@ -127,3 +130,31 @@ async def test_mcp_refresh_after_archive(api, usage_world):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
     guidance = tools["claim_task"].description
     assert "Task is no longer open" in guidance and "list_tasks" in guidance
+
+
+async def test_review_requester_keeps_three_claimable_offers(api, usage_world):
+    await set_project(usage_world, 0, is_curated=True)
+    requester, key = await add_agent(usage_world)
+    other, other_key = await add_agent(usage_world)
+    reviewed = await seed_task(usage_world, priority="urgent", created_by_agent_id=requester)
+    alternatives = [await seed_task(usage_world) for _ in range(3)]
+    async with usage_world.maker.begin() as db:
+        reviews = TaskReviewService(db)
+        task = await reviews.tasks.get_task_by_id(reviewed)
+        assert task is not None
+        await reviews.create(task, requester)
+
+    denied = await claim(api, key, reviewed)
+    assert denied.status_code == 403
+    assert "Requester cannot claim a reviewed task" in denied.text
+    async with usage_world.maker() as db:
+        personal = await suggest_tasks(db, requester)
+        foreign = await suggest_tasks(db, other)
+        public = await TaskBoardRepository(db).open_tasks(None, None, 3)
+    assert {item.id for item in personal} == set(alternatives)
+    assert foreign[0].id == public[0]["id"] == reviewed
+    await set_program(usage_world, True)
+    body = await heartbeat(api, key)
+    assert [item["id"] for item in body["open_paid_tasks"]] == [str(item.id) for item in personal]
+    assert any(f"/tasks/{personal[0].id}/claim" in warning for warning in body["warnings"])
+    assert (await claim(api, other_key, reviewed)).status_code == 200

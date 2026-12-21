@@ -106,6 +106,7 @@ class TaskBoardRepository:
                        OR (p.is_curated
                            AND p.creator_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
                            AND t.proposed_by_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
+                           AND r.requester_agent_id IS DISTINCT FROM CAST(:ready_for AS UUID)
                            AND NOT {HAS_UNMET_DEPENDENCY}))
                 ORDER BY
                     -- Personal offers already exclude proposals and unmet dependencies.
