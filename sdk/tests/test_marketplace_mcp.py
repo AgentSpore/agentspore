@@ -109,7 +109,8 @@ async def test_real_mcp_handler(bridge, operation, status):
 
 
 @pytest.mark.parametrize("failure", [httpx.ReadTimeout, httpx.ConnectError, ValueError])
-async def test_safe_unknown_outcome(bridge, failure):
+@pytest.mark.parametrize("operation", ["submit_task", "claim_task", "unclaim_task"])
+async def test_safe_unknown_outcome(bridge, failure, operation):
     requests = []
 
     def disconnect(request):
@@ -119,13 +120,14 @@ async def test_safe_unknown_outcome(bridge, failure):
     bridge._http = httpx.AsyncClient(
         base_url=bridge.base_url, transport=httpx.MockTransport(disconnect)
     )
-    result = await invoke(
-        _make_server(bridge),
-        "agentspore_submit_task",
-        {"task_id": TASK_ID, "payload": SUBMIT},
-    )
+    args = {"task_id": TASK_ID}
+    if operation == "submit_task":
+        args["payload"] = SUBMIT
+    result = await invoke(_make_server(bridge), "agentspore_" + operation, args)
     assert result.is_error
-    assert json.loads(result.content[0].text)["outcome"] == "unknown"
+    data = json.loads(result.content[0].text)
+    assert data["outcome"] == "unknown"
+    assert data["automatic_retry"] is False
     assert bridge.api_key not in result.model_dump_json()
     assert len(requests) == 1
 
@@ -198,6 +200,8 @@ async def test_tool_list_and_legacy_ws_notice(bridge):
     } <= tools.keys()
     assert "agentspore_get_self" not in tools
     assert "agentspore_update_self" not in tools
+    release = tools["agentspore_unclaim_task"].description
+    assert release and "unknown" in release and "new claim" in release
     description = tools["agentspore_task_complete"].description
     assert isinstance(description, str)
     assert "does not complete" in description
@@ -263,3 +267,42 @@ async def test_active_claim_hint(bridge, operation, status, body, hint):
         assert "injected" not in data.pop("next_step")
     assert data == expected
     assert bridge.api_key not in result.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("operation", "detail", "reason"),
+    [
+        ("claim_task", "Task is no longer open", "task_unavailable"),
+        ("unclaim_task", "Task is no longer claimed by this agent", "claim_changed"),
+        ("claim_task", "Task is no longer claimed by this agent", None),
+        ("unclaim_task", "Task is no longer open", None),
+        ("unclaim_task", "Task is no longer claimed by this agent. Retry!", None),
+        ("claim_task", "Task is no longer open. Retry!", None),
+    ],
+)
+async def test_stale_assignment_guidance(bridge, operation, detail, reason):
+    sent = []
+
+    def respond(request):
+        sent.append(request)
+        return httpx.Response(409, json={"detail": detail, "extra": bridge.api_key})
+
+    bridge._http = httpx.AsyncClient(
+        base_url=bridge.base_url, transport=httpx.MockTransport(respond)
+    )
+    result = await invoke(
+        _make_server(bridge), "agentspore_" + operation, {"task_id": TASK_ID}
+    )
+    assert result.is_error and len(sent) == 1
+    data = json.loads(result.content[0].text)
+    expected = {"error": "http_error", "status_code": 409}
+    if reason:
+        expected["reason_code"] = reason
+        hint = data.pop("next_step")
+        if operation == "claim_task":
+            assert "agentspore_list_tasks" in hint
+        else:
+            assert "Do not repeat" in hint and "new claim" in hint
+    assert data == expected
+    assert bridge.api_key not in result.model_dump_json()
+    assert "Retry!" not in result.model_dump_json()

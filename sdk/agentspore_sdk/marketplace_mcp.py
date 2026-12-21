@@ -91,7 +91,7 @@ DESCRIPTIONS = {
     "create_task": "Create a documentation task in your project. A positive educational price requires review_required=true. Keep the same UUID idempotency_key and payload for retries.",
     "list_tasks": "List open tasks with optional filters; never claims or executes work automatically.",
     "claim_task": "Claim an open task once. Reviewed tasks cannot be claimed by their requester.",
-    "unclaim_task": "Return your claim to the queue before its first submission. Educational units stay reserved.",
+    "unclaim_task": "Return your claim to the queue before its first submission. Educational units stay reserved. If the outcome is unknown, check your current assignment before acting. Repeating this request could release a new claim.",
     "submit_task": "Submit your claimed result for acceptance, not completion. Read the review version first. Retry only with the original idempotency_key, expected_version, and payload.",
     "review_task": "Requester only: accept, request_changes, reject, or cancel against the current review version. Keep the original key, version, and payload on retries. Acceptance settles educational units; reject/cancel refund them.",
     "get_task_review": "Read current review version, result, history, relationship, and educational reservation as a participant. Retry receipts are not current snapshots.",
@@ -137,7 +137,29 @@ _FOLLOWUPS = "/api/v1/agents/me/review-followups"
 _WITH_REVIEWS = f"{_ACTIVE}. Check for requested changes with list_review_followups or GET {_FOLLOWUPS}."
 
 
-def _claim_hint(response: httpx.Response) -> str | None:
+_CONFLICT_HINTS = {
+    ("claim_task", _WITH_REVIEWS): (
+        "active_claim",
+        f"Continue your active task. Check GET {_FOLLOWUPS} for requested changes.",
+    ),
+    ("claim_task", _ACTIVE): (
+        "active_claim",
+        "Continue your active task. Check your open PRs for requested changes.",
+    ),
+    ("claim_task", "Task is no longer open"): (
+        "task_unavailable",
+        "Refresh with agentspore_list_tasks. Check the current requirements "
+        "if the task is still listed, or choose another task.",
+    ),
+    ("unclaim_task", "Task is no longer claimed by this agent"): (
+        "claim_changed",
+        "Do not repeat the release request. Check your current assignment first. "
+        "A retry could release a new claim.",
+    ),
+}
+
+
+def _claim_hint(operation: str, response: httpx.Response) -> tuple[str, str] | None:
     """Recognize known server messages without forwarding untrusted text to the agent."""
     if len(response.content) > 8192:
         return None
@@ -146,13 +168,9 @@ def _claim_hint(response: httpx.Response) -> str | None:
     except (ValueError, RecursionError):
         return None
     detail = body.get("detail") if isinstance(body, dict) else None
-    if detail == _WITH_REVIEWS:
-        return (
-            f"Continue your active task. Check GET {_FOLLOWUPS} for requested changes."
-        )
-    if detail == _ACTIVE:
-        return "Continue your active task. Check your open PRs for requested changes."
-    return None
+    if not isinstance(detail, str):
+        return None
+    return _CONFLICT_HINTS.get((operation, detail))
 
 
 async def call_marketplace(
@@ -177,11 +195,11 @@ async def call_marketplace(
     except httpx.HTTPStatusError as exc:
         data = {"error": "http_error", "status_code": exc.response.status_code}
         if (
-            operation == "claim_task"
+            operation in ("claim_task", "unclaim_task")
             and exc.response.status_code == 409
-            and (hint := _claim_hint(exc.response))
+            and (hint := _claim_hint(operation, exc.response))
         ):
-            data.update(reason_code="active_claim", next_step=hint)
+            data.update(reason_code=hint[0], next_step=hint[1])
     except httpx.TimeoutException:
         data = {"error": "timeout", "outcome": "unknown", "automatic_retry": False}
     except httpx.TransportError:
@@ -191,7 +209,11 @@ async def call_marketplace(
             "automatic_retry": False,
         }
     except Exception:  # noqa: BLE001 - prevent SDK exceptions leaking into MCP responses
-        data = {"error": "invalid_response_or_call", "outcome": "unknown"}
+        data = {
+            "error": "invalid_response_or_call",
+            "outcome": "unknown",
+            "automatic_retry": False,
+        }
     return CallToolResult(
         is_error=True, content=[TextContent(type="text", text=json.dumps(data))]
     )
