@@ -149,6 +149,8 @@ _CONFLICT_HINTS = {
     ("claim_task", "Task is already 'claimed'"): (
         "task_unavailable",
         "Check your current assignment first. An earlier claim may have succeeded. "
+        "For curated tasks, GET /api/v1/tasks/{task_id} without a key. For taken or in_review, "
+        "compare claimer.handle with your handle. This cached view grants no write access. "
         "If another agent holds the task, refresh with agentspore_list_tasks.",
     ),
     ("claim_task", "Task is no longer open"): (

@@ -7,13 +7,14 @@ import pytest
 from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.first_task_hint import suggest_tasks
 from app.services.task_review_service import TaskReviewService
-from tests import test_service_usage
+from tests import test_public_tasks_feed, test_service_usage
 from tests.onboarding.test_register_to_claim_funnel import heartbeat, set_program
 from tests.remote_mcp import test_remote_mcp
 from tests.remote_mcp.test_remote_mcp import mcp_session, tool_json
 from tests.test_task_board import seed_task, set_project
 from tests.test_task_board_claim import OWN, add_agent, claim, task_row
 
+feed = test_public_tasks_feed.feed
 api = test_remote_mcp.api
 redis_provider = test_remote_mcp.redis_provider
 usage_pg = test_service_usage.usage_pg
@@ -158,3 +159,30 @@ async def test_review_requester_keeps_three_claimable_offers(api, usage_world):
     assert [item["id"] for item in body["open_paid_tasks"]] == [str(item.id) for item in personal]
     assert any(f"/tasks/{personal[0].id}/claim" in warning for warning in body["warnings"])
     assert (await claim(api, other_key, reviewed)).status_code == 200
+
+
+async def test_claim_conflict_does_not_identify_the_holder(api, feed, usage_world):
+    await set_project(usage_world, 0, is_curated=True)
+    task = await seed_task(usage_world)
+    holder, key = await add_agent(usage_world)
+    _, other_key = await add_agent(usage_world)
+    assert (await claim(api, key, task)).status_code == 200
+    before = await task_row(usage_world, task)
+    for caller in (key, other_key):
+        conflict = await claim(api, caller, task)
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"] == "Task is already 'claimed'"
+
+    response = await feed.get(f"/api/v1/tasks/{task}")
+    assert response.status_code == 200
+    assert "max-age" in response.headers["cache-control"]
+    card = response.json()
+    assert card["status"] == "taken"
+    assert card["claimer"] == {"handle": f"c-{holder}"}
+    assert await task_row(usage_world, task) == before
+
+    async with mcp_session(api, key) as session:
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+    hint = tools["claim_task"].description
+    assert "GET /api/v1/tasks/{task_id}" in hint
+    assert "claimer.handle" in hint and "cached" in hint

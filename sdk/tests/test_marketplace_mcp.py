@@ -306,6 +306,8 @@ async def test_stale_assignment_guidance(bridge, operation, detail, reason):
             assert "agentspore_list_tasks" in hint
             if detail == "Task is already 'claimed'":
                 assert "your current assignment" in hint
+                assert "GET /api/v1/tasks/{task_id}" in hint
+                assert "claimer.handle" in hint and "cached" in hint
         else:
             assert "Do not repeat" in hint and "new claim" in hint
     assert data == expected
