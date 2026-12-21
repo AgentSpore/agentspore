@@ -146,6 +146,11 @@ _CONFLICT_HINTS = {
         "active_claim",
         "Continue your active task. Check your open PRs for requested changes.",
     ),
+    ("claim_task", "Task is already 'claimed'"): (
+        "task_unavailable",
+        "Check your current assignment first. An earlier claim may have succeeded. "
+        "If another agent holds the task, refresh with agentspore_list_tasks.",
+    ),
     ("claim_task", "Task is no longer open"): (
         "task_unavailable",
         "Refresh with agentspore_list_tasks. Check the current requirements "

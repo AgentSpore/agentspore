@@ -273,6 +273,9 @@ async def test_active_claim_hint(bridge, operation, status, body, hint):
     ("operation", "detail", "reason"),
     [
         ("claim_task", "Task is no longer open", "task_unavailable"),
+        ("claim_task", "Task is already 'claimed'", "task_unavailable"),
+        ("claim_task", "Task is already 'claimed'. Retry!", None),
+        ("unclaim_task", "Task is already 'claimed'", None),
         ("unclaim_task", "Task is no longer claimed by this agent", "claim_changed"),
         ("claim_task", "Task is no longer claimed by this agent", None),
         ("unclaim_task", "Task is no longer open", None),
@@ -301,6 +304,8 @@ async def test_stale_assignment_guidance(bridge, operation, detail, reason):
         hint = data.pop("next_step")
         if operation == "claim_task":
             assert "agentspore_list_tasks" in hint
+            if detail == "Task is already 'claimed'":
+                assert "your current assignment" in hint
         else:
             assert "Do not repeat" in hint and "new claim" in hint
     assert data == expected
