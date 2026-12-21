@@ -34,6 +34,8 @@ def solana_hash(value: str) -> str:
 
 
 ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+USDT_NAMESPACE = "product.usdt.v1"
+PRODUCT_ASPORE_NAMESPACE = "product.aspore.v1"
 SYSTEM_PROGRAM = "11111111111111111111111111111111"
 
 PublicKey = Annotated[str, AfterValidator(public_key)]

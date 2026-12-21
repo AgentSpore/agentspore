@@ -4,11 +4,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.payout_delivery import (
+    PRODUCT_ASPORE_NAMESPACE,
+    USDT_NAMESPACE,
     AllocationIntent,
     AllocationKey,
     ClaimKey,
     ConfirmationEvidence,
 )
+
+# Neither product asset has live delivery authorization.
+HELD = {"held_aspore": PRODUCT_ASPORE_NAMESPACE, "held_usdt": USDT_NAMESPACE}
 
 
 class PayoutDeliveryRepository:
@@ -82,17 +87,9 @@ class PayoutDeliveryRepository:
 
     async def mutate_claim(self, command: str, request: ClaimKey) -> tuple[bool, dict | None]:
         """Lock the immutable parent before applying one bounded child mutation."""
-        await self.claim_budget()
-        values = request.model_dump()
-        parent = await self.db.scalar(
-            text(
-                "SELECT intent_id FROM payout_delivery_intents "
-                "WHERE intent_id = :intent_id FOR UPDATE NOWAIT"
-            ),
-            values,
-        )
-        if parent is None:
+        if await self.lock_intent(request) is None:
             return False, None
+        values = request.model_dump()
         if command == "claim":
             sql = (
                 "INSERT INTO "
@@ -134,9 +131,11 @@ class PayoutDeliveryRepository:
                 await self.db.execute(
                     text(
                         "SELECT * FROM payout_delivery_intents "
-                        "WHERE intent_id = :intent_id FOR UPDATE NOWAIT"
+                        "WHERE intent_id = :intent_id "
+                        "AND producer_namespace NOT IN (:held_aspore, :held_usdt) "
+                        "FOR UPDATE NOWAIT"
                     ),
-                    {"intent_id": key.intent_id},
+                    {"intent_id": key.intent_id, **HELD},
                 )
             )
             .mappings()
@@ -216,9 +215,10 @@ class PayoutDeliveryRepository:
                         "FROM payout_delivery_attempts a "
                         "JOIN payout_delivery_intents i ON i.intent_id = a.intent_id "
                         "LEFT JOIN payout_delivery_confirmations c ON c.intent_id = a.intent_id "
-                        "WHERE a.intent_id = :intent_id"
+                        "WHERE a.intent_id = :intent_id "
+                        "AND i.producer_namespace NOT IN (:held_aspore, :held_usdt)"
                     ),
-                    {"intent_id": key.intent_id},
+                    {"intent_id": key.intent_id, **HELD},
                 )
             )
             .mappings()
@@ -249,8 +249,9 @@ class PayoutDeliveryRepository:
                 "LEFT JOIN payout_delivery_claims cl ON cl.intent_id = i.intent_id "
                 "LEFT JOIN payout_delivery_attempts a ON a.intent_id = i.intent_id "
                 "LEFT JOIN payout_delivery_confirmations c ON c.intent_id = i.intent_id "
+                "WHERE i.producer_namespace NOT IN (:held_aspore, :held_usdt) "
                 "ORDER BY (c.intent_id IS NOT NULL), i.intent_id LIMIT :limit"
             ),
-            {"limit": limit},
+            {"limit": limit, **HELD},
         )
         return [dict(row) for row in rows.mappings()]
