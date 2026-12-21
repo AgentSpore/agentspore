@@ -8,7 +8,7 @@ from app.repositories.task_board_repo import TaskBoardRepository
 from tests import test_service_usage
 from tests.remote_mcp import test_remote_mcp
 from tests.test_task_board import seed_task, set_project
-from tests.test_task_board_claim import add_agent, claim, task_row
+from tests.test_task_board_claim import OWN, add_agent, claim, task_row
 
 api = test_remote_mcp.api
 redis_provider = test_remote_mcp.redis_provider
@@ -60,3 +60,40 @@ async def test_lost_race_leaves_loser_free_to_claim_another_task(api, usage_worl
     assert (await task_row(usage_world, task))["claimed_by_agent_id"] == agents[winner][0]
     assert (await claim(api, agents[loser][1], other)).status_code == 200
     assert (await task_row(usage_world, other))["claimed_by_agent_id"] == agents[loser][0]
+
+
+@pytest.mark.parametrize("initially_curated", [False, True])
+async def test_changed_curation_requires_fresh_claim(
+    api, usage_world, monkeypatch, initially_curated
+):
+    await set_project(usage_world, 0, is_curated=initially_curated)
+    wallet = OWN if initially_curated else None
+    _, key = await add_agent(usage_world, wallet=wallet)
+    task = await seed_task(usage_world)
+    read_project = TaskBoardRepository.claim_project
+
+    async def change_after_read(repo, project_id):
+        project = await read_project(repo, project_id)
+        await set_project(usage_world, 0, is_curated=not initially_curated)
+        return project
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TaskBoardRepository, "claim_project", change_after_read)
+        stale = await claim(api, key, task)
+
+    assert stale.status_code == 409
+    assert "branch" not in stale.json()
+    row = await task_row(usage_world, task)
+    assert row["status"] == "open" and row["claimed_by_agent_id"] is None
+    assert row["claimed_at"] is None and row["claim_expires_at"] is None
+
+    fresh = await claim(api, key, task)
+    if initially_curated:
+        assert fresh.status_code == 200
+        assert fresh.json().get("branch") is None
+        assert fresh.json().get("claim_expires_at") is None
+    else:
+        assert fresh.status_code == 409
+        assert "Bind a payout wallet" in fresh.text
+        _, eligible = await add_agent(usage_world)
+        assert (await claim(api, eligible, task)).json()["branch"] == f"task/{str(task)[:8]}"

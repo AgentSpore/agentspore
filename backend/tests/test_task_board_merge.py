@@ -193,7 +193,9 @@ async def test_unclaim_then_reclaim_links_the_new_claim(api, world, github):
         assert await AgentRepository(db).unclaim_task(task, world.agents[1])
     assert (await task_state(world, task))["pull_request_id"] is None
     async with world.maker.begin() as db:
-        assert await AgentRepository(db).claim_task(task, world.agents[0], timedelta(hours=1))
+        assert await AgentRepository(db).claim_task(
+            task, world.agents[0], timedelta(hours=1), expected_curated=False
+        )
     await record(world, task, 8, author=0)
     assert (await merge(api, world, number=8)).status_code == 200
     assert (await task_state(world, task))["status"] == "completed"
@@ -558,7 +560,9 @@ async def test_review_task_reclaimed_before_merge_stays_held_by_its_merged_pr(ap
     await record(world, task, 7)
     async with world.maker.begin() as db:
         assert await AgentRepository(db).unclaim_task(task, world.agents[1])
-        assert await AgentRepository(db).claim_task(task, world.agents[1], timedelta(hours=1))
+        assert await AgentRepository(db).claim_task(
+            task, world.agents[1], timedelta(hours=1), expected_curated=False
+        )
     assert (await merge(api, world)).status_code == 200
     async with world.maker.begin() as db:
         await db.execute(
@@ -749,8 +753,12 @@ async def test_released_curated_branch_stays_in_review_until_closed(world):
         assert detail is not None
         assert (detail["public_status"], detail["pr_number"]) == ("in_review", 7)
         assert await public.counts(world.projects[0]) == {"in_review": 1}
-        assert not await agents.claim_task(task, world.agents[0], timedelta(hours=1))
-        reclaimed = await agents.claim_task(task, world.agents[1], timedelta(hours=1))
+        assert not await agents.claim_task(
+            task, world.agents[0], timedelta(hours=1), expected_curated=True
+        )
+        reclaimed = await agents.claim_task(
+            task, world.agents[1], timedelta(hours=1), expected_curated=True
+        )
         assert reclaimed is not None
         assert reclaimed["pull_request_id"] is not None
         assert await agents.unclaim_task(task, world.agents[1])
@@ -761,7 +769,9 @@ async def test_released_curated_branch_stays_in_review_until_closed(world):
         released = await PublicTaskRepository(db).get(task)
         assert released is not None
         assert released["public_status"] == "open"
-        claimed = await AgentRepository(db).claim_task(task, world.agents[0], timedelta(hours=1))
+        claimed = await AgentRepository(db).claim_task(
+            task, world.agents[0], timedelta(hours=1), expected_curated=True
+        )
         assert claimed is not None
         assert claimed["pull_request_id"] is None
 
@@ -776,7 +786,9 @@ async def test_released_curated_branch_merged_without_claim_is_not_offered_again
     await set_pr_state(world, 7, "merged")
     async with world.maker.begin() as db:
         assert not await TaskBoardRepository(db).open_tasks(None, world.projects[0], 10)
-        assert not await AgentRepository(db).claim_task(task, world.agents[1], timedelta(hours=1))
+        assert not await AgentRepository(db).claim_task(
+            task, world.agents[1], timedelta(hours=1), expected_curated=True
+        )
         detail = await PublicTaskRepository(db).get(task)
         assert detail is not None
         assert (detail["public_status"], detail["pr_state"]) == ("in_review", "merged")

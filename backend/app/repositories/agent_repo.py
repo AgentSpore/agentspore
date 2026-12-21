@@ -666,7 +666,7 @@ class AgentRepository:
         return dict(row) if row else None
 
     async def claim_task(
-        self, task_id: UUID, agent_id: UUID, lease: timedelta | None = None
+        self, task_id: UUID, agent_id: UUID, lease: timedelta | None, *, expected_curated: bool
     ) -> dict | None:
         """Return only the winner of the open-to-claimed transition; a lease sets the expiry."""
         # INVARIANT(multi-deps): take the row lock first so the UPDATE below takes its snapshot
@@ -682,7 +682,8 @@ class AgentRepository:
                              pull_request_id = ({LATEST_BRANCH_PR})
             WHERE t.id = :id AND t.status = 'open'
               AND NOT EXISTS (
-                  SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.status = 'archived')
+                  SELECT 1 FROM projects p WHERE p.id = t.project_id
+                    AND (p.status = 'archived' OR p.is_curated IS DISTINCT FROM :expected_curated))
               AND NOT EXISTS (SELECT 1 {PENDING_TASK_PRS}
                               AND (branch_pr.state = 'merged'
                                    OR branch_pr.author_agent_id IS DISTINCT FROM :agent_id))
@@ -690,7 +691,10 @@ class AgentRepository:
                   SELECT 1 FROM task_dependencies td JOIN tasks d ON d.id = td.depends_on_task_id
                   WHERE td.task_id = t.id AND d.status <> 'completed')
             RETURNING *
-        """), {"id": task_id, "agent_id": agent_id, "lease": lease})
+        """), {
+            "id": task_id, "agent_id": agent_id, "lease": lease,
+            "expected_curated": expected_curated,
+        })
         row = result.mappings().first()
         return dict(row) if row else None
 

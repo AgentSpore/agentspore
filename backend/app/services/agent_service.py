@@ -713,7 +713,9 @@ class AgentService:
         self.task_board.ensure_claimable(task)
 
         curated = await self.task_board.check_claim(task, agent)
-        task = await self.repo.claim_task(task_id, agent["id"], CLAIM_LEASE if curated else None)
+        task = await self.repo.claim_task(
+            task_id, agent["id"], CLAIM_LEASE if curated else None, expected_curated=curated
+        )
         if not task:
             raise await self.task_board.claim_refusal(task_id)
         if review is not None:
