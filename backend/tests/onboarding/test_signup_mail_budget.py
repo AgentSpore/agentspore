@@ -9,6 +9,7 @@ from httpx import ReadTimeout
 from redis.exceptions import RedisError
 from sqlalchemy import text
 
+from app.api.v1.auth import _check_ip_rate_limit
 from app.core.config import get_settings
 from app.repositories.auth.mail_budget import MailBudgetRepository
 from app.services.auth.mail_budget import VerificationBudget
@@ -60,6 +61,32 @@ async def test_global_budget_blocks_other_addresses_before_delivery(identity_cas
     assert case.provider.seen.count("/emails") == 2
 
 
+async def test_orphan_signup_window_recovers_without_extending(a3_redis):
+    key = "register_rate:192.0.2.1"
+    await a3_redis.set(key, 3)
+    with pytest.raises(HTTPException) as exc:
+        await _check_ip_rate_limit(a3_redis, key, 3, 3600)
+    assert exc.value.status_code == 429
+    assert 0 < await a3_redis.ttl(key) <= 3600
+    await a3_redis.expire(key, 60)
+    deadline = await a3_redis.pexpiretime(key)
+    with pytest.raises(HTTPException):
+        await _check_ip_rate_limit(a3_redis, key, 3, 3600)
+    assert await a3_redis.pexpiretime(key) == deadline
+
+
+async def test_orphan_resend_cooldown_recovers_without_delivery(identity_case):
+    case = identity_case
+    assert (await case.client.post(REGISTER, json=BODY)).status_code == 202
+    key = f"verify_resend_rate:{EMAIL}"
+    await case.redis.set(key, 1)
+    response = await case.client.post("/api/v1/auth/resend-verification", json={"email": EMAIL})
+    assert response.status_code == 200
+    ttl = await case.redis.ttl(key)
+    assert 0 < ttl <= get_settings().email_verification_resend_cooldown_seconds
+    assert case.provider.seen.count("/emails") == 1
+
+
 async def test_parallel_reservations_cannot_overspend(a3_redis):
 
     budget = VerificationBudget(a3_redis)
@@ -70,7 +97,15 @@ async def test_parallel_reservations_cannot_overspend(a3_redis):
     limited = [r for r in results if isinstance(r, HTTPException) and r.status_code == 429]
     assert len(limited) == 15
     assert all(r.headers and 0 < int(r.headers["Retry-After"]) <= 600 for r in limited)
-    assert await budget.reserve_resend()
+    assert await budget.reserve_resend(EMAIL)
+
+
+async def test_parallel_resends_share_one_cooldown(a3_redis):
+    budget = VerificationBudget(a3_redis)
+    results = await asyncio.gather(*(budget.reserve_resend(EMAIL) for _ in range(12)))
+    assert results.count(True) == 1
+    assert await a3_redis.zcard("mail:verification:resend") == 1
+    assert await a3_redis.ttl(f"verify_resend_rate:{EMAIL}") > 0
 
 
 async def test_redis_failure_prevents_delivery():
@@ -81,7 +116,10 @@ async def test_redis_failure_prevents_delivery():
     with pytest.raises(HTTPException) as exc:
         await budget.reserve_signup()
     assert exc.value.status_code == 503
-    assert not await budget.reserve_resend()
+    pipe = redis.pipeline.return_value
+    pipe.__aenter__.return_value = pipe
+    pipe.execute = AsyncMock(return_value=(1, True))
+    assert not await budget.reserve_resend(EMAIL)
 
 
 async def test_budget_recovers_after_previous_day(a3_redis):
@@ -109,7 +147,7 @@ async def test_delivery_timeout_returns_no_account(identity_case, monkeypatch):
 async def test_counter_outage_closes_signup_and_keeps_resend_private(identity_case, monkeypatch):
     case = identity_case
     assert (await case.client.post(REGISTER, json=BODY)).status_code == 202
-    monkeypatch.setattr(case.redis, "incr", AsyncMock(side_effect=RedisError()))
+    monkeypatch.setattr(case.redis, "pipeline", MagicMock(side_effect=RedisError()))
     failed = await case.client.post(REGISTER, json={**BODY, "email": "second@example.com"})
     assert failed.status_code == 503
     path = "/api/v1/auth/resend-verification"

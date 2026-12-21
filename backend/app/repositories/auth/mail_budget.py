@@ -32,6 +32,14 @@ class MailBudgetRepository:
     def __init__(self, redis: Redis) -> None:
         self.redis = redis
 
+    async def increment_window(self, key: str, seconds: int) -> int:
+        """Repair missing expiries without extending an existing fixed window."""
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, seconds, nx=True)
+            count, _ = await pipe.execute()
+        return int(count)
+
     async def reserve(self, purpose: str, daily: int, burst: int) -> int:
         """Return zero on reservation or seconds until both limits allow a retry."""
         script = self.redis.register_script(_RESERVE)
