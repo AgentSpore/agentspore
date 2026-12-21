@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.contrib_payout_repo import NAMESPACE, ContribPayoutRepository
 from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
+from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.agent_wallet import PAYOUT_PAUSE
 from app.schemas.payout_delivery import AllocationKey
 from app.services.payable_contributions import D8_ENABLED_AT
@@ -82,8 +83,12 @@ class ContribPayoutService:
         if not facts["points"]:
             return "nothing_payable", shown
         refusal, wallet = self._recipient(facts)
-        if refusal is None and amount > await repo.free_funding():
-            refusal = "unfunded"
+        if refusal is None:
+            terms = await RewardReservationRepository(db).contribution_terms(agent, period)
+            if terms is not None:
+                refusal = "usdt_reserved" if terms == (wallet, amount) else "conflict"
+            elif amount > await repo.free_funding():
+                refusal = "unfunded"
         return refusal, shown | {"wallet": wallet, "program": program, "key": key}
 
     async def _pages(self, period: str) -> AsyncIterator[list[UUID]]:

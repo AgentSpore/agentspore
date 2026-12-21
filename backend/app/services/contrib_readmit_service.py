@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.repositories.review_share_repo import ReviewShareRepository
+from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.services.payable_contributions import award
 
 REASON_TIMING = "operator_merge_timing"
@@ -62,6 +63,16 @@ class ContribReadmitService:
             )
             points, status, reasons = award(row["lines"], used)
             reasons = [*reasons, READMITTED]
+            # A signed monthly alternative fixes the allocation even with the API turned off.
+            if points > 0 and await RewardReservationRepository(db).contribution_terms(
+                row["author_agent_id"], row["period"]
+            ):
+                return {
+                    "verdict": "reservation_review",
+                    "applied": False,
+                    "period": row["period"],
+                    "proposed_points": points,
+                }
             if apply:
                 await self._write(repo, row, (status, points, reasons), reason)
         return {

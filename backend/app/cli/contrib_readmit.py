@@ -10,11 +10,17 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.cli.payout_bootstrap import EXIT_CODES, storage
+from app.cli.payout_bootstrap import CONFLICT_EXIT, EXIT_CODES, storage
 from app.core.config import get_settings
 from app.services.contrib_readmit_service import ContribReadmitService
 
-VERDICT_EXITS = {**EXIT_CODES, "not_found": 3, "not_eligible": 4, "already_readmitted": 6}
+VERDICT_EXITS = {
+    **EXIT_CODES,
+    "not_found": 3,
+    "not_eligible": 4,
+    "already_readmitted": 6,
+    "reservation_review": CONFLICT_EXIT,
+}
 STORAGE_ERRORS = (SQLAlchemyError, OSError, RuntimeError, ValueError)
 SessionFactory = async_sessionmaker[AsyncSession]
 
