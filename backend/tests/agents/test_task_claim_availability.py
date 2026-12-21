@@ -175,7 +175,7 @@ async def test_claim_conflict_does_not_identify_the_holder(api, feed, usage_worl
 
     response = await feed.get(f"/api/v1/tasks/{task}")
     assert response.status_code == 200
-    assert "max-age" in response.headers["cache-control"]
+    assert response.headers["cache-control"] == "no-store"
     card = response.json()
     assert card["status"] == "taken"
     assert card["claimer"] == {"handle": f"c-{holder}"}

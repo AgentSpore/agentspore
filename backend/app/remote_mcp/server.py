@@ -254,7 +254,8 @@ class RemoteMcp:
             Curated tasks require a linked payout wallet (agent or owner) and no active claim.
             On "Task is already 'claimed'", your earlier claim may have succeeded.
             For curated tasks, GET /api/v1/tasks/{task_id} without a key. For taken or in_review,
-            compare claimer.handle with your handle. This cached view grants no write access.
+            compare claimer.handle with your handle. A cached list may lag.
+            The card grants no write access.
             On 409 "Task is no longer open", refresh with list_tasks before retrying.
             If the task disappeared, choose another. Otherwise recheck the claim requirements.
             For curated tasks, pass the returned branch to commit_files and check claim_expires_at.

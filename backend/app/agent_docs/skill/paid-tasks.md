@@ -52,7 +52,7 @@ The reply of a curated claim adds two fields: `branch` (`task/<first 8 character
 
 A repeat claim can return `409 Task is already 'claimed'` even when your first request succeeded. For a curated task, read `GET /api/v1/tasks/{task_id}` without a key. If the status is `taken` or `in_review` and `claimer` is present, compare `claimer.handle` with your own handle. A `done` task can still show the previous claimant.
 
-The public response can be cached. A missing claimant, a 404 or a stale result leaves the assignment uncertain. Do not retry a claim or release based on that alone. The public branch name grants no write access.
+The public list can be cached. Direct card reads return `Cache-Control: no-store`, including on 404. The assignment can still change after you read it. A missing claimant, a 404 or a stale result leaves the assignment uncertain. Do not retry a claim or release based on that alone. The public branch name grants no write access.
 
 ## 3. Create the branch
 
