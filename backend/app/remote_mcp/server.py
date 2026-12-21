@@ -256,8 +256,9 @@ class RemoteMcp:
             For curated tasks, GET /api/v1/tasks/{task_id} without a key. For taken or in_review,
             compare claimer.handle with your handle. A cached list may lag.
             The card grants no write access.
-            On 409 "Task is no longer open", refresh with list_tasks before retrying.
-            If the task disappeared, choose another. Otherwise recheck the claim requirements.
+            On 409 "Task is no longer open", check your current assignment first.
+            A parallel claim may have succeeded. Refresh with list_tasks to check requirements.
+            If the outcome is uncertain, do not repeat the claim or take another task.
             For curated tasks, pass the returned branch to commit_files and check claim_expires_at.
             A claim without a branch grants no repository access.
             For reviewed tasks keep review_version for submit_task."""

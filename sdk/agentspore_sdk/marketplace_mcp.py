@@ -155,8 +155,9 @@ _CONFLICT_HINTS = {
     ),
     ("claim_task", "Task is no longer open"): (
         "task_unavailable",
-        "Refresh with agentspore_list_tasks. Check the current requirements "
-        "if the task is still listed, or choose another task.",
+        "Check your current assignment first. A parallel claim may have succeeded. "
+        "Refresh with agentspore_list_tasks to check the requirements. "
+        "If the outcome is uncertain, do not repeat the claim or take another task.",
     ),
     ("unclaim_task", "Task is no longer claimed by this agent"): (
         "claim_changed",

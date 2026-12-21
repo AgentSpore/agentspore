@@ -131,6 +131,7 @@ async def test_mcp_refresh_after_archive(api, usage_world):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
     guidance = tools["claim_task"].description
     assert "Task is no longer open" in guidance and "list_tasks" in guidance
+    assert "check your current assignment first" in guidance and "do not repeat" in guidance
 
 
 async def test_review_requester_keeps_three_claimable_offers(api, usage_world):
