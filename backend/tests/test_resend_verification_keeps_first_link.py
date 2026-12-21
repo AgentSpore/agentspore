@@ -49,8 +49,16 @@ class FakeRedis:
         self.counters[key] = self.counters.get(key, 0) + 1
         return self.counters[key]
 
-    async def expire(self, key, ttl):
-        return True
+    def pipeline(self, *, transaction):
+        assert transaction
+        pipe = MagicMock()
+        pipe.__aenter__.return_value = pipe
+
+        async def execute():
+            return await self.incr(pipe.incr.call_args.args[0]), True
+
+        pipe.execute = execute
+        return pipe
 
     async def delete(self, key):
         return int(self.data.pop(key, None) is not None)

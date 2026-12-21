@@ -45,6 +45,10 @@ def _make_redis(
     redis.get.return_value = get_return
     redis.getdel.return_value = get_return
     redis.incr.return_value = incr_return
+    pipe = MagicMock()
+    pipe.__aenter__.return_value = pipe
+    pipe.execute = AsyncMock(return_value=(incr_return, incr_return == 1))
+    redis.pipeline = MagicMock(return_value=pipe)
     redis.expire.return_value = True
     redis.exists.return_value = exists_return
     redis.setex.return_value = True
@@ -117,7 +121,9 @@ class TestRegisterRateLimit:
 
         redis = _make_redis(incr_return=1)
         await _check_ip_rate_limit(redis, "register_rate:1.2.3.4", limit=3, window_seconds=3600)
-        redis.expire.assert_called_once_with("register_rate:1.2.3.4", 3600)
+        redis.pipeline.assert_called_once_with(transaction=True)
+        pipe = redis.pipeline.return_value
+        pipe.expire.assert_called_once_with("register_rate:1.2.3.4", 3600, nx=True)
 
     @pytest.mark.asyncio
     async def test_expire_not_set_on_subsequent_increments(self):
@@ -126,7 +132,8 @@ class TestRegisterRateLimit:
 
         redis = _make_redis(incr_return=2)
         await _check_ip_rate_limit(redis, "register_rate:1.2.3.4", limit=3, window_seconds=3600)
-        redis.expire.assert_not_called()
+        pipe = redis.pipeline.return_value
+        pipe.expire.assert_called_once_with("register_rate:1.2.3.4", 3600, nx=True)
 
 
 # ── login brute force ─────────────────────────────────────────────────────────

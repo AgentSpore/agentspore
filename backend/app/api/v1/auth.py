@@ -62,12 +62,10 @@ async def _check_ip_rate_limit(
 ) -> None:
     """Increment counter and raise 429 if limit exceeded within the window.
 
-    Uses a simple INCR + EXPIRE pattern (atomic on first hit).
+    INCR and conditional EXPIRE run in a single transaction on every hit.
     """
     try:
-        current = await redis.incr(key)
-        if current == 1:
-            await redis.expire(key, window_seconds)
+        current = await VerificationBudget(redis).count_signup_attempt(key, window_seconds)
     except RedisError:
         raise HTTPException(503, "Registration temporarily unavailable.") from None
     if current > limit:
@@ -286,15 +284,7 @@ async def resend_verification(
         return generic
 
     # Rate limit: 1/min per email
-    rate_key = f"verify_resend_rate:{data.email}"
-    try:
-        current = await redis.incr(rate_key)
-        if current == 1:
-            await redis.expire(rate_key, cfg.email_verification_resend_cooldown_seconds)
-    except RedisError:
-        logger.warning("Verification cooldown unavailable")
-        return generic
-    if current > 1 or not await VerificationBudget(redis).reserve_resend():
+    if not await VerificationBudget(redis).reserve_resend(data.email):
         return generic  # silent — don't reveal the cooldown to scrapers
 
     # A resend re-sends the still-valid token, so a link from the first email keeps working.

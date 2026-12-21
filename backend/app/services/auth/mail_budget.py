@@ -13,6 +13,9 @@ class VerificationBudget:
     def __init__(self, redis: Redis) -> None:
         self.repo = MailBudgetRepository(redis)
 
+    async def count_signup_attempt(self, key: str, window_seconds: int) -> int:
+        return await self.repo.increment_window(key, window_seconds)
+
     async def reserve_signup(self) -> None:
         """Fail closed before creating an account or making a provider request."""
         try:
@@ -25,10 +28,16 @@ class VerificationBudget:
                 429, "Too many registrations. Try again later.", headers={"Retry-After": str(delay)}
             )
 
-    async def reserve_resend(self) -> bool:
+    async def reserve_resend(self, email: str) -> bool:
         """Keep resend denial indistinguishable from an unknown address."""
         try:
-            return await self.repo.reserve("resend", get_settings().resend_mail_daily_limit, 3) == 0
+            cfg = get_settings()
+            attempts = await self.repo.increment_window(
+                f"verify_resend_rate:{email}", cfg.email_verification_resend_cooldown_seconds
+            )
+            if attempts != 1:
+                return False
+            return await self.repo.reserve("resend", cfg.resend_mail_daily_limit, 3) == 0
         except RedisError:
             logger.warning("Resend mail budget unavailable")
             return False
