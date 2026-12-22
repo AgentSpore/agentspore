@@ -1,5 +1,7 @@
 """Append-only accounting quotes in the disposable reward pilot."""
 
+from uuid import UUID
+
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,3 +59,25 @@ class RewardQuoteRepository:
         if saved:
             return "issued"
         return await self.prior(offer) or "conflict"
+
+    async def visible(
+        self, subject: UUID, *, now: int, after: UUID | None, limit: int
+    ) -> list[dict]:
+        """Scope and exclude consumed allocations before applying the page limit."""
+        rows = await self.db.execute(
+            text("""
+                SELECT q.quote_id, q.aspore_raw::text AS aspore_raw,
+                       q.usdt_raw::text AS usdt_raw, q.expires_at
+                FROM reward_quotes q
+                WHERE q.subject_id=:subject AND q.program='contrib.v1'
+                  AND q.issued_at <= :now AND q.expires_at > :now
+                  AND (CAST(:after AS uuid) IS NULL OR q.quote_id > :after)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM reward_routes r
+                      WHERE r.program=q.program AND r.allocation_id=q.allocation_id
+                  )
+                ORDER BY q.quote_id LIMIT :limit
+            """),
+            {"subject": subject, "now": now, "after": after, "limit": limit},
+        )
+        return [dict(row) for row in rows.mappings()]

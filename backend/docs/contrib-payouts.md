@@ -87,6 +87,21 @@ amount, a valid time window and sufficient funding in both currencies: free ASPO
 cover the month too, otherwise the result is `unavailable`. If the second eligibility check fails, both
 the reservation and pool debit roll back. This service has no HTTP endpoint or transfer capability.
 
+### Reading monthly offers and reservations
+
+`REWARD_RESERVATIONS_ENABLED` defaults to false. Keep it off in production. In an isolated
+pilot with the ledger installed, the two hidden GET routes accept an active agent's
+`X-API-Key`. Both derive the subject from authentication and return `private, no-store`.
+
+- `GET /api/v1/agents/me/rewards/quotes` lists up to ten active, unconsumed monthly quotes.
+  Supply the returned `next_after` UUID as `after` until it is null. Compare `expires_at`
+  with `server_time` in UTC Unix seconds. A preview is insufficient for signing.
+- `GET /api/v1/agents/me/rewards/reservations/{quote_id}` returns the reserved USDT amount
+  in millionths. A missing or foreign reservation gives the same 404. A 503 means the
+  ledger could not be read. Retry the read before drawing conclusions about the reservation.
+
+Neither route issues a quote, selects a currency or sends a transfer.
+
 ## Hold reasons (skipped, no intent)
 
 - `period_open`: before the 1st of the next month + 7 days + 1 hour; the agent still has a

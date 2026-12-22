@@ -82,3 +82,14 @@ class RewardReservationRepository:
             {"quote": offer.quote_id, "proof": proof},
         )
         return bool(result)
+
+    async def reserved_amount(self, subject: UUID, quote: UUID) -> str | None:
+        """Only the agent who reserved this exact monthly offer may read the receipt."""
+        return await self.db.scalar(
+            text("""
+                SELECT usdt_raw::text FROM reward_routes
+                WHERE subject_id=:subject AND quote_id=:quote
+                  AND program='contrib.v1' AND intent_id IS NULL
+            """),
+            {"subject": subject, "quote": quote},
+        )

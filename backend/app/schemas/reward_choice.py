@@ -71,3 +71,34 @@ class RewardSelection(BaseModel):
 
 
 CONTRIBUTION_PERIOD = r"^20(2[6-9]|[3-9][0-9])-(0[1-9]|1[0-2])$"
+
+
+class RewardQuotePreview(BaseModel):
+    """Display terms only. Never construct a signing message from this projection."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    quote_id: UUID
+    program: Literal["contrib.v1"] = "contrib.v1"
+    aspore_raw: PositiveUnits
+    usdt_raw: PositiveUnits
+    expires_at: int
+    decimals: Literal[6] = 6
+    network: Literal["solana:mainnet-beta"] = "solana:mainnet-beta"
+
+
+class RewardQuotePage(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    items: list[RewardQuotePreview]
+    server_time: int
+    next_after: UUID | None
+
+
+class RewardReservationStatus(BaseModel):
+    """The ledger records a reservation, not a transfer."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    program: Literal["contrib.v1"] = "contrib.v1"
+    status: Literal["reserved"] = "reserved"
+    asset: Literal["USDT"] = "USDT"
+    raw_amount: PositiveUnits
+    decimals: Literal[6] = 6
