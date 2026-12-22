@@ -46,7 +46,7 @@ function readPayout(value: unknown): WelcomePayout | null {
 function readRelinkPath(value: unknown): string | null {
   if (!Array.isArray(value)) return null;
   const action = value.map(record).find(item => item?.id === 'github_relink');
-  return typeof action?.path === 'string' && action.path.startsWith('/api/') ? action.path : null;
+  return action?.method === 'GET' && action.path === '/api/v1/oauth/github' ? action.path : null;
 }
 
 /** Older servers send none of these fields: return null so the card keeps its basic form. An unknown hold shows as a manual check, never as an error. */

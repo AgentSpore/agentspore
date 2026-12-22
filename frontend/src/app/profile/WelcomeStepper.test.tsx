@@ -320,3 +320,17 @@ it('reserves the loaded card height while the reward status loads', () => {
   render(<LocaleProvider initialLocale="en"><WelcomeReward read={read} token="synthetic-owner" /></LocaleProvider>);
   expect(screen.getByRole('status').className).toMatch(/min-h-\[28rem\].*sm:min-h-48/);
 });
+
+it.each([
+  [],
+  [{ id: 'github_relink', method: 'POST', path: '/api/v1/oauth/github' }],
+  [{ id: 'github_relink', method: 'GET', path: '/api/v1/other' }],
+  [{ id: 'github_relink', method: 'GET', path: '/api/v1/oauth/github?next=other' }],
+])('offers a status retry when GitHub navigation is unavailable %#', (...actions) => {
+  const read = mount(wire({ next_step: 'relink_github', actions }));
+  expect(screen.queryByRole('link', { name: m.en.relink })).toBeNull();
+  expect(screen.getByText(m.en.badge_action)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: m.en.refreshReward }));
+  expect(read.retry).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: m.en.title }));
+});
