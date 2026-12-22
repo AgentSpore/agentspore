@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.reward_choice import RewardOffer
+
 
 class RewardReservationRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -27,3 +29,56 @@ class RewardReservationRepository:
         )
         row = result.one_or_none()
         return (row.wallet, int(row.aspore_raw)) if row is not None else None
+
+    async def lock_pool(self) -> int:
+        row = await self.db.execute(text("SELECT available FROM reward_usdt_pool FOR UPDATE"))
+        return int(row.scalar_one())
+
+    async def now(self) -> int:
+        return int(
+            await self.db.scalar(text("SELECT floor(extract(epoch FROM clock_timestamp()))"))
+        )
+
+    async def owned_quote(self, subject: UUID, quote: UUID) -> RewardOffer | None:
+        result = await self.db.execute(
+            text("""
+                SELECT quote_id, program, allocation_id, subject_id, wallet,
+                       aspore_raw::text AS aspore_raw, usdt_raw::text AS usdt_raw,
+                       issued_at, expires_at
+                FROM reward_quotes
+                WHERE quote_id=:quote AND subject_id=:subject AND program='contrib.v1'
+            """),
+            {"quote": quote, "subject": subject},
+        )
+        row = result.mappings().one_or_none()
+        return RewardOffer(**row) if row else None
+
+    async def prior(self, offer: RewardOffer, proof: bytes) -> str | None:
+        # The composite foreign key pins every term to the immutable quote.
+        return await self.db.scalar(
+            text("""
+                SELECT CASE WHEN quote_id=:quote AND proof=:proof
+                       THEN 'replayed' ELSE 'conflict' END
+                FROM reward_routes WHERE program=:program AND allocation_id=:allocation
+            """),
+            {
+                "program": offer.program,
+                "allocation": offer.allocation_id,
+                "quote": offer.quote_id,
+                "proof": proof,
+            },
+        )
+
+    async def insert(self, offer: RewardOffer, proof: bytes) -> bool:
+        result = await self.db.scalar(
+            text("""
+                INSERT INTO reward_routes(program,allocation_id,wallet,subject_id,quote_id,
+                    aspore_raw,usdt_raw,issued_at,expires_at,proof)
+                SELECT program,allocation_id,wallet,subject_id,quote_id,
+                       aspore_raw,usdt_raw,issued_at,expires_at,:proof
+                FROM reward_quotes WHERE quote_id=:quote
+                ON CONFLICT DO NOTHING RETURNING true
+            """),
+            {"quote": offer.quote_id, "proof": proof},
+        )
+        return bool(result)

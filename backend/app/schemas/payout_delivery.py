@@ -17,6 +17,7 @@ from solders.hash import Hash, ParseHashError
 from solders.pubkey import Pubkey
 from solders.signature import Signature
 from solders.token.associated import get_associated_token_address
+from spl.token.constants import TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID
 
 
 def public_key(value: str) -> str:
@@ -34,6 +35,10 @@ def solana_hash(value: str) -> str:
 
 
 ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+PRODUCT_ASPORE_MINT = "5ZkjEjfDAPuSg7pRxCRJsJuZ8FByRSyAgAA8SLMMpump"
+TOKEN_2022_PROGRAM = str(TOKEN_2022_PROGRAM_ID)
+SPL_PROGRAM = str(TOKEN_PROGRAM_ID)
 USDT_NAMESPACE = "product.usdt.v1"
 PRODUCT_ASPORE_NAMESPACE = "product.aspore.v1"
 SYSTEM_PROGRAM = "11111111111111111111111111111111"

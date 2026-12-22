@@ -1,0 +1,59 @@
+"""Solana reward alternatives supplied by trusted accounting, never by a recipient."""
+
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, USDT_MINT, AllocationId
+from app.schemas.solana_choice import PayoutAsset, PositiveUnits, SigningWallet
+
+RewardProgram = Literal["welcome", "welcome.agent", "contrib.v1"]
+
+
+class RewardKey(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    program: RewardProgram
+    allocation_id: AllocationId
+    subject_id: UUID
+    wallet: SigningWallet
+
+
+class RewardOffer(RewardKey):
+    """Both alternatives in millionths. Times are UTC Unix seconds."""
+
+    quote_id: UUID
+    aspore_raw: PositiveUnits
+    usdt_raw: PositiveUnits
+    issued_at: int = Field(ge=0)
+    expires_at: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def check_window(self) -> Self:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("empty reward choice window")
+        return self
+
+    def message(self, asset: PayoutAsset) -> bytes:
+        mint = {"ASPORE": PRODUCT_ASPORE_MINT, "USDT": USDT_MINT}[asset]
+        amount = self.aspore_raw if asset == "ASPORE" else self.usdt_raw
+        return (
+            "AgentSpore reward choice v1\nnetwork:solana:mainnet-beta\n"
+            f"program:{self.program}\nallocation_id:{self.allocation_id}\n"
+            f"subject_id:{self.subject_id}\nwallet:{self.wallet}\nquote_id:{self.quote_id}\n"
+            f"issued_at:{self.issued_at}\nexpires_at:{self.expires_at}\n"
+            f"aspore_raw:{self.aspore_raw}\nusdt_raw:{self.usdt_raw}\n"
+            f"asset:{asset}\nmint:{mint}\nraw_amount:{amount}\ndecimals:6"
+        ).encode()
+
+
+class RewardSelection(BaseModel):
+    """The client cannot set the amount, wallet, network or funding source."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    quote_id: UUID
+    asset: PayoutAsset
+    signature: bytes = Field(min_length=64, max_length=64, repr=False)
+
+
+CONTRIBUTION_PERIOD = r"^20(2[6-9]|[3-9][0-9])-(0[1-9]|1[0-2])$"

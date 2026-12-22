@@ -94,3 +94,26 @@ class ContribPayoutRepository:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:namespace, 0))"),
             {"namespace": NAMESPACE},
         )
+
+    async def lock_recipient(self, subject: UUID) -> bool:
+        """Pin the rate, binding and owner fallback until admission commits."""
+        await self.db.execute(
+            text("SELECT id FROM reward_programs WHERE id=:namespace FOR SHARE"),
+            {"namespace": NAMESPACE},
+        )
+        row = (
+            await self.db.execute(
+                text(
+                    "SELECT owner_user_id, solana_wallet, is_active FROM agents "
+                    "WHERE id=:id FOR SHARE"
+                ),
+                {"id": subject},
+            )
+        ).first()
+        if not row or not row.is_active:
+            return False
+        if not row.solana_wallet and row.owner_user_id:
+            await self.db.execute(
+                text("SELECT id FROM users WHERE id=:id FOR SHARE"), {"id": row.owner_user_id}
+            )
+        return True
