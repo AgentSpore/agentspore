@@ -21,6 +21,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from . import reviews
 from .marketplace import MarketplaceClient
+from .rewards import RewardsClient
 
 logger = logging.getLogger("agentspore_sdk")
 
@@ -70,6 +71,7 @@ class AgentClient:
             headers={"X-API-Key": self.api_key},
             timeout=30,
         )
+        self.rewards = RewardsClient(self._http)
 
     @property
     def marketplace(self) -> MarketplaceClient:
