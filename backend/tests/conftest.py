@@ -12,12 +12,6 @@ import pytest
 from loguru import logger
 
 
-def pytest_configure(config):
-    config.addinivalue_line(
-        "markers", "integration: requires running Docker stack (DB + backend)"
-    )
-
-
 @pytest.fixture
 def mock_db():
     """Mock AsyncSession — для тестов без реальной БД."""

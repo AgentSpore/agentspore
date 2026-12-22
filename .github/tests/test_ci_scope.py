@@ -47,7 +47,13 @@ class ScopeTests(unittest.TestCase):
         return scope.changed_files(self.repo, event, "push")
 
     def test_component_routes(self):
-        for path, expected in [("sdk/new file.py", {"sdk"}), ("sdk/python/tests/test_new.py", {"sdk"}), ("frontend/page.tsx", {"frontend", "frontend_image"}), ("backend/app.py", {"backend", "telemetry", "backend_image"})]:
+        for path, expected in [
+            ("sdk/new file.py", {"sdk", "reward_contract"}),
+            ("sdk/python/tests/test_new.py", {"sdk", "reward_contract"}),
+            ("frontend/page.tsx", {"frontend", "frontend_image"}),
+            ("backend/app.py", {"backend", "telemetry", "backend_image", "reward_contract"}),
+            ("db/pilot/reward_reservation.sql", {"backend", "telemetry", "backend_image", "reward_contract"}),
+        ]:
             with self.subTest(path=path):
                 self.git("checkout", "-q", self.base)
                 self.write(path)
@@ -167,7 +173,7 @@ class ScopeTests(unittest.TestCase):
         actual = scope.classify(self.changed())
         self.assertEqual(
             {key for key, value in actual.items() if value},
-            {"backend", "telemetry", "backend_image"},
+            {"backend", "telemetry", "backend_image", "reward_contract"},
         )
 
     def test_reference_modes_are_verified_in_both_committed_trees(self):
@@ -262,7 +268,7 @@ class ScopeTests(unittest.TestCase):
         actual = scope.classify(scope.changed_files(self.repo, event, "pull_request"))
         self.assertEqual(
             {key for key, value in actual.items() if value},
-            {"backend", "telemetry", "backend_image"},
+            {"backend", "telemetry", "backend_image", "reward_contract"},
         )
 
     def test_reference_tree_lookup_failure_or_malformed_entry_fails_closed(self):
@@ -316,7 +322,7 @@ class ScopeTests(unittest.TestCase):
         actual = json.loads(result)
         self.assertEqual(
             {key for key, value in actual.items() if value},
-            {"backend", "telemetry", "backend_image"},
+            {"backend", "telemetry", "backend_image", "reward_contract"},
         )
         self.assertEqual(
             output.read_text().splitlines(),

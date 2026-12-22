@@ -61,3 +61,15 @@ An exact retry is idempotent. A 404 can also mean the pilot is disabled or this
 identity has no access. A 409 requires a new review. Neither response authorizes
 a different payment. A `reserved` receipt is available after the write flag closes
 as long as reads remain enabled.
+
+## Monthly reward contract test
+
+The SDK workflow runs this check for changes to `sdk/`, `backend/` or `db/`.
+To reproduce it locally, start Docker, set `RUNNER_TEMP` to a temporary directory
+and run the “Check installed agent SDK against the monthly reward API” step
+from `.github/workflows/sdk.yml` at the repository root with Bash and uv.
+
+The test verifies that the reward modules come from the installed wheel. It
+uses synthetic accounts, an in-process API and disposable PostgreSQL. Replaying
+the signed choice must leave exactly one reservation. The receipt must remain
+readable after new choices are disabled. The test sends no payment.

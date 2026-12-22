@@ -49,6 +49,7 @@ line-length = 100
 select = ["E", "F", "I", "N", "W"]
 
 [tool.pytest.ini_options]
+markers = ["integration: requires local infrastructure such as Docker or PostgreSQL"]
 asyncio_mode = "auto"
 pythonpath = ["."]
 testpaths = ["tests"]

@@ -24,15 +24,26 @@ jobs:
       - name: Verify CI routing
         run: python3 -m unittest discover -s .github/tests -v
       - name: Unaffected component receipt
-        if: steps.scope.outputs.sdk == 'false'
+        if: steps.scope.outputs.reward_contract == 'false'
         run: echo 'Verified comparison; SDK is unaffected.'
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
-        if: steps.scope.outputs.sdk == 'true'
-      - name: Install locked SDK and existing locked test tools
-        if: steps.scope.outputs.sdk == 'true'
+        if: steps.scope.outputs.reward_contract == 'true'
+      - name: Check installed agent SDK against the monthly reward API
+        if: steps.scope.outputs.reward_contract == 'true'
         run: |
           uv sync --project backend --frozen --extra dev
-          uv sync --project sdk --locked --all-extras --python "$PWD/backend/.venv/bin/python"
+          python="$PWD/backend/.venv/bin/python"
+          package=$(mktemp -d "$RUNNER_TEMP/reward-contract.XXXXXXXX")
+          uv build --wheel sdk --out-dir "$package" --python "$python"
+          export REWARD_SDK_INSTALL="$package/installed"
+          uv pip install --python "$python" --target "$REWARD_SDK_INSTALL" --no-deps "$package"/*.whl
+          export PYTHONPATH="$REWARD_SDK_INSTALL:$PWD/backend:$PWD/backend/tests"
+          SECRET_KEY=$(openssl rand -hex 32)
+          export SECRET_KEY
+          "$python" -m pytest -q -c backend/pyproject.toml .github/tests/contracts/test_reward_sdk.py
+      - name: Install locked SDK
+        if: steps.scope.outputs.sdk == 'true'
+        run: uv sync --project sdk --locked --all-extras --python "$PWD/backend/.venv/bin/python"
       - name: Lint SDK and type supported core plus every changed SDK Python file
         if: steps.scope.outputs.sdk == 'true'
         run: |
