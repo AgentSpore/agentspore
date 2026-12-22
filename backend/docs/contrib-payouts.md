@@ -57,6 +57,23 @@ For an otherwise payable month, a matching wallet and ASPORE amount give `usdt_r
 A changed wallet or amount gives `conflict` (exit 7 on approval). Neither creates a new intent.
 Reconcile the reservation before taking further action. A reservation does not prove a transfer.
 
+### Issuing monthly offers in isolated tests
+
+Only trusted accounting may call `RewardQuoteService.issue`. Supply a validated `RewardOffer`
+with a unique quote ID, the agent's monthly allocation, wallet, both amounts in millionths,
+and UTC Unix seconds. Set `max_seconds` from the source policy. Use a READ COMMITTED transaction
+and commit before reporting success. This operation neither funds the pool nor holds ASPORE.
+
+| Result | Operator interpretation |
+| --- | --- |
+| `issued` | New terms stored. Eligibility and available funds are checked at selection. |
+| `replayed` | The exact record already exists. This does not extend its lifetime. |
+| `conflict` | That ID identifies different terms. Reconcile with the source. |
+| `active` | Another offer overlaps this interval. A new interval can start at the prior expiry. |
+| `invalid_allocation` | Check the program, agent and month against the accounting record. |
+| `outside_window` | The offer is early, expired or longer than the configured maximum. |
+| `already_admitted` | The allocation already has an ASPORE intent or USDT reservation. |
+
 ### Signed selection in isolated tests
 
 `ContribChoiceService.select` needs an authenticated agent and an existing monthly quote.

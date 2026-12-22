@@ -2,11 +2,12 @@
 
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE, ContribPayoutRepository
 from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
@@ -86,7 +87,7 @@ class ContribPayoutService(ContribDecision):
 
     def __init__(
         self,
-        session_factory: async_sessionmaker[AsyncSession],
+        session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]],
         clock: Callable[[], datetime] | None = None,
         page_size: int = PAGE_SIZE,
     ) -> None:

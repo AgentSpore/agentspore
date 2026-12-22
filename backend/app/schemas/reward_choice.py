@@ -1,5 +1,6 @@
 """Solana reward alternatives supplied by trusted accounting, never by a recipient."""
 
+import re
 from typing import Literal, Self
 from uuid import UUID
 
@@ -33,6 +34,19 @@ class RewardOffer(RewardKey):
         if self.expires_at <= self.issued_at:
             raise ValueError("empty reward choice window")
         return self
+
+    def contribution_period(self) -> str | None:
+        """Bind the accounting month to this agent using the worker's allocation format."""
+        prefix, _, suffix = self.allocation_id.partition(":")
+        period, _, identity = suffix.partition(":")
+        if (
+            self.program == "contrib.v1"
+            and prefix == "contrib"
+            and identity == str(self.subject_id)
+            and re.fullmatch(CONTRIBUTION_PERIOD, period)
+        ):
+            return period
+        return None
 
     def message(self, asset: PayoutAsset) -> bytes:
         mint = {"ASPORE": PRODUCT_ASPORE_MINT, "USDT": USDT_MINT}[asset]
