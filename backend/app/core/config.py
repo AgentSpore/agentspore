@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     sandbox_ledger_enabled: bool = False
     reward_reservations_enabled: bool = False
+    contrib_usdt_choice_enabled: bool = False
 
     # A4 agent deployments (admission only; the flag defaults to off)
     a4_deploy_enabled: bool = False
