@@ -45,6 +45,21 @@ class Journal:
         body.setdefault(intent, {"epoch": 0, "lvbh": 0, "at": at})["hold"] = reason
         self._store(body)
 
+    def queue(self, intent: str, epoch: int, lvbh: int, digest: str, at: float) -> None:
+        """Publish the request fingerprint and persistent hold in a single replacement."""
+        body = self._load()
+        body[intent] = {
+            "epoch": epoch,
+            "lvbh": lvbh,
+            "at": at,
+            "hold": "awaiting_review",
+            "sha256": digest,
+        }
+        self._store(body)
+
+    def held_entries(self) -> dict[str, dict]:
+        return {key: entry for key, entry in self._load().items() if entry.get("hold")}
+
     def drop(self, intent: str) -> None:
         body = self._load()
         if body.pop(intent, None) is not None:

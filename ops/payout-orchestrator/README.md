@@ -5,7 +5,11 @@ calls the backend CLIs inside the container (`docker exec`), starts the
 `payout-signer@<intent>.<epoch>` systemd unit, and moves files between them.
 Runtime is stdlib-only Python 3.12. systemd units, users and install order: [payout-deploy](../payout-deploy/README.md).
 
+See the [isolated review queue](REVIEW.md) for staging without dispatch.
+
 ## Tick order
+
+The following sequence applies when `review_only` is omitted or false.
 
 1. Pause file present: exit 0, nothing else runs.
 2. Non-blocking `flock` on `<journal>.lock`; if held, exit 0 (another tick runs).

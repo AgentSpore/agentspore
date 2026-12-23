@@ -24,6 +24,7 @@ from pathlib import Path
 from .config import Config
 from .executor import Executor, ExecutorError
 from .journal import Journal
+from .review import has_signed, inspect_request
 
 DELIVERY = "payout_delivery"
 CONFIRMED = {"confirmed", "replayed"}
@@ -124,7 +125,7 @@ class Tick:
                 return 3
         return 0
 
-    def _run_locked(self) -> None:
+    def _link_rewards(self) -> None:
         try:
             link = self.ex.cli("welcome_payouts", ["link", "--apply"])
             if link["verdict"] != "ok" or link.get("conflict"):
@@ -133,8 +134,13 @@ class Tick:
                 )
         except ExecutorError:
             self.alert("link_failed", None)
+
+    def _run_locked(self) -> None:
+        if not self.cfg.review_only:
+            self._link_rewards()
         try:
-            limit = min(self.cfg.per_tick * 4, 1000)  # held rows must not starve the rest
+            # Review holds survive mode changes. Leave space for unheld rows in either mode.
+            limit = min(self.cfg.per_tick * 4 + len(self.journal.held_entries()), 1000)
             pending = self.ex.cli(DELIVERY, ["pending", "--limit", str(limit)])
         except ExecutorError:
             return self.alert("pending_failed", None)
@@ -173,6 +179,10 @@ class Tick:
             return
         if self.held(intent):
             return self.alert("held", intent)
+        if self.cfg.review_only and (phase == "prepared" or has_signed(self.cfg, intent)):
+            self.touched.add(intent)
+            self.hold(intent, "review_reconcile")
+            return
         if phase == "prepared":
             self.settle(intent, self.call(["attempt-show"], {"intent_id": intent}))
             return None if self.held(intent) else self.deliver(intent)
@@ -184,7 +194,9 @@ class Tick:
             return self.alert("unknown_phase", intent)
         if epoch is not None:
             self.touched.add(intent)
-            if self.sign_and_commit(intent, epoch):
+            if self.cfg.review_only:
+                self._stage_review(intent, epoch)
+            elif self.sign_and_commit(intent, epoch):
                 self.deliver(intent)
 
     def resume_epoch(self, intent: str) -> int | None:
@@ -237,6 +249,30 @@ class Tick:
             self.cfg.handoff_dir / f"{stem}.signed.json",
             f"{self.cfg.container_request_dir}/{stem}.json",
         )
+
+    def _stage_review(self, intent: str, epoch: int) -> None:
+        """Stop at a durable hold, including when a previous tick left an artifact."""
+        # A crash while fetching must not leave an unsigned file eligible for automatic use.
+        previous = self.journal.get(intent)
+        self.journal.hold(intent, "review_reconcile", self.clock())
+        # A previous automatic tick may already have handed this epoch to the signer.
+        if previous and (previous["epoch"] == epoch or not self.gate_open(intent, epoch)):
+            self.alert("review_reconcile", intent)
+            return
+        shown = self.call(["attempt-show"], {"intent_id": intent})
+        if shown["verdict"] != "not_found":
+            self.alert("review_reconcile", intent)
+            return
+        request, _, remote = self.paths(intent, epoch)
+        if not os.path.lexists(request) and not self.compile(intent, epoch, request, remote):
+            return
+        try:
+            digest, height = inspect_request(request, intent, epoch, self.cfg.worker_id)
+        except (OSError, ValueError, RecursionError):
+            self.hold(intent, "request_malformed")
+            return
+        self.journal.queue(intent, epoch, height, digest, self.clock())
+        self.alert("awaiting_review", intent)
 
     def sign_and_commit(self, intent: str, epoch: int) -> bool:
         """Return True once an attempt exists for the intent."""
