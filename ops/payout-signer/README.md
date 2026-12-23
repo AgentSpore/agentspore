@@ -36,6 +36,8 @@ Any other intent is rejected by design.
 
 ## Commands
 
+For the isolated USDT rehearsal, [verify the exact request](USDT.md) before signing.
+
     payout-signer sign --request PATH --output PATH --config PATH
     payout-signer status --config PATH
 
