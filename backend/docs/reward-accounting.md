@@ -1,0 +1,57 @@
+# Check Solana USDT backing and issue reward offers
+
+2026-12-25 · Private pilot · [Monthly payouts](contrib-payouts.md)
+
+Use the isolated database with `db/pilot/reward_reservation.sql` installed.
+Keep public reward flags off. This command never signs, transfers, funds the
+pool or releases ASPORE.
+
+## Trust boundary
+
+Use a separate process with its own payout network configuration. The source
+must be the dedicated classic SPL USDT associated token account of the
+configured signer on Solana mainnet. Do not repoint the ASPORE worker.
+Use a trusted RPC independent of the accounting statement. No signing key
+is needed. Never accept input from a public endpoint, agent or profile.
+
+Accounting approves both amounts in millionths for a single allocation.
+Their ratio is a fixed budget alternative. No market price is inferred.
+The external funding statement must cover the entire dedicated account at
+the same cutoff. Do not derive it from either the database or the RPC.
+
+## Run from backend
+
+Supply one private JSON document on stdin (4096 bytes maximum). Keep input
+out of shell history, process arguments and logs.
+
+| Invocation | Input | Success |
+|---|---|---|
+| `python -m app.cli.reward_accounting` | Only `expected_usdt_raw` as a canonical unsigned decimal string | `matched` for the balance snapshot |
+| Same command | Positive `expected_usdt_raw` plus `offer` | `ready` after trial issuance and rollback |
+| Add `--apply` | Same approved document with offer | `issued` after commit |
+
+Only monthly contribution rewards get an offer. The welcome reward stays in ASPORE.
+Supply the exact RewardOffer fields inside the offer object. They are
+program (`contrib.v1`), allocation_id, subject_id, wallet, quote_id,
+aspore_raw, usdt_raw, issued_at and expires_at. Times are integer UTC Unix
+seconds. The maximum lifetime is 120 seconds. Retry an ambiguous commit with
+the identical document. A `replayed` verdict confirms only a previous issuance.
+It does not extend the window, confirm eligibility or certify current funding.
+Run a balance-only check for a new snapshot.
+
+A finalized RPC slot must have a block time within the previous 90 seconds
+according to PostgreSQL. Free units plus outstanding reservations must equal
+both independent totals. An offer never holds funds. Selection separately
+checks available funds under lock.
+
+On any nonzero exit, stop and check the statement, configuration, RPC
+freshness, eligibility and existing holds. Never adjust balances solely to
+silence a mismatch. A matching snapshot does not authorize a transfer.
+This pilot assumes no outbound settlements. Before enabling settlement,
+reconcile finalized outflows and define the release of corresponding holds.
+
+## Verification
+
+Run `python -m pytest -q tests/test_reward_accounting.py` with the backend
+test dependencies and Docker. Tests use disposable PostgreSQL and synthetic
+RPC responses. No funded wallet is required.
