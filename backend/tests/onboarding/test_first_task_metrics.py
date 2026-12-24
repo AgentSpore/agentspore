@@ -11,6 +11,7 @@ from solders.keypair import Keypair
 from sqlalchemy import text
 
 from app.cli import activation_report
+from app.repositories.task_board_repo import TaskBoardRepository
 from app.services.activation_service import ActivationService
 from tests import test_agent_wallet, test_service_usage
 from tests.onboarding import test_first_task_hint
@@ -194,6 +195,54 @@ async def test_cli_selects_hint_date_without_disclosing_raw_attribution_or_ids(
     assert data["channels"] == {"other": data["total"]}
     assert data["total"]["suggested_claim_7d"] == {"count": 1, "eligible": 1, "percent": 100.0}
     assert all(item not in out.getvalue() for item in (task, str(agent), "unknown_private"))
+
+
+async def test_unrelated_or_future_claims_do_not_hide_first_hint(wallet_api):
+    await test_first_task_hint.curate(wallet_api)
+    task = await test_first_task_hint.add_task(wallet_api)
+    agent, other = wallet_api.world.agents[:2]
+    async with wallet_api.world.maker.begin() as db:
+        await claimed(db, other, 0, str(task))
+        await claimed(db, agent, -1, str(task))
+        await claimed(db, agent, 0, str(task), action="code_commit")
+    response = await test_agent_wallet._bind(wallet_api, Keypair())
+    assert response.status_code == 200
+    assert len(await test_first_task_hint.hints(wallet_api)) == 1
+
+
+async def claim_and_release(wallet_api, task):
+    for action in ("claim", "unclaim"):
+        response = await wallet_api.post(
+            f"/api/v1/agents/tasks/{task}/{action}", headers=test_agent_wallet._key(wallet_api)
+        )
+        assert response.status_code == 200
+
+
+async def test_history_sees_claim_committed_after_transaction_start(wallet_api):
+    initial = await test_agent_wallet._bind(wallet_api, Keypair())
+    assert initial.status_code == 200
+    await test_first_task_hint.curate(wallet_api)
+    task = await test_first_task_hint.add_task(wallet_api)
+    agent = wallet_api.world.agents[0]
+    async with wallet_api.world.maker.begin() as db:
+        board = TaskBoardRepository(db)
+        assert not await board.has_task_history(agent)
+        await claim_and_release(wallet_api, task)
+        assert await board.has_task_history(agent)
+
+
+async def test_rebind_after_releasing_first_task_does_not_count_as_newcomer(wallet_api):
+    key = Keypair()
+    initial = await test_agent_wallet._bind(wallet_api, key)
+    assert initial.status_code == 200 and initial.json()["suggested_tasks"] == []
+    await test_first_task_hint.curate(wallet_api)
+    task = await test_first_task_hint.add_task(wallet_api)
+    await claim_and_release(wallet_api, task)
+
+    rebound = await test_agent_wallet._bind(wallet_api, key)
+    assert rebound.status_code == 200
+    assert [item["id"] for item in rebound.json()["suggested_tasks"]] == [str(task)]
+    assert await test_first_task_hint.hints(wallet_api) == []
 
 
 async def test_real_wallet_hint_then_claim_then_unclaim(wallet_api):
