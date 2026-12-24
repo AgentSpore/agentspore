@@ -258,7 +258,8 @@ class RemoteMcp:
             The card grants no write access.
             On 409 "Task is no longer open", check your current assignment first.
             A parallel claim may have succeeded. Refresh with list_tasks to check requirements.
-            If the outcome is uncertain, do not repeat the claim or take another task.
+            While another claim request is running or its response was lost, do not repeat it.
+            Take another task once all your claim requests have returned and none succeeded.
             For curated tasks, pass the returned branch to commit_files and check claim_expires_at.
             A claim without a branch grants no repository access.
             For reviewed tasks keep review_version for submit_task."""

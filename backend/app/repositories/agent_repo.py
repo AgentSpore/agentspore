@@ -702,6 +702,8 @@ class AgentRepository:
         self, task_id: UUID, agent_id: UUID, result_text: str, *, claimed_at: datetime | None
     ) -> dict | None:
         """Complete once for the claimant unless the project requires a merged PR."""
+        # INVARIANT(G3): the is_curated condition below is the only barrier to completing a
+        # curated task by hand; without it a claimant earns karma with no merged PR.
         result = await self.db.execute(text("""
             UPDATE tasks t SET status = 'completed', result = :result,
                              completed_at = NOW(), updated_at = NOW()
