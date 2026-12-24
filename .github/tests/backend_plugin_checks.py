@@ -59,6 +59,19 @@ class PluginTests(unittest.TestCase):
             self.plugin.pytest_sessionfinish(None, 0)
         self.assertFalse(list(Path(self.folder).iterdir()))
 
+    def test_docker_cli_skip_without_start_rejects_receipt(self):
+        for reason in (
+            "no Docker daemon answers /_ping on /var/run/docker.sock",
+            "docker or registry image or port 5000 unavailable",
+        ):
+            with self.subTest(reason):
+                self.plugin.UNAVAILABLE.clear()
+                self.plugin.REQUIRES_BACKEND.clear()
+                self.plugin.EXECUTED.clear()
+                self.report_skip(reason)
+                with self.assertRaisesRegex(self.plugin.pytest.UsageError, "Backend unavailable"):
+                    self.plugin.pytest_sessionfinish(None, 0)
+
     def test_optional_runtime_skip_allows_receipt(self):
         self.report_skip("runsc is not registered on this daemon")
         self.plugin.pytest_sessionfinish(None, 0)

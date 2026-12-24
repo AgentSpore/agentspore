@@ -65,8 +65,10 @@ def pytest_runtest_logreport(report):
         PASSED[name] += 1
     if report.skipped:
         reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
-        # A module-level skip can precede the first DockerContainer.start call.
-        if re.search(r"testcontainers|asyncpg|DOCKER_HOST", str(reason), re.I):
+        # A module-level skip can precede the first DockerContainer.start call,
+        # and test_launcher_docker.py uses the Docker CLI without ever calling it.
+        required = r"testcontainers|asyncpg|DOCKER_HOST|no Docker daemon|registry image"
+        if re.search(required, str(reason), re.I):
             REQUIRES_BACKEND.add(name)
             UNAVAILABLE.add(name)
         elif re.search(r"docker", str(reason), re.I):
