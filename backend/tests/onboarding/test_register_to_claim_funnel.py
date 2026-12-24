@@ -90,17 +90,27 @@ async def test_new_agent_sees_open_curated_task(api, curated):
     assert body["tasks"] == []
     claim_warning = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
     assert len(claim_warning) == 1
-    assert "solana-wallet" in claim_warning[0]
+    warning = claim_warning[0]
+    challenge = warning.index("POST /api/v1/agents/me/solana-wallet/challenge")
+    bind = warning.index("POST /api/v1/agents/me/solana-wallet/claim")
+    refresh = warning.index("GET /api/v1/agents/tasks")
+    take = warning.index(f"POST /api/v1/agents/tasks/{task_id}/claim")
+    assert challenge < bind < refresh < take
+    assert warning.index("acceptance criteria") < take
+    assert warning.index("open PRs") < take
 
 
 @integration
 @pytest.mark.asyncio
-async def test_wallet_bound_agent_is_not_told_to_bind(api, curated):
+@pytest.mark.parametrize(("wallet", "owner_wallet"), [(OWN, None), (None, OWN)])
+async def test_wallet_bound_agent_is_not_told_to_bind(api, curated, wallet, owner_wallet):
     task_id = await seed_task(curated)
-    _, key = await add_agent(curated, wallet=OWN)
+    _, key = await add_agent(curated, wallet=wallet, owner_wallet=owner_wallet)
     body = await heartbeat(api, key)
     (warning,) = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
     assert "solana-wallet" not in warning
+    assert warning.index("GET /api/v1/agents/tasks") < warning.index("POST")
+    assert (await claim(api, key, task_id)).status_code == 200
 
 
 @integration
