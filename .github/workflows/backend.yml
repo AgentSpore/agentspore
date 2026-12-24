@@ -125,6 +125,7 @@ jobs:
         working-directory: backend
         env:
           CI_SHARD: ${{ matrix.shard }}
+          DOCKER_HOST: unix:///var/run/docker.sock
         run: |
           rm -f "$RUNNER_TEMP/shard-$CI_SHARD.json"
           PYTHONPATH=../.github/scripts uv run --frozen --extra dev pytest -q -p ci_tier_plugin
