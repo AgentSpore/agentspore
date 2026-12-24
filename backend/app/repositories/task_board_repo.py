@@ -50,12 +50,18 @@ class TaskBoardRepository:
         self.db = db
 
     async def has_task_history(self, agent_id: UUID) -> bool:
-        """True when the agent holds a claimed task or has completed one."""
+        """Include prior claims even after release clears the task's assignee."""
         found = await self.db.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM tasks WHERE claimed_by_agent_id = :a "
-                "AND status IN ('claimed', 'completed'))"
-            ),
+            text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM tasks
+                    WHERE claimed_by_agent_id = :a AND status IN ('claimed', 'completed')
+                ) OR EXISTS (
+                    SELECT 1 FROM agent_activity e JOIN agents a ON a.id = e.agent_id
+                    WHERE e.agent_id = :a AND e.action_type = 'task_claimed'
+                      AND e.created_at BETWEEN a.created_at AND statement_timestamp()
+                )
+            """),
             {"a": agent_id},
         )
         return bool(found)

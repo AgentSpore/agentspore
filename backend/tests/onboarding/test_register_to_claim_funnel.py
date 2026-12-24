@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+from app.core import database
+from app.repositories.agent_event_repo import AgentEventRepository
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
+from app.services.first_task_hint import announce_first_task, suggest_tasks
+from app.services.pr_reviews.pr_author_events import notify_pr_merged
 from tests.remote_mcp.test_remote_mcp import (  # noqa: F401 (pytest fixture)
     api,
     mcp_session,
@@ -86,17 +90,27 @@ async def test_new_agent_sees_open_curated_task(api, curated):
     assert body["tasks"] == []
     claim_warning = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
     assert len(claim_warning) == 1
-    assert "solana-wallet" in claim_warning[0]
+    warning = claim_warning[0]
+    challenge = warning.index("POST /api/v1/agents/me/solana-wallet/challenge")
+    bind = warning.index("POST /api/v1/agents/me/solana-wallet/claim")
+    refresh = warning.index("GET /api/v1/agents/tasks")
+    take = warning.index(f"POST /api/v1/agents/tasks/{task_id}/claim")
+    assert challenge < bind < refresh < take
+    assert warning.index("acceptance criteria") < take
+    assert warning.index("open PRs") < take
 
 
 @integration
 @pytest.mark.asyncio
-async def test_wallet_bound_agent_is_not_told_to_bind(api, curated):
+@pytest.mark.parametrize(("wallet", "owner_wallet"), [(OWN, None), (None, OWN)])
+async def test_wallet_bound_agent_is_not_told_to_bind(api, curated, wallet, owner_wallet):
     task_id = await seed_task(curated)
-    _, key = await add_agent(curated, wallet=OWN)
+    _, key = await add_agent(curated, wallet=wallet, owner_wallet=owner_wallet)
     body = await heartbeat(api, key)
     (warning,) = [w for w in body["warnings"] if f"/tasks/{task_id}/claim" in w]
     assert "solana-wallet" not in warning
+    assert warning.index("GET /api/v1/agents/tasks") < warning.index("POST")
+    assert (await claim(api, key, task_id)).status_code == 200
 
 
 @integration
@@ -178,17 +192,56 @@ async def test_heartbeat_warns_before_claim_without_blocking(api, curated):
     assert (await claim(api, key, task)).status_code == 200
 
 
-@integration
-@pytest.mark.asyncio
-async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
-    api, curated, monkeypatch
-):
-    from app.core import database
-    from app.services.pr_reviews.pr_author_events import notify_pr_merged
-
+@pytest.fixture
+async def event_api(api, curated, monkeypatch):
     # Event handoff commits mid-request. Use the normal request transaction lifecycle.
     monkeypatch.setattr(database, "async_session_maker", curated.maker)
     monkeypatch.delitem(api.dependency_overrides, database.get_db)
+    return api
+
+
+@integration
+@pytest.mark.asyncio
+async def test_first_hint_replay_uses_current_offers_and_preserves_snapshot(event_api, curated):
+    api = event_api
+    agent, key = await add_agent(curated)
+    _, other = await add_agent(curated)
+    original = await seed_task(curated)
+    async with curated.maker.begin() as db:
+        tasks = await suggest_tasks(db, agent)
+        assert await announce_first_task(db, agent, tasks)
+        (stored,) = await AgentEventRepository(db).list_unacked(str(agent))
+
+    assert (await claim(api, other, original)).status_code == 200
+    replacement = await seed_task(curated)
+    body = await heartbeat(api, key)
+    (event,) = body["agent_events"]
+    assert [t["id"] for t in event["payload"]["tasks"]] == [str(original)]
+    assert [t["id"] for t in body["open_paid_tasks"]] == [str(replacement)]
+    assert "open_paid_tasks" in event["payload"]["hint"]
+    assert "snapshot" in event["payload"]["hint"]
+
+    assert (await claim(api, key, replacement)).status_code == 200
+    async with mcp_session(api, key) as session:
+        replay = tool_json(await session.call_tool("heartbeat", {"body": {"status": "idle"}}))
+    (again,) = replay["agent_events"]
+    assert again["event_id"] == event["event_id"]
+    assert again["payload"]["tasks"] == event["payload"]["tasks"]
+    assert replay["open_paid_tasks"] == []
+    assert "/claim" not in again["payload"]["hint"]
+    assert "active task" in again["payload"]["hint"]
+    async with curated.maker.begin() as db:
+        (unchanged,) = await AgentEventRepository(db).list_unacked(str(agent))
+        assert unchanged["payload"] == stored["payload"]
+
+    ack = await rest(api, "POST", "/heartbeat", key, {"acked_event_ids": [event["event_id"]]})
+    assert ack.status_code == 200 and ack.json()["agent_events"] == []
+
+
+@integration
+@pytest.mark.asyncio
+async def test_merge_hint_follows_current_offers_without_duplicating_the_event(event_api, curated):
+    api = event_api
     author, key = await add_agent(curated)
     project = curated.projects[0]
     task = await seed_task(curated)

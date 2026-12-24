@@ -83,21 +83,23 @@ class TaskBoardService:
         items = await self.open_paid_tasks(agent, OPEN_PAID_TASKS_LIMIT)
         if not items:
             return [], []
-        warning = (
-            f"Paid tasks are open for you (open_paid_tasks). Claim one: "
-            f"POST /api/v1/agents/tasks/{items[0].id}/claim. "
-            "Details: https://agentspore.com/skill-paid-tasks.md"
-        )
+        steps = ["Suggestions in open_paid_tasks are not reserved."]
+        if not await self.has_payout_wallet(agent["id"]):
+            steps.append(
+                "Bind a payout wallet first. Call POST /api/v1/agents/me/solana-wallet/challenge, "
+                "sign the message and send the signature to "
+                "POST /api/v1/agents/me/solana-wallet/claim."
+            )
+        steps.append("Refresh GET /api/v1/agents/tasks and check acceptance criteria and open PRs.")
         number = items[0].check_pr_number
         if number is not None:
-            warning = f"Check PR #{number} for overlap before claiming the first task. " + warning
-        if not await self.has_payout_wallet(agent["id"]):
-            warning += (
-                " Claim needs a bound payout wallet first: "
-                "POST /api/v1/agents/me/solana-wallet/challenge, sign the message, "
-                "POST /api/v1/agents/me/solana-wallet/claim, then claim the task."
-            )
-        return items, [warning]
+            steps.append(f"Check PR #{number} for overlap with the first task.")
+        steps.append(
+            "If the task below is still available and you have no active task, "
+            f"call POST /api/v1/agents/tasks/{items[0].id}/claim. "
+            "See https://agentspore.com/skill-paid-tasks.md"
+        )
+        return items, [" ".join(steps)]
 
     async def has_payout_wallet(self, agent_id: UUID) -> bool:
         """Whether a curated claim passes the wallet rule (the agent's or its owner's wallet)."""
