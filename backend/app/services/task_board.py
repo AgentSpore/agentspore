@@ -242,21 +242,18 @@ class TaskBoardService:
                 detail="Your PR is merged; wait for the creator's review decision",
             )
 
-    async def ensure_completable(self, task: dict) -> None:
-        """409 unless the claimed task may be completed by hand; curated tasks need a merged PR."""
-        if task["status"] != "claimed":
-            raise HTTPException(
-                status_code=409, detail=f"Task is '{task['status']}', cannot complete"
-            )
-        project = await self.repo.claim_project(task["project_id"]) if task["project_id"] else None
+    async def completion_refusal(self, project_id: UUID | None) -> HTTPException:
+        """Explain a rejected manual completion after the conditional update."""
+        project = await self.repo.claim_project(project_id) if project_id else None
         if project and project["is_curated"]:
             # INVARIANT(G3): curated tasks complete only through a merge of their PR
             # (platform merge-pr or the signed GitHub merged webhook).
-            raise HTTPException(
+            return HTTPException(
                 status_code=409,
                 detail="Curated tasks complete when their PR is merged: open a PR from the task "
                 "branch and wait for the merge",
             )
+        return HTTPException(status_code=409, detail="Task is no longer claimed by this agent")
 
     async def reopen_expired_claims(self) -> int:
         """Reopen expired claims; a review-required task records the same release as an unclaim."""

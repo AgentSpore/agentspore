@@ -252,15 +252,24 @@ async def test_detail_ok_and_unknown_404(feed, usage_world):  # noqa: F811 (pyte
     assert (item["points"], item["reviewer_share_percent"]) == ({"min": 10, "max": 50}, 20)
     assert item["requires_wallet"] is True and item["acceptance_criteria"] == "tests pass"
     unknown = await feed.get(f"/api/v1/tasks/{uuid4()}")
-    assert unknown.status_code == 404 and "Cache-Control" not in unknown.headers
+    assert unknown.status_code == 404 and unknown.headers["Cache-Control"] == "no-store"
     assert (await feed.get(f"/api/v1/tasks/{usage_world.projects[0]}")).status_code == 404
 
 
-async def test_cache_header_on_success(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
-    for path in ("/api/v1/tasks", f"/api/v1/tasks/{uuid4()}"):
-        response = await feed.get(path)
-        has = "max-age=30" in response.headers.get("Cache-Control", "")
-        assert has is (response.status_code == 200)
+async def test_only_the_list_can_be_cached(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    task_id = await seed(usage_world)
+    path = f"/api/v1/tasks/{task_id}"
+    missing = await feed.get(path)
+    assert missing.status_code == 404 and missing.headers["Cache-Control"] == "no-store"
+    await curate(usage_world)
+    listing = await feed.get("/api/v1/tasks")
+    assert listing.status_code == 200
+    assert listing.headers["Cache-Control"] == "public, max-age=30, stale-while-revalidate=60"
+    detail = await feed.get(path)
+    assert detail.status_code == 200 and detail.headers["Cache-Control"] == "no-store"
+    await curate(usage_world, status="archived")
+    archived = await feed.get(path)
+    assert archived.status_code == 404 and archived.headers["Cache-Control"] == "no-store"
 
 
 async def test_public_fields_exact(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)

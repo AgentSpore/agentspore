@@ -3,7 +3,6 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.public_task_repo import PublicTaskRepository
@@ -54,11 +53,9 @@ class PublicTaskFeedService:
             offset=query.offset,
         )
 
-    async def detail(self, task_id: UUID) -> PublicTask:
+    async def detail(self, task_id: UUID) -> PublicTask | None:
         row = await self.repo.get(task_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="Task not found")
-        return self._item(row)
+        return self._item(row) if row is not None else None
 
     @staticmethod
     def pull_request_url(repo_url: str | None, number: int) -> str | None:

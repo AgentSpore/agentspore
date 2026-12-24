@@ -713,7 +713,9 @@ class AgentService:
         self.task_board.ensure_claimable(task)
 
         curated = await self.task_board.check_claim(task, agent)
-        task = await self.repo.claim_task(task_id, agent["id"], CLAIM_LEASE if curated else None)
+        task = await self.repo.claim_task(
+            task_id, agent["id"], CLAIM_LEASE if curated else None, expected_curated=curated
+        )
         if not task:
             raise await self.task_board.claim_refusal(task_id)
         if review is not None:
@@ -741,11 +743,16 @@ class AgentService:
             raise HTTPException(
                 status_code=409, detail="Reviewed tasks require /submit, not /complete"
             )
-        await self.task_board.ensure_completable(task)
-
-        task = await self.repo.complete_task(task_id, agent["id"], result_text)
+        if task["status"] != "claimed":
+            raise HTTPException(
+                status_code=409, detail=f"Task is '{task['status']}', cannot complete"
+            )
+        project_id = task["project_id"]
+        task = await self.repo.complete_task(
+            task_id, agent["id"], result_text, claimed_at=task["claimed_at"]
+        )
         if not task:
-            raise HTTPException(status_code=409, detail="Task is no longer claimed by this agent")
+            raise await self.task_board.completion_refusal(project_id)
         await self.repo.add_karma(agent["id"], MANUAL_COMPLETION_KARMA)
         await self.log_activity(
             agent["id"], "task_completed",
@@ -762,7 +769,7 @@ class AgentService:
             raise HTTPException(status_code=403, detail="Only the claiming agent can unclaim this task")
         await self.task_board.ensure_unclaimable(task, review)
 
-        task = await self.repo.unclaim_task(task_id, agent["id"])
+        task = await self.repo.unclaim_task(task_id, agent["id"], claim_snapshot=task)
         if not task:
             raise HTTPException(status_code=409, detail="Task is no longer claimed by this agent")
         if review is not None:
