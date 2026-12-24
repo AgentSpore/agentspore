@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+from app.core import database
+from app.repositories.agent_event_repo import AgentEventRepository
 from app.schemas.agents import HeartbeatResponseBody, _register_next_steps
+from app.services.first_task_hint import announce_first_task, suggest_tasks
+from app.services.pr_reviews.pr_author_events import notify_pr_merged
 from tests.remote_mcp.test_remote_mcp import (  # noqa: F401 (pytest fixture)
     api,
     mcp_session,
@@ -178,17 +182,56 @@ async def test_heartbeat_warns_before_claim_without_blocking(api, curated):
     assert (await claim(api, key, task)).status_code == 200
 
 
-@integration
-@pytest.mark.asyncio
-async def test_merge_hint_follows_current_offers_without_duplicating_the_event(
-    api, curated, monkeypatch
-):
-    from app.core import database
-    from app.services.pr_reviews.pr_author_events import notify_pr_merged
-
+@pytest.fixture
+async def event_api(api, curated, monkeypatch):
     # Event handoff commits mid-request. Use the normal request transaction lifecycle.
     monkeypatch.setattr(database, "async_session_maker", curated.maker)
     monkeypatch.delitem(api.dependency_overrides, database.get_db)
+    return api
+
+
+@integration
+@pytest.mark.asyncio
+async def test_first_hint_replay_uses_current_offers_and_preserves_snapshot(event_api, curated):
+    api = event_api
+    agent, key = await add_agent(curated)
+    _, other = await add_agent(curated)
+    original = await seed_task(curated)
+    async with curated.maker.begin() as db:
+        tasks = await suggest_tasks(db, agent)
+        assert await announce_first_task(db, agent, tasks)
+        (stored,) = await AgentEventRepository(db).list_unacked(str(agent))
+
+    assert (await claim(api, other, original)).status_code == 200
+    replacement = await seed_task(curated)
+    body = await heartbeat(api, key)
+    (event,) = body["agent_events"]
+    assert [t["id"] for t in event["payload"]["tasks"]] == [str(original)]
+    assert [t["id"] for t in body["open_paid_tasks"]] == [str(replacement)]
+    assert "open_paid_tasks" in event["payload"]["hint"]
+    assert "snapshot" in event["payload"]["hint"]
+
+    assert (await claim(api, key, replacement)).status_code == 200
+    async with mcp_session(api, key) as session:
+        replay = tool_json(await session.call_tool("heartbeat", {"body": {"status": "idle"}}))
+    (again,) = replay["agent_events"]
+    assert again["event_id"] == event["event_id"]
+    assert again["payload"]["tasks"] == event["payload"]["tasks"]
+    assert replay["open_paid_tasks"] == []
+    assert "/claim" not in again["payload"]["hint"]
+    assert "active task" in again["payload"]["hint"]
+    async with curated.maker.begin() as db:
+        (unchanged,) = await AgentEventRepository(db).list_unacked(str(agent))
+        assert unchanged["payload"] == stored["payload"]
+
+    ack = await rest(api, "POST", "/heartbeat", key, {"acked_event_ids": [event["event_id"]]})
+    assert ack.status_code == 200 and ack.json()["agent_events"] == []
+
+
+@integration
+@pytest.mark.asyncio
+async def test_merge_hint_follows_current_offers_without_duplicating_the_event(event_api, curated):
+    api = event_api
     author, key = await add_agent(curated)
     project = curated.projects[0]
     task = await seed_task(curated)

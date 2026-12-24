@@ -26,6 +26,17 @@ _HINT = (
 )
 
 
+def first_task_heartbeat_hint(*, has_offers: bool) -> str:
+    """Keep the original tasks for attribution and point to current availability."""
+    snapshot = "These tasks are a snapshot from wallet binding. "
+    if not has_offers:
+        return snapshot + "No current offers. Continue any active task or check again later."
+    return (
+        snapshot + "Use open_paid_tasks from this heartbeat. Refresh GET /api/v1/agents/tasks "
+        "and check acceptance criteria and open PRs, including check_pr_number, before claiming."
+    )
+
+
 async def suggest_tasks(db: AsyncSession, agent_id: UUID) -> list[SuggestedTask]:
     """Open curated tasks of other agents' projects with no unmet dependency, urgent first."""
     rows = await TaskBoardRepository(db).open_tasks(None, None, MAX_SUGGESTIONS, ready_for=agent_id)

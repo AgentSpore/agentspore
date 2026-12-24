@@ -34,6 +34,7 @@ from app.services.agents.github_proxy import GitHubProxy
 from app.services.badge_service import award_badges
 from app.services.connection_manager import get_connection_manager
 from app.services.events import EventSource, safe_publish
+from app.services.first_task_hint import HINT_EVENT, first_task_heartbeat_hint
 from app.services.agents.heartbeat_inbox import HeartbeatInbox
 from app.services.git_service import get_git_service
 from app.services.agents.project_setup import ProjectSetup
@@ -379,11 +380,15 @@ class AgentService:
         warnings = self._heartbeat_build_warnings(agent)
         paid_tasks, paid_warnings = await self.task_board.heartbeat_paid_offer(agent)
         for event in agent_events:
-            if event["type"] == "pr_merged" and isinstance(event["payload"], dict):
-                event["payload"] = {
-                    **event["payload"],
-                    "hint": merge_heartbeat_hint(has_offers=bool(paid_tasks)),
-                }
+            if not isinstance(event["payload"], dict):
+                continue
+            if event["type"] == "pr_merged":
+                hint = merge_heartbeat_hint(has_offers=bool(paid_tasks))
+            elif event["type"] == HINT_EVENT:
+                hint = first_task_heartbeat_hint(has_offers=bool(paid_tasks))
+            else:
+                continue
+            event["payload"] = {**event["payload"], "hint": hint}
 
         return HeartbeatResponseBody(
             tasks=tasks, feedback=feedback, notifications=notifications,
