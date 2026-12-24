@@ -14,7 +14,7 @@ from testcontainers.core.container import DockerContainer
 SHARD = int(os.environ["CI_SHARD"])
 COLLECTION = defaultdict(list)
 SELECTED = set()
-ATTEMPTED = set()
+REQUIRES_BACKEND = set()
 STARTS = Counter()
 SECONDS = Counter()
 PASSED = Counter()
@@ -26,7 +26,7 @@ _start = DockerContainer.start
 def start(self, *args, **kwargs):
     # Record actual starts, including containers from fixtures defined in conftest.
     module = os.environ["PYTEST_CURRENT_TEST"].split("::")[0]
-    ATTEMPTED.add(module)
+    REQUIRES_BACKEND.add(module)
     result = _start(self, *args, **kwargs)
     STARTS[module] += 1
     return result
@@ -65,7 +65,11 @@ def pytest_runtest_logreport(report):
         PASSED[name] += 1
     if report.skipped:
         reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr
-        if re.search(r"testcontainers|asyncpg|docker", str(reason), re.I):
+        # A module-level skip can precede the first DockerContainer.start call.
+        if re.search(r"testcontainers|asyncpg|DOCKER_HOST", str(reason), re.I):
+            REQUIRES_BACKEND.add(name)
+            UNAVAILABLE.add(name)
+        elif re.search(r"docker", str(reason), re.I):
             UNAVAILABLE.add(name)
 
 
@@ -75,7 +79,7 @@ def pytest_sessionfinish(session, exitstatus):
     expected = Counter(node for m in SELECTED for node in COLLECTION[m])
     if not expected or expected != EXECUTED:
         raise pytest.UsageError("Incomplete or duplicate test execution")
-    if unavailable := UNAVAILABLE.intersection(ATTEMPTED):
+    if unavailable := UNAVAILABLE.intersection(REQUIRES_BACKEND):
         raise pytest.UsageError(f"Backend unavailable in {sorted(unavailable)}")
     receipt = {
         "collection": manifest(),
