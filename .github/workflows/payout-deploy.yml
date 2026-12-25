@@ -50,7 +50,9 @@ jobs:
           done
           sudo systemd-sysusers
           sudo systemd-tmpfiles --create /etc/tmpfiles.d/payout-usdt.conf
-          sudo install -D -m 0755 /bin/true /opt/payout-signer/bin/python
+          for program in python payout-signer; do
+            sudo install -D -m 0755 /bin/true "/opt/payout-usdt-signer/bin/$program"
+          done
           sudo install -m 0600 /dev/null /etc/payout-usdt/keypair.json
           for kind in verify sign; do
             sudo install -m 0644 "payout-usdt-$kind@.service" /etc/systemd/system/
@@ -109,6 +111,10 @@ jobs:
           sudo test -d "$copy"
           sudo systemctl stop payout-usdt-sign@ci.1.service
           if sudo test -e "$copy"; then exit 1; fi
+          # the pilot cleans up by pattern before every run; no match must not be an error
+          sudo systemctl stop 'payout-usdt-sign@*.service' 'payout-usdt-verify@*.service'
+          sudo systemctl stop 'payout-usdt-sign@*.service'
+          sudo systemctl reset-failed 'payout-usdt-sign@*.service'
       - name: Exposure scores (informational)
         run: |
           sudo systemd-analyze security --no-pager payout-signer@a.1.service payout-orchestrator.service || true

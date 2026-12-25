@@ -15,7 +15,7 @@ ReadWritePaths=/var/lib/payout-usdt/decisions
 InaccessiblePaths=-/etc/payout-usdt -/var/lib/payout-usdt-signer -/etc/payout-signer -/var/lib/payout-signer
 UMask=0027
 TimeoutStartSec=45s
-ExecStart=/opt/payout-signer/bin/python -I -m payout_signer.verified /var/lib/payout-usdt/decisions \
+ExecStart=/opt/payout-usdt-signer/bin/python -I -m payout_signer.verified /var/lib/payout-usdt/decisions \
     /var/lib/payout-usdt/in/%i.reservation.json /var/lib/payout-usdt/in/%i.binding.json \
     /var/lib/payout-usdt/in/%i.request.json /var/lib/payout-usdt/in/%i.evidence.json
 

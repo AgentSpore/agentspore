@@ -41,14 +41,12 @@ In `signer.toml` use the USDT settings from the signer docs with
 
 1. `install -D -m 0644 payout-usdt.sysusers.conf /etc/sysusers.d/payout-usdt.conf && systemd-sysusers /etc/sysusers.d/payout-usdt.conf`
 2. `install -D -m 0644 payout-usdt.tmpfiles.conf /etc/tmpfiles.d/payout-usdt.conf && systemd-tmpfiles --create /etc/tmpfiles.d/payout-usdt.conf`
-3. `/opt/payout-signer` must be a virtual environment with the signer installed
-   from its `uv.lock`, owned by `root` and not writable by others. From the
-   repository root:
-   `UV_PROJECT_ENVIRONMENT=/opt/payout-signer uv sync --project ops/payout-signer --frozen --no-dev --no-editable`
+3. Install the signer into its own virtual environment, owned by `root` and not
+   writable by others. Never reuse `/opt/payout-signer`: the ASPORE signer runs
+   from there. The Python must be 3.12 or newer and readable by both users, so
+   name a system one. From the repository root:
+   `UV_PROJECT_ENVIRONMENT=/opt/payout-usdt-signer uv sync --project ops/payout-signer --frozen --no-dev --no-editable --python /usr/bin/python3`
 4. Check it. The command must print nothing and exit 0:
-   `sudo -u payout-usdt-verify /opt/payout-signer/bin/python -I -c 'import payout_signer.verified'`
+   `sudo -u payout-usdt-verify /opt/payout-usdt-signer/bin/python -I -c 'import payout_signer.verified'`
 5. Put `signer.toml` and `keypair.json` in place with the owners and modes above.
 6. `install -m 0644 'payout-usdt-verify@.service' 'payout-usdt-sign@.service' /etc/systemd/system/ && systemctl daemon-reload`
-
-The interpreter behind the virtual environment must be readable by both users,
-so do not use one installed under a home directory.

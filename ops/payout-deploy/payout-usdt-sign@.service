@@ -17,7 +17,7 @@ ReadWritePaths=/var/lib/payout-usdt/out
 InaccessiblePaths=-/etc/payout-signer -/var/lib/payout-signer
 UMask=0077
 TimeoutStartSec=45s
-ExecStart=/opt/payout-signer/bin/payout-signer sign \
+ExecStart=/opt/payout-usdt-signer/bin/payout-signer sign \
     --request /var/lib/payout-usdt/in/%i.request.json \
     --output /var/lib/payout-usdt/out/%i.signed.json \
     --config /etc/payout-usdt/signer.toml
