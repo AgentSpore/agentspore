@@ -11,6 +11,7 @@ import pytest
 from payout_signer.approvals import decide
 from payout_signer.ledger import Ledger
 from payout_signer.signer import sign_request
+from payout_signer.term_approvals import approve_terms
 from payout_signer.verdict import Verdict
 from payout_signer.verified import main
 
@@ -38,6 +39,7 @@ def pilot(usdt, case, monkeypatch):
                 "checked_at": 100,
                 "lease_expires_at": 160,
                 "height": 924,
+                "prior_outcome": None,
                 "status": "review",
                 "result": "matched",
                 "reserved_raw": "300",
@@ -49,11 +51,18 @@ def pilot(usdt, case, monkeypatch):
         )
     )
     monkeypatch.setattr(time, "time", lambda: 101)
+    approve_terms(directory, paths[0])
     return [directory, *paths, evidence], digest
 
 
 def approve(files):
     return main(list(map(str, files)))
+
+
+def assert_only_terms(files):
+    """A refused verification leaves nothing beyond the human's terms approval."""
+    quote = json.loads(files[1].read_bytes())["quote_id"]
+    assert [p.name for p in files[0].iterdir()] == [f"terms-{quote}"]
 
 
 def test_digest_alone_never_approves_usdt(pilot, usdt):
@@ -100,7 +109,7 @@ def test_bad_proof(pilot, key, value, capsys):
     change(files[4], **{key: value})
     assert approve(files) == 1
     assert capsys.readouterr().out == "verification_failed\n"
-    assert not list(files[0].iterdir())
+    assert_only_terms(files)
 
 
 def test_shortfall_and_bad_terms(pilot):
@@ -110,7 +119,7 @@ def test_shortfall_and_bad_terms(pilot):
     change(files[4], reserved_raw="300", available_raw="500", usdt_raw="101")
     change(files[1], usdt_raw="101")
     assert approve(files) == 1
-    assert not list(files[0].iterdir())
+    assert_only_terms(files)
 
 
 @pytest.mark.parametrize("end", [105, 130])
@@ -154,9 +163,10 @@ def test_interrupted_publication_cannot_be_bypassed(pilot, usdt, monkeypatch):
 
 def test_expired_during_publication(pilot, usdt, monkeypatch):
     files, _ = pilot
-    ticks = iter([101, 130])
+    ticks = iter([101, 101, 130])
     monkeypatch.setattr(time, "time", lambda: next(ticks, 130))
     assert approve(files) == 1
+    assert list(files[0].glob("*.verified"))
     monkeypatch.setattr(time, "time", lambda: 102)
     assert sign_request(usdt.config, files[3], usdt.root / "out") is Verdict.REJECTED
 
@@ -166,6 +176,7 @@ def test_relabeling_request_is_blocked(pilot):
     assert approve(files) == 0
     for p in (files[1], files[2], files[4]):
         change(p, quote_id="11111111-1111-4111-8111-111111111111")
+    approve_terms(files[0], files[1])
     assert approve(files) == 1
 
 
@@ -195,7 +206,7 @@ def test_impossible_spl_balance_refused_before_binding(pilot):
         treasury_usdt_raw=str(2**64),
     )
     assert approve(files) == 1
-    assert not list(files[0].iterdir())
+    assert_only_terms(files)
 
 
 @pytest.mark.parametrize("published", [0, 1])

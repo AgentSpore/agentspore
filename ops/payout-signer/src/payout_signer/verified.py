@@ -2,16 +2,22 @@
 
 import os
 import re
-import stat
 import sys
 import time
 from pathlib import Path
-from uuid import uuid4
 
 from solders.hash import ParseHashError
 
-from payout_signer.approvals import MAX_AGE, _directory, _marker, _persist
+from payout_signer.approvals import (
+    MAX_AGE,
+    _directory,
+    _marker,
+    _persist,
+    _publish,
+    _read,
+)
 from payout_signer.signer import RejectedRequestError, read_object
+from payout_signer.term_approvals import require_terms
 from payout_signer.terms import checked_terms
 
 # The backend refuses to send in the last 60 blocks. Signing and handoff need a few seconds more.
@@ -43,8 +49,10 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
         "expected_usdt_raw",
         "treasury_usdt_raw",
     }
+    prior = (None,) if link["epoch"] == 1 else ("failed", "expired")
     if (
-        set(proof) != set(expected) | times | amounts
+        set(proof) != set(expected) | times | amounts | {"prior_outcome"}
+        or proof["prior_outcome"] not in prior
         or any(proof[k] != v for k, v in expected.items())
         or any(type(proof[k]) is not int for k in times | {"epoch"})
         or not 0 <= proof["height"] < int(link["last_valid_block_height"]) - APPROVAL_MARGIN_BLOCKS
@@ -65,40 +73,43 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
     return start, end
 
 
-def _publish(fd: int, name: str, data: bytes, mode: int) -> None:
-    """Expose the name only with complete content; an interrupted attempt leaves its .new file."""
-    temp = f"{name}.{uuid4().hex}.new"
-    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
-    with os.fdopen(handle, "wb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fchmod(handle, mode)
-        os.fsync(handle)
-    os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
-
-
-def _bind(fd: int, quote: str, digest: str) -> None:
-    """Check both directions before reserving either under the operator lock."""
-    missing = {}
-    for name, value in (("quote-" + quote, digest), (digest + ".quote", quote)):
-        data = value.encode()
-        try:
-            token = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        except FileNotFoundError:
-            missing[name] = data
+def _past_limits(fd: int, quote: str, epoch: int) -> list[int]:
+    """Read the height limits of earlier attempts; refuse anything newer or unreadable."""
+    prefix = "quote-" + quote
+    limits = []
+    for name in os.listdir(fd):
+        if not name.startswith(prefix) or name.endswith(".new"):
             continue
-        with os.fdopen(token, "rb") as stream:
-            info = os.fstat(token)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_nlink != 1
-                or info.st_mode & 0o022
-                or stream.read(len(data) + 1) != data
-            ):
-                raise ValueError
-            os.fsync(token)
-    for name, data in missing.items():
-        _publish(fd, name, data, 0o600)
+        # INVARIANT(usdt-pilot): an unnumbered legacy binding has no limit to check against.
+        number = re.fullmatch(r"\.([1-9][0-9]{0,18})", name.removeprefix(prefix))
+        bound = re.fullmatch(rb"[0-9a-f]{64} ([1-9][0-9]{0,19})", _read(fd, name, 85) or b"")
+        if not number or not bound or int(number[1]) > epoch:
+            raise ValueError
+        if int(number[1]) < epoch:
+            limits.append(int(bound[1]))
+    return limits
+
+
+def _bind(fd: int, quote: str, digest: str, link: dict, height: int) -> None:
+    """Check both directions before reserving either under the operator lock."""
+    epoch, limit = link["epoch"], link["last_valid_block_height"]
+    # INVARIANT(usdt-pilot): the signer's own proof that earlier signed bytes can no longer land.
+    if any(height <= past for past in _past_limits(fd, quote, epoch)):
+        raise ValueError
+    missing = []
+    # The signer identity reads the quote of a request to find revoked terms.
+    for name, value, mode in (
+        (f"quote-{quote}.{epoch}", f"{digest} {limit}", 0o600),
+        (digest + ".quote", quote, 0o640),
+    ):
+        data = value.encode()
+        found = _read(fd, name, len(data), sync=True)
+        if found is None:
+            missing.append((name, data, mode))
+        elif found != data:
+            raise ValueError
+    for name, data, mode in missing:
+        _publish(fd, name, data, mode)
 
 
 def approve(
@@ -107,11 +118,13 @@ def approve(
     digest, row, link = checked_terms(reservation, binding, request)
     proof, _ = read_object(evidence)
     with _directory(directory, writing=True) as fd:
+        terms_end = require_terms(fd, row)
         start, end = window(proof, digest, row, link)
+        end = min(end, terms_end)
         if _marker(fd, digest + ".revoked") or _marker(fd, digest + ".pending"):
             raise ValueError
-        # Reserve one request per quote even across interrupted writes and revocation.
-        _bind(fd, row["quote_id"], digest)
+        # Reserve one request per attempt even across interrupted writes and revocation.
+        _bind(fd, row["quote_id"], digest, link, proof["height"])
         os.fsync(fd)
         pending = digest + ".verifying"
         _persist(fd, pending)
