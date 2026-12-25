@@ -1,4 +1,4 @@
-"""Open and revoke payout attempts of the private USDT pilot."""
+"""Open, revoke and expire payout attempts of the private USDT pilot."""
 
 import asyncio
 import hashlib
@@ -12,10 +12,12 @@ from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.reward_settlement_repo import RewardSettlementRepository
 from app.schemas.payout_delivery import CompileRequest, NetworkConfig, SigningRequest
-from app.services.payout_delivery_service import RECEIPT_ERRORS, NetworkMismatchError
+from app.services.payout_delivery_service import RECEIPT_ERRORS, NetworkMismatchError, rpc_call
 from app.services.payout_network_config import fetch_live_blockhash
+from app.services.reward_accounting import audit
 from app.services.reward_review_service import compile_review
 from app.services.reward_status_service import LEDGER_ERRORS
+from app.services.reward_treasury import MAINNET, read_treasury
 
 
 def request_digest(request: SigningRequest) -> str:
@@ -92,6 +94,19 @@ class RewardAttemptService:
             return ledger_stopped(exc)
         return "revoked"
 
+    async def expire(self, quote: UUID, expected: int) -> str:
+        """Close the newest attempt as `expired` only when its transfer can never land."""
+        try:
+            latest = await self._latest(quote)
+            if latest is None:
+                return "absent"
+            if latest["kind"] is not None:
+                return latest["kind"]
+            slot = await self._expiry_proofs(latest, expected)
+            return slot if isinstance(slot, str) else await self._expired(quote, latest, slot)
+        except LEDGER_ERRORS as exc:
+            return ledger_stopped(exc)
+
     async def _latest(self, quote: UUID) -> dict | None:
         async with self.sessions() as db:
             return await RewardSettlementRepository(db).latest(quote)
@@ -122,3 +137,55 @@ class RewardAttemptService:
                 )
         except TimeoutError:
             return "review_timeout"
+
+    async def _expiry_proofs(self, latest: dict, expected: int) -> int | str:
+        """Return the finalized slot that proves expiry, or the word of the missing proof."""
+        # INVARIANT(usdt-pilot): height first; later reads must be no older than its slot.
+        try:
+            slot = await asyncio.to_thread(self._past_height, latest)
+            if isinstance(slot, str):
+                return slot
+            balance = await asyncio.to_thread(read_treasury, self.client, self.config)
+        except RECEIPT_ERRORS:
+            return "rpc_unverified"
+        if balance.slot < slot:
+            return "rpc_unverified"
+        # INVARIANT(usdt-pilot): a signed file may have left the ledger; the treasury shows it.
+        async with self.sessions() as db:
+            verdict = await audit(db, expected, balance)
+        return slot if verdict == "matched" else verdict
+
+    def _past_height(self, latest: dict) -> int | str:
+        """Read the finalized height, then search for the sent signature."""
+        endpoint = str(self.config.rpc_endpoint)
+        genesis = rpc_call(self.client, endpoint, "getGenesisHash", [])
+        if not genesis == self.config.trusted_genesis_hash == MAINNET:
+            return "wrong_network"
+        tip = rpc_call(self.client, endpoint, "getEpochInfo", [{"commitment": "finalized"}])
+        slot, height = tip["absoluteSlot"], tip["blockHeight"]
+        if type(slot) is not int or type(height) is not int or not 0 < slot < 2**63:
+            raise ValueError
+        if height <= latest["last_valid_block_height"]:
+            return "not_expired"
+        if latest["signature"] is None:
+            return slot
+        params = [[latest["signature"]], {"searchTransactionHistory": True}]
+        found = rpc_call(self.client, endpoint, "getSignatureStatuses", params)
+        seen, values = found["context"]["slot"], found["value"]
+        if type(seen) is not int or seen < slot or type(values) is not list or len(values) != 1:
+            raise ValueError
+        return slot if values[0] is None else "signature_found"
+
+    async def _expired(self, quote: UUID, proven: dict, slot: int) -> str:
+        async with self.sessions() as db, db.begin():
+            await lock_outcomes(db)
+            repo = RewardSettlementRepository(db)
+            # Attempts are never deleted, so the proven one is still there.
+            latest = await repo.latest(quote) or proven
+            if latest["epoch"] == proven["epoch"] and latest["kind"] is not None:
+                return latest["kind"]
+            # INVARIANT(usdt-pilot): a dispatch claimed meanwhile was never searched for.
+            if (latest["epoch"], latest["signature"]) != (proven["epoch"], proven["signature"]):
+                return "attempt_changed"
+            await repo.close((quote, latest["epoch"]), "expired", slot)
+        return "expired"

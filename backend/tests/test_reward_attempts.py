@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -33,13 +34,17 @@ maker = base.maker
 
 
 class Chain(base.Pilot):
-    """The pilot plus the finalized reads that preparing an attempt needs."""
+    """The pilot plus the finalized reads that preparing and expiring an attempt need."""
 
     def __init__(self, maker, terms, treasury, signed):
         super().__init__(maker, terms, treasury, signed)
         self.worker = self.draft.worker_id
         self.blockhash = self.draft.recent_blockhash
         self.last_valid = 1000
+        self.height = 1001
+        self.slot = 17
+        self.status = None
+        self.status_slot = 17
         self.broken = None
         self.attempts = RewardAttemptService(self.sessions, self.client, self.network)
 
@@ -55,6 +60,12 @@ class Chain(base.Pilot):
         if method == "isBlockhashValid":
             assert params[0] == self.blockhash
             return self.reply(dict(context=dict(slot=17), value=True))
+        if method == "getEpochInfo":
+            assert params == [dict(commitment="finalized")]
+            return self.reply(dict(absoluteSlot=self.slot, blockHeight=self.height))
+        if method == "getSignatureStatuses":
+            assert params == [[self.signature], dict(searchTransactionHistory=True)]
+            return self.reply(dict(context=dict(slot=self.status_slot), value=[self.status]))
         return super().respond(request)
 
     @staticmethod
@@ -63,6 +74,9 @@ class Chain(base.Pilot):
 
     async def prepare(self):
         return await self.attempts.prepare(self.terms.quote_id, self.worker, flow.FUNDED)
+
+    async def expire(self):
+        return await self.attempts.expire(self.terms.quote_id, flow.FUNDED)
 
     async def revoke(self):
         digest = hashlib.sha256(self.draft.model_dump_json().encode()).hexdigest()
@@ -112,6 +126,68 @@ async def chain(maker, offer, treasury, signer, payer, tmp_path, monkeypatch):
         yield harness
 
 
+async def test_expired_attempt_is_reissued_and_paid_once(chain, payer):
+    assert await chain.dispatch() == "submitted"
+    assert await chain.expire() == "expired"
+    assert await chain.expire() == "expired"
+    assert await chain.service.reconcile(chain.terms.quote_id) == "expired"
+    first = chain.signature
+    await chain.reissue(payer)
+    assert chain.draft.epoch == 2 and chain.signature != first
+    assert await chain.dispatch() == "submitted"
+    chain.receipt = chain.landed()
+    assert await chain.service.reconcile(chain.terms.quote_id) == "settled"
+    chain.drain()
+    assert await chain.outcomes() == [(1, "expired"), (2, "settled")]
+    assert chain.sent == [first, chain.signature]
+    assert await chain.prepare() == "already_dispatched"
+    assert await chain.dispatch() == "already_dispatched"
+    assert await base.status_of(chain) == "settled"
+
+
+@pytest.mark.parametrize(
+    ("changes", "verdict"),
+    [
+        (dict(height=999), "not_expired"),
+        (dict(height=1000), "not_expired"),
+        (dict(height="1001"), "rpc_unverified"),
+        (dict(slot=None), "rpc_unverified"),
+        (dict(slot=18, status_slot=18), "rpc_unverified"),  # the treasury snapshot lags
+        (dict(status_slot=16), "rpc_unverified"),
+        (dict(status={"slot": 5, "err": None}), "signature_found"),
+        (dict(broken="getEpochInfo"), "rpc_unverified"),
+        (dict(broken="getSignatureStatuses"), "rpc_unverified"),
+        (dict(broken="getAccountInfo"), "rpc_unverified"),
+    ],
+)
+async def test_expiry_needs_every_proof(chain, payer, changes, verdict):
+    assert await chain.dispatch() == "submitted"
+    for name, value in changes.items():
+        setattr(chain, name, value)
+    assert await chain.expire() == verdict
+    assert await chain.outcomes() == []
+    assert await chain.prepare() == "attempt_open"
+
+
+async def test_expiry_needs_the_trusted_network(chain):
+    chain.treasury["genesis"] = str(Hash.new_unique())
+    assert await chain.expire() == "wrong_network"
+    assert await chain.outcomes() == []
+
+
+async def test_landed_transfer_without_receipt_never_expires(chain):
+    assert await chain.dispatch() == "submitted"
+    chain.drain()
+    assert await chain.expire() == "unverified"
+    assert await chain.outcomes() == []
+
+
+async def test_signed_file_sent_outside_the_service_never_expires(chain):
+    chain.drain()
+    assert await chain.expire() == "unverified"
+    assert await chain.outcomes() == []
+
+
 async def test_revocation_races_dispatch(chain):
     chain.concurrent = True
     results = await asyncio.gather(chain.revoke(), chain.dispatch())
@@ -127,12 +203,55 @@ async def test_revocation_is_permanent_and_bound_to_the_request(chain):
     assert await chain.revoke() == "revoked"
     assert await chain.dispatch() == "lease_revoked"
     assert await chain.prepare() == "attempt_open"
-    assert not chain.sent
+    assert not chain.sent and await chain.expire() == "expired"
 
 
 async def test_a_claimed_attempt_cannot_be_revoked(chain):
     assert await chain.dispatch() == "submitted"
     assert await chain.revoke() == "already_dispatched"
+
+
+async def test_closed_attempt_is_never_dispatched(chain, monkeypatch):
+    """Expiry wins the race after the review has already passed."""
+    claim = chain.service._claim
+
+    async def late(*args):
+        assert await chain.expire() == "expired"
+        return await claim(*args)
+
+    monkeypatch.setattr(chain.service, "_claim", late)
+    assert await chain.dispatch() == "attempt_closed"
+    assert not chain.sent and await base.count(chain, "reward_usdt_dispatch") == 0
+
+
+async def test_dispatch_during_expiry_refuses_the_outcome(chain, monkeypatch):
+    proofs = chain.attempts._expiry_proofs
+
+    async def racing(*args):
+        slot = await proofs(*args)
+        assert await chain.dispatch() == "submitted"
+        return slot
+
+    monkeypatch.setattr(chain.attempts, "_expiry_proofs", racing)
+    assert await chain.expire() == "attempt_changed"
+    assert await chain.outcomes() == []
+
+
+async def test_concurrent_expiry_gives_one_outcome(chain):
+    assert await chain.dispatch() == "submitted"
+    chain.concurrent = True
+    assert await asyncio.gather(chain.expire(), chain.expire()) == ["expired"] * 2
+    assert await chain.outcomes() == [(1, "expired")]
+
+
+async def test_expiry_against_reconciliation_leaves_one_outcome(chain):
+    assert await chain.dispatch() == "submitted"
+    chain.receipt = chain.landed()
+    chain.concurrent = True
+    quote = chain.terms.quote_id
+    results = await asyncio.gather(chain.expire(), chain.service.reconcile(quote))
+    assert len(await chain.outcomes()) == 1
+    assert results == [(await chain.outcomes())[0][1]] * 2
 
 
 async def test_failed_transfer_allows_a_new_attempt(chain, payer):
@@ -179,6 +298,10 @@ async def test_prepare_refusals_record_nothing(chain):
     chain.drain()
     assert await chain.prepare() == "unverified"
     assert await base.count(chain, "reward_usdt_attempts") == 1
+
+
+async def test_expiry_of_an_unknown_reward_is_absent(chain):
+    assert await chain.attempts.expire(uuid4(), flow.FUNDED) == "absent"
 
 
 async def test_busy_ledger_refuses_without_writing(chain):
