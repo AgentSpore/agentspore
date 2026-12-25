@@ -11,7 +11,7 @@ import { WelcomeEmailProof } from './WelcomeEmailProof';
 import { WELCOME_FOCUS } from '@/components/welcome/focus';
 
 const BUTTON_LINK = `inline-flex min-h-11 items-center rounded-lg border border-neutral-600 px-4 py-2 text-sm text-neutral-100 hover:bg-neutral-800 ${WELCOME_FOCUS}`;
-interface Props { progress: WelcomeProgress; token: string; hasPassword?: boolean; onApplied: (value: WelcomeRewardStatus) => void; onChanged: (kind: 'confirmed' | 'walletSaved', address?: string) => void }
+interface Props { onRetry: () => void; progress: WelcomeProgress; token: string; hasPassword?: boolean; onApplied: (value: WelcomeRewardStatus) => void; onChanged: (kind: 'confirmed' | 'walletSaved', address?: string) => void }
 
 type StepKey = 'stepSubmitted' | 'stepWaitsWallet' | 'stepDone' | 'stepCurrent' | 'stepLater';
 /** The application exists from sign-up, but it counts as submitted only once the wallet it needs is saved. */
@@ -63,7 +63,7 @@ function Holds({ progress }: { progress: WelcomeProgress }) {
   </div>;
 }
 
-function NextAction({ progress, token, hasPassword, onApplied, onChanged }: Props) {
+function NextAction({ onRetry, progress, token, hasPassword, onApplied, onChanged }: Props) {
   const tr = useTranslations(welcomeRewardMessages);
   switch (progress.nextStep) {
     case 'confirm_email': return <WelcomeEmailProof token={token} onConfirmed={() => onChanged('confirmed')} />;
@@ -71,7 +71,11 @@ function NextAction({ progress, token, hasPassword, onApplied, onChanged }: Prop
     case 'bind_wallet': return <WalletBind token={token} onBound={address => onChanged('walletSaved', address)} />;
     case 'apply': return <WelcomeApplication token={token} onApplied={onApplied} />;
     case 'relink_github': return progress.githubRelinkPath
-      ? <a href={`${API_URL}${progress.githubRelinkPath}`} className={BUTTON_LINK}>{tr('relink')}</a> : null;
+      ? <a href={`${API_URL}${progress.githubRelinkPath}`} className={BUTTON_LINK}>{tr('relink')}</a>
+      : <div className="space-y-2">
+        <p role="status" className="pr-10 text-sm text-neutral-300 sm:pr-0">{tr('relinkUnavailable')}</p>
+        <button type="button" onClick={onRetry} className={BUTTON_LINK}>{tr('refreshReward')}</button>
+      </div>;
     case 'wait_review': return <p className="text-sm text-neutral-200">{tr('next_wait_review')}</p>;
     case 'wait_payout': return progress.payout ? null : <p className="text-sm text-neutral-200">{tr('next_wait_payout')}</p>;
     default: return null;

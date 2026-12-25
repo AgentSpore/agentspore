@@ -22,6 +22,7 @@ function badgeKey(data: WelcomeRewardStatus) {
   const progress = data.progress;
   const key = rewardBadgeKey(data);
   if (key !== 'application' || !progress) return key;
+  if (progress.nextStep === 'relink_github' && !progress.githubRelinkPath) return 'badge_action';
   if (!progress.steps.some(step => step.id === 'review' && step.done)) return isBadgeStep(progress.nextStep) ? NEXT_STEP_BADGES[progress.nextStep] : key;
   return ACTION_STEPS.includes(progress.nextStep) ? 'badge_action' : 'badge_reviewed';
 }
@@ -49,7 +50,7 @@ export function WelcomeReward({ read, token, hasPassword, onWalletSaved }: { rea
   /** The refetch replaces the action that held focus, so focus moves to the stable heading and the result is announced. */
   const done = (kind: Notice) => { setNotice(kind); heading.current?.focus(); };
   return <section aria-labelledby="welcome-reward-title" className="rounded-xl border border-neutral-800/50 bg-neutral-900/30 p-5 sm:p-6">
-    <h2 id="welcome-reward-title" ref={heading} tabIndex={-1} className="text-lg font-semibold text-white">{tr('title')}</h2>
+    <h2 id="welcome-reward-title" ref={heading} tabIndex={-1} className="scroll-mt-24 text-lg font-semibold text-white">{tr('title')}</h2>
     <p aria-live="polite" aria-atomic="true" className={notice ? 'mt-3 text-sm text-neutral-200' : undefined}>{notice && tr(notice)}</p>
     {read.state.kind === 'loading' && <div role="status" aria-busy="true" className="mt-4 min-h-[28rem] space-y-3 sm:min-h-48 text-sm text-neutral-300"><p>{tr('loading')}</p><SkeletonText lines={2} /></div>}
     {read.state.kind === 'error' && <FetchError onRetry={read.retry} />}
@@ -57,7 +58,7 @@ export function WelcomeReward({ read, token, hasPassword, onWalletSaved }: { rea
     {data && <div className="mt-4 space-y-3">
       <RewardDetails data={data} />
       {showsRewardPromise(data) && <RewardBrief headingId="welcome-reward-rules" level={3} />}
-      {data.progress && <WelcomeStepper progress={data.progress} token={token} hasPassword={hasPassword}
+      {data.progress && <WelcomeStepper onRetry={() => { heading.current?.focus(); read.retry(); }} progress={data.progress} token={token} hasPassword={hasPassword}
         onApplied={value => { read.replace(value); done('applied'); }} onChanged={(kind, address) => { done(kind); read.retry(); if (kind === 'walletSaved' && address) onWalletSaved?.(address); }} />}
       {!data.progress && data.reason === 'not_applied' && <WelcomeApplication token={token} onApplied={value => { read.replace(value); done('applied'); }} />}
       {!data.progress && data.reason === 'email_required' && notice !== 'confirmed' && <WelcomeEmailProof token={token} onConfirmed={() => { done('confirmed'); read.retry(); }} />}

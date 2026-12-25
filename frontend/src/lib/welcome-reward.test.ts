@@ -46,7 +46,7 @@ it('leaves the wallet field to the profile once a payout exists, even if the wal
 });
 it('owns the wallet field for relink_github only when the relink link is offered', () => {
   expect(owns(withSteps(live, 'relink_github'))).toBe(false);
-  expect(owns(withSteps(live, 'relink_github', { actions: [{ id: 'github_relink', path: '/api/v1/relink' }] }))).toBe(true);
+  expect(owns(withSteps(live, 'relink_github', { actions: [{ id: 'github_relink', method: 'GET', path: '/api/v1/oauth/github' }] }))).toBe(true);
 });
 
 it('points the earn list at the email change while the wallet waits for it', () => {
@@ -56,7 +56,7 @@ it('points the earn list at the email change while the wallet waits for it', () 
   expect(note('bind_wallet')).toBe('3ConnectYourSolanaWalletAbove');
 });
 
-const relinkAction = { actions: [{ id: 'github_relink', path: '/api/v1/relink' }] };
+const relinkAction = { actions: [{ id: 'github_relink', method: 'GET', path: '/api/v1/oauth/github' }] };
 const noteOf = (state: Parameters<typeof welcomeWalletFlags>[0]) => welcomeWalletFlags(state).walletStepNote;
 const walletDone = { steps: stepIds.map(id => ({ id, done: id === 'wallet' })) };
 it('points the earn list at the GitHub relink while the wallet waits for it', () => {
