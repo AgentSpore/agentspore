@@ -107,20 +107,21 @@ with a 90 second deadline. The block limit usually ends the attempt sooner: the
 signer needs more than 75 blocks left and `dispatch` more than 60. `revoke`
 forbids an unsent attempt for good.
 `dispatch` takes the operator-approved request and signed envelope, rebuilds the
-transfer with no transaction open, then claims the only send of that attempt. A
-committed claim is permanent even after a crash.
-
-After a claim the result is `submitted` or `pending`. Any other result names
-why this call sent nothing. `already_dispatched` calls for reconciliation.
+transfer with no transaction open, then claims the only send right of that attempt. A
+committed claim is permanent even after a crash. The same signed bytes are resent
+every 2 seconds until the node shows the signature, the block limit passes or 90
+seconds are over. After a claim the result is `submitted` or `pending`. Any other
+result names why this call sent nothing. `already_dispatched` calls for reconciliation.
 `ledger_unavailable` after `dispatch` leaves the claim unknown: another call
 reporting `already_dispatched` means it may have been sent. Reconcile, and never
 pay by hand.
 
-A send reply does not close the hold. `reconcile` reads the finalized
-transaction of the newest sent attempt on the pinned network. A receipt with the
-signed bytes, both SPL accounts and exact deltas records `settled`. The same
-bytes with a transaction error record `failed`. Anything else records nothing.
-The route remains in place to prevent a second award. No transfer bytes are stored.
+A send reply does not close the hold. `reconcile` reads the finalized transaction
+of the newest sent attempt on the pinned network. A receipt with the signed bytes,
+both SPL accounts and exact deltas records `settled`. The same bytes with a
+transaction error record `failed`. A receipt slot above the finalized slot, or
+anything else, records nothing. The route stays, so no second award is possible.
+No transfer bytes are stored.
 
 ## Reissue an attempt
 

@@ -64,7 +64,7 @@ class Chain(base.Pilot):
         if method == "getEpochInfo":
             assert params == [dict(commitment="finalized")]
             return self.reply(dict(absoluteSlot=self.slot, blockHeight=self.height))
-        if method == "getSignatureStatuses":
+        if method == "getSignatureStatuses" and len(params) == 2:
             assert params == [[self.signature], dict(searchTransactionHistory=True)]
             return self.reply(dict(context=dict(slot=self.status_slot), value=[self.status]))
         return super().respond(request)

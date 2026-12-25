@@ -27,6 +27,7 @@ from app.services.payout_delivery_service import RECEIPT_ERRORS, rpc_call
 from app.services.payout_transaction import parse_signed_candidate
 from app.services.reward_attempt_service import ledger_stopped, lock_outcomes, request_digest
 from app.services.reward_review_service import compile_review
+from app.services.reward_send_service import RewardSendService
 from app.services.reward_status_service import LEDGER_ERRORS
 from app.services.reward_treasury import MAINNET
 
@@ -45,12 +46,13 @@ class RewardSettlementService:
         self.sessions = sessions
         self.client = client
         self.config = config
+        self.sender = RewardSendService(client, str(config.rpc_endpoint))
 
     async def dispatch(
         self, approved: SigningRequest, envelope: SignedEnvelope, expected: int
     ) -> str:
-        """Send an operator-approved attempt at most once. Any result but `submitted` or
-        `pending` means that nothing was sent by this call.
+        """Claim an operator-approved attempt once and send its bytes. Any result but
+        `submitted` or `pending` means that nothing was sent by this call.
         """
         started = time.time()
         wire = envelope.signed_transaction_base64
@@ -74,7 +76,8 @@ class RewardSettlementService:
             ) or await self._claim(approved, signed, deadline)
         except LEDGER_ERRORS as exc:
             return ledger_stopped(exc)
-        return refusal or await self._send(wire, signature, lease_end)
+        last_valid = int(approved.last_valid_block_height)
+        return refusal or await self._send(wire, signature, lease_end, last_valid)
 
     async def _lease_end(self, approved: SigningRequest) -> float | str:
         """The deadline of the attempt, or why it can no longer be sent."""
@@ -146,24 +149,12 @@ class RewardSettlementService:
         latest = await RewardSettlementRepository(db).latest(approved.intent_id)
         return self._attempt_refusal(latest, approved)
 
-    async def _send(self, wire: str, signature: str, lease_end: float) -> str:
-        # INVARIANT(usdt-pilot): only the committing caller sends, once, even after a lost reply.
+    async def _send(self, wire: str, signature: str, lease_end: float, last_valid: int) -> str:
+        # INVARIANT(usdt-pilot): only the committing caller sends, and only these signed bytes,
+        # even after a lost reply. The first send must start before the lease ends.
         if time.time() >= lease_end:
             return "pending"
-        options = {
-            "encoding": "base64",
-            "skipPreflight": False,
-            "preflightCommitment": "finalized",
-            "maxRetries": 0,
-        }
-        endpoint = str(self.config.rpc_endpoint)
-        try:
-            reply = await asyncio.to_thread(
-                rpc_call, self.client, endpoint, "sendTransaction", [wire, options]
-            )
-        except RECEIPT_ERRORS:
-            return "pending"
-        return "submitted" if reply == signature else "pending"
+        return await self.sender.deliver(wire, signature, last_valid)
 
     async def reconcile(self, quote: UUID) -> str:
         """Record `settled` or `failed` for the newest sent attempt from its finalized receipt."""
@@ -186,7 +177,7 @@ class RewardSettlementService:
     async def _evidence(self, row: dict) -> tuple[str, int] | str:
         """Return the verified outcome with its slot, or the word that names what is missing."""
         try:
-            genesis, receipt = await asyncio.to_thread(self._fetch, row["signature"])
+            genesis, receipt, tip = await asyncio.to_thread(self._fetch, row["signature"])
         except RECEIPT_ERRORS:
             return "rpc_unverified"
         if not genesis == self.config.trusted_genesis_hash == MAINNET:
@@ -195,12 +186,17 @@ class RewardSettlementService:
             return "not_finalized"
         try:
             if receipt["meta"]["err"] is not None:
-                return "failed", self._signed_slot(receipt, row)[0]
-            return "settled", self._verified_slot(receipt, row)
+                kind, slot = "failed", self._signed_slot(receipt, row)[0]
+            else:
+                kind, slot = "settled", self._verified_slot(receipt, row)
         except RECEIPT_ERRORS:
             return "receipt_mismatch"
+        # INVARIANT(usdt-pilot): a recorded slot ahead of the chain stops every later audit.
+        if type(tip) is not int or slot > tip:
+            return "rpc_unverified"
+        return kind, slot
 
-    def _fetch(self, signature: str) -> tuple[str, dict | None]:
+    def _fetch(self, signature: str) -> tuple[str, dict | None, object]:
         endpoint = str(self.config.rpc_endpoint)
         genesis = rpc_call(self.client, endpoint, "getGenesisHash", [])
         options = {
@@ -208,7 +204,12 @@ class RewardSettlementService:
             "commitment": "finalized",
             "maxSupportedTransactionVersion": 0,
         }
-        return genesis, rpc_call(self.client, endpoint, "getTransaction", [signature, options])
+        receipt = rpc_call(self.client, endpoint, "getTransaction", [signature, options])
+        if receipt is None:
+            return genesis, None, None
+        # Read after the receipt, so an honest node cannot answer with an older slot.
+        tip = rpc_call(self.client, endpoint, "getSlot", [{"commitment": "finalized"}])
+        return genesis, receipt, tip
 
     @staticmethod
     def _signed_slot(receipt: dict, row: dict) -> tuple[int, SignedCandidate]:

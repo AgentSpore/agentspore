@@ -60,6 +60,12 @@ class Pilot:
         self.sent = []
         self.receipt = None
         self.send_failure = None
+        self.lost = 0  # first packets that never reach the node
+        self.confirm_after = 1  # accepted packets before a status shows the signature
+        self.accepted = []
+        self.shown_status = "confirmed"
+        self.block_height = 0
+        self.tip_slot = 18
         self.concurrent = False
         self.client = httpx.Client(transport=httpx.MockTransport(self.respond))
         self.service = RewardSettlementService(self.sessions, self.client, self.network)
@@ -78,7 +84,22 @@ class Pilot:
             self.sent.append(self.signature)
             if self.send_failure:
                 raise self.send_failure
+            if len(self.sent) <= self.lost:
+                raise httpx.ReadTimeout("lost")
+            self.accepted.append(self.signature)
             return httpx.Response(200, json=dict(jsonrpc="2.0", id=1, result=self.signature))
+        if body["method"] == "getSignatureStatuses" and len(body["params"]) == 1:
+            assert body["params"] == [[self.signature]]
+            shown = self.confirm_after is not None
+            shown = shown and self.accepted.count(self.signature) >= self.confirm_after
+            value = [{"confirmationStatus": self.shown_status} if shown else None]
+            result = dict(context=dict(slot=18), value=value)
+            return httpx.Response(200, json=dict(jsonrpc="2.0", id=1, result=result))
+        if body["method"] == "getBlockHeight" and body["params"] == [{"commitment": "confirmed"}]:
+            return httpx.Response(200, json=dict(jsonrpc="2.0", id=1, result=self.block_height))
+        if body["method"] == "getSlot":
+            assert body["params"] == [{"commitment": "finalized"}]
+            return httpx.Response(200, json=dict(jsonrpc="2.0", id=1, result=self.tip_slot))
         if body["method"] == "getTransaction":
             options = dict(
                 encoding="base64", commitment="finalized", maxSupportedTransactionVersion=0
@@ -291,6 +312,7 @@ async def test_concurrent_dispatch_claims_once(pilot):
 @pytest.mark.parametrize("failure", [httpx.ReadTimeout("lost"), RuntimeError("crash")])
 async def test_claim_is_never_resent(pilot, failure):
     pilot.send_failure = failure
+    pilot.block_height = 10**9
     if isinstance(failure, RuntimeError):
         with pytest.raises(RuntimeError):
             await pilot.dispatch()
