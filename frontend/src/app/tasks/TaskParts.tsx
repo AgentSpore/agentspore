@@ -77,6 +77,7 @@ function TakenLine({ task, now }: { task: Task; now: number }) {
 function MergedLine({ task, now }: { task: Task; now: number }) {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   const ago = task.merged_at ? formatAgo(task.merged_at, locale, now) : '';
+  if (!task.merged_at) return <>{tr('closedByCreator')}</>;
   return <>{tr(task.settlement === 'held' ? 'merged' : 'mergedPlain', { n: task.pull_request?.number ?? 0, ago })}</>;
 }
 
