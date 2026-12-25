@@ -140,7 +140,7 @@ class Tick:
             self._link_rewards()
         try:
             # Review holds survive mode changes. Leave space for unheld rows in either mode.
-            limit = min(self.cfg.per_tick * 4 + len(self.journal.held_entries()), 1000)
+            limit = min(self.cfg.per_tick * 4 + self.journal.review_holds(), 1000)
             pending = self.ex.cli(DELIVERY, ["pending", "--limit", str(limit)])
         except ExecutorError:
             return self.alert("pending_failed", None)
@@ -265,6 +265,8 @@ class Tick:
             return
         request, _, remote = self.paths(intent, epoch)
         if not os.path.lexists(request) and not self.compile(intent, epoch, request, remote):
+            # An explicit refusal compiled nothing and released the claim. Anything unclear raised.
+            self.journal.restore(intent, previous)
             return
         try:
             digest, height = inspect_request(request, intent, epoch, self.cfg.worker_id)

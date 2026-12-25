@@ -10,6 +10,7 @@ import pytest
 
 from payout_orchestrator import cli
 from payout_orchestrator.config import ConfigError, load_config
+from payout_orchestrator.executor import ExecutorError
 from payout_orchestrator.journal import Journal
 from payout_orchestrator.review import snapshot
 from payout_orchestrator.tick import Tick
@@ -228,3 +229,73 @@ def test_conflicting_review_modes_are_rejected(tmp_path, first):
     path.write_text(data[:-1] + ', "review_only": ' + json.dumps(not first) + "}")
     with pytest.raises(ConfigError):
         load_config(path)
+
+
+def fetched_limit(config, backend, clock, monkeypatch) -> str:
+    seen = []
+    original = backend.cli
+    monkeypatch.setattr(
+        backend,
+        "cli",
+        lambda module, args, *rest: seen.append(args) or original(module, args, *rest),
+    )
+    assert Tick(config, backend, Journal(config.journal_path), clock).run() == 0
+    return next(args[-1] for args in seen if "--limit" in args)
+
+
+def test_ordinary_holds_do_not_widen_the_default_scan(config, backend, clock, monkeypatch):
+    config.journal_path.parent.mkdir()
+    journal = Journal(config.journal_path)
+    for i in range(1, 8):
+        journal.hold(str(uuid.UUID(int=i)), "request_malformed", clock())
+    assert fetched_limit(config, backend, clock, monkeypatch) == str(config.per_tick * 4)
+    journal.hold(OTHER, "awaiting_review", clock())
+    journal.hold(INTENT, "review_reconcile", clock())
+    assert fetched_limit(config, backend, clock, monkeypatch) == str(config.per_tick * 4 + 2)
+
+
+@pytest.mark.parametrize("body", ["{bad", '{"x": null}', "[]"])
+def test_unusual_journal_never_stops_the_scan(config, backend, clock, monkeypatch, body):
+    config.journal_path.parent.mkdir()
+    config.journal_path.write_text(body)
+    assert fetched_limit(config, backend, clock, monkeypatch) == str(config.per_tick * 4)
+
+
+@pytest.mark.parametrize("prior", [False, True])
+def test_refused_compile_is_retried_on_the_next_tick(config, backend, clock, monkeypatch, prior):
+    cfg = replace(config, review_only=True)
+    cfg.journal_path.parent.mkdir()
+    journal = Journal(cfg.journal_path)
+    if prior:
+        journal.put(INTENT, 7, 50, clock())
+        backend.height = 51
+    before = journal.get(INTENT)
+    original = backend.cli
+
+    def refuse(module, args, *rest):
+        if args[0] == "auto-compile":
+            return {"verdict": "insufficient_sol"}
+        return original(module, args, *rest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backend, "cli", refuse)
+        assert Tick(cfg, backend, journal, clock).run() == 0
+    assert journal.get(INTENT) == before
+    assert Tick(cfg, backend, journal, clock).run() == 0
+    assert journal.held_entries()[INTENT]["hold"] == "awaiting_review"
+    assert backend.compiles == 1 and not backend.sign_calls
+
+
+def test_unconfirmed_compile_keeps_the_hold(config, backend, clock, monkeypatch):
+    cfg = replace(config, review_only=True)
+    original = backend.cli
+
+    def broken(module, args, *rest):
+        if args[0] == "auto-compile":
+            raise ExecutorError("timeout")
+        return original(module, args, *rest)
+
+    monkeypatch.setattr(backend, "cli", broken)
+    journal = Journal(cfg.journal_path)
+    assert Tick(cfg, backend, journal, clock).run() == 0
+    assert journal.held_entries()[INTENT]["hold"] == "review_reconcile"

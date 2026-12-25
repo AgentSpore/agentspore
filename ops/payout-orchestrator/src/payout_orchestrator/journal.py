@@ -60,6 +60,23 @@ class Journal:
     def held_entries(self) -> dict[str, dict]:
         return {key: entry for key, entry in self._load().items() if entry.get("hold")}
 
+    def review_holds(self) -> int:
+        """Count holds kept for review. Size the scan only: an unreadable journal counts none."""
+        try:
+            entries = list(self._load().values())
+        except (OSError, ValueError, AttributeError, RecursionError):
+            return 0
+        reasons = {"awaiting_review", "review_reconcile"}
+        return sum(isinstance(row, dict) and row.get("hold") in reasons for row in entries)
+
+    def restore(self, intent: str, entry: dict | None) -> None:
+        """Put back what a finished step replaced; None means there was no entry."""
+        if entry is None:
+            return self.drop(intent)
+        body = self._load()
+        body[intent] = entry
+        self._store(body)
+
     def drop(self, intent: str) -> None:
         body = self._load()
         if body.pop(intent, None) is not None:

@@ -10,8 +10,11 @@ and respects `per_tick`. It can acquire or recover leases, compile requests and
 write holds. It never starts the signer, commits a signature, sends or resends.
 A held request stays held even after switching back to the default mode.
 Unheld intents can proceed automatically in that mode. Both modes expand
-the scan by the number of holds. If the first 1000 rows are held, later
+the scan by the number of review holds. If the first 1000 rows are held, later
 intents remain out of reach until reconciliation frees space.
+
+An explicit compile refusal, such as `insufficient_sol`, leaves no hold. The next
+tick tries again. A timeout or an unreadable answer keeps `review_reconcile`.
 
 Run `payout-orchestrator review CONFIG_PATH` with the flag enabled to read the
 private JSON snapshot. Each item has an intent ID and a status. Only `review`
