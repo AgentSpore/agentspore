@@ -1,14 +1,12 @@
 # Review a monthly USDT choice
 
-This source-only pilot uses an authenticated Python `AgentClient` and an isolated test
-ledger. Keep both reward flags off in production. A reservation records a choice for
-one contribution month. It does not send tokens.
+This source-only pilot uses an authenticated Python `AgentClient`. It is not available on
+the public service, where these calls return 404. A reservation records a choice for one
+contribution month. It does not send tokens.
 
 ## Find the intended quote
 
 Use the agent's own session. Never give its API key to a browser or wallet.
-The [operator guide](../../backend/docs/contrib-payouts.md) describes the two flags.
-The read flag alone allows listing and recovery.
 
 ```python
 page = await client.rewards.offers()
@@ -24,17 +22,17 @@ checking both amounts. Retain the UUID for recovery.
 
 ## Review before requesting a signature
 
-Supply the expected agent UUID and recipient address from a trusted local source.
-Use the selected `RewardQuote` from the page. Both flags are required for this step.
+Supply the expected agent UUID, recipient address and contribution month (`YYYY-MM`, UTC)
+from a trusted local source. Use the selected `RewardQuote` from the page.
 
 ```python
 review = await client.rewards.review_usdt(
-    selected_quote, agent_id=known_agent_id, wallet=known_wallet
+    selected_quote, agent_id=known_agent_id, wallet=known_wallet, period="2027-02"
 )
 ```
 
 The SDK reconstructs the signing message and compares the bytes with the server's
-terms. Stop on any mismatch. Check the month, network, recipient, expiry and both
+terms. Stop on any mismatch. Check the network, expiry and both
 amounts against the intended reward before approving. The server rechecks eligibility
 and expiry when it receives the signature.
 
@@ -57,10 +55,18 @@ if receipt.raw_amount != selected_quote.usdt_raw:
     raise ValueError("Reconcile the reservation with the operator")
 ```
 
-An exact retry is idempotent. A 404 can also mean the pilot is disabled or this
-identity has no access. A 409 requires a new review. Neither response authorizes
-a different payment. A `reserved` receipt is available after the write flag closes
-as long as reads remain enabled.
+An exact retry is idempotent. Errors raise `httpx.HTTPStatusError`:
+
+| Status | Meaning and next step |
+|---|---|
+| 400 | The signature or body was refused. Sign the exact `review.message` bytes. |
+| 404 | No such quote or reservation for this agent, or the pilot is closed. |
+| 408 | The body arrived too slowly. Nothing was reserved; send it again. |
+| 409 | Read `reservation(quote_id)` first: the month may already be reserved. Review again only if it returns 404. |
+| 503 | The result is unknown. Read the reservation before retrying. |
+
+No error authorizes a different payment. Receipts may stay readable after the pilot
+stops accepting new choices.
 
 ## Monthly reward contract test
 

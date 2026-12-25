@@ -38,14 +38,17 @@ class RewardsClient:
         )
 
     async def review_usdt(
-        self, quote: RewardQuote, *, agent_id: UUID, wallet: str
+        self, quote: RewardQuote, *, agent_id: UUID, wallet: str, period: str
     ) -> UsdtReview:
-        """Check terms against the caller's known agent and recipient before signing."""
+        """Check terms against the caller's agent, recipient and month before signing."""
         require_uuid(agent_id)
         path = f"/quotes/{require_uuid(quote.quote_id)}/contribution-usdt"
-        return UsdtReview.verify(
+        review = UsdtReview.verify(
             await self._request("GET", path), quote, agent_id, wallet
         )
+        if review.period != period:
+            raise ValueError("Reward month does not match")
+        return review
 
     async def reserve_usdt(
         self, review: UsdtReview, *, signature: bytes

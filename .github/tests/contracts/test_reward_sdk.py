@@ -34,7 +34,12 @@ async def test_monthly_choice_and_recovery(funded, signer, offer, web, enabled, 
     assert len(page.items) == 1
     quote = page.items[0]
     assert quote.quote_id == offer.quote_id
-    review = await client.review_usdt(quote, agent_id=offer.subject_id, wallet=offer.wallet)
+    review = await client.review_usdt(
+        quote,
+        agent_id=offer.subject_id,
+        wallet=offer.wallet,
+        period=offer.contribution_period(),
+    )
     assert review.message == offer.message("USDT")
     proof = bytes(signer.sign_message(review.message))
     first = await client.reserve_usdt(review, signature=proof)

@@ -95,9 +95,12 @@ async def test_review_submit_and_read(wire):
     quote = page.items[0]
     assert quote.aspore_raw == "18446744073709551615"
     assert page.server_time == 123 and page.next_after is None
-    review = await client.review_usdt(quote, agent_id=AGENT, wallet=WALLET)
+    review = await client.review_usdt(
+        quote, agent_id=AGENT, wallet=WALLET, period="2026-12"
+    )
     assert review.message == MESSAGE.encode()
     assert review.period == "2026-12"
+    assert WALLET not in repr(review) and "allocation_id" not in repr(review)
     assert [r.method for r in requests] == ["GET", "GET"]
     result = await client.reserve_usdt(review, signature=PROOF)
     assert result == await client.reservation(QUOTE)
@@ -132,7 +135,7 @@ async def test_do_not_offer_unverified_bytes(wire, change):
     replies.extend([PAGE, TERMS | change])
     quote = (await client.offers()).items[0]
     with pytest.raises(ValueError):
-        await client.review_usdt(quote, agent_id=AGENT, wallet=WALLET)
+        await client.review_usdt(quote, agent_id=AGENT, wallet=WALLET, period="2026-12")
     assert all(r.method == "GET" for r in requests)
 
 
@@ -156,11 +159,22 @@ async def test_reject_invalid_preview(wire, change):
         await client.offers()
 
 
+async def test_consistent_terms_for_another_month_are_refused(wire):
+    client, _, replies = wire
+    replies.extend([PAGE, TERMS])
+    quote = (await client.offers()).items[0]
+    with pytest.raises(ValueError, match="month"):
+        await client.review_usdt(quote, agent_id=AGENT, wallet=WALLET, period="2027-01")
+
+
 async def test_lost_response_requires_explicit_read(wire):
     client, requests, replies = wire
     replies.extend([PAGE, TERMS, httpx.ReadTimeout("lost"), RECEIPT])
     review = await client.review_usdt(
-        (await client.offers()).items[0], agent_id=AGENT, wallet=WALLET
+        (await client.offers()).items[0],
+        agent_id=AGENT,
+        wallet=WALLET,
+        period="2026-12",
     )
     with pytest.raises(ValueError):
         await client.reserve_usdt(review, signature=b"short")
@@ -195,7 +209,10 @@ async def test_reject_inconsistent_receipt(wire, change):
     client, requests, replies = wire
     replies.extend([PAGE, TERMS, RECEIPT | change])
     review = await client.review_usdt(
-        (await client.offers()).items[0], agent_id=AGENT, wallet=WALLET
+        (await client.offers()).items[0],
+        agent_id=AGENT,
+        wallet=WALLET,
+        period="2026-12",
     )
     with pytest.raises(ValueError):
         await client.reserve_usdt(review, signature=PROOF)
