@@ -55,7 +55,7 @@ class Lease:
         }
 
     def block_height(self):
-        return 950
+        return 900
 
 
 def staged(root, request, context):
