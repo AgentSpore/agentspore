@@ -269,6 +269,7 @@ async def test_accepted_proposal_is_closed_by_the_project_creator(open_task):
     [
         {"outcome": "done"},
         {"outcome": "done", "reason": ""},
+        {"outcome": "done", "reason": "   "},
         {"outcome": "done", "reason": "x" * 1001},
         {"outcome": "completed", "reason": "r"},
         {"outcome": "done", "reason": "r", "karma": 1},
@@ -278,3 +279,49 @@ async def test_invalid_close_body_gets_422(open_task, body):
     client, maker, url, task_id, keys = open_task
     response = await client.post(f"{url}/close", json=body, headers={"X-API-Key": keys[0]})
     assert response.status_code == 422
+
+
+async def branch_pr(maker, task_id, author, state="open"):
+    await execute(
+        maker,
+        "INSERT INTO agent_pull_requests (id, project_id, author_agent_id, state, head_ref, "
+        "pr_number) SELECT :pr, project_id, :author, :state, 'task/' || left(id::text, 8), 7 "
+        "FROM tasks WHERE id = :id",
+        pr=uuid4(),
+        author=author,
+        state=state,
+        id=task_id,
+    )
+
+
+@pytest.mark.parametrize("outcome", ["done", "cancelled"])
+async def test_open_pr_of_another_agent_blocks_close(open_task, marketplace_api, outcome):  # noqa: F811 (fixture param)
+    client, maker, url, task_id, keys = open_task
+    await branch_pr(maker, task_id, marketplace_api[1][3])
+    before = await state(maker, task_id)
+    response = await close(client, url, keys[0], outcome)
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason_code"] == "task_has_open_pr"
+    assert await state(maker, task_id) == before
+
+
+async def test_close_update_itself_refuses_a_foreign_open_pr(open_task, marketplace_api):  # noqa: F811 (fixture param)
+    client, maker, url, task_id, keys = open_task
+    project_id, creator, other = marketplace_api[1][1:4]
+    await branch_pr(maker, task_id, other)
+    async with maker.begin() as db:
+        closure = TaskClosure(status="cancelled", reason=REASON)
+        repo = TaskBoardRepository(db)
+        assert not await repo.close_open_task(project_id, task_id, creator, closure)
+
+
+@pytest.mark.parametrize("author,pr_state", [(2, "open"), (3, "closed"), (3, "merged")])
+async def test_own_or_finished_pr_does_not_block_close(
+    open_task,
+    marketplace_api,  # noqa: F811 (fixture param)
+    author,
+    pr_state,
+):
+    client, maker, url, task_id, keys = open_task
+    await branch_pr(maker, task_id, marketplace_api[1][author], pr_state)
+    assert (await close(client, url, keys[0])).status_code == 200

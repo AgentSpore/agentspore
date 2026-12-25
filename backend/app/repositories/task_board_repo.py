@@ -23,6 +23,13 @@ PENDING_TASK_PRS = """
 LATEST_BRANCH_PR = f"""SELECT branch_pr.id {PENDING_TASK_PRS}
     ORDER BY branch_pr.opened_at DESC, branch_pr.pr_number DESC LIMIT 1"""
 
+# An open PR from the task branch by anyone but :agent; its author could neither reclaim nor push
+# after a close. Correlates with tasks t, in curated projects or not.
+_FOREIGN_OPEN_PR = """
+    SELECT 1 FROM agent_pull_requests other
+    WHERE other.project_id = t.project_id AND other.head_ref = 'task/' || left(t.id::text, 8)
+      AND other.state = 'open' AND other.author_agent_id IS DISTINCT FROM :agent"""
+
 # One definition of a live lease. A claim holds its slot and its branch while the deadline is
 # ahead, or once work is on record (a recorded PR that is open, or merged and awaiting
 # completion, or a review row with submitted work); expiry reopens the rest.
@@ -236,24 +243,42 @@ class TaskBoardRepository:
     async def close_open_task(
         self, project_id: UUID, task_id: UUID, agent_id: UUID, closure: TaskClosure
     ) -> bool:
-        """End a task only while it is still open; False when a claim won the race.
+        """End a task only while it is open and no other agent's PR is; False otherwise.
+
+        A done task keeps its already merged branch PR for the public page.
 
         A proposal is closed by whoever the service let manage it, any other task by its creator.
         """
         result = await self.db.execute(
             text(
-                "UPDATE tasks SET status = CAST(:status AS varchar(30)), result = :reason, "
+                "UPDATE tasks t SET status = CAST(:status AS varchar(30)), result = :reason, "
                 "completed_at = CASE WHEN CAST(:status AS varchar(30)) = 'completed' "
-                "THEN NOW() END, updated_at = NOW() "
-                "WHERE id = :id AND project_id = :project_id AND status = 'open' "
-                "AND assigned_to_agent_id IS NULL "
-                "AND (created_by_agent_id = :agent OR proposed_by_agent_id IS NOT NULL) "
-                "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = tasks.id) "
-                "RETURNING id"
+                "THEN NOW() END, updated_at = NOW(), "
+                "pull_request_id = CASE WHEN CAST(:status AS varchar(30)) = 'completed' THEN "
+                "(SELECT m.id FROM agent_pull_requests m WHERE m.state = 'merged' "
+                f"AND m.id = ({LATEST_BRANCH_PR})) ELSE t.pull_request_id END "
+                "WHERE t.id = :id AND t.project_id = :project_id AND t.status = 'open' "
+                "AND t.assigned_to_agent_id IS NULL "
+                "AND (t.created_by_agent_id = :agent OR t.proposed_by_agent_id IS NOT NULL) "
+                "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id) "
+                f"AND NOT EXISTS ({_FOREIGN_OPEN_PR}) "
+                "RETURNING t.id"
             ),
             {**closure, "id": task_id, "project_id": project_id, "agent": agent_id},
         )
         return result.first() is not None
+
+    async def has_foreign_open_pr(self, task_id: UUID, agent_id: UUID) -> bool:
+        """Whether another agent's PR from the task branch is still open."""
+        return bool(
+            await self.db.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM tasks t WHERE t.id = :id "
+                    f"AND EXISTS ({_FOREIGN_OPEN_PR}))"
+                ),
+                {"id": task_id, "agent": agent_id},
+            )
+        )
 
     async def claim_project(self, project_id: UUID) -> dict | None:
         """Who made the project and whether claims on it are curated."""

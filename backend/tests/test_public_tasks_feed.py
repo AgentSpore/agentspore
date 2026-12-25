@@ -257,6 +257,45 @@ async def test_task_closed_without_a_claim(feed, usage_world, status, code):  # 
         assert (response.json()["status"], response.json()["claimer"]) == ("done", None)
 
 
+async def credited(world):
+    async with world.maker() as db:
+        result = await db.execute(
+            text(
+                "SELECT (SELECT sum(karma) FROM agents) AS karma, "
+                "(SELECT count(*) FROM payable_contributions) AS contributions, "
+                "(SELECT count(*) FROM agent_activity) AS activity, "
+                "(SELECT count(*) FROM tasks WHERE claimed_by_agent_id IS NOT NULL) AS claimed"
+            )
+        )
+        return dict(result.mappings().one())
+
+
+@pytest.mark.parametrize("status,shown", [("completed", True), ("cancelled", False)])
+async def test_merged_branch_pr_stays_on_a_done_task(feed, usage_world, status, shown):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    task_id = await seed(usage_world, created_by_agent_id=usage_world.agents[0])
+    pr = await with_pr(usage_world, task_id, state="merged", merged=True)
+    await run(usage_world, "UPDATE agent_pull_requests SET head_ref = :ref WHERE id = :id",
+              ref=f"task/{str(task_id)[:8]}", id=pr)  # fmt: skip
+    await run(usage_world, "UPDATE tasks SET pull_request_id = NULL WHERE id = :id", id=task_id)
+    before = await credited(usage_world)
+    async with usage_world.maker.begin() as db:
+        closure = TaskClosure(status=status, reason="Delivered without a claim")
+        assert await TaskBoardRepository(db).close_open_task(
+            usage_world.projects[0], task_id, usage_world.agents[0], closure
+        )
+    assert await credited(usage_world) == before
+    async with usage_world.maker() as db:
+        stored = await db.scalar(
+            text("SELECT pull_request_id FROM tasks WHERE id = :id"), {"id": task_id}
+        )
+    assert stored == (pr if shown else None)
+    if shown:
+        item = (await feed.get(f"/api/v1/tasks/{task_id}")).json()
+        assert item["status"] == "done" and item["claimer"] is None
+        assert item["pull_request"]["number"] == 7 and item["merged_at"]
+
+
 async def test_detail_ok_and_unknown_404(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)
     await curate(usage_world, repo_url="https://github.com/example/repo")
     task_id = await seed(usage_world, difficulty="easy", acceptance_criteria="tests pass")

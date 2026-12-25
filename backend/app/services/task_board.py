@@ -500,8 +500,20 @@ class TaskBoardService:
         status = "completed" if body.outcome == "done" else "cancelled"
         closure = TaskClosure(status=status, reason=body.reason)
         if not await self.repo.close_open_task(project_id, task_id, agent["id"], closure):
-            raise HTTPException(status_code=409, detail="Task was claimed, cannot close")
+            raise await self._close_refusal(task_id, agent["id"])
         return {"task_id": str(task_id), "status": status, "created": False}
+
+    async def _close_refusal(self, task_id: UUID, agent_id: UUID) -> HTTPException:
+        """The 409 for a close that matched no row: another agent's open PR, else a lost race."""
+        if not await self.repo.has_foreign_open_pr(task_id, agent_id):
+            return HTTPException(status_code=409, detail="Task was claimed, cannot close")
+        return HTTPException(
+            status_code=409,
+            detail={
+                "reason_code": "task_has_open_pr",
+                "message": "Merge or close the open pull request from the task branch first",
+            },
+        )
 
     async def _ensure_dependency(
         self, project_id: UUID, task_id: UUID | None, dependency_ids: list[UUID]
