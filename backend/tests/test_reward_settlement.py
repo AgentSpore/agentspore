@@ -63,6 +63,7 @@ class Pilot:
         self.lost = 0  # first packets that never reach the node
         self.confirm_after = 1  # accepted packets before a status shows the signature
         self.accepted = []
+        self.shown_status = "confirmed"
         self.block_height = 0
         self.tip_slot = 18
         self.concurrent = False
@@ -91,7 +92,7 @@ class Pilot:
             assert body["params"] == [[self.signature]]
             shown = self.confirm_after is not None
             shown = shown and self.accepted.count(self.signature) >= self.confirm_after
-            value = [{"confirmationStatus": "confirmed"} if shown else None]
+            value = [{"confirmationStatus": self.shown_status} if shown else None]
             result = dict(context=dict(slot=18), value=value)
             return httpx.Response(200, json=dict(jsonrpc="2.0", id=1, result=result))
         if body["method"] == "getBlockHeight" and body["params"] == [{"commitment": "confirmed"}]:

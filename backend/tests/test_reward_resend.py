@@ -57,6 +57,13 @@ async def test_resend_stops_when_the_status_shows_the_signature(pilot, clock):
     assert len(pilot.sent) == 3
 
 
+@pytest.mark.parametrize(("shown", "sends"), [("processed", 45), ("finalized", 1)])
+async def test_only_a_confirmed_status_stops_the_resend(pilot, clock, shown, sends):
+    pilot.shown_status = shown
+    assert await pilot.dispatch() == "submitted"
+    assert len(pilot.sent) == sends
+
+
 @pytest.mark.parametrize(("lost", "verdict"), [(100, "pending"), (0, "submitted")])
 async def test_resend_stops_past_the_block_limit(pilot, clock, lost, verdict):
     limit = int(pilot.draft.last_valid_block_height)
