@@ -96,7 +96,10 @@ class ContribPayoutRepository:
         )
 
     async def lock_briefly(self) -> None:
-        """Take the same lock, bounding this wait and later row waits in the transaction."""
+        """Take the same lock, waiting two seconds at most for it and for the rows locked next.
+
+        Welcome denial later in the same transaction raises the limit to ten seconds.
+        """
         await self.db.execute(text("SET LOCAL lock_timeout = '2s'"))
         await self.lock()
 
