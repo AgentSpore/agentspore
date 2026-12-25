@@ -101,7 +101,11 @@ def exercise_signer(root, payer, paths, monkeypatch):
     output = root / "envelope"
     assert core.sign_request(root, paths[3], output) is core.Verdict.REJECTED
     assert not output.exists()
-    import_module("payout_signer.verified").approve(*paths)
+    verified = import_module("payout_signer.verified")
+    with pytest.raises(ValueError, match="terms not approved"):
+        verified.approve(*paths)
+    import_module("payout_signer.term_approvals").approve_terms(paths[0], paths[1])
+    verified.approve(*paths)
     assert core.sign_request(root, paths[3], output) is core.Verdict.SIGNED
     return SignedEnvelope.model_validate_json(output.read_bytes())
 
@@ -291,6 +295,7 @@ async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch)
         checked_at=int(time.time()),
         lease_expires_at=lease.end,
         height=lease.block_height(),
+        prior_outcome=None,
         result="matched",
         paid_raw=str(paid),
         reserved_raw=str(reserved),

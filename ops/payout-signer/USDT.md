@@ -86,10 +86,11 @@ request. To reject one request permanently, revoke its fingerprint.
 python -m payout_signer.approvals revoke "$APPROVAL_DIR" "$DIGEST"
 ```
 
-## When a request expires unsigned
+## Reissue after an attempt failed or expired
 
-Compile a new request with the next epoch. The terms approval still applies
-while it is live. Verification requires all of the following:
+First close the previous attempt as failed or expired, whether it was signed or
+not. Then compile a new request with the next epoch. The terms approval still
+applies while it is live. Verification requires all of the following:
 
 - the epoch is higher than every bound epoch of the quote;
 - the finalized height is above the block height limit of every earlier bound
@@ -97,6 +98,11 @@ while it is live. Verification requires all of the following:
 - at least 660 seconds have passed, by the signer host clock, since each
   earlier attempt was first verified;
 - prior_outcome is failed or expired.
+
+Every new signature counts in full toward the 24-hour signer limits, even if the
+earlier transfer never landed. If signing returns limit_exceeded after
+verified_approval, wait for the window to pass. Leave room for reissues when
+setting the limits.
 
 Epochs may be skipped. One epoch accepts one request. A directory with an older
 binding without an epoch refuses that quote. Never edit or delete the ledger, a

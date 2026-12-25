@@ -195,6 +195,16 @@ def test_terms_expire_and_repeat_extends(pilot, monkeypatch):
     assert approve(files) == 0
 
 
+@pytest.mark.parametrize(("start", "end"), [(102, 200), (101, 101 + 86401), (50, 101)])
+def test_terms_outside_their_window_refuse(pilot, quote, start, end):
+    files = pilot[0]
+    path = files[0] / f"terms-{quote}"
+    terms = path.read_text().rsplit(" ", 2)[0]
+    path.write_text(f"{terms} {start} {end}")
+    assert approve(files) == 1
+    assert_only_terms(files)
+
+
 def test_approval_never_outlives_terms(pilot, monkeypatch):
     files, digest = pilot
     change(files[4], checked_at=86490, lease_expires_at=86600)
@@ -219,6 +229,17 @@ def test_signing_needs_the_quote_of_the_request(pilot, usdt):
     assert approve(files) == 0
     (files[0] / f"{digest}.quote").unlink()
     assert sign(usdt, files, "out") is Verdict.REJECTED
+
+
+@pytest.mark.parametrize("damage", [lambda q: q[:-1], lambda q: q + b"0", lambda q: b""])
+def test_damaged_quote_of_a_request_cannot_hide_revoked_terms(pilot, usdt, quote, damage):
+    files, digest = pilot
+    assert approve(files) == 0
+    revoke_terms(files[0], quote)
+    path = files[0] / f"{digest}.quote"
+    path.write_bytes(damage(path.read_bytes()))
+    assert sign(usdt, files, "out") is Verdict.REJECTED
+    assert not (usdt.root / "out").exists()
 
 
 @pytest.mark.parametrize(
