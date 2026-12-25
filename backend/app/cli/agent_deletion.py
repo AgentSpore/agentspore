@@ -19,7 +19,7 @@ from app.cli.project_curation import IMPORT_READY, STORAGE_ERRORS, get_settings
 from app.schemas.agent_deletion import DeletionActor
 from app.services.agent_deletion_service import AgentDeletionService
 
-REFUSALS = {404: "invalid_input", 409: "payout_pending"}
+REFUSALS = {404: "invalid_input", 409: "payout_pending", 503: "storage_error"}
 
 
 class Arguments(argparse.ArgumentParser):

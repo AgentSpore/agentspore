@@ -5,10 +5,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_LOCK = text(
+_FIND = (
     "SELECT id, handle, name FROM agents WHERE id = :id AND deleted_at IS NULL "
-    "AND (CAST(:owner AS uuid) IS NULL OR owner_user_id = CAST(:owner AS uuid)) FOR UPDATE"
+    "AND (CAST(:owner AS uuid) IS NULL OR owner_user_id = CAST(:owner AS uuid))"
 )
+_PEEK, _LOCK = text(_FIND), text(f"{_FIND} FOR UPDATE")
 _BY_REF = text(
     "SELECT id FROM agents WHERE deleted_at IS NULL "
     "AND (CAST(:ref AS uuid) IS NOT NULL AND id = CAST(:ref AS uuid) OR lower(handle) = lower(:h))"
@@ -52,6 +53,12 @@ _NAME_CHANGE = text(
 class AgentDeletionRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def peek(self, agent_id: UUID, owner_user_id: UUID | None = None) -> dict | None:
+        """Read a live agent (of this owner when given) without locking it."""
+        found = (await self.db.execute(_PEEK, {"id": agent_id, "owner": owner_user_id})).mappings()
+        row = found.first()
+        return dict(row) if row else None
 
     async def lock(self, agent_id: UUID, owner_user_id: UUID | None = None) -> dict | None:
         """Lock a live agent (of this owner when given) until the transaction ends."""

@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_LOCK_USER = text("SELECT email FROM users WHERE id = :id FOR UPDATE")
+_EMAIL = "SELECT email FROM users WHERE id = :id"
+_PEEK_USER, _LOCK_USER = text(_EMAIL), text(f"{_EMAIL} FOR UPDATE")
 # Money in motion only: a welcome payout intent without a confirmation, or a token payout not yet
 # confirmed. Grants without an intent are forfeited: the wallet is cleared and the payout linker
 # only picks grants whose user has a wallet.
@@ -36,6 +37,10 @@ _ORPHAN_AGENTS = text(
 class AccountDeletionRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
+
+    async def peek_email(self, user_id: UUID) -> str | None:
+        """The email without locking the row; None when absent."""
+        return (await self.db.execute(_PEEK_USER, {"id": user_id})).scalar_one_or_none()
 
     async def lock_email(self, user_id: UUID) -> str | None:
         """Lock the user row until the transaction ends; its email, or None when absent."""

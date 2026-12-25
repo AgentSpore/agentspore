@@ -8,6 +8,7 @@ import pytest
 import test_contrib_payouts as payout
 import test_contrib_reservation_db as ledger
 import test_welcome_payout_link as link
+from fastapi import HTTPException
 from pydantic import ValidationError
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
@@ -252,31 +253,89 @@ async def test_selection_pins_its_inputs_until_commit(funded, offered):
     assert selection.result() == "reserved"
 
 
-@pytest.mark.parametrize("target", ["agent", "account"])
-async def test_deletion_queues_before_locking_rows(funded, offered, target):
-    """Selection holds the admission lock first, then these rows. The reverse order deadlocks."""
+async def test_selection_pins_the_owner_whose_wallet_is_used(funded, offered):
     agent = funded.agents[0]
-    user = (await payout.run_sql(funded, "SELECT id FROM users LIMIT 1"))[0][0]
+    owner = (await payout.run_sql(funded, "SELECT id FROM users LIMIT 1"))[0][0]
+    await payout.run_sql(
+        funded,
+        "UPDATE users SET solana_wallet=(SELECT solana_wallet FROM agents WHERE id=:a) WHERE id=:u",
+        a=agent,
+        u=owner,
+    )
+    await payout.run_sql(
+        funded,
+        "UPDATE agents SET solana_wallet=NULL, solana_wallet_bound_at=NULL, owner_user_id=:u "
+        "WHERE id=:a",
+        a=agent,
+        u=owner,
+    )
+    async with asyncio.timeout(12), asyncio.TaskGroup() as group:
+        async with funded.maker.begin() as holder:
+            await RewardReservationRepository(holder).lock_pool()
+            selection = group.create_task(select(funded, offered))
+            await wait_until_blocked(holder, selection)
+            sql = "SELECT id FROM users WHERE id=:u FOR NO KEY UPDATE SKIP LOCKED"
+            assert await payout.run_sql(funded, sql, u=owner) == []
+    assert selection.result() == "reserved"
 
-    async def delete():
+
+@pytest.fixture(params=["agent", "account"])
+async def deletion(funded, request):
+    """The locked table and row of each deletion service, and a call with the given confirmation."""
+    agent = funded.agents[0]
+    user, email = (await payout.run_sql(funded, "SELECT id, email FROM users LIMIT 1"))[0]
+    handle = (await payout.run_sql(funded, "SELECT handle FROM agents WHERE id=:a", a=agent))[0][0]
+
+    async def delete(confirm=None):
         async with funded.maker() as db:
-            if target == "agent":
-                actor = DeletionActor(kind="operator", reason="test")
-                await AgentDeletionService(db).delete(agent, actor, None)
+            if request.param == "agent":
+                actor = DeletionActor(kind="agent")
+                await AgentDeletionService(db).delete(agent, actor, confirm or handle)
             else:
-                await AccountDeletionService(db).delete(user, "x", ConsentContext("api"))
+                ctx = ConsentContext("api")
+                await AccountDeletionService(db).delete(user, confirm or email, ctx)
 
+    table, row = ("agents", agent) if request.param == "agent" else ("users", user)
+    return table, row, delete
+
+
+async def test_deletion_queues_before_locking_rows(funded, offered, deletion):
+    """Selection holds the admission lock first, then these rows. The reverse order deadlocks."""
+    table, row, delete = deletion
     async with asyncio.timeout(12), funded.maker.begin() as holder:
         await ContribPayoutRepository(holder).lock()
-        deletion = asyncio.create_task(delete())
+        task = asyncio.create_task(delete())
         try:
-            await wait_until_blocked(holder, deletion)
-            table, row = ("agents", agent) if target == "agent" else ("users", user)
+            await wait_until_blocked(holder, task)
             sql = f"SELECT id FROM {table} WHERE id=:row FOR SHARE NOWAIT"
             assert await holder.scalar(text(sql), {"row": row}) == row
         finally:
-            deletion.cancel()
-            await asyncio.gather(deletion, return_exceptions=True)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("held", ["admission", "row"])
+async def test_deletion_gives_up_on_a_busy_lock(funded, deletion, held):
+    """Every payout waits for the same lock, so a deletion may not hold or await it for long."""
+    table, row, delete = deletion
+    async with asyncio.timeout(12), funded.maker.begin() as holder:
+        if held == "admission":
+            await ContribPayoutRepository(holder).lock()
+        else:
+            sql = f"SELECT id FROM {table} WHERE id=:row FOR UPDATE"
+            await holder.execute(text(sql), {"row": row})
+        with pytest.raises(HTTPException) as refusal:
+            await delete()
+    assert refusal.value.status_code == 503
+
+
+async def test_refused_deletion_never_queues(funded, deletion):
+    _, _, delete = deletion
+    async with asyncio.timeout(12), funded.maker.begin() as holder:
+        await ContribPayoutRepository(holder).lock()
+        with pytest.raises(HTTPException) as refusal:
+            await delete("not the name")
+    assert refusal.value.status_code == 422
 
 
 async def test_new_merge_during_pool_wait_rolls_back_selection(funded, offered):

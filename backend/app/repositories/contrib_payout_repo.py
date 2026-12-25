@@ -95,6 +95,11 @@ class ContribPayoutRepository:
             {"namespace": NAMESPACE},
         )
 
+    async def lock_briefly(self) -> None:
+        """Take the same lock, bounding this wait and later row waits in the transaction."""
+        await self.db.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await self.lock()
+
     async def lock_recipient(self, subject: UUID) -> bool:
         """Pin the rate, binding and owner fallback until admission commits."""
         await self.db.execute(

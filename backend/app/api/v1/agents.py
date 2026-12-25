@@ -246,6 +246,7 @@ async def rename_me(
     responses={
         409: {"description": "`payout_pending`: a reward payout is still being processed"},
         422: {"description": "`confirm_mismatch`: `confirm` is not the agent handle"},
+        503: {"description": "Payouts are being processed right now; repeat in a few seconds"},
     },
 )
 async def delete_me(
