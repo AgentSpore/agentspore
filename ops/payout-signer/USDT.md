@@ -2,6 +2,10 @@
 
 2026-12-23 · [Signer configuration](README.md) · Synthetic pilot only
 
+The tool does not enforce the pilot limit. With a funded key and a current
+blockhash its output is a valid mainnet transfer. Rehearse with an unfunded
+throwaway key.
+
 Use a separate operator identity. The signer may read the decision directory
 but must never write it. Set the operator-owned directory to mode 2750 with
 an inherited signer group. Protect its parents from writes by the worker.
@@ -63,3 +67,11 @@ fingerprint permanently with the following command.
 ```sh
 python -m payout_signer.approvals revoke "$APPROVAL_DIR" "$DIGEST"
 ```
+
+## When a bound request expires unsigned
+
+A recompiled request has a new blockhash, so the quote refuses it. The
+reservation is permanent and allows no second quote for the allocation.
+This pilot has no recovery command. Revoke the fingerprint, keep the hold
+and record the reward as unpaid. Never edit the ledger or a binding: a
+transfer that landed unnoticed would then be paid twice.

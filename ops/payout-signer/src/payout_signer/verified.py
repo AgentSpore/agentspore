@@ -56,6 +56,18 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
     return start, end
 
 
+def _publish(fd: int, name: str, data: bytes, mode: int) -> None:
+    """Expose the name only with complete content; an interrupted attempt leaves its .new file."""
+    temp = f"{name}.{uuid4().hex}.new"
+    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+    with os.fdopen(handle, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fchmod(handle, mode)
+        os.fsync(handle)
+    os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+
+
 def _bind(fd: int, quote: str, digest: str) -> None:
     """Check both directions before reserving either under the operator lock."""
     missing = {}
@@ -77,11 +89,7 @@ def _bind(fd: int, quote: str, digest: str) -> None:
                 raise ValueError
             os.fsync(token)
     for name, data in missing.items():
-        token = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
-        with os.fdopen(token, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(token)
+        _publish(fd, name, data, 0o600)
 
 
 def approve(
@@ -98,15 +106,8 @@ def approve(
         os.fsync(fd)
         pending = digest + ".verifying"
         _persist(fd, pending)
-        # Leave interrupted attempts intact. Only the exact .verified file can authorize.
-        temp = f"{digest}.{uuid4().hex}.new"
-        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(f"{digest} {start} {end}".encode())
-            stream.flush()
-            os.fchmod(handle, 0o640)
-            os.fsync(handle)
-        os.replace(temp, digest + ".verified", src_dir_fd=fd, dst_dir_fd=fd)
+        # Only the exact .verified file can authorize.
+        _publish(fd, digest + ".verified", f"{digest} {start} {end}".encode(), 0o640)
         os.fsync(fd)
         if not start <= time.time() < end:
             raise ValueError

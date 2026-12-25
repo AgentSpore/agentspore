@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -193,3 +194,25 @@ def test_impossible_spl_balance_refused_before_binding(pilot):
     )
     assert approve(files) == 1
     assert not list(files[0].iterdir())
+
+
+@pytest.mark.parametrize("published", [0, 1])
+def test_interrupted_binding_can_be_retried(pilot, usdt, monkeypatch, published):
+    """A stop before the final name exists must not strand the quote."""
+    files, digest = pilot
+    real, calls = os.fdopen, []
+
+    def interrupted(fd, mode):
+        if mode == "wb":
+            calls.append(fd)
+            if len(calls) > published:
+                os.close(fd)
+                raise OSError
+        return real(fd, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("payout_signer.verified.os.fdopen", interrupted)
+        assert approve(files) == 1
+    assert not (files[0] / f"{digest}.verified").exists()
+    assert approve(files) == 0
+    assert sign_request(usdt.config, files[3], usdt.root / "out") is Verdict.SIGNED
