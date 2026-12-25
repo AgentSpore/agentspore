@@ -65,9 +65,9 @@ def write_private(path: Path, data: bytes) -> None:
     os.replace(temp, path)
 
 
-def _read_private(path: Path) -> bytes:
+def read_private(path: Path) -> bytes:
     """Read a small regular file with a single name, never through a link."""
-    # INVARIANT(usdt-pilot): root reads a name in a directory the signer can write; a link
+    # INVARIANT(payout-handoff): root reads a name in a directory the signer can write; a link
     # or FIFO there must not send another file to the container or hang the run.
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -132,7 +132,7 @@ class DockerExecutor:
     def put(self, host_path: Path, container_path: str) -> None:
         # The path is a positional argument of the shell, never part of its script.
         argv = self._exec("sh", "-c", 'umask 077 && cat > "$1"', "sh", container_path)
-        if self._run(argv, _read_private(host_path)).returncode != 0:
+        if self._run(argv, read_private(host_path)).returncode != 0:
             raise ExecutorError("put failed")
 
     def remove_dir(self, container_path: str) -> None:

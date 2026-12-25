@@ -113,7 +113,7 @@ return its old status) and applies the sandbox.
   backend send log for the cause first, fix it (fund the hot wallet, restore the RPC),
   check the affected intent's state, then delete `pause_path` to resume. If the pause file
   cannot be created the run aborts with `self_pause_failed` and exit code 3.
-- Hold: `signer_rejected`, `request_malformed`, `signer_no_output`, `digest_mismatch`,
+- Hold: `signer_rejected`, `request_malformed`, `signer_no_output`, `signed_unsafe` (link, FIFO or oversized file), `digest_mismatch`,
   `commit_<verdict>` (any prepare-commit verdict other than prepared/replayed/stale) and
   `reconcile_failed`/`reconcile_conflict`/`reconcile_unsupported` write
   `"hold": "<reason>"` into the intent's journal entry; every later tick alerts `held` and
