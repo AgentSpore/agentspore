@@ -7,11 +7,9 @@ from uuid import uuid4
 import pytest
 import test_contrib_payouts as payout
 import test_contrib_reservation_db as ledger
-import test_welcome_payout_link as link
 from fastapi import HTTPException
 from pydantic import ValidationError
 from solders.keypair import Keypair
-from solders.pubkey import Pubkey
 from sqlalchemy import text
 
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
@@ -23,7 +21,6 @@ from app.schemas.reward_choice import RewardOffer, RewardSelection
 from app.services.account_deletion_service import AccountDeletionService
 from app.services.agent_deletion_service import AgentDeletionService
 from app.services.contrib_choice_service import ContribChoiceService
-from app.services.payout_destination import associated_token_account
 
 pytestmark = pytest.mark.integration
 usage_pg = payout.usage_pg
@@ -43,8 +40,7 @@ async def offered(funded, monkeypatch, request):
     agent = funded.agents[0]
     wallet = str(signer.pubkey())
     # The fake chain must know this wallet, otherwise ASPORE approval can never compete.
-    account = associated_token_account(signer.pubkey(), Pubkey.from_string(link.PROGRAM_MINT))
-    monkeypatch.setitem(link.HOLDERS, str(account), wallet)
+    payout.register_token_account(monkeypatch, wallet)
     await payout.bind(funded, agent, wallet)
     await payout.add_row(funded, agent, 1)
     terms = dict(
@@ -142,6 +138,8 @@ async def test_competing_worker(funded, offered, paying):
         15,
     )
     assert (verdict == "reserved") + result["linked"] == 1
+    assert result["skipped"] == ({"usdt_reserved": 1} if verdict == "reserved" else {})
+    assert verdict in {"reserved", "conflict"}
     assert await ledger.balance(funded) == result["linked"] * 1000001
     assert len(await payout.run_sql(funded, "SELECT 1 FROM reward_routes")) == 1
 

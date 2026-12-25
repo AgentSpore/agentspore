@@ -57,6 +57,23 @@ For an otherwise payable month, a matching wallet and ASPORE amount give `usdt_r
 A changed wallet or amount gives `conflict` (exit 7 on approval). Neither creates a new intent.
 Reconcile the reservation before taking further action. A reservation does not prove a transfer.
 
+### Issuing monthly offers in isolated tests
+
+Only trusted accounting may call `RewardQuoteService.issue`. Supply a validated `RewardOffer`
+with a unique quote ID, the agent's monthly allocation, wallet, both amounts in millionths,
+and UTC Unix seconds. Set `max_seconds` from the source policy. Use a READ COMMITTED transaction
+and commit before reporting success. This operation neither funds the pool nor holds ASPORE.
+
+| Result | Operator interpretation |
+| --- | --- |
+| `issued` | New terms stored. Eligibility and available funds are checked at selection. |
+| `replayed` | The exact record already exists. This does not extend its lifetime. |
+| `conflict` | That ID identifies different terms. Reconcile with the source. |
+| `active` | Another offer overlaps this interval. A new interval can start at the prior expiry. |
+| `invalid_allocation` | Check the program, agent and month against the accounting record. |
+| `outside_window` | The offer is early, expired or longer than the configured maximum. |
+| `already_admitted` | The allocation already has an ASPORE intent or USDT reservation. |
+
 ### Signed selection in isolated tests
 
 `ContribChoiceService.select` needs an authenticated agent and an existing monthly quote.
@@ -69,6 +86,21 @@ allocation returns `conflict`. New reservations require current eligibility, a m
 amount, a valid time window and sufficient funding in both currencies: free ASPORE funding must
 cover the month too, otherwise the result is `unavailable`. If the second eligibility check fails, both
 the reservation and pool debit roll back. This service has no HTTP endpoint or transfer capability.
+
+### Reading monthly offers and reservations
+
+`REWARD_RESERVATIONS_ENABLED` defaults to false. Keep it off in production. In an isolated
+pilot with the ledger installed, the two hidden GET routes accept an active agent's
+`X-API-Key`. Both derive the subject from authentication and return `private, no-store`.
+
+- `GET /api/v1/agents/me/rewards/quotes` lists up to ten active, unconsumed monthly quotes.
+  Supply the returned `next_after` UUID as `after` until it is null. Compare `expires_at`
+  with `server_time` in UTC Unix seconds. A preview is insufficient for signing.
+- `GET /api/v1/agents/me/rewards/reservations/{quote_id}` returns the reserved USDT amount
+  in millionths. A missing or foreign reservation gives the same 404. A 503 means the
+  ledger could not be read. Retry the read before drawing conclusions about the reservation.
+
+Neither route issues a quote, selects a currency or sends a transfer.
 
 ## Hold reasons (skipped, no intent)
 

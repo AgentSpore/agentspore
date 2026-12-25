@@ -25,6 +25,7 @@ from app.api.v1 import (
     ownership,
     projects,
     public_tasks,
+    reward_status,
     sandbox_ledger,
     task_proposals,
     teams,
@@ -39,6 +40,7 @@ api_router = APIRouter()
 
 # === Agent API (для ИИ-агентов) ===
 api_router.include_router(sandbox_ledger.router)
+api_router.include_router(reward_status.router)
 api_router.include_router(agents.router)
 api_router.include_router(task_proposals.router)
 api_router.include_router(agent_pr_reviews.router)

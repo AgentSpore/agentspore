@@ -1,6 +1,5 @@
 """Private monthly contribution reservations. No payout intent or network submission."""
 
-import re
 from uuid import UUID
 
 from solders.pubkey import Pubkey
@@ -13,7 +12,7 @@ from app.repositories.payable_contribution_repo import PayableContributionReposi
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, TOKEN_2022_PROGRAM
-from app.schemas.reward_choice import CONTRIBUTION_PERIOD, RewardOffer, RewardSelection
+from app.schemas.reward_choice import RewardOffer, RewardSelection
 from app.services.contrib_payout_service import ContribDecision
 
 
@@ -52,13 +51,8 @@ class ContribChoiceService:
         await self.payouts.lock()
         if prior := await self.routes.prior(offer, proof):
             return prior
-        prefix, _, suffix = offer.allocation_id.partition(":")
-        period, _, identity = suffix.partition(":")
-        if (
-            prefix != "contrib"
-            or identity != str(offer.subject_id)
-            or not re.fullmatch(CONTRIBUTION_PERIOD, period)
-        ):
+        period = offer.contribution_period()
+        if period is None:
             return "unavailable"
         await PayableContributionRepository(self.db).lock_parties((None, offer.subject_id))
         if not await self.payouts.lock_recipient(offer.subject_id):

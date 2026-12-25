@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     pereklichka_usage_observer_key: SecretStr | None = None
 
     sandbox_ledger_enabled: bool = False
+    reward_reservations_enabled: bool = False
 
     # A4 agent deployments (admission only; the flag defaults to off)
     a4_deploy_enabled: bool = False
@@ -186,7 +187,8 @@ class Settings(BaseSettings):
     # Override in prod: TRUSTED_PROXY_IPS=172.18.0.0/16 (or exact Caddy container IP).
     trusted_proxy_ips: list[str] = ["127.0.0.1", "172.16.0.0/12", "::1"]
 
-    # Automatic welcome approvals; 0 (unset) disables the operator command. Values live in server config.
+    # Automatic welcome approvals; 0 (unset) disables the operator command.
+    # Values live in server config.
     welcome_auto_min_account_age_days: int = Field(default=0, ge=0)
     welcome_auto_daily_limit: int = Field(default=0, ge=0)
 

@@ -1,5 +1,6 @@
 """Solana reward alternatives supplied by trusted accounting, never by a recipient."""
 
+import re
 from typing import Literal, Self
 from uuid import UUID
 
@@ -34,6 +35,19 @@ class RewardOffer(RewardKey):
             raise ValueError("empty reward choice window")
         return self
 
+    def contribution_period(self) -> str | None:
+        """Bind the accounting month to this agent using the worker's allocation format."""
+        prefix, _, suffix = self.allocation_id.partition(":")
+        period, _, identity = suffix.partition(":")
+        if (
+            self.program == "contrib.v1"
+            and prefix == "contrib"
+            and identity == str(self.subject_id)
+            and re.fullmatch(CONTRIBUTION_PERIOD, period)
+        ):
+            return period
+        return None
+
     def message(self, asset: PayoutAsset) -> bytes:
         mint = {"ASPORE": PRODUCT_ASPORE_MINT, "USDT": USDT_MINT}[asset]
         amount = self.aspore_raw if asset == "ASPORE" else self.usdt_raw
@@ -57,3 +71,34 @@ class RewardSelection(BaseModel):
 
 
 CONTRIBUTION_PERIOD = r"^20(2[6-9]|[3-9][0-9])-(0[1-9]|1[0-2])$"
+
+
+class RewardQuotePreview(BaseModel):
+    """Display terms only. Never construct a signing message from this projection."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    quote_id: UUID
+    program: Literal["contrib.v1"] = "contrib.v1"
+    aspore_raw: PositiveUnits
+    usdt_raw: PositiveUnits
+    expires_at: int
+    decimals: Literal[6] = 6
+    network: Literal["solana:mainnet-beta"] = "solana:mainnet-beta"
+
+
+class RewardQuotePage(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    items: list[RewardQuotePreview]
+    server_time: int
+    next_after: UUID | None
+
+
+class RewardReservationStatus(BaseModel):
+    """The ledger records a reservation, not a transfer."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    program: Literal["contrib.v1"] = "contrib.v1"
+    status: Literal["reserved"] = "reserved"
+    asset: Literal["USDT"] = "USDT"
+    raw_amount: PositiveUnits
+    decimals: Literal[6] = 6

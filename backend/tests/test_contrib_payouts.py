@@ -17,6 +17,7 @@ from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
 from test_welcome_payout_link import (
     CONFIG,
+    HOLDERS,
     OTHER_KEY,
     OTHER_WALLET,
     PROGRAM_MINT,
@@ -44,6 +45,12 @@ async def run_sql(world, sql, **params):
     async with world.maker.begin() as db:
         result = await db.execute(text(sql), params)
         return result.all() if result.returns_rows else []
+
+
+def register_token_account(monkeypatch, wallet):
+    """Make a synthetic signer's exact token account visible to the RPC double."""
+    address = associated_token_account(Pubkey.from_string(wallet), Pubkey.from_string(PROGRAM_MINT))
+    monkeypatch.setitem(HOLDERS, str(address), wallet)
 
 
 @pytest.fixture

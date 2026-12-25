@@ -50,7 +50,7 @@ _NEXT_ACTIONS = {
     404: "Check the path and ids; do not retry the same request.",
     422: "Fix the fields listed in detail and send the request again.",
 }
-_MISSING_KEY_DETAIL = "Missing API key. Send it in the X-API-Key header."
+MISSING_KEY_DETAIL = "Missing API key. Send it in the X-API-Key header."
 _UNKNOWN_PATH_ACTION = (
     "Unknown endpoint. Read GET /skill.md for the API, then retry with a documented path."
 )
@@ -157,7 +157,7 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> Re
     errors = exc.errors()
     # Authentication comes before validation: no key is 401 even if the body is also invalid.
     if _lacks_api_key(errors):
-        return ProblemDetails.response(request, 401, _MISSING_KEY_DETAIL)
+        return ProblemDetails.response(request, 401, MISSING_KEY_DETAIL)
     return ProblemDetails.response(request, 422, errors)
 
 
