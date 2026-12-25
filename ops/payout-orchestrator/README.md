@@ -5,7 +5,11 @@ calls the backend CLIs inside the container (`docker exec`), starts the
 `payout-signer@<intent>.<epoch>` systemd unit, and moves files between them.
 Runtime is stdlib-only Python 3.12. systemd units, users and install order: [payout-deploy](../payout-deploy/README.md).
 
+See the [isolated review queue](REVIEW.md) for staging without dispatch.
+
 ## Tick order
+
+The following sequence applies when `review_only` is omitted or false.
 
 1. Pause file present: exit 0, nothing else runs.
 2. Non-blocking `flock` on `<journal>.lock`; if held, exit 0 (another tick runs).
@@ -133,10 +137,10 @@ return its old status) and applies the sandbox.
 - Handoff files left after a crash are cleaned by the next tick once the stored digest
   matches; mismatching files are kept for inspection. Only the stored epoch's files are
   removed; leftovers of earlier epochs are for the operator.
-- A tick fetches up to 4x `per_tick` rows and stops after `per_tick` intents that made
-  progress (claimed, or confirmed). Held intents and prepared intents that stay
-  unresolved do not use a slot; more than 3x `per_tick` of them can still fill the fetched
-  window, so clear or investigate holds.
+- A tick fetches up to 4x `per_tick` rows, plus one per [review](REVIEW.md) hold (1000 at
+  most), and stops after `per_tick` intents that made progress (claimed, or confirmed).
+  Held intents and prepared intents that stay unresolved do not use a slot; more than
+  3x `per_tick` ordinary ones can still fill the fetched window, so clear or investigate holds.
 
 ## Development
 
