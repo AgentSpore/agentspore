@@ -262,6 +262,8 @@ async def test_slow_body_holds_no_connection_and_times_out(
         )
     assert held == [idle]
     assert response.status_code == 408
+    assert response.json()["code"] == "request_timeout"
+    assert response.json()["retryable"] is True
     assert response.headers["cache-control"] == reads.PRIVATE
     assert await ledger.balance(funded) == 1000001
 
