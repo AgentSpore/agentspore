@@ -139,6 +139,35 @@ async def test_readmission_preserves_reserved_month(funded, offered):
     assert await readmit.journal(funded) == []
 
 
+async def test_reservation_waits_for_readmission(funded, offered, monkeypatch):
+    """A reservation must not commit between the readmission check and its write."""
+    await payout.run_sql(funded, "UPDATE agent_pull_requests SET pr_number=90001")
+    row = await readmit.seed_rejected(funded, agent=funded.agents[0], merged_at=readmit.MERGED)
+    read_terms = RewardReservationRepository.contribution_terms
+    competing: list[asyncio.Task] = []
+    committed_early: list[bool] = []
+
+    async def compete():
+        async with funded.maker.begin() as db:
+            await reserve(db, offered)
+
+    async def read_then_compete(self, agent, period):
+        terms = await read_terms(self, agent, period)
+        competing.append(asyncio.create_task(compete()))
+        blocked = "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted"
+        while not competing[0].done() and not (await payout.run_sql(funded, blocked))[0][0]:
+            await asyncio.sleep(0.01)
+        committed_early.append(competing[0].done())
+        return terms
+
+    monkeypatch.setattr(RewardReservationRepository, "contribution_terms", read_then_compete)
+    async with asyncio.timeout(15):
+        result = await ContribReadmitService(funded.maker).readmit(row, True)
+        await competing[0]
+    assert result["verdict"] == "ok"
+    assert committed_early == [False]
+
+
 async def test_existing_aspore_intent_preserves_pool(funded, offered, paying):
     result = await payout.make_service(funded).approve(payout.PERIOD, True, paying)
     assert result["linked"] == 1

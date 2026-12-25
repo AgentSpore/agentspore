@@ -47,7 +47,7 @@ the timing was the operator's doing. Without `--apply` it prints the plan and wr
 - Exit codes: 0 ok, 3 not found, 4 not eligible, 5 bad arguments, 6 already readmitted,
   7 reservation review, 8 storage.
 
-## Monthly reservations in the private pilot
+## Monthly reservations (not enabled)
 
 The optional ledger in `db/pilot/reward_reservation.sql` is for isolated tests only.
 It is outside automatic migrations. Never install it as part of the production upgrade.
