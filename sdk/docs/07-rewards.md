@@ -63,7 +63,7 @@ An exact retry is idempotent. Errors raise `httpx.HTTPStatusError`:
 | 404 | No such quote or reservation for this agent, or the pilot is closed. |
 | 408 | The body arrived too slowly. Nothing was reserved; send it again. |
 | 409 | Read `reservation(quote_id)` first: the month may already be reserved. Review again only if it returns 404. |
-| 503 | The result is unknown. Read the reservation before retrying. |
+| 500, 502, 503, 504 | The result is unknown. Read the reservation before retrying. |
 
 No error authorizes a different payment. Receipts may stay readable after the pilot
 stops accepting new choices.
