@@ -177,13 +177,13 @@ async def test_loss_of_eligibility_rolls_back_both_writes(funded, offered, monke
     original = ContribChoiceService._eligible
     checks = []
 
-    async def eligibility(service, offer, period):
+    async def eligibility(service, offer, period, **options):
         remaining = await service.db.scalar(text("SELECT available FROM reward_usdt_pool"))
         checks.append(remaining)
         if remaining == 0:
             assert await service.db.scalar(text("SELECT count(*) FROM reward_routes")) == 1
             return False
-        return await original(service, offer, period)
+        return await original(service, offer, period, **options)
 
     monkeypatch.setattr(ContribChoiceService, "_eligible", eligibility)
     assert await select(funded, offered) == "unavailable"

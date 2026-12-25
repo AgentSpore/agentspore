@@ -275,7 +275,7 @@ async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch)
         draft = await compile_review(maker, client, network, context, FUNDED)
     assert isinstance(draft, SigningRequest)
     async with maker() as db:
-        available, reserved = await RewardReservationRepository(db).pool_snapshot()
+        available, reserved, paid = await RewardReservationRepository(db).funding_snapshot()
     ids = {k: v for k, v in context.model_dump(mode="json").items() if k != "genesis_hash"}
     request, item, lease = staged(tmp_path, draft, ids)
     quote = str(terms.quote_id)
@@ -292,6 +292,7 @@ async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch)
         lease_expires_at=lease.end,
         height=lease.block_height(),
         result="matched",
+        paid_raw=str(paid),
         reserved_raw=str(reserved),
         available_raw=str(available),
         expected_usdt_raw=accounting.TOTAL,
@@ -308,3 +309,4 @@ async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch)
     assert hashlib.sha256(candidate.message_bytes).hexdigest() == draft.message_digest
     assert await accounting.scalar(maker, "SELECT count(*) FROM reward_routes") == 1
     assert await accounting.scalar(maker, "SELECT count(*) FROM payout_delivery_intents") == 0
+    return network, context, draft, envelope, lease.end

@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+import asyncpg
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.reward_quote_repo import RewardQuoteRepository
@@ -9,6 +11,8 @@ from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.reward_choice import RewardQuotePage, RewardQuotePreview, RewardReservationStatus
 
 PAGE_SIZE = 10
+# A failed connection raises driver and socket errors that SQLAlchemy does not wrap.
+LEDGER_ERRORS = (SQLAlchemyError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
 
 class RewardStatusService:
@@ -27,5 +31,5 @@ class RewardStatusService:
         )
 
     async def status(self, subject: UUID, quote: UUID) -> RewardReservationStatus | None:
-        amount = await self.routes.reserved_amount(subject, quote)
-        return RewardReservationStatus(raw_amount=amount) if amount is not None else None
+        row = await self.routes.receipt(subject, quote)
+        return RewardReservationStatus(**row) if row is not None else None

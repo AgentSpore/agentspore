@@ -44,14 +44,14 @@ async def _refusal(
 ) -> str | None:
     if offer is not None:
         await repo.lock_pool()
-    available, reserved = await repo.pool_snapshot()
+    available, reserved, paid = await repo.funding_snapshot()
     total = available + reserved
     now = await repo.now()
     if offer is not None and not offer.issued_at <= now < offer.expires_at:
         return "outside_window"
     if not 0 <= now - balance.finalized_at <= MAX_BALANCE_AGE:
         return "unverified"
-    if total != expected or total != balance.units:
+    if total + paid != expected or total != balance.units:
         return "unverified"
     if offer is not None and available < int(offer.usdt_raw):
         return "unavailable"

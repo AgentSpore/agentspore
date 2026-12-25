@@ -45,7 +45,7 @@ write access. Use integer UTC seconds and decimal strings for token amounts.
 | intent_id, worker_id, epoch, payer | Active lease and the funded signer |
 | status, request_sha256 | Review queue status review and SHA-256 of the entire request |
 | checked_at, lease_expires_at, height | Observation time, lease expiry and current finalized block height, more than 75 blocks below the limit |
-| result, reserved_raw, available_raw, expected_usdt_raw, treasury_usdt_raw | Result matched. Both independent totals equal available plus reserved. See [accounting](../../backend/docs/reward-accounting.md) |
+| result, paid_raw, reserved_raw, available_raw, expected_usdt_raw, treasury_usdt_raw | Result matched. Treasury equals available plus reserved. Cumulative funding also includes finalized payments. See [accounting](../../backend/docs/reward-accounting.md) |
 
 A balance verdict alone cannot prove individual membership or lease ownership.
 If any evidence is missing, stop.

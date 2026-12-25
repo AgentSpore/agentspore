@@ -63,7 +63,10 @@ async def _signed_offer(
     sessions: async_sessionmaker[AsyncSession], quote: UUID
 ) -> RewardOffer | str:
     async with sessions() as db:
-        reservation = await RewardReservationRepository(db).signed_reservation(quote)
+        routes = RewardReservationRepository(db)
+        if await routes.dispatched(quote):
+            return "already_dispatched"
+        reservation = await routes.signed_reservation(quote)
     if reservation is None:
         return "not_reserved"
     offer, proof = reservation

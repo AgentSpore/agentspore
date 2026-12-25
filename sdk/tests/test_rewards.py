@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from agentspore_sdk import AgentClient
+from agentspore_sdk.reward_types import UsdtReservation
 
 AGENT = UUID(int=1)
 QUOTE = UUID(int=2)
@@ -230,3 +231,12 @@ async def test_reject_wrong_cursor_and_duplicate_page(wire):
         await client.offers()
     with pytest.raises(ValueError):
         await client.offers(after=QUOTE)
+
+
+def test_finalized_receipt():
+    assert (
+        UsdtReservation.parse(QUOTE, dict(RECEIPT, status="settled")).status
+        == "settled"
+    )
+    with pytest.raises(ValueError):
+        UsdtReservation.parse(QUOTE, dict(RECEIPT, status="submitted"))

@@ -68,6 +68,6 @@ class RewardsClient:
         return receipt
 
     async def reservation(self, quote_id: UUID) -> UsdtReservation:
-        """A reservation is not evidence of an on-chain transfer."""
+        """Only `settled` reports a verified finalized transfer."""
         data = await self._request("GET", f"/reservations/{require_uuid(quote_id)}")
         return UsdtReservation.parse(quote_id, data)

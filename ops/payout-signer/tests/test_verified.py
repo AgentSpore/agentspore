@@ -42,7 +42,8 @@ def pilot(usdt, case, monkeypatch):
                 "result": "matched",
                 "reserved_raw": "300",
                 "available_raw": "500",
-                "expected_usdt_raw": "800",
+                "paid_raw": "200",
+                "expected_usdt_raw": "1000",
                 "treasury_usdt_raw": "800",
             }
         )
@@ -88,7 +89,8 @@ def test_digest_alone_never_approves_usdt(pilot, usdt):
         ("usdt_raw", "99"),
         ("reserved_raw", "301"),
         ("treasury_usdt_raw", "799"),
-        ("expected_usdt_raw", "801"),
+        ("expected_usdt_raw", "800"),
+        ("paid_raw", "201"),
         ("available_raw", "0500"),
         ("extra", "private"),
     ],

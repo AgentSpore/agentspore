@@ -86,28 +86,59 @@ class RewardReservationRepository:
         )
         return bool(result)
 
-    async def reserved_amount(self, subject: UUID, quote: UUID) -> str | None:
-        """Only the agent who reserved this exact monthly offer may read the receipt."""
+    async def settlement_installed(self) -> bool:
+        """An older pilot ledger has reservations but no dispatch or settlement tables."""
         return await self.db.scalar(
-            text("""
-                SELECT usdt_raw::text FROM reward_routes
-                WHERE subject_id=:subject AND quote_id=:quote
-                  AND program='contrib.v1' AND intent_id IS NULL
-            """),
-            {"subject": subject, "quote": quote},
+            text("SELECT to_regclass('reward_usdt_settlements') IS NOT NULL")
         )
 
-    async def pool_snapshot(self) -> tuple[int, int]:
-        """One snapshot covers the pool and all USDT holds, excluding ASPORE intents."""
-        result = await self.db.execute(
-            text("""
-            SELECT available, (SELECT coalesce(sum(usdt_raw),0)
-                               FROM reward_routes WHERE intent_id IS NULL)
-            FROM reward_usdt_pool
-        """)
+    async def receipt(self, subject: UUID, quote: UUID) -> dict | None:
+        """Only the agent who reserved this exact monthly offer may read the receipt."""
+        query = """
+            SELECT usdt_raw::text AS raw_amount, 'reserved' AS status FROM reward_routes
+            WHERE subject_id=:subject AND quote_id=:quote
+              AND program='contrib.v1' AND intent_id IS NULL
+        """
+        if await self.settlement_installed():
+            query = """
+                SELECT usdt_raw::text AS raw_amount,
+                       CASE WHEN finalized_slot IS NULL THEN 'reserved'
+                            ELSE 'settled' END AS status
+                FROM reward_routes LEFT JOIN reward_usdt_settlements USING (quote_id)
+                WHERE subject_id=:subject AND quote_id=:quote
+                  AND program='contrib.v1' AND intent_id IS NULL
+            """
+        result = await self.db.execute(text(query), {"subject": subject, "quote": quote})
+        row = result.mappings().one_or_none()
+        return dict(row) if row else None
+
+    async def dispatched(self, quote: UUID) -> bool:
+        """True once the only send right of this reservation has been claimed."""
+        if not await self.settlement_installed():
+            return False
+        return await self.db.scalar(
+            text("SELECT EXISTS (SELECT FROM reward_usdt_dispatch WHERE quote_id=:quote)"),
+            {"quote": quote},
         )
-        available, reserved = result.one()
-        return int(available), int(reserved)
+
+    async def funding_snapshot(self) -> tuple[int, int, int]:
+        """One snapshot covers the pool, open holds and paid holds, excluding ASPORE intents."""
+        query = """
+            SELECT available, (SELECT coalesce(sum(usdt_raw),0)
+                               FROM reward_routes WHERE intent_id IS NULL), 0
+            FROM reward_usdt_pool
+        """
+        if await self.settlement_installed():
+            query = """
+                SELECT available, reserved, paid FROM reward_usdt_pool CROSS JOIN (
+                    SELECT coalesce(sum(usdt_raw) FILTER (WHERE s.quote_id IS NULL),0) AS reserved,
+                           coalesce(sum(usdt_raw) FILTER (WHERE s.quote_id IS NOT NULL),0) AS paid
+                    FROM reward_routes LEFT JOIN reward_usdt_settlements s USING (quote_id)
+                    WHERE intent_id IS NULL
+                ) totals
+            """
+        available, reserved, paid = (await self.db.execute(text(query))).one()
+        return int(available), int(reserved), int(paid)
 
     async def signed_reservation(self, quote: UUID) -> tuple[RewardOffer, bytes] | None:
         """The immutable route has a composite foreign key to all original offer terms."""
