@@ -1,0 +1,103 @@
+-- Disposable pilot only. Run in one transaction on a private schema after V111.
+-- Keep historical backfill and registration of future deliveries indivisible.
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE payout_delivery_intents IN SHARE ROW EXCLUSIVE MODE;
+
+CREATE TABLE reward_usdt_pool (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    available numeric(20,0) NOT NULL DEFAULT 0 CHECK (available BETWEEN 0 AND 18446744073709551615)
+);
+INSERT INTO reward_usdt_pool DEFAULT VALUES;
+
+-- Trusted accounting publishes exact alternatives. History is append-only.
+CREATE TABLE reward_quotes (
+    quote_id uuid PRIMARY KEY,
+    program text NOT NULL CHECK (program IN ('welcome','welcome.agent','contrib.v1')),
+    allocation_id text NOT NULL CHECK (length(allocation_id) BETWEEN 1 AND 128),
+    subject_id uuid NOT NULL,
+    wallet text NOT NULL CHECK (length(wallet) BETWEEN 32 AND 44),
+    aspore_raw numeric(20,0) NOT NULL CHECK (aspore_raw BETWEEN 1 AND 18446744073709551615),
+    usdt_raw numeric(20,0) NOT NULL CHECK (usdt_raw BETWEEN 1 AND 18446744073709551615),
+    issued_at bigint NOT NULL CHECK (issued_at >= 0),
+    expires_at bigint NOT NULL CHECK (expires_at > issued_at),
+    UNIQUE (quote_id,program,allocation_id,subject_id,wallet,aspore_raw,usdt_raw,issued_at,expires_at)
+);
+CREATE INDEX reward_quote_subject ON reward_quotes(subject_id,quote_id);
+CREATE TRIGGER reward_quotes_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_quotes
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+-- Serialize concurrent offers per allocation even when there is no previous row to lock.
+CREATE TABLE reward_quote_windows (
+    program text NOT NULL,
+    allocation_id text NOT NULL,
+    expires_at bigint NOT NULL,
+    PRIMARY KEY (program,allocation_id)
+);
+CREATE FUNCTION advance_reward_quote_window() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO reward_quote_windows(program,allocation_id,expires_at)
+    VALUES (NEW.program,NEW.allocation_id,NEW.expires_at)
+    ON CONFLICT (program,allocation_id) DO UPDATE SET expires_at=EXCLUDED.expires_at
+        WHERE reward_quote_windows.expires_at <= NEW.issued_at;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'reward quote overlaps' USING ERRCODE='P5502';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER reward_quote_window AFTER INSERT ON reward_quotes
+FOR EACH ROW EXECUTE FUNCTION advance_reward_quote_window();
+
+CREATE TABLE reward_routes (
+    program text NOT NULL CHECK (program IN ('welcome','welcome.agent','contrib.v1')),
+    allocation_id text NOT NULL,
+    wallet text NOT NULL,
+    intent_id uuid UNIQUE REFERENCES payout_delivery_intents(intent_id),
+    quote_id uuid UNIQUE,
+    subject_id uuid,
+    aspore_raw numeric(20,0) CHECK (aspore_raw BETWEEN 1 AND 18446744073709551615),
+    usdt_raw numeric(20,0) CHECK (usdt_raw BETWEEN 1 AND 18446744073709551615),
+    issued_at bigint,
+    expires_at bigint,
+    proof bytea CHECK (octet_length(proof)=64),
+    PRIMARY KEY (program, allocation_id),
+    CONSTRAINT reward_quote_terms FOREIGN KEY
+        (quote_id,program,allocation_id,subject_id,wallet,aspore_raw,usdt_raw,issued_at,expires_at)
+        REFERENCES reward_quotes
+        (quote_id,program,allocation_id,subject_id,wallet,aspore_raw,usdt_raw,issued_at,expires_at),
+    CHECK (num_nonnulls(quote_id, subject_id, aspore_raw, usdt_raw, issued_at, expires_at, proof)
+        = CASE WHEN intent_id IS NULL THEN 7 ELSE 0 END)
+);
+CREATE UNIQUE INDEX reward_welcome_once ON reward_routes(wallet)
+    WHERE program IN ('welcome','welcome.agent');
+
+INSERT INTO reward_routes(program,allocation_id,wallet,intent_id)
+SELECT producer_namespace, allocation_id, recipient, intent_id FROM payout_delivery_intents
+WHERE producer_namespace IN ('welcome','welcome.agent','contrib.v1');
+
+CREATE FUNCTION mirror_reward_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO reward_routes(program,allocation_id,wallet,intent_id)
+    VALUES (NEW.producer_namespace,NEW.allocation_id,NEW.recipient,NEW.intent_id);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER mirror_reward AFTER INSERT ON payout_delivery_intents
+FOR EACH ROW WHEN (NEW.producer_namespace IN ('welcome','welcome.agent','contrib.v1'))
+EXECUTE FUNCTION mirror_reward_delivery();
+
+CREATE FUNCTION debit_reward_pool() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE reward_usdt_pool SET available=available-NEW.usdt_raw WHERE available>=NEW.usdt_raw;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'reward reserve exhausted' USING ERRCODE='23514';
+    END IF;
+    IF NOT (extract(epoch FROM clock_timestamp()) >= NEW.issued_at
+        AND extract(epoch FROM clock_timestamp()) < NEW.expires_at) THEN
+        RAISE EXCEPTION 'reward offer expired' USING ERRCODE='P5501';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER debit_usdt AFTER INSERT ON reward_routes
+FOR EACH ROW WHEN (NEW.intent_id IS NULL) EXECUTE FUNCTION debit_reward_pool();
+
+CREATE TRIGGER reward_routes_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_routes
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();

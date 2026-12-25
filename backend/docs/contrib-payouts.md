@@ -42,7 +42,20 @@ the timing was the operator's doing. Without `--apply` it prints the plan and wr
   readmission (`evaluated_at` plus one hour, release cycle every 600 s).
 - A row of an already approved period gives `ok`, but that period's `approve` returns `replayed`
   and `list` shows the late points; no payout is made for them.
-- Exit codes: 0 ok, 3 not found, 4 not eligible, 5 bad arguments, 6 already readmitted, 8 storage.
+- If adding points would change a month reserved in USDT, both preview and apply return
+  `reservation_review`. Reconcile the proposed points separately. No row or journal entry changes.
+- Exit codes: 0 ok, 3 not found, 4 not eligible, 5 bad arguments, 6 already readmitted,
+  7 reservation review, 8 storage.
+
+## Monthly reservations (not enabled)
+
+The optional ledger in `db/pilot/reward_reservation.sql` is for isolated tests only.
+It is outside automatic migrations. Never install it as part of the production upgrade.
+When present, the ledger remains authoritative even if new selections stop. Keep it intact.
+
+For an otherwise payable month, a matching wallet and ASPORE amount give `usdt_reserved`.
+A changed wallet or amount gives `conflict` (exit 7 on approval). Neither creates a new intent.
+Reconcile the reservation before taking further action. A reservation does not prove a transfer.
 
 ## Hold reasons (skipped, no intent)
 

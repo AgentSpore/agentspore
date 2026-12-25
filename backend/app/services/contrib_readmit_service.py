@@ -10,8 +10,10 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.payable_contribution_repo import PayableContributionRepository
 from app.repositories.review_share_repo import ReviewShareRepository
+from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.services.payable_contributions import award
 
 REASON_TIMING = "operator_merge_timing"
@@ -35,7 +37,7 @@ def view(status: str, points: int, reasons: list[str]) -> dict:
 
 
 class ContribReadmitService:
-    """One transaction per call, under the row lock and the author's cap locks."""
+    """One transaction per call, under the admission, row and author cap locks."""
 
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self.maker = maker
@@ -43,6 +45,9 @@ class ContribReadmitService:
     async def readmit(self, contribution_id: UUID, apply: bool) -> dict:
         """Plan (apply=False) or perform the readmission; the verdict is one of a fixed set."""
         async with self.maker.begin() as db:
+            # Reservations and approvals hold this lock too. Take it before any row lock, so the
+            # reserved month cannot appear between the check below and the write.
+            await ContribPayoutRepository(db).lock()
             repo = PayableContributionRepository(db)
             row = await repo.lock_for_readmission(contribution_id)
             if row is None:
@@ -62,6 +67,16 @@ class ContribReadmitService:
             )
             points, status, reasons = award(row["lines"], used)
             reasons = [*reasons, READMITTED]
+            # A signed monthly alternative fixes the allocation even with the API turned off.
+            if points > 0 and await RewardReservationRepository(db).contribution_terms(
+                row["author_agent_id"], row["period"]
+            ):
+                return {
+                    "verdict": "reservation_review",
+                    "applied": False,
+                    "period": row["period"],
+                    "proposed_points": points,
+                }
             if apply:
                 await self._write(repo, row, (status, points, reasons), reason)
         return {
