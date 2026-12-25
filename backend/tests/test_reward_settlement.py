@@ -213,7 +213,7 @@ async def test_refusals_before_claim_stay_retryable(pilot, monkeypatch):
     async with pilot.maker.begin() as db:
         await db.execute(switch, agent | {"on": True})
     assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
-    assert await pilot.service.reconcile(pilot.terms.quote_id) == "absent"
+    assert await pilot.service.reconcile(pilot.terms.quote_id) == "not_sent"
     assert await pilot.dispatch() == "submitted"
     assert pilot.sent == [pilot.signature]
 

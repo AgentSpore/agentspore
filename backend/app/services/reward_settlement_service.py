@@ -157,14 +157,19 @@ class RewardSettlementService:
         return await self.sender.deliver(wire, signature, last_valid)
 
     async def reconcile(self, quote: UUID) -> str:
-        """Record `settled` or `failed` for the newest sent attempt from its finalized receipt."""
+        """Record `settled` or `failed` for the newest attempt from its finalized receipt."""
         try:
             async with self.sessions() as db:
-                row = await RewardSettlementRepository(db).sent(quote)
-            if not row:
+                repo = RewardSettlementRepository(db)
+                latest, row = await repo.latest(quote), await repo.sent(quote)
+            if latest is None:
                 return "absent"
-            if row["kind"] is not None:
-                return row["kind"]
+            if latest["kind"] is not None:
+                return latest["kind"]
+            # INVARIANT(usdt-pilot): never answer with the outcome of an older attempt. The
+            # operator would take signed bytes that can still land for dead ones.
+            if latest["signature"] is None or row is None:
+                return "not_sent"
             evidence = await self._evidence(row)
             if isinstance(evidence, str):
                 return evidence
