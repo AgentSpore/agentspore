@@ -14,6 +14,9 @@ from payout_signer.approvals import MAX_AGE, _directory, _marker, _persist
 from payout_signer.signer import RejectedRequestError, read_object
 from payout_signer.terms import checked_terms
 
+# The backend refuses to send in the last 60 blocks. Signing and handoff need a few seconds more.
+APPROVAL_MARGIN_BLOCKS = 75
+
 
 def _units(value: object) -> int:
     if not isinstance(value, str) or not re.fullmatch("0|[1-9][0-9]{0,19}", value):
@@ -38,7 +41,7 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
         set(proof) != set(expected) | times | amounts
         or any(proof[k] != v for k, v in expected.items())
         or any(type(proof[k]) is not int for k in times | {"epoch"})
-        or not 0 <= proof["height"] < int(link["last_valid_block_height"])
+        or not 0 <= proof["height"] < int(link["last_valid_block_height"]) - APPROVAL_MARGIN_BLOCKS
     ):
         raise ValueError
     reserved = _units(proof["reserved_raw"])

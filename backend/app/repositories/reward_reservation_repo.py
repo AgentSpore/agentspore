@@ -108,3 +108,22 @@ class RewardReservationRepository:
         )
         available, reserved = result.one()
         return int(available), int(reserved)
+
+    async def signed_reservation(self, quote: UUID) -> tuple[RewardOffer, bytes] | None:
+        """The immutable route has a composite foreign key to all original offer terms."""
+        result = await self.db.execute(
+            text("""
+            SELECT quote_id, program, allocation_id, subject_id, wallet, proof,
+                   aspore_raw::text AS aspore_raw, usdt_raw::text AS usdt_raw,
+                   issued_at, expires_at
+            FROM reward_routes WHERE intent_id IS NULL AND quote_id=:quote
+                AND program='contrib.v1'
+        """),
+            {"quote": quote},
+        )
+        row = result.mappings().one_or_none()
+        if row is None:
+            return None
+        values = dict(row)
+        proof = values.pop("proof")
+        return RewardOffer(**values), proof

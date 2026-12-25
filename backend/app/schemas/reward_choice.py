@@ -5,6 +5,8 @@ from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from solders.pubkey import Pubkey
+from solders.signature import Signature
 
 from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, USDT_MINT, AllocationId
 from app.schemas.solana_choice import PayoutAsset, PositiveUnits, SigningWallet
@@ -68,6 +70,12 @@ class RewardSelection(BaseModel):
     quote_id: UUID
     asset: PayoutAsset
     signature: bytes = Field(min_length=64, max_length=64, repr=False)
+
+    def verifies(self, offer: RewardOffer) -> bool:
+        """Bind the detached signature to the authoritative quote and wallet."""
+        return self.quote_id == offer.quote_id and Signature.from_bytes(self.signature).verify(
+            Pubkey.from_string(offer.wallet), offer.message(self.asset)
+        )
 
 
 CONTRIBUTION_PERIOD = r"^20(2[6-9]|[3-9][0-9])-(0[1-9]|1[0-2])$"

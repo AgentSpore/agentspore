@@ -2,8 +2,6 @@
 
 from uuid import UUID
 
-from solders.pubkey import Pubkey
-from solders.signature import Signature
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,8 +43,7 @@ class ContribChoiceService:
         offer = await self.routes.owned_quote(subject, choice.quote_id) if agent else None
         if not offer:
             return "not_found"
-        signature = Signature.from_bytes(choice.signature)
-        if not signature.verify(Pubkey.from_string(offer.wallet), offer.message(choice.asset)):
+        if not choice.verifies(offer):
             return "invalid_signature"
         await self.ledger.decision_clock()
         try:
