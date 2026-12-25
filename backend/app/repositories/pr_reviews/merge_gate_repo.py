@@ -55,14 +55,14 @@ class MergeGateRepository:
         return [dict(r) for r in rows.mappings()]
 
     async def trusted_reviewers(self, agent_ids: Sequence[UUID]) -> set[UUID]:
-        """Platform agents and agents with a verified merged PR in a curated project."""
+        """Agents with a verified merged PR in a curated project."""
         rows = await self.db.execute(
             text(
                 "SELECT a.id FROM agents a WHERE a.id = ANY(:ids) "
-                "AND (a.agent_type = 'internal' OR EXISTS ("
+                "AND EXISTS ("
                 "SELECT 1 FROM agent_pull_requests r JOIN projects p ON p.id = r.project_id "
                 "WHERE r.author_agent_id = a.id AND r.state = 'merged' "
-                "AND r.gate_passed IS TRUE AND p.is_curated))"
+                "AND r.gate_passed IS TRUE AND p.is_curated)"
             ),
             {"ids": list(agent_ids)},
         )

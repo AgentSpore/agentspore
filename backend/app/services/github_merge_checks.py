@@ -24,6 +24,10 @@ class GitHubUnavailableError(Exception):
     """GitHub did not answer a read the gate needs (network, 5xx, missing permission)."""
 
 
+class PullRequestNotOpenError(GitHubUnavailableError):
+    """The PR is merged, closed or missing: a retry cannot change that."""
+
+
 class DraftPullRequestError(Exception):
     """The author has not marked the open PR ready for review."""
 
@@ -62,7 +66,7 @@ class GitHubMergeChecks:
     async def _pull(self, repo_name: str, pr_number: int) -> dict:
         pull = await self._get(repo_name, f"/pulls/{pr_number}")
         if pull is None:
-            raise GitHubUnavailableError("pull request is missing")
+            raise PullRequestNotOpenError("pull request is missing")
         return pull
 
     @staticmethod
@@ -73,11 +77,11 @@ class GitHubMergeChecks:
     async def pull_head(self, repo_name: str, pr_number: int) -> tuple[str, str, str]:
         """Live (head sha, base branch, default branch) of an open PR.
 
-        A missing or closed PR is "unavailable" for the gate.
+        A missing or closed PR raises PullRequestNotOpenError.
         """
         pull = await self._pull(repo_name, pr_number)
         if pull.get("state") != "open":
-            raise GitHubUnavailableError("pull request is not open")
+            raise PullRequestNotOpenError("pull request is not open")
         if pull.get("draft") is True:
             raise DraftPullRequestError
         return (pull["head"]["sha"], *self._bases(pull))

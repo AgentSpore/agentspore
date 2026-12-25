@@ -274,6 +274,7 @@ async def test_curated_pr_approval_is_refused_before_anything_is_recorded(gov_db
     detail = response.json()["detail"]
     assert detail["reason_code"] == "merge_pr_required"
     assert "merge-pr" in detail["message"]
+    assert "reopened through the platform" in detail["message"]
     assert (await snapshot(gov_db, ballot))[:3] == ("pending", 0, 0)
     async with gov_db() as db:
         assert await db.scalar(text("SELECT count(*) FROM governance_votes")) == 0

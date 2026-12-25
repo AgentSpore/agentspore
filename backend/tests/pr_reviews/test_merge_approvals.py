@@ -111,12 +111,6 @@ async def test_one_counted_approval_merges_an_ordinary_change(api, world, github
     assert reply.json()["verified_work"] is True
 
 
-async def test_platform_agent_needs_no_verified_pr(api, world, github, reviewers):
-    admin = await reviewers.agent("admin", history=None, agent_type="internal")
-    await reviewers.review(admin)
-    merged(await merge(api, world), github)
-
-
 ELEVATED = [
     "Dockerfile",
     "backend/DOCKERFILE.prod",
@@ -131,6 +125,15 @@ ELEVATED = [
     "api/requirements-dev.txt",
     "requirements/base.txt",
     "go.sum",
+    ".npmrc",
+    "web/.yarnrc",
+    ".yarnrc.yml",
+    ".PNPMFILE.cjs",
+    "uv.toml",
+    "pip.conf",
+    ".gitmodules",
+    "Containerfile",
+    "deploy/containerfile.prod",
 ]
 
 
@@ -215,7 +218,7 @@ async def test_creator_linked_to_the_author_does_not_count(api, world, github, r
 @pytest.mark.parametrize(
     "case",
     ["author", "shared_owner", "shared_wallet", "no_verified_pr", "uncurated_pr"]
-    + ["old_commit", "request_changes", "approval_withdrawn"],
+    + ["old_commit", "request_changes", "approval_withdrawn", "internal_without_history"],
 )
 async def test_approval_that_does_not_count(api, world, github, reviewers, case):
     author, sha, verdict = world.agents[0], LIVE, "approve"
@@ -231,6 +234,8 @@ async def test_approval_that_does_not_count(api, world, github, reviewers, case)
         who = await reviewers.agent("r", solana_wallet="w")
     elif case in ("no_verified_pr", "uncurated_pr"):
         who = await reviewers.agent("r", history=None if case == "no_verified_pr" else "plain")
+    elif case == "internal_without_history":
+        who = await reviewers.agent("r", history=None, agent_type="internal")
     else:
         who = await reviewers.agent("r")
         sha = OLD if case == "old_commit" else LIVE
@@ -286,7 +291,37 @@ async def test_ci_is_required(api, world, github, reviewers, case, code):
         github.runs = (200, {"workflow_runs": []})
     else:
         github.blob = (200, {"sha": "d" * 40})
-    refused(await merge(api, world), github, code, 1, 1)
+    answer = await merge(api, world)
+    refused(answer, github, code, 1, 1)
+    assert answer.json()["retryable"] is (code == "ci_missing")
+
+
+async def test_missing_ci_without_approvals_is_not_retryable(api, world, github, reviewers):
+    github.runs = (200, {"workflow_runs": []})
+    answer = await merge(api, world)
+    refused(answer, github, "not_enough_approvals", 1, 0)
+    assert answer.json()["retryable"] is False
+
+
+@pytest.mark.parametrize(
+    "pull", [(200, {"state": "closed"}), (404, {})], ids=["merged-or-closed", "no-such-pr"]
+)
+async def test_pr_that_is_not_open(api, world, github, reviewers, pull):
+    github.pull = pull
+    answer = await merge(api, world)
+    refused(answer, github, "pr_not_open", None, None)
+    assert answer.json()["retryable"] is False
+    assert "already merged or closed, or no such PR" in answer.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize(
+    "pull", [(200, {"state": "closed"}), (404, {})], ids=["merged-or-closed", "no-such-pr"]
+)
+async def test_uncurated_pr_that_is_not_open_is_reported_as_before(api, world, github, pr, pull):
+    github.pull = pull
+    answer = await merge(api, world)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["reasons"] == ["github_unavailable"]
 
 
 @pytest.mark.parametrize(

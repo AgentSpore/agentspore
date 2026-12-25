@@ -19,7 +19,8 @@ ELEVATED_NAMES = frozenset(
     environment.yml go.mod go.sum cargo.toml cargo.lock gemfile gemfile.lock composer.json
     composer.lock pom.xml build.gradle build.gradle.kts settings.gradle settings.gradle.kts
     gradle.lockfile libs.versions.toml mix.exs mix.lock packages.lock.json package.swift
-    package.resolved pubspec.yaml pubspec.lock""".split()
+    package.resolved pubspec.yaml pubspec.lock .npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs uv.toml
+    pip.conf .gitmodules containerfile""".split()
 )
 
 MESSAGES = {
@@ -30,6 +31,8 @@ MESSAGES = {
     "ci_failed": "Fix the failing CI and push, then ask for a new review.",
     "ci_workflow_modified": "Restore the platform CI workflow file, then ask for a new review.",
     "github_unavailable": "GitHub could not be read. Retry later.",
+    "pr_not_open": "This pull request is already merged or closed, or no such PR. "
+    "Check it on GitHub.",
 }
 
 
@@ -50,8 +53,12 @@ class MergeApprovalPolicy:
                 counted = await self._counted(recorded, gate.head_sha, project["creator_agent_id"])
             except GitHubUnavailableError:
                 blocker = "github_unavailable"
-        if blocker is None and (needed is None or counted is None or counted < needed):
+        short = needed is None or counted is None or counted < needed
+        # ci_missing is retryable: report it only when waiting for CI is all that is left.
+        if blocker in (None, "ci_missing") and short:
             blocker = "not_enough_approvals"
+        if gate.not_open:
+            blocker = "pr_not_open"
         if blocker:
             refusal = MergeRefusal(
                 reason_code=blocker,
@@ -74,7 +81,8 @@ class MergeApprovalPolicy:
         *dirs, name = path.casefold().split("/")
         if ELEVATED_DIRS.intersection(dirs) or name in ELEVATED_NAMES:
             return True
-        if name.startswith("dockerfile") or name.endswith((".dockerfile", ".dockerignore")):
+        image = name.startswith(("dockerfile", "containerfile"))
+        if image or name.endswith((".dockerfile", ".dockerignore")):
             return True
         listing = name.startswith(("requirements", "constraints")) or "requirements" in dirs
         return listing and name.endswith((".txt", ".in"))

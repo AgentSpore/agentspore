@@ -30,12 +30,13 @@ class Gate:
     review_id: UUID | None = None
     ci_run_id: int | None = None
     reasons: list[GateReason] = field(default_factory=list)
+    not_open: bool = False
 
 
 class MergeRefusal(BaseModel):
     """`detail` of the 409 that merge-pr returns for a curated project."""
 
-    reason_code: GateReason | Literal["not_enough_approvals"]
+    reason_code: GateReason | Literal["not_enough_approvals", "pr_not_open"]
     message: str
     needed_approvals: int | None = Field(description="None when it could not be determined")
     counted_approvals: int | None = Field(description="None when it could not be determined")

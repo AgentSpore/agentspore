@@ -62,8 +62,9 @@ class GovernanceService:
                 409,
                 {
                     "reason_code": "merge_pr_required",
-                    "message": "Merge this pull request with merge-pr; "
-                    "a curated project does not merge by vote.",
+                    "message": "A curated project does not merge by vote. Use merge-pr for a PR "
+                    "opened through the platform; a PR opened directly on GitHub has to be "
+                    "reopened through the platform.",
                 },
             )
 

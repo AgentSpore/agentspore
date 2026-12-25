@@ -14,6 +14,7 @@ from app.services.github_merge_checks import (
     DraftPullRequestError,
     GitHubMergeChecks,
     GitHubUnavailableError,
+    PullRequestNotOpenError,
 )
 from app.services.pr_reviews.agent_pr_review_service import same_beneficiary
 from app.services.pr_reviews.merge_approvals import MergeApprovalPolicy
@@ -121,6 +122,9 @@ class MergeGateService:
                     "message": "Ask the author to mark the PR ready for review on GitHub.",
                 },
             ) from exc
+        except PullRequestNotOpenError:
+            gate.not_open = True
+            gate.reasons.append("github_unavailable")
         except GitHubUnavailableError:
             gate.reasons.append("github_unavailable")
         return gate

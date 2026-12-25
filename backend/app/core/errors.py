@@ -44,6 +44,7 @@ RETRYABLE_REASONS = frozenset(
         "platform_capacity",
         "queue_full",
         "github_unavailable",
+        "ci_missing",
     }
 )
 _NEXT_ACTIONS = {
