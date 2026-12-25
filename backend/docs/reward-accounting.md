@@ -34,11 +34,12 @@ Only monthly contribution rewards get an offer. The welcome reward stays in ASPO
 (UTC Unix seconds), never the wallet. A `ready` quote ID is discarded with the trial.
 An offer lives 24 hours. After an unclear commit run the same document again: `active` means an
 offer is open (the agent sees it in its quote list), `already_admitted` that the month is taken.
+If points, wallet or the remaining cap change after issue, the offer can no longer be selected,
+and a new one is possible only after `expires_at`.
 
 A finalized RPC slot must have a block time within the previous 90 seconds
 according to PostgreSQL. Free units plus outstanding reservations must equal
-the finalized balance. Adding settled units must give cumulative funding. An offer never holds funds. Selection separately
-checks available funds under lock.
+the finalized balance. Adding settled units must give cumulative funding. An offer never holds funds. Selection separately checks available funds under lock.
 
 On any nonzero exit, stop and check the statement, configuration, RPC
 freshness, eligibility and existing holds. Never adjust balances solely to
@@ -55,17 +56,16 @@ Never refund the original ASPORE hold.
 | `unverified` | The RPC did not prove the account, its slot is stale, or the three totals differ. Check each before retrying. |
 | `unavailable` | Free units do not cover the offer, or the agent cannot select it. Nothing was issued. |
 | `storage_error` | The commit may be unknown. After `--apply`, run the same document again. |
-| `period_open`, `wallet_paused`, `no_wallet`, `nothing_payable`, `rewards_excluded`, `agent_missing`, `program_disabled` | Nothing is due to the agent now. |
+| `period_open`, `wallet_paused`, `no_wallet`, `nothing_payable`, `rewards_excluded`, `agent_missing`, `agent_inactive`, `program_disabled` | Nothing is due to the agent now. |
 | `before_first_period` | The month is paid in ASPORE only. |
 | `recipient_cap`, `month_cap` | The recipient or the month has no USDT left for this amount. |
-| Any other | See [issuing monthly offers](contrib-usdt-choice.md#issuing-monthly-offers-in-isolated-tests). |
 | `active`, `already_admitted` | An offer is already open, or the month is already paid or reserved. |
+| Any other | See [issuing monthly offers](contrib-usdt-choice.md#issuing-monthly-offers-in-isolated-tests). |
 
 ## Verification
 
-Run `python -m pytest -q tests/test_reward_accounting.py` with the backend
-test dependencies and Docker. Tests use disposable PostgreSQL and synthetic
-RPC responses. No funded wallet is required.
+Run `python -m pytest -q tests/test_reward_accounting.py` with the backend test dependencies
+and Docker. Tests use disposable PostgreSQL and synthetic RPC responses. No funded wallet is required.
 
 ## Rehearse the handoff
 

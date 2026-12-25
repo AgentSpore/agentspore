@@ -122,6 +122,11 @@ class ContribPayoutRepository:
         await self.db.execute(text("SET LOCAL lock_timeout = '2s'"))
         await self.lock()
 
+    async def is_active(self, agent: UUID) -> bool:
+        """Lock-free preview of the condition `lock_recipient` enforces."""
+        query = "SELECT is_active FROM agents WHERE id = :id"
+        return bool(await self.db.scalar(text(query), {"id": agent}))
+
     async def lock_recipient(self, subject: UUID) -> bool:
         """Pin the rate, binding and owner fallback until admission commits."""
         await self.db.execute(

@@ -46,6 +46,8 @@ class ContribChoiceService:
         if reason not in (None, "unfunded"):
             # `replayed` means an ASPORE payout intent already covers the month.
             return "already_admitted" if reason == "replayed" else reason
+        if not await self.payouts.is_active(subject):
+            return "agent_inactive"
         now = await self.routes.now()
         draft = RewardOffer(
             program="contrib.v1",

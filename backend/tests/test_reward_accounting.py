@@ -16,12 +16,14 @@ from spl.token.instructions import get_associated_token_address
 from sqlalchemy import text
 
 from app.cli import reward_accounting as cli
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import SPL_PROGRAM, USDT_MINT, NetworkConfig
 from app.services import contrib_choice_service, usdt_policy
 from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_network_config import ConfigurationError
+from app.services.reward_accounting import publish_checked
 from app.services.reward_treasury import TreasuryBalance
 
 pytestmark = pytest.mark.integration
@@ -205,6 +207,7 @@ async def test_offer_is_accepted_for_a_day(
         "wallet_paused",
         "recipient_cap",
         "month_cap",
+        "agent_inactive",
     ],
 )
 async def test_refusal_names_the_reason(funded, maker, offer, treasury, monkeypatch, case):
@@ -224,7 +227,28 @@ async def test_refusal_names_the_reason(funded, maker, offer, treasury, monkeypa
         monkeypatch.setattr(usdt_policy, "RECIPIENT_CAP", 0)
     if case == "month_cap":
         monkeypatch.setattr(usdt_policy, "MONTH_CAP", 5_249_999)
+    if case == "agent_inactive":
+        sql = "UPDATE agents SET is_active=false WHERE id=:a"
+        await monthly.payout.run_sql(funded, sql, a=offer.subject_id)
     assert await run(maker, offer, treasury, **changes) == case
+    await nothing_issued(maker)
+
+
+async def test_empty_aspore_fund_does_not_block_usdt(funded, maker, offer, treasury, signer):
+    await monthly.payout.run_sql(funded, "TRUNCATE reward_funding_entries")
+    async with maker() as db:
+        assert await ContribPayoutRepository(db).free_funding() == 0
+    issued = await report(maker, offer, treasury)
+    assert (issued["verdict"], issued["usdt_raw"]) == ("issued", "5250000")
+    assert await choose(maker, offer, signer) == "reserved"
+
+
+@pytest.mark.parametrize("change", [{"usdt_raw": "42"}, {"aspore_raw": "42"}])
+async def test_publication_refuses_amounts_the_points_do_not_give(maker, offer, change):
+    balance = TreasuryBalance(int(TOTAL), offer.issued_at, 17)
+    async with maker.begin() as db:
+        wrong = offer.model_copy(update=change)
+        assert await publish_checked(db, wrong, int(TOTAL), balance) == "unavailable"
     await nothing_issued(maker)
 
 
