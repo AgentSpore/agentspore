@@ -66,12 +66,12 @@ async def test_undecided_application_is_denied_and_leaves_the_queue(
     api, usage_world, owner, mailer
 ):
     await insert_grant(usage_world, owner, "application")
-    assert "welcome_pending" in await output(cli.run_pending_signal, usage_world)
+    assert "pending=1 " in await output(cli.run_review, usage_world)
     assert (await delete(api, owner)).status_code == 204
     assert await decisions(usage_world, owner) == [
         {"outcome": "deny", "authority_ref": AUTHORITY, "beneficiary_key": None}
     ]
-    assert await output(cli.run_pending_signal, usage_world) == ""
+    assert "pending=0 " in await output(cli.run_review, usage_world)
     assert "d***@" not in await output(cli.run_review, usage_world)
     mailer.assert_not_called()
 
@@ -86,7 +86,7 @@ async def test_allowed_not_frozen_application_is_denied(api, usage_world, owner,
         ("allow", "operator"),
         ("deny", AUTHORITY),
     ]
-    assert await output(cli.run_pending_signal, usage_world) == ""
+    assert "pending=0 " in await output(cli.run_review, usage_world)
     mailer.assert_not_called()
 
 
@@ -133,7 +133,7 @@ async def test_latest_hold_or_deny_decision_is_left_unchanged(
     assert (await delete(api, owner)).status_code == 204
     assert await decisions(usage_world, owner) == before
     assert len(before) == 1
-    assert await output(cli.run_pending_signal, usage_world) == ""
+    assert "pending=0 " in await output(cli.run_review, usage_world)
     mailer.assert_not_called()
 
 

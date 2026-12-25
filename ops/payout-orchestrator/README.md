@@ -58,7 +58,7 @@ wallets or endpoints are ever printed.
 
 `welcome-pending-signal.timer` runs `welcome-pending-signal.service` every 6 hours (the timer period is the
 rate limit). It is separate from the orchestrator tick because that timer ships disabled. The service
-runs `app.cli.welcome_reward_decisions pending-signal` in the backend container; when applications wait it
+runs `app.cli.welcome_reward_decisions pending-signal` in the backend container; when applications need the operator it
 writes one journal line `{"alert": "welcome_pending", "pending": N, "clean": M}`, otherwise nothing.
 [payout-alerts](../payout-alerts/README.md) forwards it as `alert=welcome_pending pending=N clean=M`.
 
