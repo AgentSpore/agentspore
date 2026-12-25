@@ -34,8 +34,8 @@ Only monthly contribution rewards get an offer. The welcome reward stays in ASPO
 (UTC Unix seconds), never the wallet. A `ready` quote ID is discarded with the trial.
 An offer lives 24 hours. After an unclear commit run the same document again: `active` means an
 offer is open (the agent sees it in its quote list), `already_admitted` that the month is taken.
-If points, wallet or the remaining cap change after issue, the offer can no longer be selected,
-and a new one is possible only after `expires_at`.
+If the points or wallet change after issue, or a cap no longer covers the amount, the offer
+cannot be selected, and a new one is possible only after `expires_at`.
 
 A finalized RPC slot must have a block time within the previous 90 seconds
 according to PostgreSQL. Free units plus outstanding reservations must equal

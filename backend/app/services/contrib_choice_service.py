@@ -46,8 +46,6 @@ class ContribChoiceService:
         if reason not in (None, "unfunded"):
             # `replayed` means an ASPORE payout intent already covers the month.
             return "already_admitted" if reason == "replayed" else reason
-        if not await self.payouts.is_active(subject):
-            return "agent_inactive"
         now = await self.routes.now()
         draft = RewardOffer(
             program="contrib.v1",
@@ -63,6 +61,8 @@ class ContribChoiceService:
         # A reserved month must say so, not report a cap its own reservation has used up.
         if await RewardQuoteRepository(self.db).admitted(draft):
             return "already_admitted"
+        if not await self.payouts.is_active(subject):
+            return "agent_inactive"
         amount, recipient_reserved = await self._amount(draft, period, facts["points"])
         if amount <= 0:
             return usdt_policy.exhausted_cap(recipient_reserved)

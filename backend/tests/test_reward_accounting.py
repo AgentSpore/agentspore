@@ -268,6 +268,10 @@ async def test_reserved_month_is_already_admitted(
     await monthly.payout.add_row(funded, offer.subject_id, 1)
     monkeypatch.setattr(usdt_policy, "MONTH_CAP", 5_250_000)
     assert await run(maker, offer, treasury) == "already_admitted"
+    await monthly.payout.run_sql(
+        funded, "UPDATE agents SET is_active=false WHERE id=:a", a=offer.subject_id
+    )
+    assert await run(maker, offer, treasury) == "already_admitted"
     assert await scalar(maker, "SELECT count(*) FROM reward_quotes") == 1
 
 
