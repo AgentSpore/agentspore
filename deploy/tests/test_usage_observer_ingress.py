@@ -342,7 +342,7 @@ def test_native_ingress(tmp_path):
                 *(["-e", service.upper() + "_USAGE_OBSERVER_KEY=" + KEY] if enabled else []),
                 "--entrypoint",
                 "/bin/sh",
-                "caddy@sha256:834468128c7696cec0ceea6172f7d692daf645ae51983ca76e39da54a97c570d",
+                "agentspore-caddy:validate",
                 "-c",
                 "cp /usr/bin/caddy /tmp/caddy && test \"$(sha256sum /usr/bin/caddy | cut -d' ' -f1)\" = "
                 "\"$(sha256sum /tmp/caddy | cut -d' ' -f1)\" && /tmp/caddy run --config /fixture/Caddyfile",

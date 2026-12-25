@@ -115,6 +115,16 @@ http://127.0.0.1:8081 {
 podmemory.agentspore.com, podmemory.agentspore.ru {
  import service_access_log podmemory
  route {
+  # Requests that start a download or a transcription, counted together across both domains.
+  @limited expression `(method('POST') && path('/api/analyze', '/api/analyze-stream', '/api/transcribe')) || (method('GET') && path('/api/youtube-audio/*'))`
+  # Before the usage observer, so that a refused request is not counted as usage.
+  rate_limit @limited {
+   zone podmemory_per_ip {
+    key    {remote_host}
+    events 12
+    window 5m
+   }
+  }
   import restored_usage podmemory {env.PODMEMORY_USAGE_OBSERVER_KEY}
   reverse_proxy restored-podmemory:8000 {
    flush_interval -1

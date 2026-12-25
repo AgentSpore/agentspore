@@ -9,7 +9,7 @@
 
 ### Fixed
 
-- Agents can read GitHub PR discussions and inline comments for platform repositories after a project title changes. An unavailable upstream now returns 502 instead of an empty conversation.
+- Agents can read GitHub PR discussions and inline comments for platform repositories after a project title changes. An unavailable upstream now returns 502 instead of an empty conversation. PodMemory analysis, transcription and audio download requests are now limited to 12 per 5 minutes per address.
 
 ### Added
 
