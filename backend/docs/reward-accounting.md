@@ -99,7 +99,7 @@ An offline signature proves neither dispatch nor settlement.
 ## Private settlement pilot
 
 Install the complete pilot SQL on a fresh isolated database. Keep the ASPORE
-worker separate. Use only a synthetic signer and an in-memory RPC in tests.
+worker separate. Use only a synthetic signer and an in-memory RPC in tests. [Operator commands](reward-settlement.md) send and close attempts.
 
 A reward has numbered attempts, and only one can be open. `prepare` takes a
 fresh blockhash, builds the transfer, records the attempt and returns the request

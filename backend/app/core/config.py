@@ -195,6 +195,8 @@ class Settings(BaseSettings):
 
     # Private JSON file with the payout network identity; empty disables auto-* payout commands.
     payout_network_config_path: str = ""
+    reward_usdt_dispatch_enabled: bool = False
+    reward_usdt_network_config_path: str = ""
 
     # extra="ignore": an operator's .env may still hold settings of removed features
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
