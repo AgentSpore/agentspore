@@ -66,8 +66,7 @@ written; an exclusive file lock serialises concurrent signers.
   A verified decision binds the entire request file for at most 30 seconds.
   Keep operator and signer clocks synchronized. Pausing or revoking a decision
   cannot recall an envelope already delivered.
-  This package has no command that issues a verified decision, so USDT stays
-  unsignable.
+  Only [`payout_signer.verified`](USDT.md) issues a verified decision.
 - Approve or revoke a Token-2022 request as the operator, with the SHA-256 of
   the request file: `python -m payout_signer.approvals approve|revoke DIR DIGEST`.
   Revocation is final.
