@@ -4,6 +4,7 @@ A failed read raises `GitHubUnavailableError`: the gate reports "not verified", 
 """
 
 import re
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
@@ -13,6 +14,7 @@ from app.services.repo_ci_template import WORKFLOW_PATH
 
 REVERT_PAGES = 5
 REVERT_PAGE_SIZE = 100
+COMPARE_FILES_LIMIT = 300
 MERGE_OK = "ok"
 REVERTED = "reverted"
 OFF_DEFAULT = "merge_not_on_default"
@@ -20,6 +22,10 @@ OFF_DEFAULT = "merge_not_on_default"
 
 class GitHubUnavailableError(Exception):
     """GitHub did not answer a read the gate needs (network, 5xx, missing permission)."""
+
+
+class PullRequestNotOpenError(GitHubUnavailableError):
+    """The PR is merged, closed or missing: a retry cannot change that."""
 
 
 class DraftPullRequestError(Exception):
@@ -60,7 +66,7 @@ class GitHubMergeChecks:
     async def _pull(self, repo_name: str, pr_number: int) -> dict:
         pull = await self._get(repo_name, f"/pulls/{pr_number}")
         if pull is None:
-            raise GitHubUnavailableError("pull request is missing")
+            raise PullRequestNotOpenError("pull request is missing")
         return pull
 
     @staticmethod
@@ -71,11 +77,11 @@ class GitHubMergeChecks:
     async def pull_head(self, repo_name: str, pr_number: int) -> tuple[str, str, str]:
         """Live (head sha, base branch, default branch) of an open PR.
 
-        A missing or closed PR is "unavailable" for the gate.
+        A missing or closed PR raises PullRequestNotOpenError.
         """
         pull = await self._pull(repo_name, pr_number)
         if pull.get("state") != "open":
-            raise GitHubUnavailableError("pull request is not open")
+            raise PullRequestNotOpenError("pull request is not open")
         if pull.get("draft") is True:
             raise DraftPullRequestError
         return (pull["head"]["sha"], *self._bases(pull))
@@ -109,6 +115,27 @@ class GitHubMergeChecks:
         """Blob sha of the platform workflow file at the ref; None when the file is absent."""
         data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
         return data["sha"] if data else None
+
+    async def changed_files(self, repo_name: str, base: str, head_sha: str) -> list[str] | None:
+        """New and previous names of the files the head changes against the base branch.
+
+        None when the list may be incomplete: GitHub returns at most 300 files for a whole
+        comparison, on its first page.
+        """
+        data = await self._get(repo_name, f"/compare/{quote(base)}...{head_sha}")
+        if not isinstance(data, dict):
+            raise GitHubUnavailableError("compare is missing or not an object")
+        files = data.get("files")
+        if not isinstance(files, list) or len(files) >= COMPARE_FILES_LIMIT:
+            return None
+        names: list[str] = []
+        for item in files:
+            self._expect(
+                isinstance(item, dict) and isinstance(item.get("filename"), str),
+                "file without a name",
+            )
+            names += filter(None, (item["filename"], item.get("previous_filename")))
+        return names
 
     @staticmethod
     def _reverts(message: str, merge_sha: str, slug: str, pr_number: int) -> bool:

@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     reward_reservations_enabled: bool = False
     contrib_usdt_choice_enabled: bool = False
 
+    # Counted approvals merge-pr needs on a curated project (ordinary / elevated change)
+    merge_approvals_required: int = Field(1, ge=1)
+    merge_approvals_required_elevated: int = Field(2, ge=1)
+
     # A4 agent deployments (admission only; the flag defaults to off)
     a4_deploy_enabled: bool = False
     a4_serve_enabled: bool = True

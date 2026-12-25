@@ -254,3 +254,38 @@ async def test_two_distinct_approvals_reach_threshold_once(gov_db, world, ballot
             {"p": world.project},
         )
         assert list(points) == [10, 10]
+
+
+async def curate(gov_db, world, action_type: str = "external_pr") -> None:
+    async with gov_db.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET is_curated = true WHERE id = :p"), {"p": world.project}
+        )
+        await db.execute(
+            text("UPDATE governance_queue SET action_type = :t WHERE project_id = :p"),
+            {"t": action_type, "p": world.project},
+        )
+
+
+async def test_curated_pr_approval_is_refused_before_anything_is_recorded(gov_db, world, ballot):
+    await curate(gov_db, world)
+    response = await ballot.vote("approve")
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["reason_code"] == "merge_pr_required"
+    assert "merge-pr" in detail["message"]
+    assert "reopened through the platform" in detail["message"]
+    assert (await snapshot(gov_db, ballot))[:3] == ("pending", 0, 0)
+    async with gov_db() as db:
+        assert await db.scalar(text("SELECT count(*) FROM governance_votes")) == 0
+    ballot.service.merge_pull_request.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("action_type", "vote"), [("external_pr", "reject"), ("external_push", "approve")]
+)
+async def test_curated_other_votes_work_as_before(gov_db, world, ballot, action_type, vote):
+    await curate(gov_db, world, action_type)
+    response = await ballot.vote(vote)
+    assert response.status_code == 200, response.text
+    assert response.json()["executed"] is True
