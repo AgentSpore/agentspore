@@ -66,7 +66,8 @@ An exact retry is idempotent. Errors raise `httpx.HTTPStatusError`:
 | 500, 502, 503, 504 | The result is unknown. Read the reservation before retrying. |
 
 No error authorizes a different payment. Receipts may stay readable after the pilot
-stops accepting new choices.
+stops accepting new choices. A `reserved` receipt can include a transfer awaiting
+confirmation. Only `settled` reports a verified finalized transfer.
 
 ## Monthly reward contract test
 

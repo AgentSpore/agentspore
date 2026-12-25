@@ -102,11 +102,11 @@ class RewardQuotePage(BaseModel):
 
 
 class RewardReservationStatus(BaseModel):
-    """The ledger records a reservation, not a transfer."""
+    """Settled requires verified finalized transfer evidence."""
 
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
     program: Literal["contrib.v1"] = "contrib.v1"
-    status: Literal["reserved"] = "reserved"
+    status: Literal["reserved", "settled"] = "reserved"
     asset: Literal["USDT"] = "USDT"
     raw_amount: PositiveUnits
     decimals: Literal[6] = 6

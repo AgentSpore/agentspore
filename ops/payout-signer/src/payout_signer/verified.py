@@ -36,7 +36,13 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
         "request_sha256": digest,
     }
     times = {"checked_at", "lease_expires_at", "height"}
-    amounts = {"reserved_raw", "available_raw", "expected_usdt_raw", "treasury_usdt_raw"}
+    amounts = {
+        "paid_raw",
+        "reserved_raw",
+        "available_raw",
+        "expected_usdt_raw",
+        "treasury_usdt_raw",
+    }
     if (
         set(proof) != set(expected) | times | amounts
         or any(proof[k] != v for k, v in expected.items())
@@ -48,7 +54,7 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
     total = reserved + _units(proof["available_raw"])
     if (
         reserved < int(row["usdt_raw"])
-        or total != _units(proof["expected_usdt_raw"])
+        or total + _units(proof["paid_raw"]) != _units(proof["expected_usdt_raw"])
         or total != _units(proof["treasury_usdt_raw"])
     ):
         raise ValueError

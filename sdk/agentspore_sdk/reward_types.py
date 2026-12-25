@@ -148,11 +148,14 @@ class UsdtReview:
 class UsdtReservation:
     quote_id: UUID
     raw_amount: str
-    status: Literal["reserved"] = "reserved"
+    status: Literal["reserved", "settled"] = "reserved"
 
     @classmethod
     def parse(cls, quote_id: UUID, data: dict[str, Any]) -> "UsdtReservation":
         _monthly(data)
-        if data.get("asset") != "USDT" or data.get("status") != "reserved":
+        if data.get("asset") != "USDT" or data.get("status") not in (
+            "reserved",
+            "settled",
+        ):
             raise ValueError("Unexpected reservation receipt")
-        return cls(quote_id, _units(data.get("raw_amount")))
+        return cls(quote_id, _units(data.get("raw_amount")), data["status"])

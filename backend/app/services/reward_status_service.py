@@ -27,5 +27,5 @@ class RewardStatusService:
         )
 
     async def status(self, subject: UUID, quote: UUID) -> RewardReservationStatus | None:
-        amount = await self.routes.reserved_amount(subject, quote)
-        return RewardReservationStatus(raw_amount=amount) if amount is not None else None
+        row = await self.routes.receipt(subject, quote)
+        return RewardReservationStatus(**row) if row is not None else None

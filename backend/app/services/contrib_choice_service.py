@@ -67,6 +67,13 @@ class ContribChoiceService:
             return "unavailable"
         return await self._debit(offer, period, proof)
 
+    async def lock_eligible(self, offer: RewardOffer) -> bool:
+        """Recheck a reserved allocation under the original payout locks."""
+        await self.ledger.decision_clock()
+        await self.ledger.limit_lock_wait()
+        await self.payouts.lock()
+        return await self._lock_eligible(offer) is not None
+
     async def _lock_eligible(self, offer: RewardOffer) -> str | None:
         period = offer.contribution_period()
         if period is None:

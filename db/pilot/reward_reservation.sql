@@ -101,3 +101,24 @@ FOR EACH ROW WHEN (NEW.intent_id IS NULL) EXECUTE FUNCTION debit_reward_pool();
 
 CREATE TRIGGER reward_routes_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_routes
 FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+-- A committed attempt consumes the only dispatch right, including after a crash.
+CREATE TABLE reward_usdt_dispatch (
+    quote_id uuid PRIMARY KEY REFERENCES reward_routes(quote_id),
+    signature text NOT NULL UNIQUE,
+    transaction_digest text NOT NULL UNIQUE CHECK (transaction_digest ~ '^[0-9a-f]{64}$'),
+    payer text NOT NULL,
+    source_account text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER reward_dispatch_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_dispatch
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+CREATE TABLE reward_usdt_settlements (
+    quote_id uuid PRIMARY KEY REFERENCES reward_usdt_dispatch(quote_id),
+    finalized_slot bigint NOT NULL CHECK (finalized_slot > 0),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER reward_settlement_immutable
+BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_settlements
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();

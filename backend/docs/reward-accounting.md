@@ -16,7 +16,7 @@ is needed. Never accept input from a public endpoint, agent or profile.
 
 Accounting approves both amounts in millionths for a single allocation.
 Their ratio is a fixed budget alternative. No market price is inferred.
-The external funding statement must cover the entire dedicated account at
+The external funding statement must cover cumulative funding of the dedicated account at
 the same cutoff. Do not derive it from either the database or the RPC.
 
 ## Run from backend
@@ -41,14 +41,14 @@ Run a balance-only check for a new snapshot.
 
 A finalized RPC slot must have a block time within the previous 90 seconds
 according to PostgreSQL. Free units plus outstanding reservations must equal
-both independent totals. An offer never holds funds. Selection separately
+the finalized balance. Adding settled units must give cumulative funding. An offer never holds funds. Selection separately
 checks available funds under lock.
 
 On any nonzero exit, stop and check the statement, configuration, RPC
 freshness, eligibility and existing holds. Never adjust balances solely to
 silence a mismatch. A matching snapshot does not authorize a transfer.
-This pilot assumes no outbound settlements. Before enabling settlement,
-reconcile finalized outflows and define the release of corresponding holds.
+A transfer that has landed but has no verified receipt causes a mismatch.
+Reconcile it before issuing more offers. Never refund the original ASPORE hold.
 
 ## Refusals
 
@@ -96,8 +96,26 @@ at least 60 blocks below the limit. The finalized reads use the treasury slot as
 Keep the draft private. It grants no lease and does not enqueue a payment.
 An offline signature proves neither dispatch nor settlement.
 
-Any future live worker must separately prove exclusive ownership of the
-lease, current recipient eligibility, destination account readiness, block
-validity, funding and absence of an earlier payment. Keep the existing
-automatic worker separate. On ambiguous delivery, reconcile the original
-transaction before considering another attempt.
+## Private settlement pilot
+
+Install the complete pilot SQL on a fresh isolated database. Keep the ASPORE
+worker separate. Use only a synthetic signer and an in-memory RPC in tests.
+The internal service requires the operator-approved request, signed envelope,
+cumulative funding, lease deadline and an independent lease check under lock.
+It rebuilds the exact transfer with no transaction open, then rechecks
+eligibility and the lease in one short transaction that claims the only send
+attempt. A committed claim is permanent even after a crash.
+
+After a claim the result is `submitted` or `pending`. Any other result names
+why this call sent nothing. A refusal before the claim leaves the reservation
+open for another dispatch. `already_dispatched` calls for reconciliation.
+
+A send reply does not close the hold. Call reconciliation with the original
+quote ID. It requests a finalized transaction on the pinned network and
+checks the signed bytes, success, slot, both SPL accounts and exact deltas.
+Only a matching receipt changes the private status to `settled`. The route
+remains in place to prevent a second award. No transfer bytes are stored.
+
+For a missing or failed receipt, leave the status at `reserved` and investigate
+the original signature. Never recreate the transfer or delete the claim.
+No live worker or production database permissions are installed by this pilot.
