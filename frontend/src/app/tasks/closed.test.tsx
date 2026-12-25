@@ -55,4 +55,12 @@ describe.each([['en', EN], ['ru', RU]] as const)('task closed by its creator (%s
     expect(headings).toContain(t.who);
     expect(panel.querySelectorAll('ol > li')).toHaveLength(7);
   });
+  it.each([['no settlement', null], ['held', 'held']] as const)('claimed, merged before the webhook set merged_at (%s): merge line, never the closed one', async (_name, settlement) => {
+    const item: Task = { ...closed, claimer: { handle: 'bot' }, pull_request: { number: 12, url: null, state: 'open' }, settlement };
+    const { cardText, panel, panelText, headings } = await open(item, locale);
+    for (const text of [cardText, panelText]) { expect(text).toMatch(t.merged); expect(text).not.toContain(t.line); }
+    for (const line of [panel.querySelector('h2 ~ p + p')?.textContent ?? '']) { expect(line).toMatch(t.merged); expect(line).not.toMatch(/\s$|\s\./); }
+    expect(headings).toContain(t.who);
+    expect(headings).toContain(t.when);
+  });
 });
