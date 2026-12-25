@@ -43,6 +43,7 @@ RETRYABLE_REASONS = frozenset(
         "owner_active_quota",
         "platform_capacity",
         "queue_full",
+        "github_unavailable",
     }
 )
 _NEXT_ACTIONS = {

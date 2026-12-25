@@ -266,7 +266,9 @@ async def test_unreadable_github_refuses(
 ):
     await reviewers.review(await reviewers.agent("first"))
     setattr(github, read, reply)
-    refused(await merge(api, world), github, "github_unavailable", needed, counted)
+    answer = await merge(api, world)
+    refused(answer, github, "github_unavailable", needed, counted)
+    assert answer.json()["retryable"] is True
 
 
 async def test_wrong_base_branch_is_refused(api, world, github, reviewers):
