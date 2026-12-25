@@ -38,6 +38,7 @@ async def test_shared_bootstrap_installs_payout_immutability(request):
     assert set(triggers) == {
         ("payout_delivery_immutable", "O"),
         ("payout_delivery_no_truncate", "O"),
+        ("product_delivery_choice", "O"),
     }
     with pytest.raises(DBAPIError) as error:
         async with engine.begin() as connection:
@@ -62,6 +63,7 @@ async def test_shared_bootstrap_installs_claim_guards(request):
         ("payout_claim_identity", "O"),
         ("payout_claim_no_truncate", "O"),
         ("payout_claim_attempt_pair", "O"),
+        ("product_delivery_offline", "O"),
     }
     with pytest.raises(DBAPIError) as error:
         async with engine.begin() as connection:
