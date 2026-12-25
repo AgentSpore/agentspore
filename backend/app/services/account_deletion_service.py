@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import DELETED_EMAIL_DOMAIN
 from app.repositories.account_deletion_repo import AccountDeletionRepository
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.legal_consent import ConsentContext, ConsentSubject
 from app.services.legal_consents import LegalConsentService
@@ -23,6 +24,7 @@ def _refuse(status: int, code: str, message: str) -> HTTPException:
 class AccountDeletionService:
     def __init__(self, db: AsyncSession) -> None:
         self.repo = AccountDeletionRepository(db)
+        self.admission = ContribPayoutRepository(db)
         self.consents = LegalConsentService(db)
         self.welcome = WelcomeRewardRepository(db)
         self.decisions = WelcomeRewardDecisionService(self.welcome)
@@ -33,6 +35,8 @@ class AccountDeletionService:
         Hard DELETE is impossible (RESTRICT keys, immutable reward history), so the row stays
         with its personal fields cleared. `User.is_deleted` then rejects the old tokens.
         """
+        # Reward selection locks admission, then the agent, then its owner. Keep that order here.
+        await self.admission.lock()
         email = await self.repo.lock_email(user_id)
         if email is None:
             raise _refuse(404, "user_not_found", "Account not found.")

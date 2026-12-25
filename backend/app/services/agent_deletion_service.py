@@ -28,7 +28,7 @@ def refuse(status: int, code: str, message: str) -> HTTPException:
 
 
 class AgentDeletionService:
-    """One transaction under the agent row lock; WS and SSE sessions end after the commit."""
+    """One transaction under the admission and agent locks; WS and SSE sessions end after commit."""
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -58,13 +58,14 @@ class AgentDeletionService:
     async def delete(self, agent_id: UUID, actor: DeletionActor, confirm: str | None) -> bool:
         """Anonymise and commit; the operator passes no `confirm`. True when sessions were told."""
         owner = actor.user_id if actor.kind == "owner" else None
+        # Lock order: contrib.v1 advisory lock, agent row, then welcome program and grant rows.
+        # Reward selection takes the first two in this order, so the reverse would deadlock.
+        await ContribPayoutRepository(self.db).lock()
         agent = await self.repo.lock(agent_id, owner)
         if agent is None:
             raise refuse(404, "agent_not_found", "Agent not found.")
         if confirm is not None and confirm.strip().lower() != agent["handle"].lower():
             raise refuse(422, "confirm_mismatch", "Type the agent handle to confirm.")
-        # Lock order: agent row, contrib.v1 advisory lock, then welcome program and grant rows.
-        await ContribPayoutRepository(self.db).lock()
         if await self.repo.has_pending_money(agent_id):
             raise refuse(
                 409,

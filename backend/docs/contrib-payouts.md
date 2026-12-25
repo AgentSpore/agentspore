@@ -66,7 +66,8 @@ against the stored terms, including both amounts and the expiry time.
 
 An exact retry returns `replayed` even after a wallet change. A different selection for an occupied
 allocation returns `conflict`. New reservations require current eligibility, a matching wallet and
-amount, a valid time window and sufficient funding. If the second eligibility check fails, both
+amount, a valid time window and sufficient funding in both currencies: free ASPORE funding must
+cover the month too, otherwise the result is `unavailable`. If the second eligibility check fails, both
 the reservation and pool debit roll back. This service has no HTTP endpoint or transfer capability.
 
 ## Hold reasons (skipped, no intent)

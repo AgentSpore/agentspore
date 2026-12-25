@@ -7,14 +7,22 @@ from uuid import uuid4
 import pytest
 import test_contrib_payouts as payout
 import test_contrib_reservation_db as ledger
+import test_welcome_payout_link as link
 from pydantic import ValidationError
 from solders.keypair import Keypair
+from solders.pubkey import Pubkey
 from sqlalchemy import text
 
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
+from app.schemas.agent_deletion import DeletionActor
+from app.schemas.legal_consent import ConsentContext
 from app.schemas.reward_choice import RewardOffer, RewardSelection
+from app.services.account_deletion_service import AccountDeletionService
+from app.services.agent_deletion_service import AgentDeletionService
 from app.services.contrib_choice_service import ContribChoiceService
+from app.services.payout_destination import associated_token_account
 
 pytestmark = pytest.mark.integration
 usage_pg = payout.usage_pg
@@ -33,6 +41,9 @@ async def offered(funded, monkeypatch, request):
     signer = Keypair()
     agent = funded.agents[0]
     wallet = str(signer.pubkey())
+    # The fake chain must know this wallet, otherwise ASPORE approval can never compete.
+    account = associated_token_account(signer.pubkey(), Pubkey.from_string(link.PROGRAM_MINT))
+    monkeypatch.setitem(link.HOLDERS, str(account), wallet)
     await payout.bind(funded, agent, wallet)
     await payout.add_row(funded, agent, 1)
     terms = dict(
@@ -193,21 +204,88 @@ async def test_expiry_at_debit_keeps_caller_transaction_usable(funded, offered, 
         assert await db.scalar(text("SELECT count(*) FROM reward_routes")) == 0
 
 
+async def wait_until_blocked(db, task):
+    """Return once PostgreSQL reports another session waiting for this transaction."""
+    waiting = text("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_locks
+            WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        )
+    """)
+    while not await db.scalar(waiting):
+        assert not task.done(), "finished without waiting"
+        await asyncio.sleep(0.01)
+
+
+async def test_existing_aspore_intent_conflicts(funded, offered, paying):
+    result = await payout.make_service(funded).approve(payout.PERIOD, True, paying)
+    assert result["linked"] == 1
+    assert await select(funded, offered) == "conflict"
+    assert await ledger.balance(funded) == 1000001
+
+
+async def test_only_the_recorded_quote_and_proof_replay(funded, offered):
+    assert await select(funded, offered) == "reserved"
+    async with funded.maker.begin() as db:
+        routes = RewardReservationRepository(db)
+        offer = await routes.owned_quote(funded.agents[0], offered.quote_id)
+        other = offer.model_copy(update={"quote_id": uuid4()})
+        assert await routes.prior(offer, offered.signature) == "replayed"
+        assert await routes.prior(other, offered.signature) == "conflict"
+        assert await routes.prior(offer, bytes(64)) == "conflict"
+
+
+async def test_selection_pins_its_inputs_until_commit(funded, offered):
+    """Wallet, rate and contribution writers must wait while a selection is being decided."""
+    agent = funded.agents[0]
+    async with asyncio.timeout(12), asyncio.TaskGroup() as group:
+        async with funded.maker.begin() as holder:
+            await RewardReservationRepository(holder).lock_pool()
+            selection = group.create_task(select(funded, offered))
+            await wait_until_blocked(holder, selection)
+            for table, row in (("agents", agent), ("reward_programs", "contrib.v1")):
+                sql = f"SELECT id FROM {table} WHERE id=:row FOR NO KEY UPDATE SKIP LOCKED"
+                assert await payout.run_sql(funded, sql, row=row) == [], table
+            party = "SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"
+            key = f"payable_contributions:agent:{agent}"
+            assert (await payout.run_sql(funded, party, key=key))[0][0] is False
+    assert selection.result() == "reserved"
+
+
+@pytest.mark.parametrize("target", ["agent", "account"])
+async def test_deletion_queues_before_locking_rows(funded, offered, target):
+    """Selection holds the admission lock first, then these rows. The reverse order deadlocks."""
+    agent = funded.agents[0]
+    user = (await payout.run_sql(funded, "SELECT id FROM users LIMIT 1"))[0][0]
+
+    async def delete():
+        async with funded.maker() as db:
+            if target == "agent":
+                actor = DeletionActor(kind="operator", reason="test")
+                await AgentDeletionService(db).delete(agent, actor, None)
+            else:
+                await AccountDeletionService(db).delete(user, "x", ConsentContext("api"))
+
+    async with asyncio.timeout(12), funded.maker.begin() as holder:
+        await ContribPayoutRepository(holder).lock()
+        deletion = asyncio.create_task(delete())
+        try:
+            await wait_until_blocked(holder, deletion)
+            table, row = ("agents", agent) if target == "agent" else ("users", user)
+            sql = f"SELECT id FROM {table} WHERE id=:row FOR SHARE NOWAIT"
+            assert await holder.scalar(text(sql), {"row": row}) == row
+        finally:
+            deletion.cancel()
+            await asyncio.gather(deletion, return_exceptions=True)
+
+
 async def test_new_merge_during_pool_wait_rolls_back_selection(funded, offered):
     # Hold the pool until PostgreSQL confirms the selector passed its first eligibility check.
     async with asyncio.timeout(12), asyncio.TaskGroup() as group:
         async with funded.maker.begin() as writer:
             await RewardReservationRepository(writer).lock_pool()
             selection = group.create_task(select(funded, offered))
-            waiting = text("""
-                SELECT EXISTS (
-                    SELECT 1 FROM pg_locks
-                    WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
-                )
-            """)
-            while not await writer.scalar(waiting):
-                assert not selection.done()
-                await asyncio.sleep(0.01)
+            await wait_until_blocked(writer, selection)
             await writer.execute(
                 text("""
                     INSERT INTO agent_pull_requests
