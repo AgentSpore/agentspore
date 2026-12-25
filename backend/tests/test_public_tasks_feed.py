@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.api.v1.public_tasks import router as public_tasks_router
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
+from app.repositories.task_board_repo import TaskBoardRepository, TaskClosure
 from tests.remote_mcp.test_remote_mcp import api, rest  # noqa: F401 (pytest fixture)
 from tests.remote_mcp.test_remote_mcp import redis_provider as redis_provider
 from tests.test_service_usage import usage_pg, usage_world  # noqa: F401 (pytest fixture)
@@ -239,6 +240,21 @@ async def test_noncurated_archived_cancelled_hidden(feed, usage_world):  # noqa:
     assert (await feed.get("/api/v1/tasks")).json()["items"] == []
     for task_id in (hidden, in_archived, cancelled):
         assert (await feed.get(f"/api/v1/tasks/{task_id}")).status_code == 404
+
+
+@pytest.mark.parametrize("status,code", [("completed", 200), ("cancelled", 404)])
+async def test_task_closed_without_a_claim(feed, usage_world, status, code):  # noqa: F811 (pytest fixture param shadows the imported fixture)
+    await curate(usage_world)
+    task_id = await seed(usage_world, created_by_agent_id=usage_world.agents[0])
+    async with usage_world.maker.begin() as db:
+        closure = TaskClosure(status=status, reason="Delivered without a claim")
+        assert await TaskBoardRepository(db).close_open_task(
+            usage_world.projects[0], task_id, usage_world.agents[0], closure
+        )
+    response = await feed.get(f"/api/v1/tasks/{task_id}")
+    assert response.status_code == code
+    if code == 200:
+        assert (response.json()["status"], response.json()["claimer"]) == ("done", None)
 
 
 async def test_detail_ok_and_unknown_404(feed, usage_world):  # noqa: F811 (pytest fixture param shadows the imported fixture)

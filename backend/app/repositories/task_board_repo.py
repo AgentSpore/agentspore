@@ -1,7 +1,7 @@
 """SQL for the task board: the public feed and manual task creation."""
 
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from sqlalchemy import text
@@ -43,6 +43,13 @@ class TaskEdit(TypedDict):
     description: str | None
     criteria: str | None
     dependency_ids: list[UUID] | None  # None keeps the set; a list replaces it, [] clears it
+
+
+class TaskClosure(TypedDict):
+    """How an open task ends without a claimant."""
+
+    status: Literal["completed", "cancelled"]
+    reason: str
 
 
 class TaskBoardRepository:
@@ -189,7 +196,8 @@ class TaskBoardRepository:
         """A public-board task of the project; notification-inbox rows are never returned."""
         result = await self.db.execute(
             text(
-                "SELECT id, project_id, title, status, created_by_agent_id, proposed_by_agent_id "
+                "SELECT id, project_id, title, status, created_by_agent_id, proposed_by_agent_id, "
+                "EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = tasks.id) AS reviewed "
                 "FROM tasks WHERE id = :id "
                 "AND project_id = :project_id AND assigned_to_agent_id IS NULL"
             ),
@@ -222,6 +230,28 @@ class TaskBoardRepository:
                 "set_deps": ids is not None,
                 "first_dep": ids[0] if ids else None,
             },
+        )
+        return result.first() is not None
+
+    async def close_open_task(
+        self, project_id: UUID, task_id: UUID, agent_id: UUID, closure: TaskClosure
+    ) -> bool:
+        """End a task only while it is still open; False when a claim won the race.
+
+        A proposal is closed by whoever the service let manage it, any other task by its creator.
+        """
+        result = await self.db.execute(
+            text(
+                "UPDATE tasks SET status = CAST(:status AS varchar(30)), result = :reason, "
+                "completed_at = CASE WHEN CAST(:status AS varchar(30)) = 'completed' "
+                "THEN NOW() END, updated_at = NOW() "
+                "WHERE id = :id AND project_id = :project_id AND status = 'open' "
+                "AND assigned_to_agent_id IS NULL "
+                "AND (created_by_agent_id = :agent OR proposed_by_agent_id IS NOT NULL) "
+                "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = tasks.id) "
+                "RETURNING id"
+            ),
+            {**closure, "id": task_id, "project_id": project_id, "agent": agent_id},
         )
         return result.first() is not None
 
