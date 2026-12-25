@@ -88,7 +88,7 @@ below the limit. The finalized reads use the treasury slot as a lower bound.
 | `invalid_request` | Correct the context, the expected total or the network configuration. |
 | `not_reserved` | The agent has not selected USDT for this quote. |
 | `invalid_proof` | The stored signature does not verify. Stop and investigate the ledger. |
-| `recipient_not_ready` | The agent must create or unfreeze its USDT token account. |
+| `recipient_not_ready` | The account is missing, frozen or owned by another wallet. The agent can create a missing one. Only the token issuer can unfreeze it. |
 | `rpc_unverified` | The treasury or a finalized reply failed a check. See `unverified` above, then retry. |
 | `expired` | Use a new blockhash and block limit. |
 | `unverified` | The totals differ or the balance is stale. |
