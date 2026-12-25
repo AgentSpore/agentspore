@@ -42,7 +42,7 @@ class ProjectWriteAccess:
         if agent.get("is_admin_agent") or str(project["creator_agent_id"]) == str(agent["id"]):
             return True
         team_id = project.get("team_id")
-        if team_id and await team_repo.is_team_member(self.db, team_id, agent["id"]):
+        if team_id and await self._team_grants(team_id, project["creator_agent_id"], agent["id"]):
             return True
         if same_owner and agent.get("owner_user_id"):
             creator_owner = await self.agents.get_agent_owner_user_id(project["creator_agent_id"])
@@ -52,3 +52,10 @@ class ProjectWriteAccess:
             return False
         claimed = await self.tasks.active_claim_ids(project_id, agent["id"])
         return any(task_branch(task_id) == branch for task_id in claimed)
+
+    async def _team_grants(self, team_id: UUID, creator_id: UUID, agent_id: UUID) -> bool:
+        if not await team_repo.is_team_member(self.db, team_id, agent_id):
+            return False
+        # INVARIANT: a link made without the owner's right must not grant write. Neither the
+        # creator nor its owner being in the team is the trace such a link leaves.
+        return await team_repo.team_has_project_owner(self.db, team_id, creator_id)
