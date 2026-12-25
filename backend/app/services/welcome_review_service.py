@@ -19,12 +19,21 @@ SCAN_LIMIT = 200
 AUTHORITY_REF = "operator:clean-v1"
 DENY_AUTHORITY_REF = "operator:deny-v1"
 YOUNG_ACCOUNT = "account_too_young"
+OWNER_HOLDS = frozenset({
+    "email_not_confirmed", "disposable_email", "wallet_missing",
+    "github_age_unknown", "github_too_new", YOUNG_ACCOUNT,
+})  # fmt: skip
 
 
 def mask_email(email: str) -> str:
     """`a***@domain`: enough to recognise the owner, not enough to contact them."""
     local, _, domain = email.rpartition("@")
     return f"{local[:1]}***@{domain}"
+
+
+def needs_operator(row: WelcomeReviewRow) -> bool:
+    """False while the owner still has a step to do or only time has to pass."""
+    return OWNER_HOLDS.isdisjoint(row.holds)
 
 
 class WelcomeReviewService:

@@ -3,6 +3,7 @@
 import json
 from io import StringIO
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from solders.keypair import Keypair
@@ -16,6 +17,8 @@ from test_welcome_rewards import ledger as _ledger
 
 from app.cli import welcome_reward_decisions as cli
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
+from app.schemas.welcome_rewards import WelcomeReviewRow
+from app.services.welcome_review_service import needs_operator
 from app.services.welcome_reward_service import WelcomeRewardService
 
 ledger = _ledger
@@ -96,20 +99,45 @@ async def test_duplicate_email_and_held_applications_are_not_approved(pending):
 
 async def test_pending_signal_has_counters_only(pending):
     code, out = await invoke(cli.run_pending_signal, pending.maker)
-    assert code == 0 and json.loads(out) == {"alert": "welcome_pending", "pending": 2, "clean": 1}
+    assert code == 0 and json.loads(out) == {"alert": "welcome_pending", "pending": 1, "clean": 1}
     await invoke(cli.run_approve_clean, pending.maker, True, None)
+    _, table = await invoke(cli.run_review, pending.maker)
+    assert "wallet_missing" in table and table.rstrip().endswith("pending=1 shown=1 clean=0")
+    code, out = await invoke(cli.run_pending_signal, pending.maker)
+    assert code == 0 and out == ""
+
+
+async def test_pending_signal_reports_a_duplicate_the_owner_cannot_resolve(pending):
     async with pending.maker.begin() as db:
         await db.execute(
-            text("""INSERT INTO reward_eligibility_decisions
-                (grant_id,owner_user_id,source_event,policy_version,outcome,beneficiary_key,
-                 authority_ref,evidence_ref,expires_at)
-                SELECT id,owner_user_id,source_event,'welcome-v1','hold','k','operator','held',
-                       clock_timestamp()+interval '1 hour'
-                FROM welcome_reward_grants WHERE owner_user_id=:o"""),
+            text("UPDATE users SET email='Synthetic+x@example.com' WHERE id=:o"),
             {"o": pending.other},
         )
     code, out = await invoke(cli.run_pending_signal, pending.maker)
-    assert code == 0 and out == ""
+    assert code == 0 and json.loads(out) == {"alert": "welcome_pending", "pending": 1, "clean": 0}
+
+
+@pytest.mark.parametrize(
+    ("holds", "expected"),
+    [
+        ((), True),
+        (("dns_unavailable",), True),
+        (("wallet_already_used",), True),
+        (("other_hold",), True),
+        (("email_not_confirmed",), False),
+        (("disposable_email",), False),
+        (("wallet_missing", "dns_unavailable"), False),
+        (("github_age_unknown",), False),
+        (("github_too_new",), False),
+        (("account_too_young",), False),
+    ],
+)
+def test_needs_operator_only_without_an_owner_step(holds, expected):
+    row = WelcomeReviewRow(
+        grant_id=uuid4(), owner_user_id=uuid4(), age_seconds=0, holds=holds,
+        email_match=False, email_masked="a***@example.com",
+    )  # fmt: skip
+    assert needs_operator(row) is expected
 
 
 @pytest.mark.parametrize(

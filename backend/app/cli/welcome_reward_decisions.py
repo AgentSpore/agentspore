@@ -48,7 +48,7 @@ try:
     from app.services.welcome_agent_reward_service import WelcomeAgentRewardService
     from app.services.welcome_auto_decision_service import WelcomeAutoDecisionService
     from app.services.welcome_beneficiary_service import WelcomeBeneficiaryService
-    from app.services.welcome_review_service import WelcomeReviewService
+    from app.services.welcome_review_service import WelcomeReviewService, needs_operator
     from app.services.welcome_reward_decision_service import WelcomeRewardDecisionService
 except (ValueError, OSError, RuntimeError, ArgumentError):
     IMPORT_READY = False
@@ -414,15 +414,16 @@ async def run_review(
 async def run_pending_signal(
     destination: TextIO, session_factory: async_sessionmaker[AsyncSession] | None = None
 ) -> int:
-    """Print the counters-only alert line when applications wait; silent otherwise."""
+    """Print the counters-only alert line when an application needs the operator."""
     if not IMPORT_READY:
         return finish({"verdict": "configuration_error"}, destination)
     found = await read_pending(session_factory)
     if "rows" not in found:
         return finish(found, destination)
-    if found["total"] > 0:
-        clean = sum(row.clean for row in found["rows"])
-        alert = {"alert": "welcome_pending", "pending": found["total"], "clean": clean}
+    waiting = [row for row in found["rows"] if needs_operator(row)]
+    if waiting:
+        clean = sum(row.clean for row in waiting)
+        alert = {"alert": "welcome_pending", "pending": len(waiting), "clean": clean}
         destination.write(json.dumps(alert) + "\n")
     return 0
 
