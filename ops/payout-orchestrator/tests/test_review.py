@@ -25,7 +25,7 @@ def test_queue_survives_restart_and_mode_change(config, backend, clock):
     for mode in (True, True, False):
         cfg = replace(config, review_only=mode)
         assert Tick(cfg, backend, journal, clock).run() == 0
-        assert journal.get(INTENT)["hold"] == "awaiting_review"
+        assert journal.held_entries()[INTENT]["hold"] == "awaiting_review"
         assert not backend.sign_calls and not backend.sends and not backend.attempts
     assert backend.compiles == 1
 
@@ -38,7 +38,7 @@ def test_review_does_not_dispatch_existing_material(config, backend, clock, kind
     else:
         (config.handoff_dir / f"{INTENT}.1.signed.json").write_text("private")
     assert Tick(replace(config, review_only=True), backend, journal, clock).run() == 0
-    assert journal.get(INTENT)["hold"] == "review_reconcile"
+    assert journal.held_entries()[INTENT]["hold"] == "review_reconcile"
     assert not backend.sends and not backend.sign_calls
     assert not {"prepare-commit", "auto-compile", "link"} & set(backend.calls)
 
@@ -165,7 +165,7 @@ def test_interrupted_staging_cannot_fall_through_to_signing(config, backend, clo
 
     backend.hook = fail_fetch
     assert Tick(replace(config, review_only=True), backend, journal, clock).run() == 0
-    assert journal.get(INTENT)["hold"] == "review_reconcile"
+    assert journal.held_entries()[INTENT]["hold"] == "review_reconcile"
     backend.hook = None
     assert Tick(config, backend, journal, clock).run() == 0
     assert not backend.sign_calls and not backend.sends
@@ -198,8 +198,8 @@ def test_review_preserves_prior_signing_window(config, backend, clock, prior_epo
     backend._claim([], {"intent_id": INTENT, "worker_id": config.worker_id})
     backend.height = height
     assert Tick(replace(config, review_only=True), backend, journal, clock).run() == 0
-    assert journal.get(INTENT)["hold"] == "review_reconcile"
-    assert journal.get(INTENT)["lvbh"] == 500
+    assert journal.held_entries()[INTENT]["hold"] == "review_reconcile"
+    assert journal.held_entries()[INTENT]["lvbh"] == 500
     assert not backend.compiles and not backend.sign_calls and not backend.sends
 
 
