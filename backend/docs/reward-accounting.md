@@ -100,25 +100,31 @@ An offline signature proves neither dispatch nor settlement.
 
 Install the complete pilot SQL on a fresh isolated database. Keep the ASPORE
 worker separate. Use only a synthetic signer and an in-memory RPC in tests.
-The internal service requires the operator-approved request, signed envelope,
-cumulative funding, lease deadline and an independent lease check under lock.
-It rebuilds the exact transfer with no transaction open, then rechecks
-eligibility and the lease in one short transaction that claims the only send
-attempt. A committed claim is permanent even after a crash.
+
+A reward has numbered attempts, and only one can be open. `prepare` takes a
+fresh blockhash, builds the transfer, records the attempt and returns the request
+with a 90 second deadline. `revoke` forbids an unsent attempt for good.
+`dispatch` takes the operator-approved request and signed envelope, rebuilds the
+transfer with no transaction open, then claims the only send of that attempt. A
+committed claim is permanent even after a crash.
 
 After a claim the result is `submitted` or `pending`. Any other result names
-why this call sent nothing. A refusal before the claim leaves the reservation
-open for another dispatch. `already_dispatched` calls for reconciliation.
-`ledger_unavailable` leaves the claim unknown. This call sent nothing, but another
-one may have. If a new dispatch returns `already_dispatched`, the attempt is spent
-and may have been sent. Reconcile, and never pay by hand.
+why this call sent nothing. `already_dispatched` calls for reconciliation.
+`ledger_unavailable` after `dispatch` leaves the claim unknown: another call
+reporting `already_dispatched` means it may have been sent. Reconcile, and never
+pay by hand.
 
-A send reply does not close the hold. Call reconciliation with the original
-quote ID. It requests a finalized transaction on the pinned network and
-checks the signed bytes, success, slot, both SPL accounts and exact deltas.
-Only a matching receipt changes the private status to `settled`. The route
-remains in place to prevent a second award. No transfer bytes are stored.
+A send reply does not close the hold. `reconcile` reads the finalized
+transaction of the newest sent attempt on the pinned network. A receipt with the
+signed bytes, both SPL accounts and exact deltas records `settled`. The same
+bytes with a transaction error record `failed`. Anything else records nothing.
+The route remains in place to prevent a second award. No transfer bytes are stored.
 
-For a missing or failed receipt, leave the status at `reserved` and investigate
-the original signature. Never recreate the transfer or delete the claim.
+## Reissue an attempt
+
+A new attempt needs a `failed` outcome of the previous one. The database enforces
+it. `prepare` answers `attempt_open` until then. An attempt that was never sent,
+or whose transfer never landed, stays open: this pilot cannot close it yet. Leave
+the reservation in place and never pay by hand.
+
 No live worker or production database permissions are installed by this pilot.
