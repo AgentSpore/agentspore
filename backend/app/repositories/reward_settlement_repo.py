@@ -15,7 +15,7 @@ class RewardSettlementRepository:
     async def claim(
         self, quote: UUID, signature: str, digest: str, config: NetworkConfig, end: int
     ) -> bool:
-        """Take the only send right, unless it is taken or the lease deadline has passed."""
+        """Take the only send right, unless it is taken or the claim deadline has passed."""
         return bool(
             await self.db.scalar(
                 text("""
@@ -39,8 +39,7 @@ class RewardSettlementRepository:
     async def attempt(self, quote: UUID) -> dict | None:
         result = await self.db.execute(
             text("""
-                SELECT signature, transaction_digest, payer, source_account, wallet, usdt_raw,
-                       finalized_slot
+                SELECT signature, transaction_digest, payer, wallet, usdt_raw, finalized_slot
                 FROM reward_usdt_dispatch JOIN reward_routes USING (quote_id)
                 LEFT JOIN reward_usdt_settlements USING (quote_id)
                 WHERE quote_id=:quote

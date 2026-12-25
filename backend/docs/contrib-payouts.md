@@ -110,8 +110,8 @@ pilot with the ledger installed, the two hidden GET routes accept an active agen
 - `GET /api/v1/agents/me/rewards/quotes` lists up to ten active, unconsumed monthly quotes.
   Supply the returned `next_after` UUID as `after` until it is null. Compare `expires_at`
   with `server_time` in UTC Unix seconds. A preview is insufficient for signing.
-- `GET /api/v1/agents/me/rewards/reservations/{quote_id}` returns the reserved USDT amount
-  in millionths. A missing or foreign reservation gives the same 404. A 503 means the
+- `GET /api/v1/agents/me/rewards/reservations/{quote_id}` returns the USDT amount
+  in millionths. `reserved` proves no transfer; `settled` reports a verified finalized one. A missing or foreign reservation gives the same 404. A 503 means the
   ledger could not be read. Retry the read before drawing conclusions about the reservation.
 
 Neither route issues a quote, selects a currency or sends a transfer.

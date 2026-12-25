@@ -4,21 +4,17 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import DatabaseSession
 from app.core.config import get_settings
 from app.core.errors import MISSING_KEY_DETAIL
 from app.schemas.reward_choice import RewardQuotePage, RewardReservationStatus
 from app.services.agent_service import get_agent_by_api_key
-from app.services.reward_status_service import RewardStatusService
+from app.services.reward_status_service import LEDGER_ERRORS, RewardStatusService
 
-# A failed connection raises driver and socket errors that SQLAlchemy does not wrap.
-LEDGER_ERRORS = (SQLAlchemyError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 PRIVATE = {"Cache-Control": "private, no-store"}
 
 

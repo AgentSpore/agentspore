@@ -4,19 +4,24 @@ import asyncio
 import base64
 import json
 import time
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import test_reward_review_flow as flow
 from solders.hash import Hash
+from solders.instruction import CompiledInstruction
 from solders.keypair import Keypair
 from solders.message import Message
 from solders.signature import Signature
 from solders.transaction import Transaction
 from sqlalchemy import text
 
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
+from app.services import reward_settlement_service as settlement
 from app.services.reward_accounting import audit
 from app.services.reward_review_service import compile_review
 from app.services.reward_settlement_service import RewardSettlementService
@@ -125,9 +130,14 @@ async def pilot(maker, offer, treasury, signer, payer, tmp_path, monkeypatch):
         yield harness
 
 
-def resigned(pilot, payer):
-    """The same transfer under another blockhash, validly signed by the payer."""
-    old, blockhash = pilot.message, Hash.new_unique()
+def resigned(pilot, payer, blockhash=None, amount=None):
+    """The approved transfer with another blockhash or amount, validly signed by the payer."""
+    old = pilot.message
+    blockhash = blockhash or Hash.new_unique()
+    transfer = old.instructions[0]
+    if amount is not None:
+        data = transfer.data[:1] + amount.to_bytes(8, "little") + transfer.data[9:]
+        transfer = CompiledInstruction(transfer.program_id_index, data, transfer.accounts)
     header = old.header
     message = Message.new_with_compiled_instructions(
         header.num_required_signatures,
@@ -135,7 +145,7 @@ def resigned(pilot, payer):
         header.num_readonly_unsigned_accounts,
         old.account_keys,
         blockhash,
-        old.instructions,
+        [transfer],
     )
     return base64.b64encode(bytes(Transaction([payer], message, blockhash))).decode()
 
@@ -180,6 +190,75 @@ async def test_refusals_before_claim_stay_retryable(pilot, monkeypatch):
     assert await pilot.service.reconcile(pilot.terms.quote_id) == "absent"
     assert await pilot.dispatch() == "submitted"
     assert pilot.sent == [pilot.signature]
+
+
+async def test_signed_bytes_must_be_the_approved_transfer(pilot, payer):
+    more = int(pilot.terms.usdt_raw) + 1
+    wire = resigned(pilot, payer, pilot.message.recent_blockhash, more)
+    swapped = pilot.envelope.model_copy(update={"signed_transaction_base64": wire})
+    assert await pilot.dispatch(envelope=swapped) == "request_mismatch"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
+
+
+async def test_spent_aspore_funding_does_not_block_reserved_usdt(pilot, monkeypatch):
+    monkeypatch.setattr(ContribPayoutRepository, "free_funding", AsyncMock(return_value=0))
+    assert await pilot.dispatch() == "submitted"
+
+
+@pytest.mark.parametrize("window", [0, 1000])
+async def test_late_claim_is_refused(pilot, monkeypatch, window):
+    """The database clock decides: first the claim window is over, then the lease itself."""
+    monkeypatch.setattr(RewardSettlementService, "claim_seconds", window)
+    end = pilot.end
+    if window:
+        end = int(time.time()) - 50
+        monkeypatch.setattr(settlement, "time", SimpleNamespace(time=lambda: end - 50))
+    assert await pilot.dispatch(lease_end=end) == "claim_refused"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
+
+
+async def test_nothing_is_sent_after_the_lease_ends(pilot, monkeypatch):
+    clock = SimpleNamespace(time=time.time)
+    monkeypatch.setattr(settlement, "time", clock)
+
+    async def outlast(*_):
+        clock.time = lambda: pilot.end
+        return True
+
+    pilot.lease.side_effect = outlast
+    assert await pilot.dispatch() == "pending"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 1
+
+
+async def test_lost_commit_reply_never_sends(pilot):
+    @asynccontextmanager
+    async def lossy():
+        async with pilot.sessions() as db:
+            yield db
+        if pilot.lease.await_count:
+            raise ConnectionResetError
+
+    pilot.service.sessions = lossy
+    assert await pilot.dispatch() == "ledger_unavailable"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 1
+    pilot.service.sessions = pilot.sessions
+    assert await pilot.dispatch() == "already_dispatched"
+    assert not pilot.sent
+
+
+async def test_unreachable_or_busy_ledger_stays_retryable(pilot):
+    def refused():
+        raise ConnectionRefusedError
+
+    pilot.service.sessions = refused
+    assert await pilot.dispatch() == "ledger_unavailable"
+    pilot.service.sessions = pilot.sessions
+    async with pilot.maker.begin() as db:
+        await ContribPayoutRepository(db).lock()
+        async with asyncio.timeout(8):
+            assert await pilot.dispatch() == "ledger_unavailable"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
+    assert await pilot.dispatch() == "submitted"
 
 
 async def test_concurrent_dispatch_claims_once(pilot):

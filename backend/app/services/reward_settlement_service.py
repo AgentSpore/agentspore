@@ -7,10 +7,10 @@ from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import httpx
+from loguru import logger
 from solders.message import Message
 from solders.signature import Signature
 from spl.token.constants import TOKEN_PROGRAM_ID
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
@@ -28,11 +28,14 @@ from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_delivery_service import RECEIPT_ERRORS, rpc_call
 from app.services.payout_transaction import parse_signed_candidate
 from app.services.reward_review_service import compile_review
+from app.services.reward_status_service import LEDGER_ERRORS
 from app.services.reward_treasury import MAINNET
 
 
 class RewardSettlementService:
     review_seconds = 5
+    # From the start of dispatch. SEND_MARGIN_BLOCKS covers this window.
+    claim_seconds = 10
     max_lease_seconds = 300
 
     def __init__(
@@ -53,7 +56,8 @@ class RewardSettlementService:
         """Send an operator-approved transfer at most once. Any result but `submitted` or
         `pending` means that nothing was sent by this call.
         """
-        if type(lease_end) is not int or not 0 < lease_end - time.time() <= self.max_lease_seconds:
+        started = time.time()
+        if type(lease_end) is not int or not 0 < lease_end - started <= self.max_lease_seconds:
             return "lease_expired"
         wire = envelope.signed_transaction_base64
         try:
@@ -64,10 +68,18 @@ class RewardSettlementService:
             )
         except ValueError:
             return "invalid_envelope"
-        if refusal := await self._review_refusal(approved, candidate, context, expected):
-            return refusal
         signature = str(Signature.from_bytes(candidate.first_signature))
-        refusal = await self._claim(approved, signature, candidate.transaction_digest, lease_end)
+        digest = candidate.transaction_digest
+        deadline = min(lease_end, int(started) + self.claim_seconds)
+        try:
+            refusal = await self._review_refusal(
+                approved, candidate, context, expected
+            ) or await self._claim(approved, (signature, digest), lease_end, deadline)
+        except LEDGER_ERRORS as exc:
+            # The error text carries SQL parameters. Log its kind only.
+            state = getattr(getattr(exc, "orig", exc), "sqlstate", None)
+            logger.error("USDT dispatch stopped: {} {}", type(exc).__name__, state)
+            return "ledger_unavailable"
         return refusal or await self._send(wire, signature, lease_end)
 
     async def _review_refusal(
@@ -93,22 +105,17 @@ class RewardSettlementService:
         return None
 
     async def _claim(
-        self, approved: SigningRequest, signature: str, digest: str, lease_end: int
+        self, approved: SigningRequest, signed: tuple[str, str], lease_end: int, deadline: int
     ) -> str | None:
-        """Commit the claim before returning, so only a durable claim can lead to a send."""
-        quote = approved.intent_id
-        try:
-            async with self.sessions() as db, db.begin():
-                if refusal := await self._locked_refusal(db, approved, lease_end):
-                    return refusal
-                claimed = await RewardSettlementRepository(db).claim(
-                    quote, signature, digest, self.config, lease_end
-                )
-                if not claimed:
-                    return "claim_refused"
-        except SQLAlchemyError:
-            return "ledger_unavailable"
-        return None
+        """Take the only send right, or name the refusal."""
+        # INVARIANT(usdt-pilot): commit before the send, or a crash allows a second payment.
+        async with self.sessions() as db, db.begin():
+            if refusal := await self._locked_refusal(db, approved, lease_end):
+                return refusal
+            claimed = await RewardSettlementRepository(db).claim(
+                approved.intent_id, *signed, self.config, deadline
+            )
+        return None if claimed else "claim_refused"
 
     async def _locked_refusal(
         self, db: AsyncSession, approved: SigningRequest, lease_end: int
@@ -119,14 +126,13 @@ class RewardSettlementService:
             return "not_reserved"
         if not await ContribChoiceService(db).lock_eligible(reservation[0]):
             return "ineligible"
-        await routes.lock_pool()
-        # Holding the lease row makes a revocation wait until the claim is committed.
+        # INVARIANT(usdt-pilot): the held lease row makes a revocation wait for the commit.
         if await self.lock_lease(db, approved, lease_end) is not True:
             return "lease_revoked"
         return "already_dispatched" if await routes.dispatched(approved.intent_id) else None
 
     async def _send(self, wire: str, signature: str, lease_end: int) -> str:
-        # Only the committing caller may send. Never retry, even after an ambiguous failure.
+        # INVARIANT(usdt-pilot): only the committing caller sends, once, even after a lost reply.
         if time.time() >= lease_end:
             return "pending"
         options = {
@@ -200,8 +206,6 @@ class RewardSettlementService:
             raise ValueError
         message = Message.from_bytes(candidate.message_bytes)
         source, _, destination, _ = message.instructions[0].accounts
-        if str(message.account_keys[source]) != row["source_account"]:
-            raise ValueError
         owners = {source: row["payer"], destination: row["wallet"]}
         before = RewardSettlementService._balances(receipt["meta"]["preTokenBalances"], owners)
         after = RewardSettlementService._balances(receipt["meta"]["postTokenBalances"], owners)

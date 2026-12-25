@@ -70,18 +70,17 @@ class ContribChoiceService:
     async def lock_eligible(self, offer: RewardOffer) -> bool:
         """Recheck a reserved allocation under the original payout locks."""
         await self.ledger.decision_clock()
-        await self.ledger.limit_lock_wait()
-        await self.payouts.lock()
-        return await self._lock_eligible(offer) is not None
+        await self.payouts.lock_briefly()
+        return await self._lock_eligible(offer, held=True) is not None
 
-    async def _lock_eligible(self, offer: RewardOffer) -> str | None:
+    async def _lock_eligible(self, offer: RewardOffer, *, held: bool = False) -> str | None:
         period = offer.contribution_period()
         if period is None:
             return None
         await PayableContributionRepository(self.db).lock_parties((None, offer.subject_id))
         if not await self.payouts.lock_recipient(offer.subject_id):
             return None
-        return period if await self._eligible(offer, period) else None
+        return period if await self._eligible(offer, period, held=held) else None
 
     async def _funding_refusal(self, offer: RewardOffer, available: int) -> str | None:
         if not offer.issued_at <= await self.routes.now() < offer.expires_at:
@@ -98,13 +97,14 @@ class ContribChoiceService:
         # Waiting for the pool can outlast the first decision. Roll back both writes on drift.
         return "reserved" if await self._eligible(offer, period) else "unavailable"
 
-    async def _eligible(self, offer: RewardOffer, period: str) -> bool:
+    async def _eligible(self, offer: RewardOffer, period: str, *, held: bool = False) -> bool:
         now = await self.ledger.decision_clock()
         reason, facts = await ContribDecision(clock=lambda: now).decide(
             self.db, period, offer.subject_id
         )
         return (
-            reason is None
+            # USDT already holds this month, so later ASPORE payouts cannot block it.
+            (reason is None or (held and reason == "unfunded"))
             and facts["wallet"] == offer.wallet
             and str(facts["amount"]) == offer.aspore_raw
             and facts["program"]["decimals"] == 6
