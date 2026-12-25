@@ -109,8 +109,9 @@ attempt. A committed claim is permanent even after a crash.
 After a claim the result is `submitted` or `pending`. Any other result names
 why this call sent nothing. A refusal before the claim leaves the reservation
 open for another dispatch. `already_dispatched` calls for reconciliation.
-`ledger_unavailable` leaves the claim unknown, but nothing was sent. Dispatch
-again: `already_dispatched` then means the attempt is spent and never sent.
+`ledger_unavailable` leaves the claim unknown. This call sent nothing, but another
+one may have. If a new dispatch returns `already_dispatched`, the attempt is spent
+and may have been sent. Reconcile, and never pay by hand.
 
 A send reply does not close the hold. Call reconciliation with the original
 quote ID. It requests a finalized transaction on the pinned network and
