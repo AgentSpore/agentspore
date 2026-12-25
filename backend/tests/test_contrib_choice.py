@@ -507,6 +507,30 @@ async def test_one_wallet_shares_the_recipient_cap(funded, ledgered, first_point
         assert await chosen(funded, fits) == "reserved"
 
 
+async def test_one_owner_shares_the_recipient_cap_across_wallets(funded, ledgered):
+    await payout.run_sql(
+        funded,
+        "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
+        a=funded.agents[0],
+        b=funded.agents[1],
+    )
+    await earlier_row(funded, 0)
+    assert await chosen(funded, await ledgered(25_000_000, points=100)) == "reserved"
+    over = await ledgered(10_000_000, points=40, agent=1)
+    assert await chosen(funded, over) == "unavailable"
+    await payout.run_sql(funded, "UPDATE reward_quote_windows SET expires_at=0")
+    # 30 USDT minus the 25 of the other agent.
+    assert await chosen(funded, await ledgered(5_000_000, agent=1)) == "reserved"
+
+
+async def test_agents_without_an_owner_have_separate_caps(funded, ledgered):
+    await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+    for agent in (0, 1):
+        await earlier_row(funded, agent)
+        proposal = await ledgered(30_000_000, points=120, agent=agent)
+        assert await chosen(funded, proposal) == "reserved"
+
+
 @pytest.mark.parametrize(
     ("taken", "period", "status"),
     [
@@ -573,6 +597,7 @@ async def test_reserved_terms_survive_a_policy_change(funded, ledgered, monkeypa
         ("first", 15_000_000),  # 40 * 250_000 + 5_000_000
         ("own_earlier_month", 10_000_000),
         ("owner_other_agent", 10_000_000),
+        ("owner_other_agent_held", 10_000_000),
         ("same_wallet", 10_000_000),
         ("rejected_earlier", 15_000_000),
         ("others_unrelated", 15_000_000),
@@ -584,14 +609,15 @@ async def test_first_pr_bonus(funded, ledgered, history, usdt):
     points = 40
     if history == "own_earlier_month":
         await earlier_row(funded, 0)
-    elif history == "owner_other_agent":
+    elif history.startswith("owner_other_agent"):
         await payout.run_sql(
             funded,
             "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
             a=funded.agents[0],
             b=funded.agents[1],
         )
-        await earlier_row(funded, 1, month=payout.PERIOD)
+        status = "held" if history.endswith("held") else "payable"
+        await earlier_row(funded, 1, month=payout.PERIOD, status=status)
     elif history == "same_wallet":
         await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
         await earlier_row(funded, 1, month=payout.PERIOD, wallet=str(signer.pubkey()))

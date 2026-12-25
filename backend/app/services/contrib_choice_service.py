@@ -119,11 +119,11 @@ class ContribChoiceService:
         """The offered USDT is exactly what the month, the recipient cap and the month cap allow."""
         if period < usdt_policy.FIRST_PERIOD:
             return False
-        wallet_reserved, month_reserved = await self.routes.usdt_reserved(period, offer)
+        recipient_reserved, month_reserved = await self.routes.usdt_reserved(period, offer)
         amount = usdt_policy.payable_raw(
             points,
             bonus=await self.payouts.takes_first_pr_bonus(offer.subject_id, offer.wallet, period),
-            wallet_reserved=wallet_reserved,
+            recipient_reserved=recipient_reserved,
             month_reserved=month_reserved,
         )
         return int(offer.usdt_raw) == amount

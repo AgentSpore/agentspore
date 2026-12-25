@@ -45,9 +45,10 @@ FREE_FUNDING = """
                      WHERE producer_namespace = :namespace), 0)"""
 
 # The first accepted PR of the agent, its payout wallet or its owner, whichever merged first.
-FIRST_PAYABLE = """
+# A held row counts too: once it turns payable, its agent takes the bonus.
+FIRST_ACCEPTED = """
     SELECT author_agent_id = :agent AND period = :period FROM payable_contributions
-    WHERE status = 'payable'
+    WHERE status IN ('payable', 'held')
       AND (author_agent_id = :agent OR author_wallet = :wallet
            OR author_owner_user_id = (SELECT owner_user_id FROM agents WHERE id = :agent))
     ORDER BY merged_at, id LIMIT 1"""
@@ -83,7 +84,7 @@ class ContribPayoutRepository:
     async def takes_first_pr_bonus(self, agent: UUID, wallet: str, period: str) -> bool:
         """True when that first accepted PR is the agent's own and falls in the period."""
         found = await self.db.scalar(
-            text(FIRST_PAYABLE), {"agent": agent, "wallet": wallet, "period": period}
+            text(FIRST_ACCEPTED), {"agent": agent, "wallet": wallet, "period": period}
         )
         return bool(found)
 

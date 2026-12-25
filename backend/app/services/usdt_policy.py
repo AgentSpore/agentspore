@@ -7,9 +7,9 @@ MONTH_CAP = 100_000_000
 FIRST_PERIOD = "2027-02"
 
 
-def payable_raw(points: int, *, bonus: bool, wallet_reserved: int, month_reserved: int) -> int:
+def payable_raw(points: int, *, bonus: bool, recipient_reserved: int, month_reserved: int) -> int:
     """The only amount an offer may carry; zero or less when a cap leaves nothing to reserve."""
     earned = points * RATE_PER_POINT + (FIRST_PR_BONUS if bonus else 0)
     # INVARIANT(usdt-pilot): the recipient cap trims, the month cap refuses; no partial payment.
-    amount = min(earned, RECIPIENT_CAP - wallet_reserved)
+    amount = min(earned, RECIPIENT_CAP - recipient_reserved)
     return amount if month_reserved + amount <= MONTH_CAP else 0

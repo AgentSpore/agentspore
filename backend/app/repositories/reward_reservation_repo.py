@@ -31,21 +31,29 @@ class RewardReservationRepository:
         return (row.wallet, int(row.aspore_raw)) if row is not None else None
 
     async def usdt_reserved(self, period: str, offer: RewardOffer) -> tuple[int, int]:
-        """USDT the month holds for the offer's wallet and in total, settled rows included."""
+        """USDT the month holds for the offer's recipient and in total, settled rows included."""
         result = await self.db.execute(
             # INVARIANT(usdt-pilot): the second check runs after the insert, so the offer's own
-            # allocation stays out; the wallet, not the agent, carries the recipient cap.
+            # allocation stays out. One wallet or one owner is one recipient, however many agents.
             text("""
-                SELECT coalesce(sum(usdt_raw) FILTER (WHERE wallet = :wallet), 0),
+                SELECT coalesce(sum(usdt_raw) FILTER (WHERE wallet = :wallet OR subject_id IN (
+                           SELECT peer.id FROM agents peer
+                           JOIN agents own ON own.owner_user_id = peer.owner_user_id
+                           WHERE own.id = :subject)), 0),
                        coalesce(sum(usdt_raw), 0)
                 FROM reward_routes
                 WHERE program = 'contrib.v1' AND intent_id IS NULL
                   AND allocation_id LIKE :month AND allocation_id <> :own
             """),
-            {"wallet": offer.wallet, "month": f"contrib:{period}:%", "own": offer.allocation_id},
+            {
+                "wallet": offer.wallet,
+                "subject": offer.subject_id,
+                "month": f"contrib:{period}:%",
+                "own": offer.allocation_id,
+            },
         )
-        wallet, month = result.one()
-        return int(wallet), int(month)
+        recipient, month = result.one()
+        return int(recipient), int(month)
 
     async def pool_balance(self) -> int:
         return int(await self.db.scalar(text("SELECT available FROM reward_usdt_pool")))
