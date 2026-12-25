@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
@@ -16,6 +17,8 @@ from app.schemas.reward_choice import RewardQuotePage, RewardReservationStatus
 from app.services.agent_service import get_agent_by_api_key
 from app.services.reward_status_service import RewardStatusService
 
+# A failed connection raises driver and socket errors that SQLAlchemy does not wrap.
+LEDGER_ERRORS = (SQLAlchemyError, asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 PRIVATE = {"Cache-Control": "private, no-store"}
 
 
@@ -33,9 +36,9 @@ async def require_pilot(request: Request, response: Response) -> AsyncIterator[N
     except RequestValidationError as exc:
         fields = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
         raise HTTPException(422, fields, headers=PRIVATE) from None
-    except (SQLAlchemyError, OSError) as exc:
+    except LEDGER_ERRORS as exc:
         # The error text carries SQL parameters, including the key hash. Log its kind only.
-        state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        state = getattr(getattr(exc, "orig", exc), "sqlstate", None)
         logger.error("Reward read failed: {} {}", type(exc).__name__, state)
         raise HTTPException(503, "Rewards unavailable", headers=PRIVATE) from None
 

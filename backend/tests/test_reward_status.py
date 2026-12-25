@@ -1,7 +1,9 @@
 """Private monthly reward reads through the real agent authentication dependency."""
 
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 import test_contrib_payouts as payout
 import test_contrib_reservation_db as ledger
@@ -137,8 +139,18 @@ async def test_missing_pilot_schema_is_generic(api, enabled, funded):
         assert response.headers["cache-control"] == PRIVATE
 
 
-async def test_unreachable_database_is_retryable_and_logged(api, enabled, funded):
+@pytest.mark.parametrize(
+    ("failure", "logged"),
+    [
+        (ConnectionRefusedError(), "ConnectionRefusedError None"),
+        (asyncpg.CannotConnectNowError("starting up"), "CannotConnectNowError 57P03"),
+    ],
+)
+async def test_unreachable_database_is_retryable_and_logged(
+    api, enabled, funded, monkeypatch, failure, logged
+):
     engine = create_async_engine("postgresql+asyncpg://127.0.0.1:1/none")
+    monkeypatch.setattr(asyncpg, "connect", AsyncMock(side_effect=failure))
 
     async def session():
         async with AsyncSession(engine) as db:
@@ -155,7 +167,7 @@ async def test_unreachable_database_is_retryable_and_logged(api, enabled, funded
     assert response.status_code == 503
     assert response.json()["retryable"] is True
     assert response.headers["cache-control"] == PRIVATE
-    assert any("Reward read failed" in line for line in lines)
+    assert any(logged in line for line in lines)
 
 
 async def test_offer_disappears_at_the_exact_expiry(funded, offer):
