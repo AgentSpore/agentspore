@@ -359,9 +359,16 @@ def test_failed_mkdir_neither_prepares_nor_revokes(config, host, clock, capsys):
 
 
 @pytest.mark.parametrize(
-    ("prepare", "alerted"), [(ExecutorError(), True), ("rpc_unverified", False)]
+    ("prepare", "alerted"),
+    [
+        (ExecutorError(), True),
+        ("storage_error", True),
+        ("internal_error", True),
+        ("ledger_unavailable", True),
+        ("rpc_unverified", False),
+    ],
 )
-def test_no_request_is_trusted_only_after_prepare_answered(
+def test_no_request_is_trusted_only_after_a_known_prepare_outcome(
     config, host, clock, capsys, prepare, alerted
 ):
     host.script |= {"prepare": [prepare], "revoke": ["no_request"]}
@@ -402,7 +409,7 @@ def test_failed_cleanup_of_old_instances_does_not_block_reconcile(
 
 def test_dispatch_outlives_the_backend_resend_window(run, host, config):
     run()
-    assert host.timeouts["dispatch"] == 120 > config.step_timeout_seconds
+    assert host.timeouts["dispatch"] == 150 > config.step_timeout_seconds
     assert host.timeouts["prepare"] is None
 
 

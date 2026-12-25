@@ -14,11 +14,12 @@ Evidence lives 30 seconds and a blockhash one or two minutes, so one command
 runs every step back to back:
 
 ```sh
-payout-orchestrator pilot CONFIG QUOTE_ID EXPECTED_USDT_RAW
+/opt/payout-orchestrator/bin/payout-orchestrator pilot \
+    /etc/payout-usdt/pilot.toml "$Q" "$EXPECTED_USDT_RAW"
 ```
 
 Run it as root on the host of the backend container, one reward per run.
-`EXPECTED_USDT_RAW` is the independent total of your funding records, in
+`Q` is the quote id. `EXPECTED_USDT_RAW` is the independent total of your funding records, in
 millionths. Type it from those records every time. Never copy it from a backend
 answer.
 
@@ -45,7 +46,7 @@ lock_path = "/var/lib/payout-usdt/pilot.lock"
 Optional: `container_request_dir`, `container_python`, `step_timeout_seconds`
 (60, keep it above the units' 45 seconds), `reconcile_wait_seconds` (180) and
 `reconcile_interval_seconds` (5). The paths `in`, `out` and `decisions` are
-fixed in the unit files. `dispatch` has its own timeout of 120 seconds.
+fixed in the unit files. `dispatch` has its own timeout of 150 seconds.
 
 ## Approve the terms
 
@@ -66,7 +67,7 @@ Compare `quote_id`, `wallet` and `usdt_raw` with your own independent record of
 who earned what. Only if all three match:
 
 ```sh
-sudo -u payout-usdt-verify /opt/payout-signer/bin/python -I -m \
+sudo -u payout-usdt-verify /opt/payout-usdt-signer/bin/python -I -m \
     payout_signer.term_approvals approve /var/lib/payout-usdt/decisions "$F"
 ```
 
@@ -121,6 +122,7 @@ The listing must show no `payout-usdt-sign@` directory.
 ## Leftover files
 
 The container directory is removed once the outcome is `settled` or `failed`,
-or the revoke is confirmed. It is kept while the outcome is unknown. Files of
+or the revoke is confirmed. It is kept otherwise; remove
+`/run/payout/usdt-*` in the container by hand once the reward is settled. Files of
 past runs stay in `in` and `out` on the host. They name wallets, so keep these
 directories private.

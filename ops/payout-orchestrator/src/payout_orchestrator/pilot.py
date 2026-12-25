@@ -26,8 +26,10 @@ COPIED = ("reservation", "binding", "request", "evidence")
 UNIT_DONE = {"verify": (0,), "sign": (0, 10)}
 UNIT_REFUSAL = {"verify": "verification_failed", "sign": "signing_failed"}
 RAW_UNITS = re.compile(r"[1-9][0-9]{0,19}")
-# The backend claims within 10 s and then resends for up to 90 s; 20 s for CLI start and ledger.
-DISPATCH_TIMEOUT_SECONDS = 10 + 90 + 20
+# These answers of `prepare` can follow a committed attempt.
+UNKNOWN_PREPARE = ("storage_error", "internal_error", "ledger_unavailable")
+# The backend claims within 10 s and resends for up to 90 s; 50 s for CLI start and a last RPC call.
+DISPATCH_TIMEOUT_SECONDS = 10 + 90 + 50
 
 
 class PilotExecutor(Protocol):
@@ -95,7 +97,7 @@ class Pilot:
         self.clock = clock
         self.sleep = sleep
         self.step = "start"
-        self.prepare_answered = False
+        self.prepare_known = False
 
     def run(self, quote: str, expected: str) -> int:
         if not _valid(quote, expected):
@@ -177,7 +179,7 @@ class Pilot:
     def _sign(self, quote: str, expected: str, directory: str, instance: str) -> None:
         body = {"quote_id": quote, "worker_id": self.cfg.worker_id, "expected_usdt_raw": expected}
         verdict = self._settlement("prepare", body, directory)
-        self.prepare_answered = True
+        self.prepare_known = verdict not in UNKNOWN_PREPARE
         if verdict != "ready":
             raise Refused(verdict)
         self.step = "copy"
@@ -217,8 +219,8 @@ class Pilot:
         if answer == "revoked":
             self._discard(directory)
         # `prepare` commits the attempt before it writes request.json, so `no_request` proves
-        # nothing open only when `prepare` itself answered.
-        elif answer != "no_request" or not self.prepare_answered:
+        # nothing open only when the outcome of `prepare` is known.
+        elif answer != "no_request" or not self.prepare_known:
             _alert("revoke_failed", answer)
         return reason
 
