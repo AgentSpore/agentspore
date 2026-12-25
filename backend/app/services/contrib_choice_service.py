@@ -1,6 +1,6 @@
 """Private monthly contribution reservations. No payout intent or network submission."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,7 @@ from app.repositories.reward_quote_repo import RewardQuoteRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, TOKEN_2022_PROGRAM
-from app.schemas.reward_choice import RewardOffer, RewardSelection
+from app.schemas.reward_choice import ComputedOffer, RewardOffer, RewardSelection
 from app.services import usdt_policy
 from app.services.contrib_payout_service import ContribDecision
 
@@ -36,6 +36,36 @@ class ContribChoiceService:
             and await self._eligible(offer, period)
         )
         return offer if ready else "unavailable"
+
+    async def propose(self, subject: UUID, period: str, *, lifetime: int) -> ComputedOffer | str:
+        """Terms the records allow right now, or the reason for none. Writes nothing."""
+        if period < usdt_policy.FIRST_PERIOD:
+            return "before_first_period"
+        reason, facts = await self._decide(subject, period)
+        # USDT is paid from its own pool, so missing ASPORE funding does not block it.
+        if reason not in (None, "unfunded"):
+            # `replayed` means an ASPORE payout intent already covers the month.
+            return "already_admitted" if reason == "replayed" else reason
+        now = await self.routes.now()
+        draft = RewardOffer(
+            program="contrib.v1",
+            allocation_id=f"contrib:{period}:{subject}",
+            subject_id=subject,
+            wallet=facts["wallet"],
+            quote_id=uuid4(),
+            aspore_raw=str(facts["amount"]),
+            usdt_raw="1",
+            issued_at=now,
+            expires_at=now + lifetime,
+        )
+        # A reserved month must say so, not report a cap its own reservation has used up.
+        if await RewardQuoteRepository(self.db).admitted(draft):
+            return "already_admitted"
+        amount, recipient_reserved = await self._amount(draft, period, facts["points"])
+        if amount <= 0:
+            return usdt_policy.exhausted_cap(recipient_reserved)
+        offer = draft.model_copy(update={"usdt_raw": str(amount)})
+        return ComputedOffer(offer=offer, points=facts["points"])
 
     async def select(self, subject: UUID, choice: RewardSelection, *, agent: bool) -> str:
         """Caller supplies authenticated identity and commits before reporting success."""
@@ -99,11 +129,12 @@ class ContribChoiceService:
         # Waiting for the pool can outlast the first decision. Roll back both writes on drift.
         return "reserved" if await self._eligible(offer, period) else "unavailable"
 
-    async def _eligible(self, offer: RewardOffer, period: str, *, held: bool = False) -> bool:
+    async def _decide(self, subject: UUID, period: str) -> tuple[str | None, dict]:
         now = await self.ledger.decision_clock()
-        reason, facts = await ContribDecision(clock=lambda: now).decide(
-            self.db, period, offer.subject_id
-        )
+        return await ContribDecision(clock=lambda: now).decide(self.db, period, subject)
+
+    async def _eligible(self, offer: RewardOffer, period: str, *, held: bool = False) -> bool:
+        reason, facts = await self._decide(offer.subject_id, period)
         matches = (
             # USDT is paid from its own pool, so missing ASPORE funding does not block it.
             reason in (None, "unfunded")
@@ -120,6 +151,11 @@ class ContribChoiceService:
         """The offered USDT is exactly what the month, the recipient cap and the month cap allow."""
         if period < usdt_policy.FIRST_PERIOD:
             return False
+        amount, _ = await self._amount(offer, period, points)
+        return int(offer.usdt_raw) == amount
+
+    async def _amount(self, offer: RewardOffer, period: str, points: int) -> tuple[int, int]:
+        """The one amount an offer may carry, and what its recipient already reserved."""
         recipient_reserved, month_reserved, bonus = await self._limits(offer, period)
         amount = usdt_policy.payable_raw(
             points,
@@ -127,7 +163,7 @@ class ContribChoiceService:
             recipient_reserved=recipient_reserved,
             month_reserved=month_reserved,
         )
-        return int(offer.usdt_raw) == amount
+        return amount, recipient_reserved
 
     async def _limits(self, offer: RewardOffer, period: str) -> tuple[int, int, bool]:
         """Units already reserved for the recipient and the month, and whether the bonus is due."""

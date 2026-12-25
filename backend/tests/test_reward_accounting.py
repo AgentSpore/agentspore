@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import asyncpg
 import httpx
@@ -15,8 +16,10 @@ from spl.token.instructions import get_associated_token_address
 from sqlalchemy import text
 
 from app.cli import reward_accounting as cli
+from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import SPL_PROGRAM, USDT_MINT, NetworkConfig
+from app.services import contrib_choice_service, usdt_policy
 from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_network_config import ConfigurationError
 from app.services.reward_treasury import TreasuryBalance
@@ -27,6 +30,8 @@ usage_world = monthly.usage_world
 world = monthly.world
 funded = monthly.funded
 signer = monthly.signer
+paying = monthly.paying
+chain = monthly.chain
 offer = monthly.offer
 GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 TOTAL = "5250000"
@@ -38,6 +43,8 @@ async def maker(funded, offer, monkeypatch):
         WelcomeRewardRepository, "decision_clock", AsyncMock(return_value=monthly.payout.CLOSED)
     )
     await monthly.payout.run_sql(funded, f"UPDATE reward_usdt_pool SET available={TOTAL}")
+    # The command draws a random quote ID; pin it so later steps can address the stored quote.
+    monkeypatch.setattr(contrib_choice_service, "uuid4", lambda: offer.quote_id)
     return funded.maker
 
 
@@ -114,8 +121,12 @@ def rpc_transport(terms, treasury):
     return httpx.MockTransport(rpc)
 
 
-async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
-    data = {"offer": terms.model_dump(mode="json"), "expected_usdt_raw": total}
+async def report(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None, **changes):
+    data = {
+        "agent_id": str(terms.subject_id),
+        "period": monthly.payout.PERIOD,
+        "expected_usdt_raw": total,
+    } | changes
     out = io.StringIO()
     code = await cli.run(
         raw or json.dumps(data).encode(),
@@ -125,31 +136,115 @@ async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
         transport=rpc_transport(terms, treasury),
     )
     result = json.loads(out.getvalue())
-    assert set(result) == {"verdict"}
-    assert (code == 0) == (result["verdict"] in {"ready", "issued", "replayed", "matched"})
-    return result["verdict"]
+    offered = {"quote_id", "usdt_raw", "aspore_raw", "points", "expires_at"}
+    assert set(result) - {"verdict"} == (
+        offered if result["verdict"] in {"ready", "issued"} else set()
+    )
+    assert (code == 0) == (result["verdict"] in {"ready", "issued", "matched"})
+    return result
 
 
-async def test_preview_then_race(maker, offer, treasury):
-    assert await run(maker, offer, treasury, apply=False) == "ready"
+async def run(maker, terms, treasury, **options):
+    return (await report(maker, terms, treasury, **options))["verdict"]
+
+
+async def stored(maker, terms):
+    async with maker() as db:
+        return await RewardReservationRepository(db).owned_quote(terms.subject_id, terms.quote_id)
+
+
+async def choose(maker, terms, signer):
+    quoted = await stored(maker, terms)
+    choice = monthly.RewardSelection(
+        quote_id=quoted.quote_id,
+        asset="USDT",
+        signature=bytes(signer.sign_message(quoted.message("USDT"))),
+    )
+    async with maker.begin() as db:
+        return await ContribChoiceService(db).select(quoted.subject_id, choice, agent=True)
+
+
+async def test_preview_then_race(maker, offer, treasury, monkeypatch):
+    preview = await report(maker, offer, treasury, apply=False)
     await nothing_issued(maker)
-    results = await asyncio.gather(*(run(maker, offer, treasury) for _ in range(2)))
-    assert sorted(results) == ["issued", "replayed"]
+    # 1 point x 250_000 + 5_000_000 first PR bonus = 5_250_000; ASPORE is 1 x 100_000_000.
+    assert (preview["verdict"], preview["usdt_raw"], preview["aspore_raw"], preview["points"]) == (
+        "ready",
+        "5250000",
+        "100000000",
+        1,
+    )
+    monkeypatch.setattr(contrib_choice_service, "uuid4", uuid4)
+    results = await asyncio.gather(*(report(maker, offer, treasury) for _ in range(2)))
+    assert sorted(r["verdict"] for r in results) == ["active", "issued"]
+    issued = next(r for r in results if r["verdict"] == "issued")
+    saved = await stored(maker, offer.model_copy(update={"quote_id": issued["quote_id"]}))
+    assert (saved.usdt_raw, saved.wallet) == ("5250000", offer.wallet)
+    assert saved.expires_at == issued["expires_at"] == saved.issued_at + 86400
     assert await scalar(maker, "SELECT count(*) FROM reward_quotes") == 1
     assert await scalar(maker, "SELECT count(*) FROM payout_delivery_intents") == 0
 
 
-async def test_only_monthly_rewards_get_an_offer(maker, offer, treasury):
-    """The pilot pays no USDT for signing up."""
-    signup = offer.model_copy(update={"program": "welcome", "allocation_id": str(offer.quote_id)})
-    assert await run(maker, signup, treasury) == "invalid_allocation"
+@pytest.mark.parametrize(("left", "status"), [(1, "reserved"), (0, "outside_window")])
+async def test_offer_is_accepted_for_a_day(
+    maker, offer, treasury, signer, monkeypatch, left, status
+):
+    assert await run(maker, offer, treasury) == "issued"
+    end = (await stored(maker, offer)).issued_at + 86400
+    monkeypatch.setattr(RewardReservationRepository, "now", AsyncMock(return_value=end - left))
+    assert await choose(maker, offer, signer) == status
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "before_first_period",
+        "nothing_payable",
+        "agent_missing",
+        "period_open",
+        "wallet_paused",
+        "recipient_cap",
+        "month_cap",
+    ],
+)
+async def test_refusal_names_the_reason(funded, maker, offer, treasury, monkeypatch, case):
+    changes = {}
+    if case == "before_first_period":
+        monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2027-01")
+    if case == "nothing_payable":
+        changes["agent_id"] = str(funded.agents[1])
+    if case == "agent_missing":
+        changes["agent_id"] = str(uuid4())
+    if case == "period_open":
+        await monthly.payout.add_row(funded, offer.subject_id, 1, status="held")
+    if case == "wallet_paused":
+        closed = monthly.payout.CLOSED
+        await monthly.payout.bind(funded, offer.subject_id, offer.wallet, bound=closed)
+    if case == "recipient_cap":
+        monkeypatch.setattr(usdt_policy, "RECIPIENT_CAP", 0)
+    if case == "month_cap":
+        monkeypatch.setattr(usdt_policy, "MONTH_CAP", 5_249_999)
+    assert await run(maker, offer, treasury, **changes) == case
     await nothing_issued(maker)
 
 
-async def test_changed_points_discard_the_offer(funded, maker, offer, treasury):
-    await monthly.payout.add_row(funded, offer.subject_id, 2)
-    assert await run(maker, offer, treasury) == "unavailable"
-    await nothing_issued(maker)
+async def test_month_paid_in_aspore_is_already_admitted(funded, maker, offer, treasury, paying):
+    result = await monthly.payout.make_service(funded).approve(monthly.payout.PERIOD, True, paying)
+    assert result["linked"] == 1
+    assert await run(maker, offer, treasury) == "already_admitted"
+    assert await scalar(maker, "SELECT count(*) FROM reward_quotes") == 0
+
+
+async def test_reserved_month_is_already_admitted(
+    funded, maker, offer, treasury, signer, monkeypatch
+):
+    assert await run(maker, offer, treasury) == "issued"
+    assert await choose(maker, offer, signer) == "reserved"
+    # A later point would no longer fit the month, yet the month is already taken.
+    await monthly.payout.add_row(funded, offer.subject_id, 1)
+    monkeypatch.setattr(usdt_policy, "MONTH_CAP", 5_250_000)
+    assert await run(maker, offer, treasury) == "already_admitted"
+    assert await scalar(maker, "SELECT count(*) FROM reward_quotes") == 1
 
 
 @pytest.mark.parametrize(
@@ -169,8 +264,6 @@ async def test_changed_points_discard_the_offer(funded, maker, offer, treasury):
         "amount",
         "total",
         "pool",
-        "ttl",
-        "malformed",
     ],
 )
 async def test_refusal_no_partial_rows(funded, maker, offer, treasury, change):
@@ -193,33 +286,14 @@ async def test_refusal_no_partial_rows(funded, maker, offer, treasury, change):
         info["tokenAmount"]["amount"] = "2"
     if change == "pool":
         await monthly.payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=0")
-    if change == "ttl":
-        offer = offer.model_copy(update={"expires_at": offer.issued_at + 121})
-    outcome = await run(
-        maker,
-        offer,
-        treasury,
-        total="2" if change == "total" else TOTAL,
-        raw=b'{"offer":"private"}' if change == "malformed" else None,
-    )
-    assert outcome == {
-        "pool": "unavailable",
-        "ttl": "outside_window",
-        "malformed": "invalid_input",
-    }.get(change, "unverified")
+    outcome = await run(maker, offer, treasury, total="2" if change == "total" else TOTAL)
+    assert outcome == ("unavailable" if change == "pool" else "unverified")
     await nothing_issued(maker)
 
 
 async def test_audit_counts_held_amount_after_reservation(maker, offer, treasury, signer):
     assert await run(maker, offer, treasury) == "issued"
-    choice = monthly.RewardSelection(
-        quote_id=offer.quote_id,
-        asset="USDT",
-        signature=bytes(signer.sign_message(offer.message("USDT"))),
-    )
-    async with maker.begin() as db:
-        selection = ContribChoiceService(db)
-        assert await selection.select(offer.subject_id, choice, agent=True) == "reserved"
+    assert await choose(maker, offer, signer) == "reserved"
     assert await scalar(maker, "SELECT available FROM reward_usdt_pool") == 0
     data = json.dumps({"expected_usdt_raw": TOTAL}).encode()
     assert await run(maker, offer, treasury, raw=data, apply=False) == "matched"
@@ -239,6 +313,15 @@ async def test_audit_counts_held_amount_after_reservation(maker, offer, treasury
         b'{"expected_usdt_raw":"01"}',
         b'{"expected_usdt_raw":"1","rpc_endpoint":"https://untrusted.invalid"}',
         b" " * 4097,
+        b'{"offer":"private"}',
+        b'{"agent_id":"00000000-0000-0000-0000-000000000001","expected_usdt_raw":"1"}',
+        b'{"agent_id":"00000000-0000-0000-0000-000000000001","period":"2027-13",'
+        b'"expected_usdt_raw":"1"}',
+        b'{"agent_id":"private","period":"2027-02","expected_usdt_raw":"1"}',
+        b'{"agent_id":"00000000-0000-0000-0000-000000000001","period":"2027-02",'
+        b'"expected_usdt_raw":"1","offer":{}}',
+        b'{"agent_id":"00000000-0000-0000-0000-000000000001","period":"2027-02",'
+        b'"expected_usdt_raw":"0"}',
     ],
 )
 async def test_bad_input_never_reaches_network(data, monkeypatch):

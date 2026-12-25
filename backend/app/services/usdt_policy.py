@@ -13,3 +13,8 @@ def payable_raw(points: int, *, bonus: bool, recipient_reserved: int, month_rese
     # INVARIANT(usdt-pilot): the recipient cap trims, the month cap refuses; no partial payment.
     amount = min(earned, RECIPIENT_CAP - recipient_reserved)
     return amount if month_reserved + amount <= MONTH_CAP else 0
+
+
+def exhausted_cap(recipient_reserved: int) -> str:
+    """Name the cap that left `payable_raw` with nothing."""
+    return "recipient_cap" if recipient_reserved >= RECIPIENT_CAP else "month_cap"

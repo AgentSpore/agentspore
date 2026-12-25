@@ -18,8 +18,6 @@ from spl.token.instructions import get_associated_token_address
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.payout_delivery import USDT_MINT, CompileRequest, SignedEnvelope, SigningRequest
-from app.schemas.reward_choice import RewardSelection
-from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_transaction import parse_signed_candidate
 from app.services.reward_review_service import compile_review
 
@@ -160,14 +158,7 @@ async def test_invalid_stored_proof_stops_review(maker, offer, treasury):
 
 async def reserve(maker, offer, treasury, signer):
     assert await accounting.run(maker, offer, treasury) == "issued"
-    selection = RewardSelection(
-        quote_id=offer.quote_id,
-        asset="USDT",
-        signature=bytes(signer.sign_message(offer.message("USDT"))),
-    )
-    async with maker.begin() as db:
-        chosen = await ContribChoiceService(db).select(offer.subject_id, selection, agent=True)
-        assert chosen == "reserved"
+    assert await accounting.choose(maker, offer, signer) == "reserved"
     return accounting.cli.load_network_config(""), request_context(offer)
 
 
