@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Bounds a hung command only. Right after the browsers are unpacked a trivial
+# command can stall for more than 5 seconds on a hosted runner.
+control_limit=30s
+trap 'printf "::error title=Connect focus::line %s failed (exit %s)\n" "$LINENO" "$?"' ERR
+
 stage() {
   local name=$1 limit=$2 result
   case "$name" in
@@ -64,8 +69,8 @@ if [[ ${1:-} != --inside ]]; then
   [[ $runner_uid != 65534 ]] || exit 1
   scratch=$(mktemp -d)
   trap cleanup_host EXIT
-  timeout --kill-after=1s 5s sudo -n chown "0:$runner_gid" "$scratch"
-  timeout --kill-after=1s 5s sudo -n chmod 710 "$scratch"
+  timeout --kill-after=1s "$control_limit" sudo -n chown "0:$runner_gid" "$scratch"
+  timeout --kill-after=1s "$control_limit" sudo -n chmod 710 "$scratch"
   sudo -n python3 -c 'import http.server,socket,sys,threading
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
@@ -89,8 +94,8 @@ server.serve_forever()' "$scratch/hits" "$scratch/port" >/dev/null 2>&1 &
   curl --noproxy '*' --max-time 5 -fsS "http://[::1]:$port6/" >/dev/null
   [[ -f $scratch/hits && $(wc -l < "$scratch/hits") -eq 2 ]] || exit 1
   printf 'Passed host listener control\n'
-  timeout --kill-after=1s 5s sudo -n chgrp "$runner_gid" "$scratch/hits"
-  timeout --kill-after=1s 5s sudo -n chmod 640 "$scratch/hits"
+  timeout --kill-after=1s "$control_limit" sudo -n chgrp "$runner_gid" "$scratch/hits"
+  timeout --kill-after=1s "$control_limit" sudo -n chmod 640 "$scratch/hits"
   printf 'Starting isolated gate\n'
   if timeout --kill-after=10s 14m sudo -n env -i PATH="$node_dir:/usr/sbin:/usr/bin:/sbin:/bin" unshare --net bash "$PWD/scripts/connect-focus-isolation.sh" --inside "$runner_uid" "$PWD" "$node_dir" "$HOME/.cache/ms-playwright" "$scratch" "$port" "$runner_gid" "$port6"; then
     printf 'Passed isolated gate\n'
@@ -108,12 +113,12 @@ runner_uid=$2; workdir=$3; node_dir=$4; browser_path=$5; scratch=$6; host_port=$
 [[ $runner_uid =~ ^[0-9]+$ && $runner_uid != 0 && $runner_uid != 65534 ]] || exit 1
 cd "$workdir"
 compgen -G '.env*' >/dev/null && { echo 'Environment files are not permitted' >&2; exit 1; }
-timeout --kill-after=1s 5s ip link set lo up
-links=$(timeout --kill-after=1s 5s ip -o link show) || exit 1
+timeout --kill-after=1s "$control_limit" ip link set lo up
+links=$(timeout --kill-after=1s "$control_limit" ip -o link show) || exit 1
 [[ $(printf "%s\n" "$links" | wc -l) -eq 1 ]] || exit 1
-timeout --kill-after=1s 5s ip -o link show lo >/dev/null
-routes4=$(timeout --kill-after=1s 5s ip -4 route show table main) || exit 1
-routes6=$(timeout --kill-after=1s 5s ip -6 route show table main) || exit 1
+timeout --kill-after=1s "$control_limit" ip -o link show lo >/dev/null
+routes4=$(timeout --kill-after=1s "$control_limit" ip -4 route show table main) || exit 1
+routes6=$(timeout --kill-after=1s "$control_limit" ip -6 route show table main) || exit 1
 [[ -z $routes4 && -z $routes6 ]] || exit 1
 mkdir "$scratch/work"
 chgrp "$runner_gid" "$scratch/work"
@@ -124,32 +129,37 @@ service=(setpriv --no-new-privs --reuid 65534 --regid "$runner_gid" --clear-grou
 printf 'Starting privilege and evidence controls\n'
 for identity in runner service; do
   if [[ $identity == runner ]]; then launch=("${runner[@]}"); else launch=("${service[@]}"); fi
-  if timeout --kill-after=1s 5s "${launch[@]}" sh -c 'touch "$1/forbidden" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
-     timeout --kill-after=1s 5s "${launch[@]}" sh -c 'rm "$1/hits" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
-     timeout --kill-after=1s 5s "${launch[@]}" sh -c 'mv "$1/hits" "$1/replaced" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
-     timeout --kill-after=1s 5s "${launch[@]}" sh -c '(printf fake >> "$1/hits") 2>/dev/null || exit 0; exit 1' sh "$scratch"; then
+  if timeout --kill-after=1s "$control_limit" "${launch[@]}" sh -c 'touch "$1/forbidden" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
+     timeout --kill-after=1s "$control_limit" "${launch[@]}" sh -c 'rm "$1/hits" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
+     timeout --kill-after=1s "$control_limit" "${launch[@]}" sh -c 'mv "$1/hits" "$1/replaced" 2>/dev/null || exit 0; exit 1' sh "$scratch" &&
+     timeout --kill-after=1s "$control_limit" "${launch[@]}" sh -c '(printf fake >> "$1/hits") 2>/dev/null || exit 0; exit 1' sh "$scratch"; then
     :
   else
+    result=$?
+    if [[ $result -eq 124 || $result -eq 137 ]]; then
+      echo "Scratch evidence control timed out" >&2
+      exit "$result"
+    fi
     echo "Scratch evidence could be modified" >&2
     exit 1
   fi
-  if timeout --kill-after=1s 5s "${launch[@]}" sudo -n true >/dev/null 2>&1; then
+  if timeout --kill-after=1s "$control_limit" "${launch[@]}" sudo -n true >/dev/null 2>&1; then
     echo "Privilege escalation unexpectedly succeeded" >&2
     exit 1
   else
     result=$?
     [[ $result -ne 124 && $result -ne 137 ]] || exit "$result"
   fi
-  timeout --kill-after=1s 5s "${launch[@]}" node -e 'const fs=require("fs");const status=fs.readFileSync("/proc/self/status","utf8");if(!/^NoNewPrivs:\s*1$/m.test(status))process.exit(1)'
+  timeout --kill-after=1s "$control_limit" "${launch[@]}" node -e 'const fs=require("fs");const status=fs.readFileSync("/proc/self/status","utf8");if(!/^NoNewPrivs:\s*1$/m.test(status))process.exit(1)'
 done
 printf 'Passed privilege and evidence controls\n'
 stage "host network control" 10s "${service[@]}" node -e 'const s=require("net").connect(Number(process.argv[1]),"127.0.0.1");s.on("connect",()=>process.exit(1));s.on("error",()=>process.exit(0));setTimeout(()=>process.exit(1),2000)' "$host_port"
 stage "host IPv6 control" 10s "${runner[@]}" node -e 'const s=require("net").connect(Number(process.argv[1]),"::1");s.on("connect",()=>process.exit(1));s.on("error",()=>process.exit(0));setTimeout(()=>process.exit(1),2000)' "$host_port6"
 stage "local build IPC" 10s "${runner[@]}" node -e 'const n=require("net");const server=n.createServer(s=>s.end());server.listen(0,"127.0.0.1",()=>{const s=n.connect(server.address().port,"127.0.0.1");s.on("connect",()=>{s.end();server.close()});s.on("error",()=>process.exit(1))});setTimeout(()=>process.exit(1),5000).unref()'
 stage "production build" 5m "${runner[@]}" npm run build
-timeout --kill-after=1s 5s iptables -A OUTPUT -m owner --uid-owner "$runner_uid" -d 127.0.0.1/32 -p tcp --dport 3187 -j ACCEPT
-timeout --kill-after=1s 5s iptables -A OUTPUT -m owner --uid-owner "$runner_uid" -j REJECT
-timeout --kill-after=1s 5s ip6tables -A OUTPUT -m owner --uid-owner "$runner_uid" -j REJECT
+timeout --kill-after=1s "$control_limit" iptables -A OUTPUT -m owner --uid-owner "$runner_uid" -d 127.0.0.1/32 -p tcp --dport 3187 -j ACCEPT
+timeout --kill-after=1s "$control_limit" iptables -A OUTPUT -m owner --uid-owner "$runner_uid" -j REJECT
+timeout --kill-after=1s "$control_limit" ip6tables -A OUTPUT -m owner --uid-owner "$runner_uid" -j REJECT
 stage "build permissions" 30s chmod -R g+rwX .next
 stage "proxy controls" 30s "${service[@]}" node --test scripts/connect-focus-proxy.test.mjs
 "${service[@]}" node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3186 >/dev/null 2>&1 &
