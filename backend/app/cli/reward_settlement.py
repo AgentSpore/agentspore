@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import secrets
 import stat
 import sys
 from typing import TextIO, cast
@@ -26,6 +27,7 @@ try:
     from app.services.payout_delivery_service import RECEIPT_ERRORS
     from app.services.payout_network_config import ConfigurationError, load_network_config
     from app.services.reward_attempt_service import RewardAttemptService, request_digest
+    from app.services.reward_evidence_service import RewardEvidenceService
     from app.services.reward_settlement_service import RewardSettlementService
 except CONFIG_ERRORS:
     IMPORT_READY = False
@@ -44,7 +46,13 @@ else:
     class Expiry(Quote, Funded):
         pass
 
+    class Attempt(Expiry):
+        worker_id: UUID
+
     INPUTS = {
+        "terms": Quote,
+        "prepare": Attempt,
+        "evidence": Attempt,
         "dispatch": Funded,
         "revoke": Empty,
         "reconcile": Quote,
@@ -54,6 +62,9 @@ else:
 MAX_BYTES = 8192
 # The only verdict of each command that exits 0.
 SUCCESS = {
+    "terms": "ready",
+    "prepare": "ready",
+    "evidence": "ready",
     "dispatch": "submitted",
     "revoke": "revoked",
     "reconcile": "settled",
@@ -86,6 +97,22 @@ class PrivateDirectory:
                 raise ValueError
         return data
 
+    def create(self, name: str, data: bytes) -> None:
+        """Write a new file durably. An existing name is never overwritten."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(name, flags, 0o600, dir_fd=self.fd), "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.fsync(self.fd)
+
+    def replace(self, name: str, data: bytes) -> None:
+        """Swap in new content atomically."""
+        draft = f"{name}.{secrets.token_hex(8)}.new"
+        self.create(draft, data)
+        os.rename(draft, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        os.fsync(self.fd)
+
 
 class Operator:
     """One command each. Every method returns the verdict word."""
@@ -102,6 +129,7 @@ class Operator:
         self.directory = cast(PrivateDirectory, directory)
         self.attempts = RewardAttemptService(sessions, client, config)
         self.settlement = RewardSettlementService(sessions, client, config)
+        self.proofs = RewardEvidenceService(sessions, client, config)
 
     def request(self) -> tuple[SigningRequest, str] | str:
         """The stored request with the digest of its file, or why there is none."""
@@ -112,6 +140,53 @@ class Operator:
             return SigningRequest.model_validate_json(raw), hashlib.sha256(raw).hexdigest()
         except (OSError, ValueError):
             return "invalid_request"
+
+    async def terms(self, data: Quote) -> str:
+        row = await self.proofs.terms(self.sessions, data.quote_id)
+        if isinstance(row, str):
+            return row
+        return "ready" if self.keep("reservation.json", row) else "reservation_mismatch"
+
+    def keep(self, name: str, row: dict) -> bool:
+        """Write a missing file; an existing one must already say the same."""
+        content = json.dumps(row).encode()
+        found = self.directory.read(name)
+        if found is None:
+            self.directory.create(name, content)
+        return found in (None, content)
+
+    async def prepare(self, data: Attempt) -> str:
+        # INVARIANT(usdt-pilot): everything the directory can refuse is checked before an
+        # attempt opens, or the attempt stays open with its request lost.
+        if any(self.directory.read(n) is not None for n in ("request.json", "binding.json")):
+            return "request_exists"
+        verdict = await self.terms(data)
+        if verdict != "ready":
+            return verdict
+        expected = int(data.expected_usdt_raw)
+        prepared = await self.attempts.prepare(data.quote_id, data.worker_id, expected)
+        if isinstance(prepared, str):
+            return prepared
+        self.directory.create("request.json", prepared[0].model_dump_json().encode())
+        return await self.evidence(data)
+
+    async def evidence(self, data: Attempt) -> str:
+        stored = self.request()
+        if isinstance(stored, str):
+            return stored
+        request, digest = stored
+        if (request.intent_id, request.worker_id) != (data.quote_id, data.worker_id):
+            return "request_mismatch"
+        proof = await self.proofs.collect(request, digest, int(data.expected_usdt_raw))
+        if isinstance(proof, str):
+            return proof
+        # The ledger has confirmed the request, so an interrupted `prepare` is completed here.
+        if (verdict := await self.terms(data)) != "ready":
+            return verdict
+        if not self.keep("binding.json", self.proofs.binding(request)):
+            return "binding_mismatch"
+        self.directory.replace("evidence.json", json.dumps(proof).encode())
+        return "ready"
 
     async def dispatch(self, data: Funded) -> str:
         stored = self.request()
@@ -174,7 +249,7 @@ def _prepared(args: list[str], raw: bytes) -> tuple | str:
     try:
         settings = get_settings()
         # Switching the pilot off must not stop revocation or reconciliation.
-        if args[0] == "dispatch" and not settings.reward_usdt_dispatch_enabled:
+        if args[0] in ("prepare", "dispatch") and not settings.reward_usdt_dispatch_enabled:
             return "disabled"
         return data, settings, load_network_config(settings.reward_usdt_network_config_path)
     except (ConfigurationError, *CONFIG_ERRORS):

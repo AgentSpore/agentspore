@@ -30,6 +30,17 @@ class RewardSettlementRepository:
             quote,
         )
 
+    async def outcome_before(self, quote: UUID, epoch: int) -> str | None:
+        """How the attempt preceding this one ended, or None when there is no such outcome."""
+        return await self.db.scalar(
+            text("""
+                SELECT o.kind FROM reward_usdt_attempts a
+                LEFT JOIN reward_usdt_outcomes o USING (quote_id, epoch)
+                WHERE a.quote_id=:quote AND a.epoch<:epoch ORDER BY a.epoch DESC LIMIT 1
+            """),
+            {"quote": quote, "epoch": epoch},
+        )
+
     async def sent(self, quote: UUID) -> dict | None:
         """The newest dispatched attempt with the terms its receipt must match."""
         return await self._first(
