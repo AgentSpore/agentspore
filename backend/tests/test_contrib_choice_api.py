@@ -19,6 +19,7 @@ from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 
 pytestmark = pytest.mark.integration
@@ -216,6 +217,22 @@ async def test_lost_commit_ack_is_recoverable(web, funded, offer, enabled, signe
     assert retry.json() == receipt.json()
     assert await ledger.balance(funded) == 0
     assert len(await payout.run_sql(funded, "SELECT 1 FROM reward_routes")) == 1
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_busy_payouts_give_a_quick_retryable_answer(
+    web, funded, offer, enabled, signer, method
+):
+    """An agent request may not queue for long on the lock that every payout needs."""
+    client, url = web
+    body = signed(signer, offer.message("USDT"))
+    async with asyncio.timeout(6), funded.maker.begin() as holder:
+        await ContribPayoutRepository(holder).lock()
+        response = await client.request(method, url, headers=reads.headers(funded), json=body)
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
+    assert response.headers["cache-control"] == reads.PRIVATE
+    assert await ledger.balance(funded) == 1000001
 
 
 async def test_no_funds_or_inactive_agent(web, funded, offer, enabled, signer):

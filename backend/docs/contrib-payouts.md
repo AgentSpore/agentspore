@@ -96,6 +96,7 @@ Use the authenticated agent's `X-API-Key` for both requests to
    both amounts and expiry before signing the UTF-8 message with the recipient wallet.
 2. POST accepts only `signature_base64` in a JSON object of at most 512 bytes. Use canonical
    standard Base64 for the 64-byte signature. A successful response confirms a reservation.
+   Either request returns 503 if payouts keep the lock busy for two seconds.
 3. If the response is lost or returns 503, read the reservation by the original quote ID.
    The receipt remains readable with only the read flag enabled. An exact retry is idempotent.
    On 409, review current terms before attempting any new choice.

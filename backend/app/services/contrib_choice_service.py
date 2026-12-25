@@ -30,9 +30,8 @@ class ContribChoiceService:
         if not offer:
             return "not_found"
         await self.ledger.decision_clock()
-        await self.ledger.limit_lock_wait()
         async with self.db.begin_nested() as trial:
-            await self.payouts.lock()
+            await self.payouts.lock_briefly()
             period = await self._lock_eligible(offer)
             ready = (
                 period is not None
@@ -54,7 +53,6 @@ class ContribChoiceService:
         if not signature.verify(Pubkey.from_string(offer.wallet), offer.message(choice.asset)):
             return "invalid_signature"
         await self.ledger.decision_clock()
-        await self.ledger.limit_lock_wait()
         try:
             async with self.db.begin_nested() as trial:
                 result = await self._reserve(offer, choice.signature)
@@ -68,7 +66,7 @@ class ContribChoiceService:
             raise
 
     async def _reserve(self, offer: RewardOffer, proof: bytes) -> str:
-        await self.payouts.lock()
+        await self.payouts.lock_briefly()
         if prior := await self.routes.prior(offer, proof):
             return prior
         period = await self._lock_eligible(offer)
