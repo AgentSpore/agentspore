@@ -226,6 +226,14 @@ async def test_lapsed_attempt_is_not_dispatched(pilot):
     assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
 
 
+async def test_dispatch_needs_a_recorded_attempt(pilot):
+    async with pilot.maker.begin() as db:
+        await db.execute(text("ALTER TABLE reward_usdt_attempts DISABLE TRIGGER USER"))
+        await db.execute(text("DELETE FROM reward_usdt_attempts"))
+    assert await pilot.dispatch() == "no_attempt"
+    assert not pilot.sent
+
+
 async def test_nothing_is_sent_after_the_lease_ends(pilot, monkeypatch):
     clock = SimpleNamespace(time=time.time)
     monkeypatch.setattr(settlement, "time", clock)
@@ -337,6 +345,9 @@ async def test_only_exact_finalized_receipt_settles(pilot, payer):
         assert await audit(db, flow.FUNDED, TreasuryBalance(left, now, 18)) == "matched"
         stale = TreasuryBalance(flow.FUNDED, now, 18)
         assert await audit(db, flow.FUNDED, stale) == "unverified"
+        # Equal totals prove nothing when the settlement is newer than the balance.
+        older = TreasuryBalance(left, now, 17)
+        assert await audit(db, flow.FUNDED, older) == "unverified"
 
 
 async def test_reads_without_settlement_tables(maker, offer, treasury, signer):

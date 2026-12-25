@@ -148,6 +148,13 @@ class RewardReservationRepository:
         available, reserved, paid = (await self.db.execute(text(query))).one()
         return int(available), int(reserved), int(paid)
 
+    async def last_settled_slot(self) -> int:
+        """The newest slot of a settled transfer, or 0. Read it after the funding snapshot."""
+        if not await self.settlement_installed():
+            return 0
+        query = "SELECT max(finalized_slot) FROM reward_usdt_outcomes WHERE kind='settled'"
+        return await self.db.scalar(text(query)) or 0
+
     async def signed_reservation(self, quote: UUID) -> tuple[RewardOffer, bytes] | None:
         """The immutable route has a composite foreign key to all original offer terms."""
         result = await self.db.execute(

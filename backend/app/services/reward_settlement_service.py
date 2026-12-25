@@ -140,7 +140,7 @@ class RewardSettlementService:
         reservation = await routes.signed_reservation(approved.intent_id)
         if reservation is None:
             return "not_reserved"
-        # INVARIANT(usdt-pilot): this takes the payout lock that revocation and expiry hold.
+        # INVARIANT(usdt-pilot): this takes the payout lock that revocation and outcomes hold.
         if not await ContribChoiceService(db).lock_eligible(reservation[0]):
             return "ineligible"
         latest = await RewardSettlementRepository(db).latest(approved.intent_id)

@@ -103,7 +103,9 @@ worker separate. Use only a synthetic signer and an in-memory RPC in tests.
 
 A reward has numbered attempts, and only one can be open. `prepare` takes a
 fresh blockhash, builds the transfer, records the attempt and returns the request
-with a 90 second deadline. `revoke` forbids an unsent attempt for good.
+with a 90 second deadline. The block limit usually ends the attempt sooner: the
+signer needs more than 75 blocks left and `dispatch` more than 60. `revoke`
+forbids an unsent attempt for good.
 `dispatch` takes the operator-approved request and signed envelope, rebuilds the
 transfer with no transaction open, then claims the only send of that attempt. A
 committed claim is permanent even after a crash.
