@@ -20,13 +20,14 @@ class TreasuryBalance:
 
 
 def checked_usdt_amount(account: dict, wallet: str) -> int:
+    """Accept a usable account of this wallet. A delegate does not stop it from receiving."""
     if account["owner"] != SPL_PROGRAM or account["executable"] is not False:
         raise ValueError
     parsed = account["data"]["parsed"]
     info = parsed["info"]
     if parsed["type"] != "account" or info["mint"] != USDT_MINT or info["owner"] != wallet:
         raise ValueError
-    if info["state"] != "initialized" or {"delegate", "closeAuthority"} & info.keys():
+    if info["state"] != "initialized":
         raise ValueError
     token = info["tokenAmount"]
     if type(token["decimals"]) is not int or token["decimals"] != 6:
@@ -60,6 +61,9 @@ def read_treasury(client: httpx.Client, config: NetworkConfig) -> TreasuryBalanc
         ],
     )
     units = checked_usdt_amount(result["value"], config.signer_pubkey)
+    # Nobody but the signer may move or close the treasury account.
+    if {"delegate", "closeAuthority"} & result["value"]["data"]["parsed"]["info"].keys():
+        raise ValueError
     slot = result["context"]["slot"]
     if type(slot) is not int or slot <= 0:
         raise ValueError

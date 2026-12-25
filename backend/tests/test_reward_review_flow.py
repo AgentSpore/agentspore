@@ -3,10 +3,11 @@
 import hashlib
 import json
 import time
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -14,10 +15,9 @@ import test_reward_accounting as accounting
 from solders.hash import Hash
 from solders.pubkey import Pubkey
 from spl.token.instructions import get_associated_token_address
-from sqlalchemy import text
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
-from app.schemas.payout_delivery import USDT_MINT, CompileRequest, SignedEnvelope
+from app.schemas.payout_delivery import USDT_MINT, CompileRequest, SignedEnvelope, SigningRequest
 from app.schemas.reward_choice import RewardSelection
 from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_transaction import parse_signed_candidate
@@ -123,16 +123,65 @@ def request_context(terms):
     )
 
 
+def no_network():
+    return httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("unexpected RPC")))
+
+
+class ShortSessions:
+    """Count open sessions, so the transport can prove that none waits for the network."""
+
+    def __init__(self, maker):
+        self.maker = maker
+        self.open = 0
+
+    @asynccontextmanager
+    async def __call__(self):
+        async with self.maker() as db:
+            self.open += 1
+            try:
+                yield db
+            finally:
+                self.open -= 1
+
+
 async def test_invalid_stored_proof_stops_review(maker, offer, treasury):
     assert await accounting.run(maker, offer, treasury) == "issued"
     network = accounting.cli.load_network_config("")
     async with maker.begin() as db:
         assert await RewardReservationRepository(db).insert(offer, bytes(64))
-    with httpx.Client(
-        transport=httpx.MockTransport(lambda _: pytest.fail("unexpected RPC"))
-    ) as client:
-        async with maker.begin() as db:
-            assert await compile_review(db, client, network, request_context(offer), FUNDED) is None
+    with no_network() as client:
+        result = await compile_review(maker, client, network, request_context(offer), FUNDED)
+    assert result == "invalid_proof"
+
+
+async def reserve(maker, offer, treasury, signer):
+    assert await accounting.run(maker, offer, treasury) == "issued"
+    selection = RewardSelection(
+        quote_id=offer.quote_id,
+        asset="USDT",
+        signature=bytes(signer.sign_message(offer.message("USDT"))),
+    )
+    async with maker.begin() as db:
+        chosen = await ContribChoiceService(db).select(offer.subject_id, selection, agent=True)
+        assert chosen == "reserved"
+    return accounting.cli.load_network_config(""), request_context(offer)
+
+
+async def test_unsafe_request_never_reaches_network(maker, offer, treasury, signer):
+    network, context = await reserve(maker, offer, treasury, signer)
+    cases = [
+        (network.model_copy(update={"create_recipient_ata": True}), context, FUNDED),
+        (network.model_copy(update={"signer_pubkey": offer.wallet}), context, FUNDED),
+        (network, context.model_copy(update={"genesis_hash": str(Hash.new_unique())}), FUNDED),
+        (network, context.model_copy(update={"worker_id": UUID(int=0)}), FUNDED),
+        (network, context.model_copy(update={"intent_id": UUID(int=0)}), FUNDED),
+        (network, context.model_copy(update={"last_valid_block_height": "0"}), FUNDED),
+        (network, context, 0),
+        (network, context, True),
+    ]
+    with no_network() as client:
+        for case in cases:
+            assert await compile_review(maker, client, *case) == "invalid_request"
 
 
 def review_rpc(terms, treasury, context, problem=None):
@@ -154,6 +203,8 @@ def review_rpc(terms, treasury, context, problem=None):
                 info["owner"] = treasury["info"]["owner"]
             if problem == "frozen":
                 info["state"] = "frozen"
+            if problem in {"delegate", "closeAuthority"}:
+                info[problem] = treasury["info"]["owner"]
             value = {
                 "owner": accounting.SPL_PROGRAM,
                 "executable": False,
@@ -165,7 +216,8 @@ def review_rpc(terms, treasury, context, problem=None):
             }
         elif body["method"] == "isBlockhashValid":
             assert params == [context.recent_blockhash, options]
-            result = {"context": {"slot": 17}, "value": problem != "hash"}
+            slot = 16 if problem == "hash_lag" else 17
+            result = {"context": {"slot": slot}, "value": problem != "hash"}
         elif body["method"] == "getBlockHeight":
             assert params == [options]
             result = 1000 if problem == "expired" else 950
@@ -177,22 +229,31 @@ def review_rpc(terms, treasury, context, problem=None):
 
 
 async def test_review_checks_chain_before_handoff(maker, offer, treasury, signer):
-    assert await accounting.run(maker, offer, treasury) == "issued"
-    network = accounting.cli.load_network_config("")
-    context = request_context(offer)
-    selection = RewardSelection(
-        quote_id=offer.quote_id,
-        asset="USDT",
-        signature=bytes(signer.sign_message(offer.message("USDT"))),
-    )
-    async with maker.begin() as db:
-        chosen = await ContribChoiceService(db).select(offer.subject_id, selection, agent=True)
-        assert chosen == "reserved"
-    async with maker.begin() as db:
-        await db.execute(text("SET TRANSACTION READ ONLY"))
-        for problem in ("missing", "lag", "owner", "frozen", "hash", "expired", "rpc"):
-            with httpx.Client(transport=review_rpc(offer, treasury, context, problem)) as client:
-                assert await compile_review(db, client, network, context, FUNDED) is None, problem
+    network, context = await reserve(maker, offer, treasury, signer)
+    reasons = {
+        "missing": "recipient_not_ready",
+        "owner": "recipient_not_ready",
+        "frozen": "recipient_not_ready",
+        "lag": "rpc_unverified",
+        "hash_lag": "rpc_unverified",
+        "rpc": "rpc_unverified",
+        "hash": "expired",
+        "expired": "expired",
+    }
+    sessions = ShortSessions(maker)
+    for problem in (*reasons, None, "delegate", "closeAuthority"):
+        chain = review_rpc(offer, treasury, context, problem)
+
+        def respond(request, chain=chain):
+            assert sessions.open == 0
+            return chain.handle_request(request)
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            result = await compile_review(sessions, client, network, context, FUNDED)
+        if problem in reasons:
+            assert result == reasons[problem], problem
+        else:
+            assert isinstance(result, SigningRequest), problem
     assert await accounting.scalar(maker, "SELECT count(*) FROM reward_routes") == 1
     assert await accounting.scalar(maker, "SELECT count(*) FROM payout_delivery_intents") == 0
 
@@ -202,25 +263,18 @@ async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch)
         monkeypatch.syspath_prepend(
             str(Path(__file__).resolve().parents[2] / "ops" / package / "src")
         )
-    assert await accounting.run(maker, terms, treasury) == "issued"
     network = accounting.cli.load_network_config("")
-    context = request_context(terms)
-    selection = RewardSelection(
-        quote_id=terms.quote_id,
-        asset="USDT",
-        signature=bytes(signer.sign_message(terms.message("USDT"))),
-    )
+    with no_network() as client:
+        early = await compile_review(maker, client, network, request_context(terms), FUNDED)
+        assert early == "not_reserved"
+    network, context = await reserve(maker, terms, treasury, signer)
     with httpx.Client(transport=review_rpc(terms, treasury, context)) as client:
-        async with maker.begin() as db:
-            assert await compile_review(db, client, network, context, FUNDED) is None
-            chosen = await ContribChoiceService(db).select(terms.subject_id, selection, agent=True)
-            assert chosen == "reserved"
-        async with maker.begin() as db:
-            await db.execute(text("SET TRANSACTION READ ONLY"))
-            assert await compile_review(db, client, network, context, FUNDED + 1) is None
-            draft = await compile_review(db, client, network, context, FUNDED)
-            assert draft is not None
-            available, reserved = await RewardReservationRepository(db).pool_snapshot()
+        wrong = await compile_review(maker, client, network, context, FUNDED + 1)
+        assert wrong == "unverified"
+        draft = await compile_review(maker, client, network, context, FUNDED)
+    assert isinstance(draft, SigningRequest)
+    async with maker() as db:
+        available, reserved = await RewardReservationRepository(db).pool_snapshot()
     ids = {k: v for k, v in context.model_dump(mode="json").items() if k != "genesis_hash"}
     request, item, lease = staged(tmp_path, draft, ids)
     quote = str(terms.quote_id)

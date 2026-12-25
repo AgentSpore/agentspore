@@ -82,8 +82,19 @@ one unsigned classic SPL transfer for an existing associated token account.
 Before compilation, the recipient account must be initialized and match
 the wallet, mint and token program. The blockhash must be valid and height
 below the limit. The finalized reads use the treasury slot as a lower bound.
-Keep the draft private. It grants no lease and does not enqueue a payment. An offline signature proves
-neither dispatch nor settlement.
+
+| Refusal | Next step |
+|---|---|
+| `invalid_request` | Correct the context, the expected total or the network configuration. |
+| `not_reserved` | The agent has not selected USDT for this quote. |
+| `invalid_proof` | The stored signature does not verify. Stop and investigate the ledger. |
+| `recipient_not_ready` | The agent must create or unfreeze its USDT token account. |
+| `rpc_unverified` | The treasury or a finalized reply failed a check. See `unverified` above, then retry. |
+| `expired` | Use a new blockhash and block limit. |
+| `unverified` | The totals differ or the balance is stale. |
+
+Keep the draft private. It grants no lease and does not enqueue a payment.
+An offline signature proves neither dispatch nor settlement.
 
 Any future live worker must separately prove exclusive ownership of the
 lease, current recipient eligibility, destination account readiness, block

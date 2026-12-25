@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import hashlib
+from typing import Any
+from uuid import UUID
 
 import httpx
 from solders.hash import Hash
@@ -14,7 +16,7 @@ from spl.token.instructions import (
     get_associated_token_address,
     transfer_checked,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.payout_delivery import USDT_MINT, CompileRequest, NetworkConfig, SigningRequest
@@ -25,78 +27,84 @@ from app.services.reward_treasury import MAINNET, checked_usdt_amount, read_trea
 
 
 async def compile_review(
-    db: AsyncSession,
+    sessions: async_sessionmaker[AsyncSession],
     client: httpx.Client,
     config: NetworkConfig,
     context: CompileRequest,
     expected_usdt_raw: int,
-) -> SigningRequest | None:
-    """Use quote_id as the private review identity. Lease and height checks remain independent."""
-    if type(expected_usdt_raw) is not int or expected_usdt_raw <= 0:
-        return None
-    offer = await _verified_choice(db, config, context)
-    if offer is None:
-        return None
+) -> SigningRequest | str:
+    """Return the draft or a fixed refusal. The quote ID is the private review identity.
+
+    Lease and height checks remain independent. No session stays open during network calls.
+    """
+    if not _acceptable(config, context, expected_usdt_raw):
+        return "invalid_request"
+    offer = await _signed_offer(sessions, context.intent_id)
+    if isinstance(offer, str) or offer.wallet == config.signer_pubkey:
+        return offer if isinstance(offer, str) else "invalid_request"
     try:
         balance = await asyncio.to_thread(read_treasury, client, config)
-        ready = await asyncio.to_thread(
-            _ready, client, str(config.rpc_endpoint), context, offer.wallet, balance.slot
+        refusal = await asyncio.to_thread(
+            _chain_refusal, client, str(config.rpc_endpoint), context, offer.wallet, balance.slot
         )
     except (httpx.HTTPError, KeyError, TypeError, ValueError, RecursionError):
-        return None
-    if not ready:
-        return None
-    if await audit(db, expected_usdt_raw, balance) != "matched":
-        return None
-    return _request(offer, config, context)
+        return "rpc_unverified"
+    if refusal:
+        return refusal
+    async with sessions() as db:
+        verdict = await audit(db, expected_usdt_raw, balance)
+    return _request(offer, config, context) if verdict == "matched" else verdict
 
 
-async def _verified_choice(
-    db: AsyncSession, config: NetworkConfig, context: CompileRequest
-) -> RewardOffer | None:
-    if context.genesis_hash != MAINNET or config.create_recipient_ata:
-        return None
-    if (
-        not context.intent_id.int
-        or not context.worker_id.int
-        or not int(context.last_valid_block_height)
-    ):
-        return None
-    reservation = await RewardReservationRepository(db).signed_reservation(context.intent_id)
+async def _signed_offer(
+    sessions: async_sessionmaker[AsyncSession], quote: UUID
+) -> RewardOffer | str:
+    async with sessions() as db:
+        reservation = await RewardReservationRepository(db).signed_reservation(quote)
     if reservation is None:
-        return None
+        return "not_reserved"
     offer, proof = reservation
-    selection = RewardSelection(quote_id=offer.quote_id, asset="USDT", signature=proof)
-    if not selection.verifies(offer) or offer.wallet == config.signer_pubkey:
-        return None
-    return offer
+    choice = RewardSelection(quote_id=offer.quote_id, asset="USDT", signature=proof)
+    return offer if choice.verifies(offer) else "invalid_proof"
 
 
-def _ready(
+def _acceptable(config: NetworkConfig, context: CompileRequest, expected: int) -> bool:
+    return (
+        type(expected) is int
+        and expected > 0
+        and context.genesis_hash == MAINNET
+        and not config.create_recipient_ata
+        and bool(context.intent_id.int and context.worker_id.int)
+        and int(context.last_valid_block_height) > 0
+    )
+
+
+def _chain_refusal(
     client: httpx.Client, endpoint: str, context: CompileRequest, wallet: str, minimum: int
-) -> bool:
+) -> str | None:
     """Require finalized observations at least as recent as the treasury snapshot."""
     options = {"commitment": "finalized", "minContextSlot": minimum}
     dest = get_associated_token_address(Pubkey.from_string(wallet), Pubkey.from_string(USDT_MINT))
-    account = rpc_call(
-        client,
-        endpoint,
-        "getAccountInfo",
-        [
-            str(dest),
-            {**options, "encoding": "jsonParsed"},
-        ],
-    )
-    slot = account["context"]["slot"]
-    if type(slot) is not int or slot < minimum:
-        return False
-    checked_usdt_amount(account["value"], wallet)
-    valid = rpc_call(client, endpoint, "isBlockhashValid", [context.recent_blockhash, options])
-    observed = valid["context"]["slot"]
-    if type(observed) is not int or observed < minimum or valid["value"] is not True:
-        return False
+    params = [str(dest), {**options, "encoding": "jsonParsed"}]
+    account = _recent(rpc_call(client, endpoint, "getAccountInfo", params), minimum)
+    try:
+        checked_usdt_amount(account, wallet)
+    except (KeyError, TypeError, ValueError):
+        return "recipient_not_ready"
+    params = [context.recent_blockhash, options]
+    if _recent(rpc_call(client, endpoint, "isBlockhashValid", params), minimum) is not True:
+        return "expired"
     height = rpc_call(client, endpoint, "getBlockHeight", [options])
-    return type(height) is int and 0 < height < int(context.last_valid_block_height)
+    if type(height) is not int or height <= 0:
+        raise ValueError
+    return None if height < int(context.last_valid_block_height) else "expired"
+
+
+def _recent(result: dict, minimum: int) -> Any:
+    slot = result["context"]["slot"]
+    if type(slot) is not int or slot < minimum:
+        raise ValueError
+    return result["value"]
 
 
 def _request(offer: RewardOffer, config: NetworkConfig, context: CompileRequest) -> SigningRequest:
