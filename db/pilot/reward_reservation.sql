@@ -102,23 +102,70 @@ FOR EACH ROW WHEN (NEW.intent_id IS NULL) EXECUTE FUNCTION debit_reward_pool();
 CREATE TRIGGER reward_routes_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_routes
 FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
 
--- A committed attempt consumes the only dispatch right, including after a crash.
+-- A reward has numbered attempts. Every table of an attempt is append-only.
+CREATE TABLE reward_usdt_attempts (
+    quote_id uuid NOT NULL REFERENCES reward_routes(quote_id),
+    epoch integer NOT NULL CHECK (epoch >= 1),
+    request_digest text NOT NULL UNIQUE CHECK (request_digest ~ '^[0-9a-f]{64}$'),
+    last_valid_block_height numeric(20,0) NOT NULL CHECK (last_valid_block_height > 0),
+    expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '90 seconds',
+    prior_epoch integer GENERATED ALWAYS AS (CASE WHEN epoch > 1 THEN epoch - 1 END) STORED,
+    prior_reissuable boolean GENERATED ALWAYS AS (CASE WHEN epoch > 1 THEN true END) STORED,
+    PRIMARY KEY (quote_id, epoch)
+);
+CREATE TRIGGER reward_attempts_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_attempts
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+-- Revocation (false) and dispatch (true) compete for this single row.
+CREATE TABLE reward_usdt_decisions (
+    quote_id uuid NOT NULL,
+    epoch integer NOT NULL,
+    authorized boolean NOT NULL,
+    PRIMARY KEY (quote_id, epoch),
+    UNIQUE (quote_id, epoch, authorized),
+    FOREIGN KEY (quote_id, epoch) REFERENCES reward_usdt_attempts(quote_id, epoch)
+);
+CREATE TRIGGER reward_decisions_immutable
+BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_decisions
+FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+-- A committed row consumes the only dispatch right of its attempt, including after a crash.
 CREATE TABLE reward_usdt_dispatch (
-    quote_id uuid PRIMARY KEY REFERENCES reward_routes(quote_id),
+    quote_id uuid NOT NULL,
+    epoch integer NOT NULL,
+    authorized boolean NOT NULL DEFAULT true CHECK (authorized),
     signature text NOT NULL UNIQUE,
     transaction_digest text NOT NULL UNIQUE CHECK (transaction_digest ~ '^[0-9a-f]{64}$'),
     payer text NOT NULL,
     source_account text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (quote_id, epoch),
+    FOREIGN KEY (quote_id, epoch, authorized)
+        REFERENCES reward_usdt_decisions(quote_id, epoch, authorized)
 );
 CREATE TRIGGER reward_dispatch_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_dispatch
 FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
 
-CREATE TABLE reward_usdt_settlements (
-    quote_id uuid PRIMARY KEY REFERENCES reward_usdt_dispatch(quote_id),
+-- One outcome per attempt. `settled` and `failed` are only possible after a dispatch.
+CREATE TABLE reward_usdt_outcomes (
+    quote_id uuid NOT NULL,
+    epoch integer NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('settled','failed','expired')),
     finalized_slot bigint NOT NULL CHECK (finalized_slot > 0),
-    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    sent_epoch integer GENERATED ALWAYS AS (CASE WHEN kind <> 'expired' THEN epoch END) STORED,
+    reissuable boolean GENERATED ALWAYS AS (kind <> 'settled') STORED,
+    PRIMARY KEY (quote_id, epoch),
+    UNIQUE (quote_id, epoch, reissuable),
+    FOREIGN KEY (quote_id, epoch) REFERENCES reward_usdt_attempts(quote_id, epoch),
+    FOREIGN KEY (quote_id, sent_epoch) REFERENCES reward_usdt_dispatch(quote_id, epoch)
 );
-CREATE TRIGGER reward_settlement_immutable
-BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_settlements
+CREATE UNIQUE INDEX reward_settled_once ON reward_usdt_outcomes(quote_id) WHERE kind = 'settled';
+CREATE TRIGGER reward_outcomes_immutable
+BEFORE UPDATE OR DELETE OR TRUNCATE ON reward_usdt_outcomes
 FOR EACH STATEMENT EXECUTE FUNCTION protect_payout_delivery_intent();
+
+-- INVARIANT(usdt-pilot): attempt n+1 exists only after attempt n failed or expired.
+ALTER TABLE reward_usdt_attempts ADD CONSTRAINT attempt_follows
+    FOREIGN KEY (quote_id, prior_epoch, prior_reissuable)
+    REFERENCES reward_usdt_outcomes(quote_id, epoch, reissuable);

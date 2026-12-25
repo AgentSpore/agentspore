@@ -1,13 +1,11 @@
-"""Private, single-attempt USDT pilot. No public or automatic dispatch entry point."""
+"""Private USDT pilot: send and reconcile attempts. No public or automatic entry point."""
 
 import asyncio
 import base64
 import time
-from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import httpx
-from loguru import logger
 from solders.message import Message
 from solders.signature import Signature
 from spl.token.constants import TOKEN_PROGRAM_ID
@@ -27,6 +25,7 @@ from app.schemas.payout_delivery import (
 from app.services.contrib_choice_service import ContribChoiceService
 from app.services.payout_delivery_service import RECEIPT_ERRORS, rpc_call
 from app.services.payout_transaction import parse_signed_candidate
+from app.services.reward_attempt_service import ledger_stopped, lock_outcomes, request_digest
 from app.services.reward_review_service import compile_review
 from app.services.reward_status_service import LEDGER_ERRORS
 from app.services.reward_treasury import MAINNET
@@ -36,29 +35,24 @@ class RewardSettlementService:
     review_seconds = 5
     # From the start of dispatch. SEND_MARGIN_BLOCKS covers this window.
     claim_seconds = 10
-    max_lease_seconds = 300
 
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
         client: httpx.Client,
         config: NetworkConfig,
-        lock_lease: Callable[[AsyncSession, SigningRequest, int], Awaitable[bool]],
     ) -> None:
         self.sessions = sessions
         self.client = client
         self.config = config
-        self.lock_lease = lock_lease
 
     async def dispatch(
-        self, approved: SigningRequest, envelope: SignedEnvelope, expected: int, lease_end: int
+        self, approved: SigningRequest, envelope: SignedEnvelope, expected: int
     ) -> str:
-        """Send an operator-approved transfer at most once. Any result but `submitted` or
+        """Send an operator-approved attempt at most once. Any result but `submitted` or
         `pending` means that nothing was sent by this call.
         """
         started = time.time()
-        if type(lease_end) is not int or not 0 < lease_end - started <= self.max_lease_seconds:
-            return "lease_expired"
         wire = envelope.signed_transaction_base64
         try:
             candidate = parse_signed_candidate(wire)
@@ -69,18 +63,42 @@ class RewardSettlementService:
         except ValueError:
             return "invalid_envelope"
         signature = str(Signature.from_bytes(candidate.first_signature))
-        digest = candidate.transaction_digest
-        deadline = min(lease_end, int(started) + self.claim_seconds)
+        signed = (signature, candidate.transaction_digest)
         try:
+            lease_end = await self._lease_end(approved)
+            if isinstance(lease_end, str):
+                return lease_end
+            deadline = min(lease_end, int(started) + self.claim_seconds)
             refusal = await self._review_refusal(
                 approved, candidate, context, expected
-            ) or await self._claim(approved, (signature, digest), lease_end, deadline)
+            ) or await self._claim(approved, signed, deadline)
         except LEDGER_ERRORS as exc:
-            # The error text carries SQL parameters. Log its kind only.
-            state = getattr(getattr(exc, "orig", exc), "sqlstate", None)
-            logger.error("USDT dispatch stopped: {} {}", type(exc).__name__, state)
-            return "ledger_unavailable"
+            return ledger_stopped(exc)
         return refusal or await self._send(wire, signature, lease_end)
+
+    async def _lease_end(self, approved: SigningRequest) -> float | str:
+        """The deadline of the attempt, or why it can no longer be sent."""
+        async with self.sessions() as db:
+            if await RewardReservationRepository(db).dispatched(approved.intent_id):
+                return "already_dispatched"
+            latest = await RewardSettlementRepository(db).latest(approved.intent_id)
+        refusal = self._attempt_refusal(latest, approved)
+        return latest["expires_at"] if latest and not refusal else refusal or "no_attempt"
+
+    @staticmethod
+    def _attempt_refusal(latest: dict | None, approved: SigningRequest) -> str | None:
+        if latest is None:
+            return "no_attempt"
+        if latest["epoch"] != approved.epoch or latest["request_digest"] != request_digest(
+            approved
+        ):
+            return "request_mismatch"
+        # INVARIANT(usdt-pilot): a closed attempt is never sent; its successor may be open.
+        if latest["kind"] is not None:
+            return "attempt_closed"
+        if latest["authorized"] is not None:
+            return "already_dispatched" if latest["authorized"] else "lease_revoked"
+        return "lease_expired" if latest["lapsed"] else None
 
     async def _review_refusal(
         self,
@@ -105,33 +123,30 @@ class RewardSettlementService:
         return None
 
     async def _claim(
-        self, approved: SigningRequest, signed: tuple[str, str], lease_end: int, deadline: int
+        self, approved: SigningRequest, signed: tuple[str, str], deadline: float
     ) -> str | None:
         """Take the only send right, or name the refusal."""
         # INVARIANT(usdt-pilot): commit before the send, or a crash allows a second payment.
         async with self.sessions() as db, db.begin():
-            if refusal := await self._locked_refusal(db, approved, lease_end):
+            if refusal := await self._locked_refusal(db, approved):
                 return refusal
             claimed = await RewardSettlementRepository(db).claim(
-                approved.intent_id, *signed, self.config, deadline
+                (approved.intent_id, approved.epoch), signed, self.config, deadline
             )
         return None if claimed else "claim_refused"
 
-    async def _locked_refusal(
-        self, db: AsyncSession, approved: SigningRequest, lease_end: int
-    ) -> str | None:
+    async def _locked_refusal(self, db: AsyncSession, approved: SigningRequest) -> str | None:
         routes = RewardReservationRepository(db)
         reservation = await routes.signed_reservation(approved.intent_id)
         if reservation is None:
             return "not_reserved"
+        # INVARIANT(usdt-pilot): this takes the payout lock that revocation and outcomes hold.
         if not await ContribChoiceService(db).lock_eligible(reservation[0]):
             return "ineligible"
-        # INVARIANT(usdt-pilot): the held lease row makes a revocation wait for the commit.
-        if await self.lock_lease(db, approved, lease_end) is not True:
-            return "lease_revoked"
-        return "already_dispatched" if await routes.dispatched(approved.intent_id) else None
+        latest = await RewardSettlementRepository(db).latest(approved.intent_id)
+        return self._attempt_refusal(latest, approved)
 
-    async def _send(self, wire: str, signature: str, lease_end: int) -> str:
+    async def _send(self, wire: str, signature: str, lease_end: float) -> str:
         # INVARIANT(usdt-pilot): only the committing caller sends, once, even after a lost reply.
         if time.time() >= lease_end:
             return "pending"
@@ -151,23 +166,25 @@ class RewardSettlementService:
         return "submitted" if reply == signature else "pending"
 
     async def reconcile(self, quote: UUID) -> str:
-        """Record `settled` only from a finalized receipt that matches the claimed transfer."""
-        async with self.sessions() as db:
-            row = await RewardSettlementRepository(db).attempt(quote)
-        if not row:
-            return "absent"
-        if row["finalized_slot"] is not None:
-            return "settled"
-        evidence = await self._evidence(row)
-        if isinstance(evidence, str):
-            return evidence
-        async with self.sessions() as db, db.begin():
-            await RewardReservationRepository(db).lock_pool()
-            await RewardSettlementRepository(db).settle(quote, evidence)
-        return "settled"
+        """Record `settled` or `failed` for the newest sent attempt from its finalized receipt."""
+        try:
+            async with self.sessions() as db:
+                row = await RewardSettlementRepository(db).sent(quote)
+            if not row:
+                return "absent"
+            if row["kind"] is not None:
+                return row["kind"]
+            evidence = await self._evidence(row)
+            if isinstance(evidence, str):
+                return evidence
+            async with self.sessions() as db, db.begin():
+                await lock_outcomes(db)
+                return await RewardSettlementRepository(db).close((quote, row["epoch"]), *evidence)
+        except LEDGER_ERRORS as exc:
+            return ledger_stopped(exc)
 
-    async def _evidence(self, row: dict) -> int | str:
-        """Return the verified finalized slot, or the word that names what is missing."""
+    async def _evidence(self, row: dict) -> tuple[str, int] | str:
+        """Return the verified outcome with its slot, or the word that names what is missing."""
         try:
             genesis, receipt = await asyncio.to_thread(self._fetch, row["signature"])
         except RECEIPT_ERRORS:
@@ -178,8 +195,8 @@ class RewardSettlementService:
             return "not_finalized"
         try:
             if receipt["meta"]["err"] is not None:
-                return "transaction_failed"
-            return self._verified_slot(receipt, row)
+                return "failed", self._signed_slot(receipt, row)[0]
+            return "settled", self._verified_slot(receipt, row)
         except RECEIPT_ERRORS:
             return "receipt_mismatch"
 
@@ -194,8 +211,8 @@ class RewardSettlementService:
         return genesis, rpc_call(self.client, endpoint, "getTransaction", [signature, options])
 
     @staticmethod
-    def _verified_slot(receipt: dict, row: dict) -> int:
-        """Raise unless the signed bytes, both accounts and both deltas are the claimed ones."""
+    def _signed_slot(receipt: dict, row: dict) -> tuple[int, SignedCandidate]:
+        """Raise unless the receipt carries the claimed signed bytes."""
         slot = receipt["slot"]
         wire, encoding = receipt["transaction"]
         if type(slot) is not int or not 0 < slot < 2**63 or encoding != "base64":
@@ -204,6 +221,12 @@ class RewardSettlementService:
         candidate = parse_signed_candidate(wire)
         if candidate.transaction_digest != row["transaction_digest"]:
             raise ValueError
+        return slot, candidate
+
+    @staticmethod
+    def _verified_slot(receipt: dict, row: dict) -> int:
+        """Raise unless the signed bytes, both accounts and both deltas are the claimed ones."""
+        slot, candidate = RewardSettlementService._signed_slot(receipt, row)
         message = Message.from_bytes(candidate.message_bytes)
         source, _, destination, _ = message.instructions[0].accounts
         owners = {source: row["payer"], destination: row["wallet"]}

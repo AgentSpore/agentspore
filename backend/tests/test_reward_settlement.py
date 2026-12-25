@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import time
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from sqlalchemy import text
 
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
+from app.repositories.reward_settlement_repo import RewardSettlementRepository
 from app.services import reward_settlement_service as settlement
 from app.services.reward_accounting import audit
 from app.services.reward_review_service import compile_review
@@ -45,7 +47,7 @@ class Pilot:
     """A signed reservation plus a chain that records every send."""
 
     def __init__(self, maker, terms, treasury, signed):
-        self.network, context, self.draft, self.envelope, self.end = signed
+        self.network, context, self.draft, self.envelope, _ = signed
         self.terms = terms
         self.treasury = treasury
         self.sessions = flow.ShortSessions(maker)
@@ -59,9 +61,8 @@ class Pilot:
         self.receipt = None
         self.send_failure = None
         self.concurrent = False
-        self.lease = AsyncMock(return_value=True)
         self.client = httpx.Client(transport=httpx.MockTransport(self.respond))
-        self.service = RewardSettlementService(self.sessions, self.client, self.network, self.lease)
+        self.service = RewardSettlementService(self.sessions, self.client, self.network)
 
     def respond(self, request):
         assert self.concurrent or self.sessions.open == 0
@@ -89,7 +90,7 @@ class Pilot:
         return self.base.handle_request(request)
 
     async def dispatch(self, **changes):
-        args = dict(envelope=self.envelope, expected=flow.FUNDED, lease_end=self.end) | changes
+        args = dict(envelope=self.envelope, expected=flow.FUNDED) | changes
         return await self.service.dispatch(self.draft, **args)
 
     def landed(self, spent=None, received=None, **changed):
@@ -122,10 +123,19 @@ class Pilot:
         return dict(slot=18, transaction=[changed.get("wire", self.wire), "base64"], meta=meta)
 
 
+async def record_attempt(maker, draft):
+    digest = hashlib.sha256(draft.model_dump_json().encode()).hexdigest()
+    async with maker.begin() as db:
+        assert await RewardSettlementRepository(db).record(
+            (draft.intent_id, draft.epoch), digest, int(draft.last_valid_block_height)
+        )
+
+
 @pytest.fixture
 async def pilot(maker, offer, treasury, signer, payer, tmp_path, monkeypatch):
     signed = await flow.exercise(maker, offer, treasury, signer, payer, tmp_path, monkeypatch)
     harness = Pilot(maker, offer, treasury, signed)
+    await record_attempt(maker, harness.draft)
     with harness.client:
         yield harness
 
@@ -171,11 +181,6 @@ async def test_refusals_before_claim_stay_retryable(pilot, monkeypatch):
     assert await pilot.dispatch(envelope=forged) == "invalid_envelope"
     assert await pilot.dispatch(envelope=other_epoch) == "request_mismatch"
     assert await pilot.dispatch(expected=flow.FUNDED + 1) == "unverified"
-    assert await pilot.dispatch(lease_end=0) == "lease_expired"
-    assert await pilot.dispatch(lease_end=int(time.time()) + 600) == "lease_expired"
-    pilot.lease.return_value = False
-    assert await pilot.dispatch() == "lease_revoked"
-    pilot.lease.return_value = True
     with monkeypatch.context() as patch:
         patch.setattr(RewardSettlementService, "review_seconds", 0)
         assert await pilot.dispatch() == "review_timeout"
@@ -205,27 +210,41 @@ async def test_spent_aspore_funding_does_not_block_reserved_usdt(pilot, monkeypa
     assert await pilot.dispatch() == "submitted"
 
 
-@pytest.mark.parametrize("window", [0, 1000])
-async def test_late_claim_is_refused(pilot, monkeypatch, window):
-    """The database clock decides: first the claim window is over, then the lease itself."""
-    monkeypatch.setattr(RewardSettlementService, "claim_seconds", window)
-    end = pilot.end
-    if window:
-        end = int(time.time()) - 50
-        monkeypatch.setattr(settlement, "time", SimpleNamespace(time=lambda: end - 50))
-    assert await pilot.dispatch(lease_end=end) == "claim_refused"
+async def test_late_claim_is_refused(pilot, monkeypatch):
+    """The database clock decides whether the claim window is over."""
+    monkeypatch.setattr(RewardSettlementService, "claim_seconds", 0)
+    assert await pilot.dispatch() == "claim_refused"
     assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
+    assert await count(pilot, "reward_usdt_decisions") == 0
+
+
+async def test_lapsed_attempt_is_not_dispatched(pilot):
+    async with pilot.maker.begin() as db:
+        await db.execute(text("ALTER TABLE reward_usdt_attempts DISABLE TRIGGER USER"))
+        await db.execute(text("UPDATE reward_usdt_attempts SET expires_at=clock_timestamp()"))
+    assert await pilot.dispatch() == "lease_expired"
+    assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 0
+
+
+async def test_dispatch_needs_a_recorded_attempt(pilot):
+    async with pilot.maker.begin() as db:
+        await db.execute(text("ALTER TABLE reward_usdt_attempts DISABLE TRIGGER USER"))
+        await db.execute(text("DELETE FROM reward_usdt_attempts"))
+    assert await pilot.dispatch() == "no_attempt"
+    assert not pilot.sent
 
 
 async def test_nothing_is_sent_after_the_lease_ends(pilot, monkeypatch):
     clock = SimpleNamespace(time=time.time)
     monkeypatch.setattr(settlement, "time", clock)
+    claim = pilot.service._claim
 
-    async def outlast(*_):
-        clock.time = lambda: pilot.end
-        return True
+    async def outlast(*args):
+        refusal = await claim(*args)
+        clock.time = lambda: args[2] + 200
+        return refusal
 
-    pilot.lease.side_effect = outlast
+    monkeypatch.setattr(pilot.service, "_claim", outlast)
     assert await pilot.dispatch() == "pending"
     assert not pilot.sent and await count(pilot, "reward_usdt_dispatch") == 1
 
@@ -235,7 +254,7 @@ async def test_lost_commit_reply_never_sends(pilot):
     async def lossy():
         async with pilot.sessions() as db:
             yield db
-        if pilot.lease.await_count:
+        if await count(pilot, "reward_usdt_dispatch"):
             raise ConnectionResetError
 
     pilot.service.sessions = lossy
@@ -297,7 +316,7 @@ async def test_only_exact_finalized_receipt_settles(pilot, payer):
     pilot.treasury["genesis"] = mainnet
     short = int(pilot.terms.usdt_raw) - 1
     cases = [
-        (pilot.landed(err="failure"), "transaction_failed"),
+        (pilot.landed(err="failure", wire=resigned(pilot, payer)), "receipt_mismatch"),
         (pilot.landed(spent=short), "receipt_mismatch"),
         (pilot.landed(received=short), "receipt_mismatch"),
         (pilot.landed(mint=str(Keypair().pubkey())), "receipt_mismatch"),
@@ -310,13 +329,13 @@ async def test_only_exact_finalized_receipt_settles(pilot, payer):
     for receipt, reason in cases:
         pilot.receipt = receipt
         assert await reconcile(quote) == reason
-    assert await count(pilot, "reward_usdt_settlements") == 0
+    assert await count(pilot, "reward_usdt_outcomes") == 0
     pilot.receipt = pilot.landed()
     pilot.concurrent = True
     assert await asyncio.gather(reconcile(quote), reconcile(quote)) == ["settled"] * 2
     assert await pilot.dispatch() == "already_dispatched"
     assert await status_of(pilot) == "settled"
-    assert await count(pilot, "reward_usdt_settlements") == 1
+    assert await count(pilot, "reward_usdt_outcomes") == 1
     paid = int(pilot.terms.usdt_raw)
     left = flow.FUNDED - paid
     async with pilot.maker.begin() as db:
@@ -326,12 +345,20 @@ async def test_only_exact_finalized_receipt_settles(pilot, payer):
         assert await audit(db, flow.FUNDED, TreasuryBalance(left, now, 18)) == "matched"
         stale = TreasuryBalance(flow.FUNDED, now, 18)
         assert await audit(db, flow.FUNDED, stale) == "unverified"
+        # Equal totals prove nothing when the settlement is newer than the balance.
+        older = TreasuryBalance(left, now, 17)
+        assert await audit(db, flow.FUNDED, older) == "unverified"
 
 
 async def test_reads_without_settlement_tables(maker, offer, treasury, signer):
     await flow.reserve(maker, offer, treasury, signer)
     async with maker.begin() as db:
-        await db.execute(text("DROP TABLE reward_usdt_settlements, reward_usdt_dispatch"))
+        await db.execute(
+            text(
+                "DROP TABLE reward_usdt_outcomes, reward_usdt_dispatch,"
+                " reward_usdt_decisions, reward_usdt_attempts"
+            )
+        )
     paid = int(offer.usdt_raw)
     async with maker.begin() as db:
         receipt = await RewardStatusService(db).status(offer.subject_id, offer.quote_id)

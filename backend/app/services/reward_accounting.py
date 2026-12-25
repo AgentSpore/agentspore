@@ -53,6 +53,9 @@ async def _refusal(
         return "unverified"
     if total + paid != expected or total != balance.units:
         return "unverified"
+    # INVARIANT(usdt-pilot): a settlement newer than the balance can hide another transfer.
+    if await repo.last_settled_slot() > balance.slot:
+        return "unverified"
     if offer is not None and available < int(offer.usdt_raw):
         return "unavailable"
     return None

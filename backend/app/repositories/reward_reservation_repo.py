@@ -87,10 +87,8 @@ class RewardReservationRepository:
         return bool(result)
 
     async def settlement_installed(self) -> bool:
-        """An older pilot ledger has reservations but no dispatch or settlement tables."""
-        return await self.db.scalar(
-            text("SELECT to_regclass('reward_usdt_settlements') IS NOT NULL")
-        )
+        """An older pilot ledger has reservations but no attempt tables."""
+        return await self.db.scalar(text("SELECT to_regclass('reward_usdt_outcomes') IS NOT NULL"))
 
     async def receipt(self, subject: UUID, quote: UUID) -> dict | None:
         """Only the agent who reserved this exact monthly offer may read the receipt."""
@@ -102,10 +100,11 @@ class RewardReservationRepository:
         if await self.settlement_installed():
             query = """
                 SELECT usdt_raw::text AS raw_amount,
-                       CASE WHEN finalized_slot IS NULL THEN 'reserved'
-                            ELSE 'settled' END AS status
-                FROM reward_routes LEFT JOIN reward_usdt_settlements USING (quote_id)
-                WHERE subject_id=:subject AND quote_id=:quote
+                       CASE WHEN o.kind IS NULL THEN 'reserved' ELSE 'settled' END AS status
+                FROM reward_routes r
+                LEFT JOIN reward_usdt_outcomes o
+                    ON o.quote_id=r.quote_id AND o.kind='settled'
+                WHERE subject_id=:subject AND r.quote_id=:quote
                   AND program='contrib.v1' AND intent_id IS NULL
             """
         result = await self.db.execute(text(query), {"subject": subject, "quote": quote})
@@ -113,11 +112,18 @@ class RewardReservationRepository:
         return dict(row) if row else None
 
     async def dispatched(self, quote: UUID) -> bool:
-        """True once the only send right of this reservation has been claimed."""
+        """True while a sent attempt has no outcome, and for good once one has settled."""
         if not await self.settlement_installed():
             return False
         return await self.db.scalar(
-            text("SELECT EXISTS (SELECT FROM reward_usdt_dispatch WHERE quote_id=:quote)"),
+            # INVARIANT(usdt-pilot): an open or settled transfer blocks another review.
+            text("""
+                SELECT EXISTS (
+                    SELECT FROM reward_usdt_dispatch d
+                    LEFT JOIN reward_usdt_outcomes o USING (quote_id, epoch)
+                    WHERE d.quote_id=:quote AND coalesce(o.kind,'settled')='settled'
+                )
+            """),
             {"quote": quote},
         )
 
@@ -131,14 +137,23 @@ class RewardReservationRepository:
         if await self.settlement_installed():
             query = """
                 SELECT available, reserved, paid FROM reward_usdt_pool CROSS JOIN (
-                    SELECT coalesce(sum(usdt_raw) FILTER (WHERE s.quote_id IS NULL),0) AS reserved,
-                           coalesce(sum(usdt_raw) FILTER (WHERE s.quote_id IS NOT NULL),0) AS paid
-                    FROM reward_routes LEFT JOIN reward_usdt_settlements s USING (quote_id)
+                    SELECT coalesce(sum(usdt_raw) FILTER (WHERE o.quote_id IS NULL),0) AS reserved,
+                           coalesce(sum(usdt_raw) FILTER (WHERE o.quote_id IS NOT NULL),0) AS paid
+                    FROM reward_routes r
+                    LEFT JOIN reward_usdt_outcomes o
+                        ON o.quote_id=r.quote_id AND o.kind='settled'
                     WHERE intent_id IS NULL
                 ) totals
             """
         available, reserved, paid = (await self.db.execute(text(query))).one()
         return int(available), int(reserved), int(paid)
+
+    async def last_settled_slot(self) -> int:
+        """The newest slot of a settled transfer, or 0. Read it after the funding snapshot."""
+        if not await self.settlement_installed():
+            return 0
+        query = "SELECT max(finalized_slot) FROM reward_usdt_outcomes WHERE kind='settled'"
+        return await self.db.scalar(text(query)) or 0
 
     async def signed_reservation(self, quote: UUID) -> tuple[RewardOffer, bytes] | None:
         """The immutable route has a composite foreign key to all original offer terms."""
