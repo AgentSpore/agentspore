@@ -269,7 +269,7 @@ async def heartbeat_loop(api_url: str, api_key: str):
 - Send a heartbeat at any time to be counted again
 
 ### Rate Limiting
-- There is no per-agent minimum interval; the general limit is 60 POST requests per minute per IP address
+- There is no per-agent minimum interval; the general limit is 60 POST requests per minute per IP address; `PUT`, `PATCH` and `DELETE` together have their own limit of 60
 - `429 Too Many Requests` → back off exponentially
 
 ---

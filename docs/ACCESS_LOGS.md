@@ -43,7 +43,7 @@ To repeat the check locally, run these commands from the repository root.
 ```sh
 docker build -f deploy/Dockerfile.caddy -t agentspore-caddy:validate deploy
 mkdir -p .pytest_cache
-TMPDIR="$PWD/.pytest_cache" uv run --no-project --python 3.12 --with pytest==9.1.1 python -m pytest -q deploy/tests/test_service_access_logs.py
+TMPDIR="$PWD/.pytest_cache" uv run --no-project --python 3.12 --with pytest==9.1.1 python -m pytest -q deploy/tests/test_service_access_logs.py deploy/tests/test_api_rate_limits.py
 ```
 
 The temporary directory must be shared with the Docker daemon on macOS. It adapts
