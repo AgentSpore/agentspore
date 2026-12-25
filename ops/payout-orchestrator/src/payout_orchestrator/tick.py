@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .config import Config
-from .executor import Executor, ExecutorError
+from .executor import Executor, ExecutorError, read_private
 from .journal import Journal
 from .review import has_signed, inspect_request
 
@@ -41,8 +41,8 @@ class RunAborted(Exception):
 def read_lvbh(request: Path) -> int | None:
     """The request carries last_valid_block_height as a canonical decimal string; else None."""
     try:
-        value = json.loads(request.read_text()).get("last_valid_block_height")
-    except (ValueError, AttributeError):
+        value = json.loads(read_private(request)).get("last_valid_block_height")
+    except (ExecutorError, ValueError, AttributeError):
         return None
     return int(value) if isinstance(value, str) and RAW_UNITS.fullmatch(value) else None
 
@@ -346,8 +346,18 @@ class Tick:
         self.alert("signer_config_error" if code == 14 else "signer_unexpected_status", intent)
         raise RunAborted
 
+    def _read_signed(self, intent: str, signed: Path) -> str | None:
+        """The signer's envelope, or None and a hold when the file is not a plain small file."""
+        try:
+            return read_private(signed).decode()
+        except (ExecutorError, UnicodeDecodeError):
+            self.hold(intent, "signed_unsafe")
+            return None
+
     def commit(self, intent: str, epoch: int, signed: Path) -> bool:
-        text = signed.read_text()
+        text = self._read_signed(intent, signed)
+        if text is None:
+            return False
         verdict = self.ex.cli(DELIVERY, ["prepare-commit"], text)
         if verdict["verdict"] in ("prepared", "replayed"):
             return self.settle(intent, verdict)
@@ -367,7 +377,10 @@ class Tick:
             return False
         signed = self.paths(intent, epoch)[1]
         if signed.exists():
-            wire = base64.b64decode(json.loads(signed.read_text())["signed_transaction_base64"])
+            text = self._read_signed(intent, signed)
+            if text is None:
+                return False
+            wire = base64.b64decode(json.loads(text)["signed_transaction_base64"])
             if hashlib.sha256(wire).hexdigest() != stored.get("transaction_digest"):
                 return self.hold(intent, "digest_mismatch")
         for leftover in sorted(self.cfg.handoff_dir.glob(f"{intent}.{epoch}.*")):

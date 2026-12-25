@@ -533,6 +533,74 @@ def test_prepared_digest_mismatch_does_not_send(run, backend, config, capsys):
     assert {"alert": "digest_mismatch", "intent_id": INTENT} in alerts(capsys)
 
 
+def _swap(path, kind, outside):
+    """Replace a handoff file the way a compromised signer account could."""
+    data = path.read_bytes()
+    outside.write_bytes(data)
+    path.unlink()
+    if kind == "symlink":
+        path.symlink_to(outside)
+    elif kind == "hardlink":
+        os.link(outside, path)
+    elif kind == "fifo":
+        os.mkfifo(path)
+    else:
+        path.write_bytes(data.ljust(8193))
+
+
+UNSAFE = ["symlink", "hardlink", "fifo", "oversized"]
+
+
+@pytest.mark.parametrize("kind", UNSAFE)
+def test_unsafe_signed_file_never_reaches_the_backend(run, backend, config, tmp_path, capsys, kind):
+    signed = config.handoff_dir / f"{INTENT}.1.signed.json"
+    real = backend.sign
+
+    def sign(instance):
+        code = real(instance)
+        _swap(signed, kind, tmp_path / "outside")
+        return code
+
+    backend.sign = sign
+    run()
+    run()
+    assert backend.attempts == {} and backend.sends == []
+    assert len(backend.sign_calls) == 1
+    assert {"alert": "signed_unsafe", "intent_id": INTENT} in alerts(capsys)
+
+
+@pytest.mark.parametrize("kind", UNSAFE)
+def test_unsafe_signed_file_of_a_stored_attempt_holds(run, backend, config, tmp_path, capsys, kind):
+    # sha256 of the three zero bytes behind "AAAA": only the file itself is wrong.
+    digest = hashlib.sha256(bytes(3)).hexdigest()
+    backend.attempts[INTENT] = {
+        "wire": "AAAA",
+        "public": {"epoch": 1, "transaction_digest": digest},
+    }
+    signed = config.handoff_dir / f"{INTENT}.1.signed.json"
+    signed.write_text(json.dumps({"signed_transaction_base64": "AAAA"}))
+    _swap(signed, kind, tmp_path / "outside")
+    run()
+    assert backend.sends == []
+    assert {"alert": "signed_unsafe", "intent_id": INTENT} in alerts(capsys)
+    assert os.path.lexists(signed)
+
+
+@pytest.mark.parametrize("kind", UNSAFE)
+def test_unsafe_request_file_is_never_signed(run, backend, config, tmp_path, capsys, kind):
+    request = config.handoff_dir / f"{INTENT}.1.request.json"
+    real = backend.fetch
+
+    def fetch(container_path, host_path):
+        real(container_path, host_path)
+        _swap(request, kind, tmp_path / "outside")
+
+    backend.fetch = fetch
+    run()
+    assert backend.sign_calls == []
+    assert {"alert": "request_malformed", "intent_id": INTENT} in alerts(capsys)
+
+
 def test_settle_removes_only_stored_epoch_files(run, backend, config):
     other = config.handoff_dir / f"{INTENT}.9.request.json"
     other.write_text("{}")
