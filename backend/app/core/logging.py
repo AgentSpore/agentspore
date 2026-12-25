@@ -47,7 +47,20 @@ _AGENT_KEY_RE = re.compile(r"\baf_[A-Za-z0-9_\-]{8,}")
 # production 2026-08-19). Removing this re-opens that leak silently.
 _URL_CREDENTIAL_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^:@/\s]*):([^@/\s]+)@")
 
+# INVARIANT(http-path-token): RPC providers and webhooks put the token in the URL
+# path, and httpx logs the full URL of every request. GitHub paths hold no token.
+_HTTP_PATH_RE = re.compile(r"(https?://(?:[^/?#\s\"]*@)?([^/?#\s\"@]+))[/?#][^\s\"]*")
+_OPEN_PATH_HOSTS = frozenset({"api.github.com"})
+
 _REDACTED = "<redacted>"
+
+
+def _hide_http_path(message: str) -> str:
+    """Keep the method, host and status of an outgoing request."""
+    return _HTTP_PATH_RE.sub(
+        lambda m: m.group(0) if m.group(2) in _OPEN_PATH_HOSTS else f"{m.group(1)}/{_REDACTED}",
+        message,
+    )
 
 
 def redact_secrets(message: str) -> str:
@@ -103,7 +116,10 @@ class _InterceptHandler(logging.Handler):
             return
         # getMessage() first: uvicorn logs lazily ('%s' + args), so the
         # credential does not exist until the args are interpolated.
-        message = redact_secrets(record.getMessage())
+        message = record.getMessage()
+        if record.name == "httpx":
+            message = _hide_http_path(message)
+        message = redact_secrets(message)
         logger.opt(depth=depth, exception=record.exc_info).log(level, message)
 
 
