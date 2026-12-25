@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 
 @contextmanager
@@ -37,25 +38,53 @@ def _marker(fd: int, name: str) -> bool:
 
 
 MAX_AGE = 30
+QUOTE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
+def _read(fd: int, name: str, limit: int, *, sync: bool = False) -> bytes | None:
+    """Return at most limit + 1 bytes, so an exact-content check also sees a longer file."""
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(handle, "rb") as stream:
+        info = os.fstat(handle)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o022:
+            raise PermissionError("unsafe decision file")
+        data = stream.read(limit + 1)
+        if sync:
+            os.fsync(handle)
+    return data
+
+
+def _publish(fd: int, name: str, data: bytes, mode: int) -> None:
+    """Expose the name only with complete content; an interrupted attempt leaves its .new file."""
+    temp = f"{name}.{uuid4().hex}.new"
+    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+    with os.fdopen(handle, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fchmod(handle, mode)
+        os.fsync(handle)
+    os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+
+
+def _terms_withdrawn(fd: int, digest: str) -> bool:
+    """A request without a readable quote cannot be shown to have unrevoked terms."""
+    quote = _read(fd, digest + ".quote", 36)
+    if quote is None or not re.fullmatch(QUOTE_ID.encode(), quote):
+        return True
+    return _marker(fd, f"terms-{quote.decode()}.revoked")
 
 
 def _verified(fd: int, digest: str) -> bool:
     """Check the operator window under the same lock as revocation, including retries."""
-    try:
-        decision = os.open(
-            digest + ".verified", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
-        )
-    except FileNotFoundError:
+    data = _read(fd, digest + ".verified", 90)
+    match = re.fullmatch(rb"([0-9a-f]{64}) ([0-9]{1,12}) ([0-9]{1,12})", data or b"")
+    if not match or match[1] != digest.encode():
         return False
-    with os.fdopen(decision, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o022:
-            raise PermissionError("unsafe approval")
-        match = re.fullmatch(rb"([0-9a-f]{64}) ([0-9]{1,12}) ([0-9]{1,12})", stream.read(91))
-        if not match or match[1] != digest.encode():
-            return False
-        start, end = map(int, match.groups()[1:])
-        return start <= time.time() < end <= start + MAX_AGE
+    start, end = map(int, match.groups()[1:])
+    return start <= time.time() < end <= start + MAX_AGE
 
 
 @contextmanager
@@ -72,7 +101,9 @@ def authorization(
                 not _marker(fd, digest + ".revoked")
                 and not _marker(fd, digest + ".pending")
                 and (
-                    not _marker(fd, digest + ".verifying") and _verified(fd, digest)
+                    not _marker(fd, digest + ".verifying")
+                    and not _terms_withdrawn(fd, digest)
+                    and _verified(fd, digest)
                     if usdt
                     else _marker(fd, digest + ".approved")
                 )

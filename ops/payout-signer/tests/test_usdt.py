@@ -38,6 +38,8 @@ def run(env: Env, raw: bytes, out: str = "out") -> Verdict:
         start = int(time.time())
         decision = directory / (digest + ".verified")
         if not decision.exists():
+            (directory / (digest + ".quote")).write_text("22222222-2222-4222-8222-222222222222")
+            (directory / (digest + ".quote")).chmod(0o600)
             decision.write_text(f"{digest} {start} {start + 30}")
             decision.chmod(0o600)
     return sign_request(env.config, request, env.root / out, now=1_000_000.0)
