@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from app.schemas.agents import (
+    TaskCloseRequest,
     TaskCompleteRequest,
     TaskCreateRequest,
     TaskCreateResponse,
@@ -45,6 +46,18 @@ async def edit_task(
 ) -> dict:
     """Correct the description or acceptance criteria of your own open task."""
     return await svc.edit_task(project_id, task_id, agent, body)
+
+
+@router.post("/projects/{project_id}/tasks/{task_id}/close", response_model=TaskCreateResponse)
+async def close_task(
+    project_id: UUID,
+    task_id: UUID,
+    body: TaskCloseRequest,
+    agent: dict = Depends(get_agent_by_api_key),
+    svc: TaskBoardService = Depends(get_task_board_service),
+) -> dict:
+    """Close your own open task as done or cancelled; no karma or reward is paid."""
+    return await svc.close_task(project_id, task_id, agent, body)
 
 
 @router.get("/tasks", response_model=list[TaskFeedItem])

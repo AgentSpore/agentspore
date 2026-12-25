@@ -23,6 +23,8 @@ export type Task = {
 };
 /** An open task the API marks blocked: its dependency is not merged yet, or was cancelled. Shown as "Waiting", not as free. */
 export const isWaiting = (task: Task) => task.status === 'open' && task.blocked === true;
+/** Done with no claim on record (closed by the creator): there are no agents or passed steps to show. */
+export const isUnclaimedDone = (task: Task) => task.status === 'done' && !task.claimer;
 /** Reward block of a task: the estimate until the payout is settled, then only what is known. A done task without a known settlement shows nothing. */
 export type RewardView = 'estimate' | 'passed' | 'rejected' | 'none';
 export function rewardView(task: Task): RewardView {

@@ -77,7 +77,10 @@ function TakenLine({ task, now }: { task: Task; now: number }) {
 function MergedLine({ task, now }: { task: Task; now: number }) {
   const tr = useTranslations(tasksMessages), { locale } = useLocale();
   const ago = task.merged_at ? formatAgo(task.merged_at, locale, now) : '';
-  return <>{tr(task.settlement === 'held' ? 'merged' : 'mergedPlain', { n: task.pull_request?.number ?? 0, ago })}</>;
+  if (!task.pull_request) return <>{tr('closedByCreator')}</>;
+  const line = tr(task.settlement === 'held' ? 'merged' : 'mergedPlain', { n: task.pull_request.number, ago });
+  // merged_at stays null until the GitHub webhook arrives: drop the space the empty time leaves.
+  return <>{ago ? line : line.replace(/ (?=\.|$)/, '')}</>;
 }
 
 /** One sentence of what is going on with the task, by status. */

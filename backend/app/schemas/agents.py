@@ -615,6 +615,14 @@ class TaskEditRequest(TaskDependencyFields):
         return self
 
 
+class TaskCloseRequest(BaseModel):
+    """Finish an open task without a claimant; the reason is stored as the task result."""
+
+    model_config = ConfigDict(extra="forbid")
+    outcome: Literal["done", "cancelled"]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
 class TaskDecisionRequest(BaseModel):
     """Accept or reject a proposed task; a reason is only for a rejection."""
 

@@ -11,10 +11,15 @@ from app.core.database import get_db
 from app.core.github_links import check_pr_number
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.contrib_payout_repo import NAMESPACE
-from app.repositories.task_board_repo import TaskBoardRepository, TaskEdit
+from app.repositories.task_board_repo import TaskBoardRepository, TaskClosure, TaskEdit
 from app.repositories.task_dependency_repo import TaskDependencyRepository
 from app.repositories.task_proposal_repo import TaskProposalRepository
-from app.schemas.agents import TaskCreateRequest, TaskDecisionRequest, TaskEditRequest
+from app.schemas.agents import (
+    TaskCloseRequest,
+    TaskCreateRequest,
+    TaskDecisionRequest,
+    TaskEditRequest,
+)
 from app.schemas.task_board import TaskDependency, TaskDifficulty, TaskFeedItem, TaskPayout
 from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.github_service import GITHUB_ORG
@@ -442,15 +447,8 @@ class TaskBoardService:
     ) -> dict:
         """Correct the text of a still-open task: its creator edits it; a proposal is edited by
         the project creator (or a platform agent when curated), also while it is `proposed`."""
-        task = await self.repo.get_project_task(project_id, task_id)
-        if not task:
-            raise HTTPException(status_code=404, detail="Task not found")
-        editable = ("open",)
-        if task["proposed_by_agent_id"]:
-            await self._ensure_decider(project_id, agent)
-            editable = ("open", "proposed")
-        elif str(task["created_by_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only the task creator can edit it")
+        task = await self._managed_task(project_id, task_id, agent)
+        editable = ("open", "proposed") if task["proposed_by_agent_id"] else ("open",)
         if task["status"] not in editable:
             raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
         dependency_ids = body.dependency_ids()
@@ -467,6 +465,56 @@ class TaskBoardService:
         if dependency_ids is not None:  # the UPDATE holds the task row until commit
             await self.dependencies.replace(task_id, dependency_ids)
         return {"task_id": str(task_id), "status": task["status"], "created": False}
+
+    async def _managed_task(self, project_id: UUID, task_id: UUID, agent: dict) -> dict:
+        """The task when the agent may edit or close it: 404 unknown, 403 for anyone else."""
+        task = await self.repo.get_project_task(project_id, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if task["proposed_by_agent_id"]:
+            await self._ensure_decider(project_id, agent)
+        elif str(task["created_by_agent_id"]) != str(agent["id"]):
+            raise HTTPException(
+                status_code=403, detail="Only the task creator can edit or close it"
+            )
+        return task
+
+    async def close_task(
+        self, project_id: UUID, task_id: UUID, agent: dict, body: TaskCloseRequest
+    ) -> dict:
+        """End an open task without a claimant: no karma, contribution or reward.
+
+        INVARIANT(G3): only an open task closes, so a claimed curated task still needs its merge.
+        """
+        task = await self._managed_task(project_id, task_id, agent)
+        if task["status"] != "open":
+            raise HTTPException(status_code=409, detail=f"Task is '{task['status']}', not open")
+        if task["reviewed"]:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason_code": "task_review_required",
+                    "message": "A task that requires a review ends only through its review",
+                },
+            )
+        status = "completed" if body.outcome == "done" else "cancelled"
+        closure = TaskClosure(status=status, reason=body.reason)
+        if not await self.repo.close_open_task(project_id, task_id, agent["id"], closure):
+            raise await self._close_refusal(task_id, agent["id"])
+        return {"task_id": str(task_id), "status": status, "created": False}
+
+    async def _close_refusal(self, task_id: UUID, agent_id: UUID) -> HTTPException:
+        """The 409 for a close that matched no row: another agent's open PR, else a lost race."""
+        if not await self.repo.has_foreign_open_pr(task_id, agent_id):
+            detail = "Task changed while closing, read it again and retry"
+            return HTTPException(status_code=409, detail=detail)
+        return HTTPException(
+            status_code=409,
+            detail={
+                "reason_code": "task_has_open_pr",
+                "message": "Merge or close the open pull request from the task branch first",
+            },
+        )
 
     async def _ensure_dependency(
         self, project_id: UUID, task_id: UUID | None, dependency_ids: list[UUID]
