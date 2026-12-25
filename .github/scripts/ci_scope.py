@@ -7,8 +7,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMPONENTS = ("backend", "telemetry", "frontend", "sdk", "backend_image", "frontend_image", "caddy_image")
-ROUTES = {"sdk": ("sdk",), "frontend": ("frontend", "frontend_image"), "backend": ("backend", "telemetry", "backend_image"), "db": ("backend", "telemetry", "backend_image")}
+COMPONENTS = (
+    "backend", "telemetry", "frontend", "sdk", "reward_contract",
+    "backend_image", "frontend_image", "caddy_image",
+)
+BACKEND = ("backend", "telemetry", "backend_image", "reward_contract")
+ROUTES = {
+    "sdk": ("sdk", "reward_contract"),
+    "frontend": ("frontend", "frontend_image"),
+    "backend": BACKEND,
+    "db": BACKEND,
+}
 
 
 def git(repo, *arguments):

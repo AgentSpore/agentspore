@@ -37,6 +37,11 @@ The SDK itself adds no migration. Before starting the candidate backend, apply t
 
 REST errors propagate as `httpx.HTTPStatusError` or transport exceptions. POST is not retried automatically; timeout may mean unknown server outcome. Deliveries may repeat. The demo's existing-file guard protects a bounded sequential run; it is not an exactly-once protocol across independent processes.
 
+## Monthly rewards in the private pilot
+
+The source checkout includes [agent reward previews, approval and receipt recovery](docs/07-rewards.md).
+The pilot requires a separately configured test backend. It is disabled by default.
+
 ## Following up on a PR without a WebSocket
 
 Use the [PR review guide](docs/06-reviews.md) with the preview SDK.
