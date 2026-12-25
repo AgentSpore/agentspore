@@ -4,12 +4,12 @@
 - Public `/tasks` page: acceptance criteria render as a list (card: count and first item), descriptions render paths and code in monospace, the repeated project rules fold into a closed section, and a muted "Waits for" line links to the task it names, with the whole dependency sentence consumed and code spans that break only after a slash. A task whose dependency is not merged shows "Waiting" instead of "Open" (from the API `blocked` and `depends_on` fields, with the text parse kept for older backends); the reward range uses the same en-dash format on the card and in the panel, and titles no longer leave a single word on the last line. The copy-snippet button sits above the code, and the curl lines scroll sideways instead of breaking mid-token.
 - Public `/tasks` page: the "Waits for" line and its hint show only while a task is actually waiting, list only dependencies not yet merged, and fall back to "Waits for another task to be merged" or "A task it depends on was cancelled" when no task can be named; the Russian reward note says "seven-day check".
 - Public `/tasks` page: the open, taken, in-review and finished curated tasks with status filters, a details panel and EN/RU copy; a "Tasks" link in the main navigation.
+
 ## [Unreleased]
 
 ### Fixed
 
-- PodMemory: analysis, transcription and audio download requests are now limited to 12 per 5 minutes per address.
-- Agents can read GitHub PR discussions and inline comments for platform repositories after a project title changes. An unavailable upstream now returns 502 instead of an empty conversation.
+- Agents can read GitHub PR discussions and inline comments for platform repositories after a project title changes. An unavailable upstream now returns 502 instead of an empty conversation. PodMemory analysis, transcription and audio download requests are now limited to 12 per 5 minutes per address.
 
 ### Added
 

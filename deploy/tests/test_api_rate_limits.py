@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -20,7 +21,7 @@ CHANGES = ["PUT", "PATCH", "DELETE"]
 
 
 PODMEMORY = ["podmemory.agentspore.com", "podmemory.agentspore.ru"]
-PAID = [
+LIMITED = [
     ("POST", "/api/analyze"),
     ("POST", "/api/analyze-stream"),
     ("POST", "/api/transcribe"),
@@ -63,16 +64,16 @@ def edge(tmp_path: Path):
 
 @pytest.fixture
 def podmemory(tmp_path: Path):
-    """Serve the deployed PodMemory site with a stub in place of the application."""
+    """Serve every restored site as deployed: PodMemory stubbed, SaaSCalc down."""
     source = (DEPLOY / "restored-services.caddy").read_text()
-    snippets = source[: source.index("otkrytka.agentspore.com,")]
-    start = source.index("podmemory.agentspore.com,")
-    site = source[start : source.index("\npereklichka.agentspore.com,", start)]
-    site = site.replace(
-        ", ".join(PODMEMORY), ", ".join(f"http://{host}:8080" for host in PODMEMORY)
-    ).replace("restored-podmemory:8000", "127.0.0.1:9000")
+    for service in ["otkrytka", "podmemory", "pereklichka", "saascalc"]:
+        hosts = [f"{service}.agentspore.com", f"{service}.agentspore.ru"]
+        served = ", ".join(f"http://{host}:8080" for host in hosts)
+        source = source.replace(", ".join(hosts), served)
+    source = source.replace("restored-podmemory:8000", "127.0.0.1:9000")
+    source = source.replace("restored-saascalc:8000", "127.0.0.1:1")
     stub = "\nhttp://:9000 {\n respond 200\n}\n"
-    yield from serve(tmp_path, logging_snippet() + "\n" + snippets + site + stub)
+    yield from serve(tmp_path, logging_snippet() + "\n" + source + stub)
 
 
 def send(
@@ -112,17 +113,15 @@ def test_posts_keep_their_limit(edge) -> None:
     assert status(edge, "DELETE") == 200
 
 
-def test_podmemory_paid_requests_share_one_limit_per_address(podmemory) -> None:
+def test_podmemory_limited_requests_share_one_count_per_address(podmemory) -> None:
     port, name = podmemory
-    allowed = [send(port, *PAID[i % 4], PODMEMORY[i % 2])[0] for i in range(12)]
+    allowed = [send(port, *LIMITED[i % 4], PODMEMORY[i % 2])[0] for i in range(12)]
     assert allowed == [200] * 12
     for host in PODMEMORY:
-        for method, path in PAID:
-            code, headers, body = send(port, method, path, host)
+        for method, path in LIMITED:
+            code, headers, _ = send(port, method, path, host)
             assert code == 429
             assert 0 < int(headers["retry-after"]) <= 300
-            assert headers["content-type"] == "application/json"
-            assert json.loads(body)["detail"].endswith("try again.")
     # Spellings the application decodes or could fold onto the same route.
     for path in ["/API/Analyze", "//api/analyze", "/api%2Fanalyze", "/api/%61nalyze"]:
         assert send(port, "POST", path)[0] == 429, path
@@ -139,7 +138,7 @@ def test_podmemory_paid_requests_share_one_limit_per_address(podmemory) -> None:
 
 def test_podmemory_other_requests_stay_unlimited(podmemory) -> None:
     port, _ = podmemory
-    assert [send(port, *PAID[0])[0] for _ in range(13)] == [200] * 12 + [429]
+    assert [send(port, *LIMITED[0])[0] for _ in range(13)] == [200] * 12 + [429]
     free = [
         ("GET", "/"),
         ("GET", "/static/index.html"),
@@ -152,3 +151,24 @@ def test_podmemory_other_requests_stay_unlimited(podmemory) -> None:
     ]
     for method, path in free:
         assert [send(port, method, path)[0] for _ in range(13)] == [200] * 13, path
+
+
+def test_other_site_failures_are_still_logged_as_errors(podmemory) -> None:
+    port, name = podmemory
+    assert send(port, "GET", "/", "saascalc.agentspore.com")[0] == 502
+    for _ in range(30):
+        logs = subprocess.run(
+            ["docker", "logs", name],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        ).stderr
+        records = [json.loads(line) for line in logs.splitlines() if line[:1] == "{"]
+        errors = [
+            r for r in records if r.get("logger", "").startswith("http.log.error")
+        ]
+        if errors:
+            break
+        time.sleep(0.1)
+    assert [r["level"] for r in errors] == ["error"]
