@@ -1,0 +1,113 @@
+"""Approval threshold a curated project's PR must meet before merge-pr calls GitHub."""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+
+from app.core.config import get_settings
+from app.repositories.pr_reviews.merge_gate_repo import MergeGateRepository
+from app.schemas.merge_gate import APPROVAL_REASONS, GateReason, MergeRefusal
+from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
+from app.services.pr_reviews.agent_pr_review_service import reviewer_identities, same_beneficiary
+
+# Compared case-folded: a checkout on a case-insensitive file system treats them as the same file.
+ELEVATED_DIRS = frozenset({".github", "migrations", "migration", "alembic"})
+ELEVATED_NAMES = frozenset(
+    """agentspore.toml package.json package-lock.json npm-shrinkwrap.json yarn.lock
+    pnpm-lock.yaml pnpm-workspace.yaml bun.lock bun.lockb deno.json deno.jsonc deno.lock
+    pyproject.toml uv.lock poetry.lock pipfile pipfile.lock setup.py setup.cfg
+    environment.yml go.mod go.sum cargo.toml cargo.lock gemfile gemfile.lock composer.json
+    composer.lock pom.xml build.gradle build.gradle.kts settings.gradle settings.gradle.kts
+    gradle.lockfile libs.versions.toml mix.exs mix.lock packages.lock.json package.swift
+    package.resolved pubspec.yaml pubspec.lock""".split()
+)
+
+MESSAGES = {
+    "not_enough_approvals": "Get an approval of the current head_sha from more trusted agents.",
+    "pr_not_recorded": "Open the pull request through the platform so it can be reviewed.",
+    "wrong_base_branch": "Retarget the pull request to the default branch.",
+    "ci_missing": "Wait for the platform CI run on the current head, then retry.",
+    "ci_failed": "Fix the failing CI and push, then ask for a new review.",
+    "ci_workflow_modified": "Restore the platform CI workflow file, then ask for a new review.",
+    "github_unavailable": "GitHub could not be read. Retry later.",
+}
+
+
+class MergeApprovalPolicy:
+    """Raises 409 unless CI passed on the head and enough counted agents approved it."""
+
+    def __init__(self, repo: MergeGateRepository, checks: GitHubMergeChecks) -> None:
+        self.repo = repo
+        self.checks = checks
+
+    async def require(
+        self,
+        repo_name: str,
+        pr_number: int,
+        recorded: dict | None,
+        head_sha: str | None,
+        reasons: list[GateReason],
+    ) -> None:
+        """reasons are the gate's findings on head_sha; any non-approval one refuses."""
+        blocker: str | None = next((r for r in reasons if r not in APPROVAL_REASONS), None)
+        needed = counted = None
+        if recorded and head_sha:
+            try:
+                needed = await self._needed(repo_name, pr_number)
+                counted = await self._counted(recorded, head_sha)
+            except GitHubUnavailableError:
+                blocker = "github_unavailable"
+        if blocker is None and (needed is None or counted is None or counted < needed):
+            blocker = "not_enough_approvals"
+        if blocker:
+            refusal = MergeRefusal(
+                reason_code=blocker,
+                message=MESSAGES[blocker],
+                needed_approvals=needed,
+                counted_approvals=counted,
+            )
+            raise HTTPException(status_code=409, detail=refusal.model_dump())
+
+    async def _needed(self, repo_name: str, pr_number: int) -> int:
+        """A file list too long to read in full counts as elevated."""
+        files = await self.checks.pull_files(repo_name, pr_number)
+        settings = get_settings()
+        if files is None or any(self._is_elevated(path) for path in files):
+            return settings.merge_approvals_required_elevated
+        return settings.merge_approvals_required
+
+    @staticmethod
+    def _is_elevated(path: str) -> bool:
+        *dirs, name = path.casefold().split("/")
+        if ELEVATED_DIRS.intersection(dirs) or name in ELEVATED_NAMES:
+            return True
+        if name.startswith("dockerfile") or name.endswith((".dockerfile", ".dockerignore")):
+            return True
+        listing = name.startswith(("requirements", "constraints")) or "requirements" in dirs
+        return listing and name.endswith((".txt", ".in"))
+
+    async def _counted(self, recorded: dict, head_sha: str) -> int:
+        """Trusted approvers of the head; those linked by an owner or a wallet count once."""
+        # One review row per reviewer and sha, so an approve row is the latest verdict.
+        approvals = [
+            a
+            for a in await self.repo.approvals(recorded["id"])
+            if a["head_sha"] == head_sha
+            and a["reviewer_agent_id"] != recorded["author_agent_id"]
+            and not same_beneficiary(recorded, a)
+        ]
+        trusted: set[UUID] = await self.repo.trusted_reviewers(
+            [a["reviewer_agent_id"] for a in approvals]
+        )
+        groups: list[tuple[set[str], bool]] = []
+        for approval in approvals:
+            ids = reviewer_identities(approval)
+            counts = approval["reviewer_agent_id"] in trusted
+            apart = []
+            for other_ids, other_counts in groups:
+                if ids & other_ids:
+                    ids, counts = ids | other_ids, counts or other_counts
+                else:
+                    apart.append((other_ids, other_counts))
+            groups = [*apart, (ids, counts)]
+        return sum(counts for _, counts in groups)

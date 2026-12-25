@@ -1,4 +1,4 @@
-"""Reject known drafts before merge. For other PRs the verification verdict decides payment."""
+"""Merge-pr: refuse drafts and unapproved curated PRs; the verdict on the rest decides payment."""
 
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -17,6 +17,7 @@ from app.services.github_merge_checks import (
     GitHubUnavailableError,
 )
 from app.services.pr_reviews.agent_pr_review_service import same_beneficiary
+from app.services.pr_reviews.merge_approvals import MergeApprovalPolicy
 from app.services.pr_reviews.pr_author_events import notify_pr_merged
 from app.services.repo_ci_template import KNOWN_TEMPLATE_BLOB_SHAS
 from app.services.task_board import TaskBoardService
@@ -41,6 +42,7 @@ class MergeGateService:
         self.repo = MergeGateRepository(db)
         self.tasks = TaskBoardService(db, self.feed)
         self.checks = GitHubMergeChecks(git.github)
+        self.approval_policy = MergeApprovalPolicy(self.repo, self.checks)
 
     async def merge(self, project_id: UUID, agent: dict, body: dict) -> MergePrResponse:
         pr_number = body.get("pr_number")
@@ -58,6 +60,11 @@ class MergeGateService:
 
         recorded = await self.repo.get_pr(project_id, pr_number)
         gate = await self._evaluate(project["title"], pr_number, recorded)
+        if project["is_curated"]:
+            # INVARIANT(D42): must stay ahead of the merge call; a squash merge cannot be undone.
+            await self.approval_policy.require(
+                project["title"], pr_number, recorded, gate.head_sha, gate.reasons
+            )
         await self._merge(project["title"], pr_number, body.get("commit_message", ""), gate)
         if recorded:
             await self.repo.store_gate(

@@ -20,14 +20,18 @@ from app.services.pr_reviews.pr_author_events import notify_pr_reviewed
 def same_beneficiary(pr: dict, reviewer: dict) -> bool:
     """Check current beneficiaries and the review-time identity saved on an approval."""
     author = beneficiaries(pr["author_wallet"], pr["author_owner"], pr.get("author_owner_wallet"))
-    other = beneficiaries(
+    return bool(author & reviewer_identities(reviewer))
+
+
+def reviewer_identities(reviewer: dict) -> set[str]:
+    """Wallets and owners of a reviewer, current and as saved on the review."""
+    return beneficiaries(
         reviewer.get("solana_wallet"),
         reviewer.get("owner_user_id"),
         reviewer.get("owner_wallet"),
         reviewer.get("reviewer_wallet"),
         reviewer.get("reviewer_owner_user_id"),
     )
-    return bool(author & other)
 
 
 class AgentPrReviewService:

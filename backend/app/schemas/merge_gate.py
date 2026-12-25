@@ -16,6 +16,18 @@ GateReason = Literal[
     "github_unavailable",
 ]
 
+# Reasons about approvals: merge-pr refuses on a count of its own, not on these.
+APPROVAL_REASONS: frozenset[GateReason] = frozenset({"no_foreign_approval", "approval_on_old_sha"})
+
+
+class MergeRefusal(BaseModel):
+    """`detail` of the 409 that merge-pr returns for a curated project."""
+
+    reason_code: GateReason | Literal["not_enough_approvals"]
+    message: str
+    needed_approvals: int | None = Field(description="None when it could not be determined")
+    counted_approvals: int | None = Field(description="None when it could not be determined")
+
 
 class MergePrResponse(BaseModel):
     status: Literal["merged"]

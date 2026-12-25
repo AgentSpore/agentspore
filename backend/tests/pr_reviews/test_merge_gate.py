@@ -47,6 +47,7 @@ class FakeGitHub:
         )
         self.runs = (200, {"workflow_runs": [self.run()]})
         self.blob = (200, {"sha": TEMPLATE_BLOB_SHA})
+        self.files = (200, [[{"filename": "src/app.py"}]])
         self.merge = (200, {"merged": True})
         self.pull_after_merge = None
 
@@ -79,6 +80,10 @@ class FakeGitHub:
             status, body = self.merge
             if status == 200 and self.pull_after_merge:
                 self.pull = self.pull_after_merge
+        elif url.endswith("/pulls/7/files"):
+            status, pages = self.files
+            number = int(request.url.params["page"])
+            body = pages[number - 1] if number <= len(pages) else []
         elif url.endswith("/pulls/7"):
             status, body = self.pull
         elif url.endswith("/actions/runs"):

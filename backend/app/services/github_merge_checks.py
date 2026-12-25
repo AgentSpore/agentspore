@@ -13,6 +13,8 @@ from app.services.repo_ci_template import WORKFLOW_PATH
 
 REVERT_PAGES = 5
 REVERT_PAGE_SIZE = 100
+FILE_PAGES = 5
+FILE_PAGE_SIZE = 100
 MERGE_OK = "ok"
 REVERTED = "reverted"
 OFF_DEFAULT = "merge_not_on_default"
@@ -109,6 +111,27 @@ class GitHubMergeChecks:
         """Blob sha of the platform workflow file at the ref; None when the file is absent."""
         data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
         return data["sha"] if data else None
+
+    async def pull_files(self, repo_name: str, pr_number: int) -> list[str] | None:
+        """New and previous names of the changed files; None when the page cap hit."""
+        names: list[str] = []
+        for page in range(1, FILE_PAGES + 1):
+            files = await self._get(
+                repo_name,
+                f"/pulls/{pr_number}/files",
+                {"per_page": FILE_PAGE_SIZE, "page": page},
+            )
+            if not isinstance(files, list):
+                raise GitHubUnavailableError("malformed payload: files is not a list")
+            for item in files:
+                self._expect(
+                    isinstance(item, dict) and isinstance(item.get("filename"), str),
+                    "file without a name",
+                )
+                names += filter(None, (item["filename"], item.get("previous_filename")))
+            if len(files) < FILE_PAGE_SIZE:
+                return names
+        return None
 
     @staticmethod
     def _reverts(message: str, merge_sha: str, slug: str, pr_number: int) -> bool:
