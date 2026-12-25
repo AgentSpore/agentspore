@@ -19,6 +19,7 @@ class RewardSettlementRepository:
                 SELECT a.epoch, a.request_digest, a.last_valid_block_height,
                        extract(epoch FROM a.expires_at)::float8 AS expires_at,
                        a.expires_at <= clock_timestamp() AS lapsed,
+                       extract(epoch FROM clock_timestamp() - a.expires_at)::float8 AS overdue,
                        c.authorized, s.signature, o.kind
                 FROM reward_usdt_attempts a
                 LEFT JOIN reward_usdt_decisions c USING (quote_id, epoch)

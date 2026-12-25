@@ -127,17 +127,20 @@ The route remains in place to prevent a second award. No transfer bytes are stor
 A new attempt needs a `failed` or `expired` outcome of the previous one. The
 database enforces it. `expire` records `expired` only when all of these hold:
 
-1. The finalized block height is above the block limit of the attempt.
-2. For a sent attempt, a history search for its signature finds nothing.
-3. The treasury balance still matches the ledger and the cumulative funding.
+1. Ten minutes have passed since the attempt deadline by the database clock.
+2. The finalized block height is above the block limit of the attempt.
+3. For a sent attempt, a history search for its signature finds nothing.
+4. The treasury balance still matches the ledger and the cumulative funding.
 
-The later reads must be no older than the slot of the height. The third check
-also covers a signed file that was sent outside the service.
+The first check holds even if the node reports a wrong height. The later reads
+must be no older than the slot of the height. The treasury check also covers a
+signed file that was sent outside the service. It cannot see one that an
+unrecorded deposit of the same amount hides, so record every deposit first.
 
 | Refusal | Next step |
 |---|---|
 | `attempt_open` | Dispatch the open attempt, or `expire` it after its block limit. |
-| `not_expired` | Wait for the finalized height to pass the limit. |
+| `not_expired` | Wait for ten minutes after the deadline and for the block limit to pass. |
 | `signature_found` | The transfer is on chain. Run `reconcile`. |
 | `unverified` | The totals differ. Reconcile every sent transfer before retrying. |
 | `rpc_unverified` | A reply was missing, malformed or lagging. Retry. |

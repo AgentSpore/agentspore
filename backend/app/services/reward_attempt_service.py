@@ -42,6 +42,8 @@ class RewardAttemptService:
     """One open attempt per reward. No session stays open during a network call."""
 
     review_seconds = 5
+    # After the deadline. A blockhash lives for 150 blocks, normally one or two minutes.
+    expiry_wait_seconds = 600
 
     def __init__(
         self,
@@ -102,6 +104,9 @@ class RewardAttemptService:
                 return "absent"
             if latest["kind"] is not None:
                 return latest["kind"]
+            # INVARIANT(usdt-pilot): a node with a wrong height must not expire a live transfer.
+            if latest["overdue"] < self.expiry_wait_seconds:
+                return "not_expired"
             slot = await self._expiry_proofs(latest, expected)
             return slot if isinstance(slot, str) else await self._expired(quote, latest, slot)
         except LEDGER_ERRORS as exc:

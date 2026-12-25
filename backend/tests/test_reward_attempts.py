@@ -47,6 +47,7 @@ class Chain(base.Pilot):
         self.status_slot = 17
         self.broken = None
         self.attempts = RewardAttemptService(self.sessions, self.client, self.network)
+        self.attempts.expiry_wait_seconds = -100  # an attempt may expire at once
 
     def respond(self, request):
         assert self.concurrent or self.sessions.open == 0
@@ -173,6 +174,24 @@ async def test_expiry_needs_the_trusted_network(chain):
     chain.treasury["genesis"] = str(Hash.new_unique())
     assert await chain.expire() == "wrong_network"
     assert await chain.outcomes() == []
+
+
+async def test_a_forged_height_cannot_expire_a_recent_attempt(chain):
+    """The database clock holds back a node that reports a height from the future."""
+    vars(chain.attempts).pop("expiry_wait_seconds")
+    assert await chain.dispatch() == "submitted"
+    chain.height = 10**9
+    for overdue, verdict in ((0, "not_expired"), (590, "not_expired"), (600, "expired")):
+        async with chain.maker.begin() as db:
+            await db.execute(text("ALTER TABLE reward_usdt_attempts DISABLE TRIGGER USER"))
+            await db.execute(
+                text(
+                    "UPDATE reward_usdt_attempts"
+                    " SET expires_at=clock_timestamp()-make_interval(secs=>:overdue)"
+                ),
+                {"overdue": overdue},
+            )
+        assert await chain.expire() == verdict
 
 
 async def test_landed_transfer_without_receipt_never_expires(chain):
