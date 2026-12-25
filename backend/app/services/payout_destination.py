@@ -10,13 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.schemas.payout_delivery import (
     SYSTEM_PROGRAM,
+    TOKEN_2022_PROGRAM,
     AllocationIntent,
     AllocationKey,
     NetworkConfig,
 )
 from app.services.payout_delivery_service import NetworkMismatchError, admit_intent, rpc_call
 
-TOKEN_2022 = Pubkey.from_string("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+TOKEN_2022 = Pubkey.from_string(TOKEN_2022_PROGRAM)
 ASSOCIATED_TOKEN_PROGRAM = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
 OUTCOMES = {"accepted": "linked", "replayed": "replayed", "conflict": "conflict"}
 RPC_FAILURES = (httpx.HTTPError, ValueError, KeyError, TypeError)

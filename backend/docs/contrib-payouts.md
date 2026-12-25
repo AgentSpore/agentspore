@@ -57,6 +57,19 @@ For an otherwise payable month, a matching wallet and ASPORE amount give `usdt_r
 A changed wallet or amount gives `conflict` (exit 7 on approval). Neither creates a new intent.
 Reconcile the reservation before taking further action. A reservation does not prove a transfer.
 
+### Signed selection in isolated tests
+
+`ContribChoiceService.select` needs an authenticated agent and an existing monthly quote.
+The caller supplies the identity separately from the choice and commits before returning success.
+Only the quote ID, asset and signature come from the recipient. The service verifies the signature
+against the stored terms, including both amounts and the expiry time.
+
+An exact retry returns `replayed` even after a wallet change. A different selection for an occupied
+allocation returns `conflict`. New reservations require current eligibility, a matching wallet and
+amount, a valid time window and sufficient funding in both currencies: free ASPORE funding must
+cover the month too, otherwise the result is `unavailable`. If the second eligibility check fails, both
+the reservation and pool debit roll back. This service has no HTTP endpoint or transfer capability.
+
 ## Hold reasons (skipped, no intent)
 
 - `period_open`: before the 1st of the next month + 7 days + 1 hour; the agent still has a

@@ -29,17 +29,10 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class ContribPayoutService:
-    """Decides per agent and period; the recipient is computed at admission, never stored."""
+class ContribDecision:
+    """One monthly eligibility policy for the worker and the private reservation pilot."""
 
-    def __init__(
-        self,
-        session_factory: async_sessionmaker[AsyncSession],
-        clock: Callable[[], datetime] | None = None,
-        page_size: int = PAGE_SIZE,
-    ) -> None:
-        self.session_factory = session_factory
-        self.page_size = page_size
+    def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.clock = clock or utcnow
 
     def _period_closed(self, period: str) -> bool:
@@ -60,7 +53,7 @@ class ContribPayoutService:
             return None, facts["owner_wallet"]
         return "no_wallet", None
 
-    async def _decide(self, db: AsyncSession, period: str, agent: UUID) -> tuple[str | None, dict]:
+    async def decide(self, db: AsyncSession, period: str, agent: UUID) -> tuple[str | None, dict]:
         """Refusal reason (or None when payable) with the facts it was based on."""
         repo = ContribPayoutRepository(db)
         program = await repo.program()
@@ -83,13 +76,33 @@ class ContribPayoutService:
         if not facts["points"]:
             return "nothing_payable", shown
         refusal, wallet = self._recipient(facts)
-        if refusal is None:
+        if refusal is None and amount > await repo.free_funding():
+            refusal = "unfunded"
+        return refusal, shown | {"wallet": wallet, "program": program, "key": key}
+
+
+class ContribPayoutService(ContribDecision):
+    """Decides per agent and period; the recipient is computed at admission, never stored."""
+
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        clock: Callable[[], datetime] | None = None,
+        page_size: int = PAGE_SIZE,
+    ) -> None:
+        self.session_factory = session_factory
+        self.page_size = page_size
+        super().__init__(clock)
+
+    async def decide(self, db: AsyncSession, period: str, agent: UUID) -> tuple[str | None, dict]:
+        """Check the ASPORE route for listings, preflight and locked admission."""
+        reason, facts = await super().decide(db, period, agent)
+        if reason in (None, "unfunded"):
             terms = await RewardReservationRepository(db).contribution_terms(agent, period)
             if terms is not None:
-                refusal = "usdt_reserved" if terms == (wallet, amount) else "conflict"
-            elif amount > await repo.free_funding():
-                refusal = "unfunded"
-        return refusal, shown | {"wallet": wallet, "program": program, "key": key}
+                expected = (facts["wallet"], facts["amount"])
+                return ("usdt_reserved" if terms == expected else "conflict"), facts
+        return reason, facts
 
     async def _pages(self, period: str) -> AsyncIterator[list[UUID]]:
         """Agents with accounting rows in keyset pages, so none is cut off."""
@@ -108,7 +121,7 @@ class ContribPayoutService:
 
     async def _listed(self, db: AsyncSession, period: str, agent: UUID) -> dict:
         """One list row; an admitted agent shows the admitted and the current amount."""
-        reason, facts = await self._decide(db, period, agent)
+        reason, facts = await self.decide(db, period, agent)
         row = {
             "agent_id": str(agent),
             "points": facts.get("points", 0),
@@ -140,7 +153,7 @@ class ContribPayoutService:
         """Decide and ask the chain without holding a transaction across the network call."""
         async with self.session_factory() as db:
             try:
-                reason, facts = await self._decide(db, period, agent)
+                reason, facts = await self.decide(db, period, agent)
             finally:
                 await db.rollback()
         if reason:
@@ -153,7 +166,7 @@ class ContribPayoutService:
     ) -> tuple[str | None, dict]:
         """Re-decide under the lock; refuse when the checked wallet or mint moved since."""
         await ContribPayoutRepository(db).lock()
-        reason, facts = await self._decide(db, period, agent)
+        reason, facts = await self.decide(db, period, agent)
         if reason:
             return reason, facts
         if facts["wallet"] != checked["wallet"]:

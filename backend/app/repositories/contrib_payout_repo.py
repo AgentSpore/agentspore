@@ -94,3 +94,34 @@ class ContribPayoutRepository:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:namespace, 0))"),
             {"namespace": NAMESPACE},
         )
+
+    async def lock_briefly(self) -> None:
+        """Take the same lock, waiting two seconds at most for it and for the rows locked next.
+
+        Welcome denial later in the same transaction raises the limit to ten seconds.
+        """
+        await self.db.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await self.lock()
+
+    async def lock_recipient(self, subject: UUID) -> bool:
+        """Pin the rate, binding and owner fallback until admission commits."""
+        await self.db.execute(
+            text("SELECT id FROM reward_programs WHERE id=:namespace FOR SHARE"),
+            {"namespace": NAMESPACE},
+        )
+        row = (
+            await self.db.execute(
+                text(
+                    "SELECT owner_user_id, solana_wallet, is_active FROM agents "
+                    "WHERE id=:id FOR SHARE"
+                ),
+                {"id": subject},
+            )
+        ).first()
+        if not row or not row.is_active:
+            return False
+        if not row.solana_wallet and row.owner_user_id:
+            await self.db.execute(
+                text("SELECT id FROM users WHERE id=:id FOR SHARE"), {"id": row.owner_user_id}
+            )
+        return True

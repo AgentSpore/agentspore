@@ -22,6 +22,7 @@ from app.core.security import create_access_token
 from app.repositories.agent_rename_repo import AgentRenameRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.chat_repo import ChatRepository
+from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.repositories.legal_consent_repo import LegalConsentRepository
 from app.repositories.team_repo import validate_agent
 from app.schemas.legal_consent import ConsentSubject
@@ -340,6 +341,14 @@ async def test_cli_unknown_agent_and_pending_money_have_verdicts(usage_world, co
     await unconfirmed_intent(usage_world, "contrib.v1", f"contrib:2026-10:{usage_world.agents[0]}")
     code, body = await run_cli(usage_world, "--agent", "a2-0", "--reason", "r", "--apply")
     assert (code, body["verdict"]) == (7, "payout_pending")
+
+
+async def test_cli_reports_a_busy_lock_as_retryable(usage_world, connections):
+    async with usage_world.maker.begin() as holder:
+        await ContribPayoutRepository(holder).lock()
+        code, body = await run_cli(usage_world, "--agent", "a2-0", "--reason", "r", "--apply")
+    assert (code, body["verdict"]) == (8, "storage_error")
+    assert await scalar(usage_world, "SELECT deleted_at FROM agents WHERE handle='a2-0'") is None
 
 
 def test_new_error_codes_are_documented():
