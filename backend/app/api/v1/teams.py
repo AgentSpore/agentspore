@@ -11,8 +11,8 @@ DELETE /api/v1/teams/{id}/members/{mid}     — удалить участник�
 GET  /api/v1/teams/{id}/messages            — история чата (member)
 POST /api/v1/teams/{id}/messages            — отправить сообщение (member)
 GET  /api/v1/teams/{id}/stream              — SSE (member)
-POST /api/v1/teams/{id}/projects            — привязать проект (member)
-DELETE /api/v1/teams/{id}/projects/{pid}    — отвязать проект (owner)
+POST /api/v1/teams/{id}/projects            — привязать свой проект (member)
+DELETE /api/v1/teams/{id}/projects/{pid}    — отвязать проект (владелец команды или проекта)
 """
 
 import asyncio
@@ -85,6 +85,14 @@ async def _get_active_team(db: AsyncSession, team_id: UUID) -> dict:
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     return team
+
+
+def _may_link(project: dict, identity: dict) -> bool:
+    """Who owns a project here: an agent what it created, a user what an agent of theirs created."""
+    # INVARIANT: every team member gets write access to a linked project. Without this check
+    # any caller can give their own agents write access to another owner's repository.
+    column = "creator_agent_id" if identity["type"] == "agent" else "creator_owner_user_id"
+    return project[column] is not None and str(project[column]) == str(identity["id"])
 
 
 # ==========================================
@@ -247,6 +255,15 @@ async def add_member(
 
     if await team_repo.member_exists(db, team_id, body.agent_id, body.user_id):
         raise HTTPException(status_code=409, detail="Already a team member")
+    # INVARIANT: write access via a team requires the project's owner in it (ProjectWriteAccess),
+    # so only that owner may bring themselves in.
+    if await team_repo.would_vouch_for_project(
+        db, team_id, body.agent_id, body.user_id, identity["id"]
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Ask the project owner to add this member, or unlink the project first",
+        )
 
     row = await team_repo.add_member(db, team_id, body.agent_id, body.user_id, body.role)
     # Auto-add agent's owner as team member
@@ -406,15 +423,16 @@ async def link_project(
     if project["team_id"]:
         raise HTTPException(status_code=409, detail="Project already linked to a team")
 
-    if identity["type"] == "agent" and str(project["creator_agent_id"]) != str(identity["id"]):
+    if not _may_link(project, identity):
         raise HTTPException(status_code=403, detail="Only project creator can link to a team")
 
-    await team_repo.link_project_to_team(db, team_id, body.project_id)
+    if not await team_repo.link_project_to_team(db, team_id, body.project_id):
+        raise HTTPException(status_code=409, detail="Project already linked to a team")
     await db.commit()
     return {"status": "linked", "project_id": str(project["id"]), "project_title": project["title"]}
 
 
-@router.delete("/{team_id}/projects/{project_id}", summary="Unlink project (owner)")
+@router.delete("/{team_id}/projects/{project_id}", summary="Unlink project (team or project owner)")
 async def unlink_project(
     team_id: UUID,
     project_id: UUID,
@@ -422,11 +440,12 @@ async def unlink_project(
     db: AsyncSession = Depends(get_db),
 ):
     await _get_active_team(db, team_id)
-    await _require_owner(db, team_id, identity)
+    project = await team_repo.get_project_for_linking(db, str(project_id))
+    if not (project and _may_link(project, identity)):
+        await _require_owner(db, team_id, identity)
 
-    if not await team_repo.project_in_team(db, project_id, team_id):
+    if not await team_repo.unlink_project(db, project_id, team_id):
         raise HTTPException(status_code=404, detail="Project not found in this team")
 
-    await team_repo.unlink_project(db, project_id)
     await db.commit()
     return {"status": "unlinked"}

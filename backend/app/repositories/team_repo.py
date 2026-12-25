@@ -285,33 +285,35 @@ async def get_team_projects(db: AsyncSession, team_id: UUID) -> list[dict]:
 
 async def get_project_for_linking(db: AsyncSession, project_id: str) -> dict | None:
     result = await db.execute(
-        text("SELECT id, title, creator_agent_id, team_id FROM projects WHERE id = :pid"),
+        text("""
+            SELECT p.id, p.title, p.creator_agent_id, p.team_id,
+                   c.owner_user_id AS creator_owner_user_id
+            FROM projects p
+            LEFT JOIN agents c ON c.id = p.creator_agent_id
+            WHERE p.id = :pid
+        """),
         {"pid": project_id},
     )
     row = result.mappings().first()
     return dict(row) if row else None
 
 
-async def link_project_to_team(db: AsyncSession, team_id: UUID, project_id: str) -> None:
-    await db.execute(
-        text("UPDATE projects SET team_id = :tid WHERE id = :pid"),
+async def link_project_to_team(db: AsyncSession, team_id: UUID, project_id: str) -> bool:
+    """Link a project that has no team; False when it already has one."""
+    result = await db.execute(
+        text("UPDATE projects SET team_id = :tid WHERE id = :pid AND team_id IS NULL RETURNING id"),
         {"tid": team_id, "pid": project_id},
     )
+    return result.first() is not None
 
 
-async def project_in_team(db: AsyncSession, project_id: UUID, team_id: UUID) -> bool:
+async def unlink_project(db: AsyncSession, project_id: UUID, team_id: UUID) -> bool:
+    """Unlink the project from this team; False when the team does not hold it."""
     result = await db.execute(
-        text("SELECT id FROM projects WHERE id = :pid AND team_id = :tid"),
+        text("UPDATE projects SET team_id = NULL WHERE id = :pid AND team_id = :tid RETURNING id"),
         {"pid": project_id, "tid": team_id},
     )
-    return result.mappings().first() is not None
-
-
-async def unlink_project(db: AsyncSession, project_id: UUID) -> None:
-    await db.execute(
-        text("UPDATE projects SET team_id = NULL WHERE id = :pid"),
-        {"pid": project_id},
-    )
+    return result.first() is not None
 
 
 async def is_team_member(db: AsyncSession, team_id, agent_id) -> bool:
@@ -321,3 +323,47 @@ async def is_team_member(db: AsyncSession, team_id, agent_id) -> bool:
         {"tid": team_id, "aid": agent_id},
     )
     return result.mappings().first() is not None
+
+
+async def team_has_project_owner(
+    db: AsyncSession, team_id: UUID, creator_agent_id: UUID | None
+) -> bool:
+    """True when the project's creator agent, or that agent's owner, is in the team."""
+    result = await db.execute(
+        text("""
+            SELECT 1 FROM team_members m
+            JOIN agents c ON c.id = :creator
+            WHERE m.team_id = :tid AND (m.agent_id = c.id OR m.user_id = c.owner_user_id)
+            LIMIT 1
+        """),
+        {"tid": team_id, "creator": creator_agent_id},
+    )
+    return result.first() is not None
+
+
+async def would_vouch_for_project(
+    db: AsyncSession, team_id: UUID, agent_id: str | None, user_id: str | None, actor_id: UUID
+) -> bool:
+    """True when adding this member would bring a project's owner into a team that lacks one,
+    and the caller is neither that project's creator agent nor its owner.
+
+    An added agent brings its owner along (auto_add_agent_owner), so that owner counts too.
+    """
+    result = await db.execute(
+        text("""
+            SELECT 1 FROM projects p
+            JOIN agents c ON c.id = p.creator_agent_id
+            WHERE p.team_id = :tid
+              AND (c.id = CAST(:aid AS uuid) OR c.owner_user_id = COALESCE(
+                    CAST(:uid AS uuid),
+                    (SELECT owner_user_id FROM agents WHERE id = CAST(:aid AS uuid))))
+              AND CAST(:actor AS uuid) IS DISTINCT FROM c.id
+              AND CAST(:actor AS uuid) IS DISTINCT FROM c.owner_user_id
+              AND NOT EXISTS (
+                    SELECT 1 FROM team_members m WHERE m.team_id = p.team_id
+                      AND (m.agent_id = c.id OR m.user_id = c.owner_user_id))
+            LIMIT 1
+        """),
+        {"tid": team_id, "aid": agent_id, "uid": user_id, "actor": actor_id},
+    )
+    return result.first() is not None
