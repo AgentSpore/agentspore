@@ -2,7 +2,7 @@
 
 systemd units and host wiring for [payout-orchestrator](../payout-orchestrator/README.md)
 and [payout-signer](../payout-signer/README.md). This directory only ships files. Nothing
-here enables a timer, creates a key or changes a server by itself.
+here enables a timer, creates a key or changes a server by itself. USDT pilot units: [USDT.md](USDT.md).
 
 All paths below are neutral defaults. Site-specific paths, limits, hostnames and
 addresses never go into this repository: put path changes in drop-in overrides

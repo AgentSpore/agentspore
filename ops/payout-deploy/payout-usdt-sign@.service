@@ -1,0 +1,50 @@
+[Unit]
+Description=USDT signer for pilot request %i
+Documentation=https://github.com/AgentSpore/agentspore/blob/main/ops/payout-deploy/README.md
+CollectMode=inactive
+
+[Service]
+Type=oneshot
+# The pilot reads the exit status after the run, then stops the instance.
+RemainAfterExit=yes
+User=payout-usdt-sign
+Group=payout-usdt-sign
+SupplementaryGroups=payout-usdt-in
+LoadCredential=keypair:/etc/payout-usdt/keypair.json
+StateDirectory=payout-usdt-signer
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/payout-usdt/out
+InaccessiblePaths=-/etc/payout-signer -/var/lib/payout-signer
+UMask=0077
+TimeoutStartSec=45s
+ExecStart=/opt/payout-usdt-signer/bin/payout-signer sign \
+    --request /var/lib/payout-usdt/in/%i.request.json \
+    --output /var/lib/payout-usdt/out/%i.signed.json \
+    --config /etc/payout-usdt/signer.toml
+
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
