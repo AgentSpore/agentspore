@@ -12,6 +12,7 @@ from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, TOKEN_2022_PROGRAM
 from app.schemas.reward_choice import RewardOffer, RewardSelection
+from app.services import usdt_policy
 from app.services.contrib_payout_service import ContribDecision
 
 
@@ -102,12 +103,27 @@ class ContribChoiceService:
         reason, facts = await ContribDecision(clock=lambda: now).decide(
             self.db, period, offer.subject_id
         )
-        return (
-            # USDT already holds this month, so later ASPORE payouts cannot block it.
-            (reason is None or (held and reason == "unfunded"))
+        matches = (
+            # USDT is paid from its own pool, so missing ASPORE funding does not block it.
+            reason in (None, "unfunded")
             and facts["wallet"] == offer.wallet
             and str(facts["amount"]) == offer.aspore_raw
             and facts["program"]["decimals"] == 6
             and facts["program"]["mint"] == PRODUCT_ASPORE_MINT
             and facts["program"]["token_program"] == TOKEN_2022_PROGRAM
         )
+        # INVARIANT(usdt-pilot): a reservation freezes its terms; repricing would stop its payment.
+        return matches and (held or await self._within_policy(offer, period, facts["points"]))
+
+    async def _within_policy(self, offer: RewardOffer, period: str, points: int) -> bool:
+        """The offered USDT is exactly what the month, the recipient cap and the month cap allow."""
+        if period < usdt_policy.FIRST_PERIOD:
+            return False
+        wallet_reserved, month_reserved = await self.routes.usdt_reserved(period, offer)
+        amount = usdt_policy.payable_raw(
+            points,
+            bonus=await self.payouts.takes_first_pr_bonus(offer.subject_id, offer.wallet, period),
+            wallet_reserved=wallet_reserved,
+            month_reserved=month_reserved,
+        )
+        return int(offer.usdt_raw) == amount

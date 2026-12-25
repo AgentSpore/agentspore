@@ -30,6 +30,23 @@ class RewardReservationRepository:
         row = result.one_or_none()
         return (row.wallet, int(row.aspore_raw)) if row is not None else None
 
+    async def usdt_reserved(self, period: str, offer: RewardOffer) -> tuple[int, int]:
+        """USDT the month holds for the offer's wallet and in total, settled rows included."""
+        result = await self.db.execute(
+            # INVARIANT(usdt-pilot): the second check runs after the insert, so the offer's own
+            # allocation stays out; the wallet, not the agent, carries the recipient cap.
+            text("""
+                SELECT coalesce(sum(usdt_raw) FILTER (WHERE wallet = :wallet), 0),
+                       coalesce(sum(usdt_raw), 0)
+                FROM reward_routes
+                WHERE program = 'contrib.v1' AND intent_id IS NULL
+                  AND allocation_id LIKE :month AND allocation_id <> :own
+            """),
+            {"wallet": offer.wallet, "month": f"contrib:{period}:%", "own": offer.allocation_id},
+        )
+        wallet, month = result.one()
+        return int(wallet), int(month)
+
     async def pool_balance(self) -> int:
         return int(await self.db.scalar(text("SELECT available FROM reward_usdt_pool")))
 

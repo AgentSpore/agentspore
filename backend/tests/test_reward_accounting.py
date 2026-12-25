@@ -29,7 +29,7 @@ funded = monthly.funded
 signer = monthly.signer
 offer = monthly.offer
 GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
-TOTAL = "1000001"
+TOTAL = "5250000"
 
 
 @pytest.fixture

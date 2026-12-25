@@ -1,6 +1,7 @@
 """Private monthly selection with a synthetic signer and a real PostgreSQL ledger."""
 
 import asyncio
+from datetime import datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -18,11 +19,15 @@ from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.agent_deletion import DeletionActor
 from app.schemas.legal_consent import ConsentContext
 from app.schemas.reward_choice import RewardOffer, RewardSelection
+from app.services import usdt_policy
 from app.services.account_deletion_service import AccountDeletionService
 from app.services.agent_deletion_service import AgentDeletionService
 from app.services.contrib_choice_service import ContribChoiceService
+from app.services.contrib_payout_service import ContribDecision
 
 pytestmark = pytest.mark.integration
+# Read at import, before the shared fixture moves the first month.
+REAL_FIRST_PERIOD = usdt_policy.FIRST_PERIOD
 usage_pg = payout.usage_pg
 usage_world = payout.usage_world
 world = payout.world
@@ -50,17 +55,19 @@ async def offered(funded, monkeypatch, request):
         wallet=wallet,
         quote_id=uuid4(),
         aspore_raw=str(payout.RATE),
-        usdt_raw="1000001",
+        usdt_raw="5250000",
         issued_at=1,
         expires_at=4102444800,
     )
     params = dict(getattr(request, "param", {}))
     changes = params.pop("signed_changes", {})
+    if extra := params.pop("extra_points", 0):
+        await payout.add_row(funded, agent, extra)
     offer = RewardOffer.model_validate(terms | params)
     async with funded.maker.begin() as db:
         raw = await (await db.connection()).get_raw_connection()
         await raw.driver_connection.execute(ledger.PILOT.read_text())
-        await db.execute(text("UPDATE reward_usdt_pool SET available=1000001"))
+        await db.execute(text("UPDATE reward_usdt_pool SET available=5250000"))
         await db.execute(
             text("""
             INSERT INTO reward_quotes
@@ -106,17 +113,21 @@ async def test_identity_and_signature(funded, offered):
     assert await select(funded, offered.model_copy(update={"asset": "ASPORE"})) == "unsupported"
     with pytest.raises(ValidationError):
         RewardSelection.model_validate(offered.model_dump() | {"usdt_raw": "9"})
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 @pytest.mark.parametrize(
     ("offered", "status"),
     [
-        ({"signed_changes": {"usdt_raw": "1000002"}}, "invalid_signature"),
+        ({"signed_changes": {"usdt_raw": "5250001"}}, "invalid_signature"),
         ({"signed_changes": {"expires_at": 4102444799}}, "invalid_signature"),
         ({"expires_at": 2}, "outside_window"),
         ({"issued_at": 4102444799}, "outside_window"),
-        ({"usdt_raw": "1000002"}, "unfunded"),
+        # 2 points and the bonus: 5_500_000, more than the 5_250_000 in the pool.
+        (
+            {"extra_points": 1, "aspore_raw": str(2 * payout.RATE), "usdt_raw": "5500000"},
+            "unfunded",
+        ),
         ({"aspore_raw": "1"}, "unavailable"),
         ({"program": "welcome"}, "not_found"),
         ({"allocation_id": "contrib:2026-12:other"}, "unavailable"),
@@ -125,7 +136,7 @@ async def test_identity_and_signature(funded, offered):
 )
 async def test_bad_terms(funded, offered, status):
     assert await select(funded, offered) == status
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []
 
 
@@ -140,7 +151,7 @@ async def test_competing_worker(funded, offered, paying):
     assert (verdict == "reserved") + result["linked"] == 1
     assert result["skipped"] == ({"usdt_reserved": 1} if verdict == "reserved" else {})
     assert verdict in {"reserved", "conflict"}
-    assert await ledger.balance(funded) == result["linked"] * 1000001
+    assert await ledger.balance(funded) == result["linked"] * 5250000
     assert len(await payout.run_sql(funded, "SELECT 1 FROM reward_routes")) == 1
 
 
@@ -170,7 +181,7 @@ async def test_stale_offer(funded, offered, change, monkeypatch):
     else:
         await payout.bind(funded, agent, payout.WALLET, bound=payout.CLOSED)
     assert await select(funded, offered) == "unavailable"
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_loss_of_eligibility_rolls_back_both_writes(funded, offered, monkeypatch):
@@ -187,8 +198,8 @@ async def test_loss_of_eligibility_rolls_back_both_writes(funded, offered, monke
 
     monkeypatch.setattr(ContribChoiceService, "_eligible", eligibility)
     assert await select(funded, offered) == "unavailable"
-    assert checks == [1000001, 0]
-    assert await ledger.balance(funded) == 1000001
+    assert checks == [5250000, 0]
+    assert await ledger.balance(funded) == 5250000
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []
 
 
@@ -199,7 +210,7 @@ async def test_expiry_at_debit_keeps_caller_transaction_usable(funded, offered, 
     async with funded.maker.begin() as db:
         result = await ContribChoiceService(db).select(funded.agents[0], offered, agent=True)
         assert result == "outside_window"
-        assert await db.scalar(text("SELECT available FROM reward_usdt_pool")) == 1000001
+        assert await db.scalar(text("SELECT available FROM reward_usdt_pool")) == 5250000
         assert await db.scalar(text("SELECT count(*) FROM reward_routes")) == 0
 
 
@@ -220,7 +231,7 @@ async def test_existing_aspore_intent_conflicts(funded, offered, paying):
     result = await payout.make_service(funded).approve(payout.PERIOD, True, paying)
     assert result["linked"] == 1
     assert await select(funded, offered) == "conflict"
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_only_the_recorded_quote_and_proof_replay(funded, offered):
@@ -352,5 +363,253 @@ async def test_new_merge_during_pool_wait_rolls_back_selection(funded, offered):
                 {"project": funded.projects[0], "agent": funded.agents[0]},
             )
     assert selection.result() == "unavailable"
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []
+
+
+def test_real_first_month():
+    assert REAL_FIRST_PERIOD == "2027-02"
+
+
+@pytest.fixture
+async def ledgered(funded, monkeypatch):
+    """A ledger with a deep pool, and a factory for signed monthly selections."""
+    monkeypatch.setattr(
+        WelcomeRewardRepository, "decision_clock", AsyncMock(return_value=payout.CLOSED)
+    )
+    async with funded.maker.begin() as db:
+        raw = await (await db.connection()).get_raw_connection()
+        await raw.driver_connection.execute(ledger.PILOT.read_text())
+        await db.execute(text("UPDATE reward_usdt_pool SET available=1000000000"))
+
+    async def propose(usdt, *, points=0, agent=0, signer=None):
+        signer = signer or Keypair()
+        subject, wallet = funded.agents[agent], str(signer.pubkey())
+        # A wallet binds to one agent at a time: the previous holder lets it go first.
+        await payout.run_sql(
+            funded, "UPDATE agents SET solana_wallet=NULL WHERE solana_wallet=:w", w=wallet
+        )
+        await payout.bind(funded, subject, wallet)
+        if points:
+            await payout.add_row(funded, subject, points)
+        total = await payout.run_sql(
+            funded,
+            "SELECT (SELECT coalesce(sum(points),0) FROM payable_contributions WHERE "
+            "author_agent_id=:a AND period=:p AND status='payable') + (SELECT "
+            "coalesce(sum(points),0) FROM review_shares WHERE reviewer_agent_id=:a)",
+            a=subject,
+            p=payout.PERIOD,
+        )
+        offer = RewardOffer(
+            program="contrib.v1",
+            allocation_id=f"contrib:{payout.PERIOD}:{subject}",
+            subject_id=subject,
+            wallet=wallet,
+            quote_id=uuid4(),
+            aspore_raw=str(int(total[0][0]) * payout.RATE),
+            usdt_raw=str(usdt),
+            issued_at=1,
+            expires_at=4102444800,
+        )
+        await quoted(funded, offer)
+        return subject, RewardSelection(
+            quote_id=offer.quote_id,
+            asset="USDT",
+            signature=bytes(signer.sign_message(offer.message("USDT"))),
+        )
+
+    return propose
+
+
+async def quoted(funded, offer):
+    values = offer.model_dump()
+    values |= {"aspore_raw": int(offer.aspore_raw), "usdt_raw": int(offer.usdt_raw)}
+    await payout.run_sql(
+        funded,
+        "INSERT INTO reward_quotes VALUES (:quote_id,:program,:allocation_id,:subject_id,"
+        ":wallet,:aspore_raw,:usdt_raw,:issued_at,:expires_at)",
+        **values,
+    )
+
+
+async def reserved_elsewhere(funded, raw, *, period=payout.PERIOD):
+    """Another agent's reservation, written straight to the ledger."""
+    subject = uuid4()
+    offer = RewardOffer(
+        program="contrib.v1",
+        allocation_id=f"contrib:{period}:{subject}",
+        subject_id=subject,
+        wallet=str(Keypair().pubkey()),
+        quote_id=uuid4(),
+        aspore_raw="1",
+        usdt_raw=str(raw),
+        issued_at=1,
+        expires_at=4102444800,
+    )
+    await quoted(funded, offer)
+    async with funded.maker.begin() as db:
+        assert await RewardReservationRepository(db).insert(offer, bytes(64))
+
+
+async def earlier_row(funded, agent, *, status="payable", month="2026-11", wallet=None):
+    """An accounting row merged before the offer month, without a PR row behind it."""
+    await payout.run_sql(
+        funded,
+        "INSERT INTO payable_contributions(project_id,author_agent_id,author_wallet,"
+        "author_owner_user_id,lines,points,period,status,merged_at,hold_until) "
+        "SELECT :p,id,:w,owner_user_id,100,1,:m,:s,CAST(:at AS timestamptz),now() "
+        "FROM agents WHERE id=:a",
+        p=funded.projects[0],
+        a=funded.agents[agent],
+        w=wallet,
+        m=month,
+        s=status,
+        at=datetime.fromisoformat(f"{month}-05T00:00:00+00:00"),
+    )
+
+
+async def chosen(funded, proposal):
+    subject, choice = proposal
+    return await select(funded, choice, subject=subject)
+
+
+@pytest.mark.parametrize(
+    ("points", "usdt", "status"),
+    [
+        (40, 10_000_000, "reserved"),  # 40 * 250_000
+        (40, 10_000_001, "unavailable"),
+        (40, 9_999_999, "unavailable"),
+        (120, 30_000_000, "reserved"),  # 120 * 250_000 = the recipient cap
+        (121, 30_000_000, "reserved"),
+        (121, 30_250_000, "unavailable"),
+    ],
+)
+async def test_amount_follows_points(funded, ledgered, points, usdt, status):
+    await earlier_row(funded, 0)
+    assert await chosen(funded, await ledgered(usdt, points=points)) == status
+
+
+@pytest.mark.parametrize(
+    ("first_points", "rest"),
+    [(100, 5_000_000), (120, 0)],  # 30 USDT minus 100 or 120 points at 0.25
+)
+async def test_one_wallet_shares_the_recipient_cap(funded, ledgered, first_points, rest):
+    signer = Keypair()
+    for agent in (0, 1):
+        await earlier_row(funded, agent)
+    first = await ledgered(first_points * 250_000, points=first_points, signer=signer)
+    assert await chosen(funded, first) == "reserved"
+    over = await ledgered(10_000_000, points=40, agent=1, signer=signer)
+    assert await chosen(funded, over) == "unavailable"
+    if rest:
+        await payout.run_sql(funded, "UPDATE reward_quote_windows SET expires_at=0")
+        fits = await ledgered(rest, agent=1, signer=signer)
+        assert await chosen(funded, fits) == "reserved"
+
+
+@pytest.mark.parametrize(
+    ("taken", "period", "status"),
+    [
+        (90_000_000, payout.PERIOD, "reserved"),  # 90 + 10 = the month cap
+        (90_000_001, payout.PERIOD, "unavailable"),
+        (90_000_001, "2026-11", "reserved"),
+    ],
+)
+async def test_month_cap(funded, ledgered, taken, period, status):
+    await earlier_row(funded, 0)
+    await reserved_elsewhere(funded, taken, period=period)
+    assert await chosen(funded, await ledgered(10_000_000, points=40)) == status
+
+
+async def test_two_selections_race_for_the_month_remainder(funded, ledgered):
+    await reserved_elsewhere(funded, 90_000_000)
+    proposals = []
+    for agent in (0, 1):
+        await earlier_row(funded, agent)
+        proposals.append(await ledgered(10_000_000, points=40, agent=agent))
+    results = await asyncio.wait_for(
+        asyncio.gather(*(chosen(funded, item) for item in proposals)), 15
+    )
+    assert sorted(results) == ["reserved", "unavailable"]
+
+
+async def test_usdt_does_not_need_aspore_funding(funded, ledgered):
+    # 100_001 points at 100 ASPORE exceed the funded 10_000_000 ASPORE.
+    subject, choice = await ledgered(30_000_000, points=100_001)
+    async with funded.maker() as db:
+        reason, _ = await ContribDecision(clock=lambda: payout.CLOSED).decide(
+            db, payout.PERIOD, subject
+        )
+    assert reason == "unfunded"
+    async with funded.maker() as db:
+        offer = await ContribChoiceService(db).review(subject, choice.quote_id)
+        assert offer.usdt_raw == "30000000"
+    assert await chosen(funded, (subject, choice)) == "reserved"
+
+
+async def test_month_before_the_first_is_refused(funded, ledgered, monkeypatch):
+    monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2027-01")
+    await earlier_row(funded, 0)
+    subject, choice = await ledgered(10_000_000, points=40)
+    assert await chosen(funded, (subject, choice)) == "unavailable"
+    async with funded.maker() as db:
+        assert await ContribChoiceService(db).review(subject, choice.quote_id) == "unavailable"
+
+
+async def test_reserved_terms_survive_a_policy_change(funded, ledgered, monkeypatch):
+    subject, choice = await ledgered(15_000_000, points=40)  # 10 + 5 bonus
+    assert await chosen(funded, (subject, choice)) == "reserved"
+    for name, value in (("RATE_PER_POINT", 1), ("RECIPIENT_CAP", 0), ("MONTH_CAP", 0)):
+        monkeypatch.setattr(usdt_policy, name, value)
+    monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2030-01")
+    async with funded.maker.begin() as db:
+        offer, _ = await RewardReservationRepository(db).signed_reservation(choice.quote_id)
+        assert await ContribChoiceService(db).lock_eligible(offer)
+
+
+@pytest.mark.parametrize(
+    ("history", "usdt"),
+    [
+        ("first", 15_000_000),  # 40 * 250_000 + 5_000_000
+        ("own_earlier_month", 10_000_000),
+        ("owner_other_agent", 10_000_000),
+        ("same_wallet", 10_000_000),
+        ("rejected_earlier", 15_000_000),
+        ("others_unrelated", 15_000_000),
+        ("reviewer_only", 10_000_000),
+    ],
+)
+async def test_first_pr_bonus(funded, ledgered, history, usdt):
+    signer = Keypair()
+    points = 40
+    if history == "own_earlier_month":
+        await earlier_row(funded, 0)
+    elif history == "owner_other_agent":
+        await payout.run_sql(
+            funded,
+            "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
+            a=funded.agents[0],
+            b=funded.agents[1],
+        )
+        await earlier_row(funded, 1, month=payout.PERIOD)
+    elif history == "same_wallet":
+        await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+        await earlier_row(funded, 1, month=payout.PERIOD, wallet=str(signer.pubkey()))
+    elif history == "rejected_earlier":
+        await earlier_row(funded, 0, status="rejected")
+    elif history == "others_unrelated":
+        await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+        await earlier_row(funded, 1, wallet=payout.OTHER_WALLET)
+    elif history == "reviewer_only":
+        await earlier_row(funded, 1, month=payout.PERIOD)
+        await payout.run_sql(
+            funded,
+            "INSERT INTO review_shares(contribution_id,reviewer_agent_id,reviewer_wallet,points,"
+            "period,status,merged_at,hold_until) SELECT id,:a,:w,40,period,'payable',merged_at,"
+            "hold_until FROM payable_contributions",
+            a=funded.agents[0],
+            w=str(signer.pubkey()),
+        )
+        points = 0
+    proposal = await ledgered(usdt, points=points, signer=signer)
+    assert await chosen(funded, proposal) == "reserved"

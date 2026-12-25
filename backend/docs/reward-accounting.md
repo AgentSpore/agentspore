@@ -59,7 +59,7 @@ Reconcile it before issuing more offers. Never refund the original ASPORE hold.
 | `unverified` | The RPC did not prove the account, its slot is stale, or the three totals differ. Check each before retrying. |
 | `unavailable` | Free units do not cover the offer, or the agent cannot select it. Nothing was issued. |
 | `storage_error` | The commit may be unknown. After `--apply`, resend the identical document. |
-| Any other | See [issuing monthly offers](contrib-payouts.md#issuing-monthly-offers-in-isolated-tests). |
+| Any other | See [issuing monthly offers](contrib-usdt-choice.md#issuing-monthly-offers-in-isolated-tests). |
 
 ## Verification
 

@@ -48,7 +48,7 @@ async def offer(funded, signer, monkeypatch):
         wallet=str(signer.pubkey()),
         quote_id=uuid4(),
         aspore_raw=str(payout.RATE),
-        usdt_raw="1000001",
+        usdt_raw="5250000",
         issued_at=now,
         expires_at=now + 120,
     )
@@ -93,7 +93,7 @@ async def test_existing_payment_remains_authoritative(funded, offer, paying):
 
 async def test_issue_then_signed_reserve(funded, offer, signer, monkeypatch):
     assert await issue(funded, offer) == "issued"
-    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=1000001")
+    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=5250000")
     monkeypatch.setattr(
         WelcomeRewardRepository, "decision_clock", AsyncMock(return_value=payout.CLOSED)
     )
