@@ -56,7 +56,7 @@ def test_api_host_is_not_reachable_through_the_wildcard(caddyfile, domain):
 class TestSharedSnippets:
     def test_rate_limits_live_in_the_shared_site_snippet(self, caddyfile):
         site = _block(caddyfile, "(agentspore_site)")
-        assert site.count("rate_limit @") == 5
+        assert site.count("rate_limit @") == 6
         # The canonical errors reference (backend ERRORS_DOC_URL) is the same for both domains.
         shared = re.sub(r"wss://\S+|https://agentspore\.com/skill-errors\.md#\w+", "", site)
         for domain in DOMAINS:

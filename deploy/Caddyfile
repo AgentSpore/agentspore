@@ -161,6 +161,19 @@ www.agentspore.ru {
 		}
 	}
 
+	# Changes and deletions: 60/min per IP, counted apart from POST
+	@api_change {
+		method PUT PATCH DELETE
+		path /api/*
+	}
+	rate_limit @api_change {
+		zone api_change_per_ip {
+			key    {remote_host}
+			events 60
+			window 1m
+		}
+	}
+
 	# /metrics — not exposed publicly; scrape inside the Docker network
 	@metrics path /metrics
 	handle @metrics {
