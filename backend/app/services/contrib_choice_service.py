@@ -93,7 +93,8 @@ class ContribChoiceService:
     async def _debit(self, offer: RewardOffer, period: str, proof: bytes) -> str:
         if reason := await self._funding_refusal(offer, await self.routes.lock_pool()):
             return reason
-        if not await self.routes.insert(offer, proof):
+        *_, bonus = await self._limits(offer, period)
+        if not await self.routes.insert(offer, proof, bonus=bonus):
             return "conflict"
         # Waiting for the pool can outlast the first decision. Roll back both writes on drift.
         return "reserved" if await self._eligible(offer, period) else "unavailable"
@@ -119,11 +120,20 @@ class ContribChoiceService:
         """The offered USDT is exactly what the month, the recipient cap and the month cap allow."""
         if period < usdt_policy.FIRST_PERIOD:
             return False
-        recipient_reserved, month_reserved = await self.routes.usdt_reserved(period, offer)
+        recipient_reserved, month_reserved, bonus = await self._limits(offer, period)
         amount = usdt_policy.payable_raw(
             points,
-            bonus=await self.payouts.takes_first_pr_bonus(offer.subject_id, offer.wallet, period),
+            bonus=bonus,
             recipient_reserved=recipient_reserved,
             month_reserved=month_reserved,
         )
         return int(offer.usdt_raw) == amount
+
+    async def _limits(self, offer: RewardOffer, period: str) -> tuple[int, int, bool]:
+        """Units already reserved for the recipient and the month, and whether the bonus is due."""
+        recipient, month, granted = await self.routes.usdt_reserved(period, offer)
+        # INVARIANT(usdt-pilot): a readmitted older PR can become the first one after a bonus.
+        due = not granted and await self.payouts.takes_first_pr_bonus(
+            offer.subject_id, offer.wallet, period
+        )
+        return recipient, month, due

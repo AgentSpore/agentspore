@@ -50,7 +50,10 @@ FIRST_ACCEPTED = """
     SELECT author_agent_id = :agent AND period = :period FROM payable_contributions
     WHERE status IN ('payable', 'held')
       AND (author_agent_id = :agent OR author_wallet = :wallet
-           OR author_owner_user_id = (SELECT owner_user_id FROM agents WHERE id = :agent))
+           OR author_owner_user_id = (SELECT owner_user_id FROM agents WHERE id = :agent)
+           OR author_agent_id IN (SELECT peer.id FROM agents peer
+                                  JOIN agents own ON own.owner_user_id = peer.owner_user_id
+                                  WHERE own.id = :agent))
     ORDER BY merged_at, id LIMIT 1"""
 
 

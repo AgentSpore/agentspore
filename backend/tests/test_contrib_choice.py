@@ -400,25 +400,30 @@ async def ledgered(funded, monkeypatch):
             a=subject,
             p=payout.PERIOD,
         )
-        offer = RewardOffer(
-            program="contrib.v1",
-            allocation_id=f"contrib:{payout.PERIOD}:{subject}",
-            subject_id=subject,
-            wallet=wallet,
-            quote_id=uuid4(),
-            aspore_raw=str(int(total[0][0]) * payout.RATE),
-            usdt_raw=str(usdt),
-            issued_at=1,
-            expires_at=4102444800,
-        )
-        await quoted(funded, offer)
-        return subject, RewardSelection(
-            quote_id=offer.quote_id,
-            asset="USDT",
-            signature=bytes(signer.sign_message(offer.message("USDT"))),
-        )
+        return await signed(funded, subject, signer, payout.PERIOD, int(total[0][0]), usdt)
 
     return propose
+
+
+async def signed(funded, subject, signer, month, points, usdt):
+    """A stored offer for these points and its recipient's signed USDT choice."""
+    offer = RewardOffer(
+        program="contrib.v1",
+        allocation_id=f"contrib:{month}:{subject}",
+        subject_id=subject,
+        wallet=str(signer.pubkey()),
+        quote_id=uuid4(),
+        aspore_raw=str(points * payout.RATE),
+        usdt_raw=str(usdt),
+        issued_at=1,
+        expires_at=4102444800,
+    )
+    await quoted(funded, offer)
+    return subject, RewardSelection(
+        quote_id=offer.quote_id,
+        asset="USDT",
+        signature=bytes(signer.sign_message(offer.message("USDT"))),
+    )
 
 
 async def quoted(funded, offer):
@@ -448,20 +453,21 @@ async def reserved_elsewhere(funded, raw, *, period=payout.PERIOD):
     )
     await quoted(funded, offer)
     async with funded.maker.begin() as db:
-        assert await RewardReservationRepository(db).insert(offer, bytes(64))
+        assert await RewardReservationRepository(db).insert(offer, bytes(64), bonus=False)
 
 
-async def earlier_row(funded, agent, *, status="payable", month="2026-11", wallet=None):
+async def earlier_row(funded, agent, *, status="payable", month="2026-11", wallet=None, points=1):
     """An accounting row merged before the offer month, without a PR row behind it."""
     await payout.run_sql(
         funded,
         "INSERT INTO payable_contributions(project_id,author_agent_id,author_wallet,"
         "author_owner_user_id,lines,points,period,status,merged_at,hold_until) "
-        "SELECT :p,id,:w,owner_user_id,100,1,:m,:s,CAST(:at AS timestamptz),now() "
+        "SELECT :p,id,:w,owner_user_id,100,:n,:m,:s,CAST(:at AS timestamptz),now() "
         "FROM agents WHERE id=:a",
         p=funded.projects[0],
         a=funded.agents[agent],
         w=wallet,
+        n=points,
         m=month,
         s=status,
         at=datetime.fromisoformat(f"{month}-05T00:00:00+00:00"),
@@ -508,12 +514,7 @@ async def test_one_wallet_shares_the_recipient_cap(funded, ledgered, first_point
 
 
 async def test_one_owner_shares_the_recipient_cap_across_wallets(funded, ledgered):
-    await payout.run_sql(
-        funded,
-        "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
-        a=funded.agents[0],
-        b=funded.agents[1],
-    )
+    await owned_by_one(funded)
     await earlier_row(funded, 0)
     assert await chosen(funded, await ledgered(25_000_000, points=100)) == "reserved"
     over = await ledgered(10_000_000, points=40, agent=1)
@@ -521,6 +522,88 @@ async def test_one_owner_shares_the_recipient_cap_across_wallets(funded, ledgere
     await payout.run_sql(funded, "UPDATE reward_quote_windows SET expires_at=0")
     # 30 USDT minus the 25 of the other agent.
     assert await chosen(funded, await ledgered(5_000_000, agent=1)) == "reserved"
+
+
+async def owned_by_one(funded):
+    await payout.run_sql(
+        funded,
+        "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
+        a=funded.agents[0],
+        b=funded.agents[1],
+    )
+
+
+async def test_deleting_an_agent_keeps_the_owners_cap(funded, ledgered):
+    await owned_by_one(funded)
+    await earlier_row(funded, 0)
+    assert await chosen(funded, await ledgered(30_000_000, points=120)) == "reserved"
+    async with funded.maker() as db:
+        actor = DeletionActor(kind="operator", reason="test")
+        await AgentDeletionService(db).delete(funded.agents[0], actor, None)
+    second = await ledgered(30_000_000, points=120, agent=1)
+    assert await chosen(funded, second) == "unavailable"
+
+
+@pytest.mark.parametrize("taken", [True, False])
+async def test_claimed_agent_uses_up_its_new_owners_bonus(funded, ledgered, taken):
+    await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+    if taken:
+        assert await chosen(funded, await ledgered(15_000_000, points=40)) == "reserved"
+    else:
+        await earlier_row(funded, 0)
+    await owned_by_one(funded)
+    assert await chosen(funded, await ledgered(15_000_000, points=40, agent=1)) == "unavailable"
+    await payout.run_sql(funded, "UPDATE reward_quote_windows SET expires_at=0")
+    assert await chosen(funded, await ledgered(10_000_000, agent=1)) == "reserved"
+
+
+async def test_claimed_agents_cap_counts_for_the_new_owner(funded, ledgered):
+    await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+    for agent in (0, 1):
+        await earlier_row(funded, agent)
+    assert await chosen(funded, await ledgered(30_000_000, points=120)) == "reserved"
+    await owned_by_one(funded)
+    assert await chosen(funded, await ledgered(10_000_000, points=40, agent=1)) == "unavailable"
+
+
+@pytest.mark.parametrize("rebound", [False, True])
+async def test_readmitted_earlier_pr_brings_no_second_bonus(funded, ledgered, monkeypatch, rebound):
+    monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2026-11")
+    await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+    await earlier_row(funded, 0, status="rejected")
+    signer, subject = Keypair(), funded.agents[0]
+    first = await ledgered(15_000_000, points=40, signer=signer)
+    assert await chosen(funded, first) == "reserved"
+    # What an operator readmission leaves once its hold ends.
+    await payout.run_sql(
+        funded, "UPDATE payable_contributions SET status='payable' WHERE status='rejected'"
+    )
+    if rebound:
+        signer = Keypair()
+        await payout.bind(funded, subject, str(signer.pubkey()))
+    # 1 point is 250_000; the bonus on top would make 5_250_000.
+    for usdt, status in ((5_250_000, "unavailable"), (250_000, "reserved")):
+        await payout.run_sql(funded, "UPDATE reward_quote_windows SET expires_at=0")
+        choice = await signed(funded, subject, signer, "2026-11", 1, usdt)
+        assert await chosen(funded, choice) == status
+
+
+async def test_recipient_cap_starts_over_each_month(funded, ledgered, monkeypatch):
+    monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2026-11")
+    signer = Keypair()
+    await earlier_row(funded, 0, points=120)
+    await payout.bind(funded, funded.agents[0], str(signer.pubkey()))
+    november = await signed(funded, funded.agents[0], signer, "2026-11", 120, 30_000_000)
+    assert await chosen(funded, november) == "reserved"
+    december = await ledgered(30_000_000, points=120, signer=signer)
+    assert await chosen(funded, december) == "reserved"
+
+
+async def test_each_unrelated_recipient_gets_a_bonus(funded, ledgered):
+    await payout.run_sql(funded, "UPDATE agents SET owner_user_id=NULL")
+    for agent in (0, 1):
+        proposal = await ledgered(15_000_000, points=40, agent=agent)
+        assert await chosen(funded, proposal) == "reserved"
 
 
 async def test_agents_without_an_owner_have_separate_caps(funded, ledgered):
@@ -610,12 +693,7 @@ async def test_first_pr_bonus(funded, ledgered, history, usdt):
     if history == "own_earlier_month":
         await earlier_row(funded, 0)
     elif history.startswith("owner_other_agent"):
-        await payout.run_sql(
-            funded,
-            "UPDATE agents SET owner_user_id=(SELECT id FROM users LIMIT 1) WHERE id IN (:a,:b)",
-            a=funded.agents[0],
-            b=funded.agents[1],
-        )
+        await owned_by_one(funded)
         status = "held" if history.endswith("held") else "payable"
         await earlier_row(funded, 1, month=payout.PERIOD, status=status)
     elif history == "same_wallet":
