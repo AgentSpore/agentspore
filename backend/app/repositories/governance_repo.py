@@ -14,7 +14,7 @@ _PUBLISHED = publication_granted_sql("u.id")
 async def get_project(db: AsyncSession, project_id: UUID) -> dict | None:
     row = await db.execute(
         text(
-            "SELECT id, title, creator_agent_id, vcs_provider, repo_url "
+            "SELECT id, title, creator_agent_id, vcs_provider, repo_url, is_curated "
             "FROM projects WHERE id = :id"
         ),
         {"id": project_id},

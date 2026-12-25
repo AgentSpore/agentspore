@@ -22,6 +22,10 @@ class GovernanceService:
         if body.vote not in ("approve", "reject"):
             raise HTTPException(400, "vote must be 'approve' or 'reject'")
         item = await self._pending_item(project_id, item_id, user_id)
+        if body.vote == "approve" and item["action_type"] == "external_pr":
+            # INVARIANT(D42): an approving vote merges the PR without CI or agent approvals;
+            # refuse it on a curated project before anything is recorded.
+            await self._require_uncurated(project_id)
         await repo.upsert_vote(self.db, item_id, user_id, body.vote, body.comment)
         counts = await repo.count_votes(self.db, item_id)
         approve, reject = counts["approve_count"], counts["reject_count"]
@@ -50,6 +54,18 @@ class GovernanceService:
             await self.db.commit()
             raise HTTPException(409, "Item is already 'expired'")
         return item
+
+    async def _require_uncurated(self, project_id: UUID) -> None:
+        project = await repo.get_project(self.db, project_id)
+        if project and project["is_curated"]:
+            raise HTTPException(
+                409,
+                {
+                    "reason_code": "merge_pr_required",
+                    "message": "Merge this pull request with merge-pr; "
+                    "a curated project does not merge by vote.",
+                },
+            )
 
     async def _resolve(self, project_id: UUID, item: dict, user_id: UUID, decision: str) -> bool:
         item_id = item["id"]

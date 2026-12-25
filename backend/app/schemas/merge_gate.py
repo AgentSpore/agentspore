@@ -1,5 +1,6 @@
 """Response of merge-pr: the merge outcome and the verified-work verdict."""
 
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -18,6 +19,17 @@ GateReason = Literal[
 
 # Reasons about approvals: merge-pr refuses on a count of its own, not on these.
 APPROVAL_REASONS: frozenset[GateReason] = frozenset({"no_foreign_approval", "approval_on_old_sha"})
+
+
+@dataclass
+class Gate:
+    """What the gate saw on the live head and why it did not pass."""
+
+    head_sha: str | None = None
+    base: str | None = None
+    review_id: UUID | None = None
+    ci_run_id: int | None = None
+    reasons: list[GateReason] = field(default_factory=list)
 
 
 class MergeRefusal(BaseModel):

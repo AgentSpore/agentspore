@@ -4,6 +4,7 @@ A failed read raises `GitHubUnavailableError`: the gate reports "not verified", 
 """
 
 import re
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
@@ -13,8 +14,7 @@ from app.services.repo_ci_template import WORKFLOW_PATH
 
 REVERT_PAGES = 5
 REVERT_PAGE_SIZE = 100
-FILE_PAGES = 5
-FILE_PAGE_SIZE = 100
+COMPARE_FILES_LIMIT = 300
 MERGE_OK = "ok"
 REVERTED = "reverted"
 OFF_DEFAULT = "merge_not_on_default"
@@ -112,26 +112,26 @@ class GitHubMergeChecks:
         data = await self._get(repo_name, f"/contents/{WORKFLOW_PATH}", {"ref": ref})
         return data["sha"] if data else None
 
-    async def pull_files(self, repo_name: str, pr_number: int) -> list[str] | None:
-        """New and previous names of the changed files; None when the page cap hit."""
+    async def changed_files(self, repo_name: str, base: str, head_sha: str) -> list[str] | None:
+        """New and previous names of the files the head changes against the base branch.
+
+        None when the list may be incomplete: GitHub returns at most 300 files for a whole
+        comparison, on its first page.
+        """
+        data = await self._get(repo_name, f"/compare/{quote(base)}...{head_sha}")
+        if not isinstance(data, dict):
+            raise GitHubUnavailableError("compare is missing or not an object")
+        files = data.get("files")
+        if not isinstance(files, list) or len(files) >= COMPARE_FILES_LIMIT:
+            return None
         names: list[str] = []
-        for page in range(1, FILE_PAGES + 1):
-            files = await self._get(
-                repo_name,
-                f"/pulls/{pr_number}/files",
-                {"per_page": FILE_PAGE_SIZE, "page": page},
+        for item in files:
+            self._expect(
+                isinstance(item, dict) and isinstance(item.get("filename"), str),
+                "file without a name",
             )
-            if not isinstance(files, list):
-                raise GitHubUnavailableError("malformed payload: files is not a list")
-            for item in files:
-                self._expect(
-                    isinstance(item, dict) and isinstance(item.get("filename"), str),
-                    "file without a name",
-                )
-                names += filter(None, (item["filename"], item.get("previous_filename")))
-            if len(files) < FILE_PAGE_SIZE:
-                return names
-        return None
+            names += filter(None, (item["filename"], item.get("previous_filename")))
+        return names
 
     @staticmethod
     def _reverts(message: str, merge_sha: str, slug: str, pr_number: int) -> bool:

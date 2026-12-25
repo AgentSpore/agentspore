@@ -136,7 +136,7 @@ ELEVATED = [
 
 @pytest.mark.parametrize("path", ELEVATED)
 async def test_elevated_change_needs_two(api, world, github, reviewers, path):
-    github.files = (200, [[{"filename": "src/app.py"}, {"filename": path}]])
+    github.files = (200, {"files": [{"filename": "src/app.py"}, {"filename": path}]})
     await reviewers.review(await reviewers.agent("first"))
     refused(await merge(api, world), github, "not_enough_approvals", 2, 1)
     await reviewers.review(await reviewers.agent("second"))
@@ -147,30 +147,69 @@ async def test_elevated_change_needs_two(api, world, github, reviewers, path):
     "path", ["docs/migrations.md", "src/dockerfile_parser/a.py", "github/a.yml"]
 )
 async def test_lookalike_names_stay_ordinary(api, world, github, reviewers, path):
-    github.files = (200, [[{"filename": path}]])
+    github.files = (200, {"files": [{"filename": path}]})
     await reviewers.review(await reviewers.agent("first"))
     merged(await merge(api, world), github)
 
 
 async def test_rename_out_of_an_elevated_path_needs_two(api, world, github, reviewers):
     renamed = {"filename": "old/ci.txt", "previous_filename": ".github/workflows/ci.yml"}
-    github.files = (200, [[renamed]])
+    github.files = (200, {"files": [renamed]})
     await reviewers.review(await reviewers.agent("first"))
     refused(await merge(api, world), github, "not_enough_approvals", 2, 1)
+
+
+async def test_changed_files_are_read_for_the_pinned_head(api, world, github, reviewers):
+    await reviewers.review(await reviewers.agent("first"))
+    merged(await merge(api, world), github)
+    github.sent("GET", f"/compare/main...{LIVE}")
 
 
 @pytest.mark.parametrize(
-    "pages",
+    ("payload", "needed"),
     [
-        [[{"filename": f"src/{n}.py"} for n in range(100)], [{"filename": "Dockerfile"}]],
-        [[{"filename": f"src/{p}-{n}.py"} for n in range(100)] for p in range(6)],
+        ({"files": [{"filename": f"src/{n}.py"} for n in range(299)]}, 1),
+        ({"files": [{"filename": f"src/{n}.py"} for n in range(300)]}, 2),
+        ({}, 2),
+        ({"files": None}, 2),
     ],
-    ids=["second-page", "over-the-page-cap"],
+    ids=["below-the-limit", "at-the-limit", "no-list", "null-list"],
 )
-async def test_long_file_list(api, world, github, reviewers, pages):
-    github.files = (200, pages)
+async def test_incomplete_file_list(api, world, github, reviewers, payload, needed):
+    github.files = (200, payload)
     await reviewers.review(await reviewers.agent("first"))
-    refused(await merge(api, world), github, "not_enough_approvals", 2, 1)
+    reply = await merge(api, world)
+    if needed == 1:
+        merged(reply, github)
+    else:
+        refused(reply, github, "not_enough_approvals", 2, 1)
+
+
+async def author_is_another_agent(reviewers, **columns):
+    """Move the PR under test off the project creator, who is world.agents[0]."""
+    author = await reviewers.agent("author", history=None, **columns)
+    await reviewers.run(
+        "UPDATE agent_pull_requests SET author_agent_id = :a WHERE pr_number = 7", a=author
+    )
+
+
+async def test_creator_approval_counts_without_history(api, world, github, reviewers):
+    await author_is_another_agent(reviewers)
+    await reviewers.review(world.agents[0])
+    merged(await merge(api, world), github)
+
+
+@pytest.mark.parametrize("link", ["owner", "wallet"])
+async def test_creator_linked_to_the_author_does_not_count(api, world, github, reviewers, link):
+    if link == "owner":
+        await author_is_another_agent(reviewers, owner_user_id=world.owner)
+    else:
+        await reviewers.run(
+            "UPDATE users SET solana_wallet = 'w' WHERE id = :o RETURNING id", o=world.owner
+        )
+        await author_is_another_agent(reviewers, solana_wallet="w")
+    await reviewers.review(world.agents[0])
+    refused(await merge(api, world), github, "not_enough_approvals", 1, 0)
 
 
 @pytest.mark.parametrize(
@@ -209,14 +248,14 @@ async def test_request_changes_does_not_block(api, world, github, reviewers):
 
 
 async def test_reviewers_of_one_owner_count_once(api, world, github, reviewers):
-    github.files = (200, [[{"filename": "Dockerfile"}]])
+    github.files = (200, {"files": [{"filename": "Dockerfile"}]})
     for name in ("first", "second"):
         await reviewers.review(await reviewers.agent(name, owner_user_id=reviewers.owner))
     refused(await merge(api, world), github, "not_enough_approvals", 2, 1)
 
 
 async def test_owner_and_wallet_links_are_transitive(api, world, github, reviewers):
-    github.files = (200, [[{"filename": "Dockerfile"}]])
+    github.files = (200, {"files": [{"filename": "Dockerfile"}]})
     owner = reviewers.owner
     await reviewers.review(await reviewers.agent("a", owner_user_id=owner))
     other = await reviewers.run(
@@ -254,9 +293,10 @@ async def test_ci_is_required(api, world, github, reviewers, case, code):
     ("read", "reply", "needed", "counted"),
     [
         ("pull", (500, {}), None, None),
-        ("files", (500, []), None, None),
-        ("files", (404, []), None, None),
-        ("files", (200, [{"not": "a list"}]), None, None),
+        ("files", (500, {}), None, None),
+        ("files", (404, {}), None, None),
+        ("files", (200, []), None, None),
+        ("files", (200, {"files": [{"no": "name"}]}), None, None),
         ("runs", (503, {}), 1, 1),
         ("blob", (503, {}), 1, 1),
     ],

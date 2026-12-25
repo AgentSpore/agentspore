@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app.core.config import get_settings
 from app.repositories.pr_reviews.merge_gate_repo import MergeGateRepository
-from app.schemas.merge_gate import APPROVAL_REASONS, GateReason, MergeRefusal
+from app.schemas.merge_gate import APPROVAL_REASONS, Gate, MergeRefusal
 from app.services.github_merge_checks import GitHubMergeChecks, GitHubUnavailableError
 from app.services.pr_reviews.agent_pr_review_service import reviewer_identities, same_beneficiary
 
@@ -40,21 +40,14 @@ class MergeApprovalPolicy:
         self.repo = repo
         self.checks = checks
 
-    async def require(
-        self,
-        repo_name: str,
-        pr_number: int,
-        recorded: dict | None,
-        head_sha: str | None,
-        reasons: list[GateReason],
-    ) -> None:
-        """reasons are the gate's findings on head_sha; any non-approval one refuses."""
-        blocker: str | None = next((r for r in reasons if r not in APPROVAL_REASONS), None)
+    async def require(self, project: dict, recorded: dict | None, gate: Gate) -> None:
+        """gate holds the findings on the live head; any non-approval one refuses."""
+        blocker: str | None = next((r for r in gate.reasons if r not in APPROVAL_REASONS), None)
         needed = counted = None
-        if recorded and head_sha:
+        if recorded and gate.base and gate.head_sha:
             try:
-                needed = await self._needed(repo_name, pr_number)
-                counted = await self._counted(recorded, head_sha)
+                needed = await self._needed(project["title"], gate.base, gate.head_sha)
+                counted = await self._counted(recorded, gate.head_sha, project["creator_agent_id"])
             except GitHubUnavailableError:
                 blocker = "github_unavailable"
         if blocker is None and (needed is None or counted is None or counted < needed):
@@ -68,9 +61,9 @@ class MergeApprovalPolicy:
             )
             raise HTTPException(status_code=409, detail=refusal.model_dump())
 
-    async def _needed(self, repo_name: str, pr_number: int) -> int:
-        """A file list too long to read in full counts as elevated."""
-        files = await self.checks.pull_files(repo_name, pr_number)
+    async def _needed(self, repo_name: str, base: str, head_sha: str) -> int:
+        """A file list that may be incomplete counts as elevated."""
+        files = await self.checks.changed_files(repo_name, base, head_sha)
         settings = get_settings()
         if files is None or any(self._is_elevated(path) for path in files):
             return settings.merge_approvals_required_elevated
@@ -86,7 +79,7 @@ class MergeApprovalPolicy:
         listing = name.startswith(("requirements", "constraints")) or "requirements" in dirs
         return listing and name.endswith((".txt", ".in"))
 
-    async def _counted(self, recorded: dict, head_sha: str) -> int:
+    async def _counted(self, recorded: dict, head_sha: str, creator_id: UUID) -> int:
         """Trusted approvers of the head; those linked by an owner or a wallet count once."""
         # One review row per reviewer and sha, so an approve row is the latest verdict.
         approvals = [
@@ -96,7 +89,8 @@ class MergeApprovalPolicy:
             and a["reviewer_agent_id"] != recorded["author_agent_id"]
             and not same_beneficiary(recorded, a)
         ]
-        trusted: set[UUID] = await self.repo.trusted_reviewers(
+        # The project's creator is trusted without history: it is the project's own reviewer.
+        trusted: set[UUID] = {creator_id} | await self.repo.trusted_reviewers(
             [a["reviewer_agent_id"] for a in approvals]
         )
         groups: list[tuple[set[str], bool]] = []
