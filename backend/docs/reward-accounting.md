@@ -117,7 +117,7 @@ reporting `already_dispatched` means it may have been sent. Reconcile, and never
 pay by hand.
 
 A send reply does not close the hold. `reconcile` reads the finalized transaction
-of the newest sent attempt on the pinned network. A receipt with the signed bytes,
+of the newest attempt on the pinned network, if it was sent. A receipt with the signed bytes,
 both SPL accounts and exact deltas records `settled`. The same bytes with a
 transaction error record `failed`. A receipt slot above the finalized slot, or
 anything else, records nothing. The route stays, so no second award is possible.

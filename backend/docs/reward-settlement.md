@@ -33,7 +33,8 @@ attempt.
 
 Sign `request.json` within its deadline, store the envelope, run `dispatch DIR`,
 then run `reconcile` until it answers `settled` or `failed`. Any other answer is
-explained below. Never pay by hand while an attempt is open.
+explained below. Never pay by hand: after `failed` or `expired` the next attempt
+pays the reward, and a manual transfer would pay it twice.
 
 ## Refusals
 
