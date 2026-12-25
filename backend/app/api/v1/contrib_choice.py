@@ -1,5 +1,6 @@
 """Private, separately gated contribution approval. No wallet or treasury transfers."""
 
+import asyncio
 import json
 from base64 import b64decode, b64encode
 from uuid import UUID
@@ -22,6 +23,7 @@ def require_choice() -> None:
 router = APIRouter(
     dependencies=[Depends(require_choice), Depends(require_pilot)], include_in_schema=False
 )
+BODY_SECONDS = 5
 PATH = "/agents/me/rewards/quotes/{quote_id}/contribution-usdt"
 
 
@@ -48,10 +50,14 @@ async def read_choice(request: Request, quote_id: UUID) -> RewardSelection:
     ):
         raise refusal("invalid_signature")
     raw = bytearray()
-    async for chunk in request.stream():
-        if len(raw) + len(chunk) > 512:
-            raise refusal("invalid_signature")
-        raw.extend(chunk)
+    try:
+        async with asyncio.timeout(BODY_SECONDS):
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 512:
+                    raise refusal("invalid_signature")
+                raw.extend(chunk)
+    except TimeoutError:
+        raise HTTPException(408, "Request body timed out") from None
     try:
         body = json.loads(raw.decode("utf-8"), object_pairs_hook=_single_field)
         value = body.get("signature_base64") if isinstance(body, dict) else None
@@ -80,6 +86,8 @@ async def contribution_terms(quote_id: UUID, agent: Agent, db: DatabaseSession) 
 async def choose_contribution_usdt(
     quote_id: UUID, request: Request, agent: Agent, db: DatabaseSession
 ) -> RewardReservationStatus:
+    # Authentication opened a transaction. Return its connection before waiting on the client.
+    await db.rollback()
     choice = await read_choice(request, quote_id)
     subject = agent["id"]
     outcome = await ContribChoiceService(db).select(subject, choice, agent=True)

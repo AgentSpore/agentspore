@@ -25,21 +25,17 @@ class ContribChoiceService:
         self.ledger = WelcomeRewardRepository(db)
 
     async def review(self, subject: UUID, quote: UUID) -> RewardOffer | str:
-        """Check the same monthly allocation without creating a reservation."""
+        """Preview without locks, so reads never queue behind payouts; `select` decides again."""
         offer = await self.routes.owned_quote(subject, quote)
         if not offer:
             return "not_found"
-        await self.ledger.decision_clock()
-        async with self.db.begin_nested() as trial:
-            await self.payouts.lock_briefly()
-            period = await self._lock_eligible(offer)
-            ready = (
-                period is not None
-                and not await RewardQuoteRepository(self.db).admitted(offer)
-                and not await self._funding_refusal(offer)
-                and await self._eligible(offer, period)
-            )
-            await trial.rollback()
+        period = offer.contribution_period()
+        ready = (
+            period is not None
+            and not await RewardQuoteRepository(self.db).admitted(offer)
+            and not await self._funding_refusal(offer, await self.routes.pool_balance())
+            and await self._eligible(offer, period)
+        )
         return offer if ready else "unavailable"
 
     async def select(self, subject: UUID, choice: RewardSelection, *, agent: bool) -> str:
@@ -83,8 +79,7 @@ class ContribChoiceService:
             return None
         return period if await self._eligible(offer, period) else None
 
-    async def _funding_refusal(self, offer: RewardOffer) -> str | None:
-        available = await self.routes.lock_pool()
+    async def _funding_refusal(self, offer: RewardOffer, available: int) -> str | None:
         if not offer.issued_at <= await self.routes.now() < offer.expires_at:
             return "outside_window"
         if available < int(offer.usdt_raw):
@@ -92,7 +87,7 @@ class ContribChoiceService:
         return None
 
     async def _debit(self, offer: RewardOffer, period: str, proof: bytes) -> str:
-        if reason := await self._funding_refusal(offer):
+        if reason := await self._funding_refusal(offer, await self.routes.lock_pool()):
             return reason
         if not await self.routes.insert(offer, proof):
             return "conflict"

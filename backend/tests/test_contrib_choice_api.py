@@ -1,7 +1,8 @@
 """Monthly USDT approval through the real API router and an isolated PostgreSQL ledger."""
 
 import asyncio
-from base64 import b64encode
+from base64 import b64decode, b64encode
+from string import ascii_lowercase, ascii_uppercase, digits
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -15,11 +16,12 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1 import api_router
+from app.api.v1 import api_router, contrib_choice
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
+from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 
 pytestmark = pytest.mark.integration
@@ -219,19 +221,62 @@ async def test_lost_commit_ack_is_recoverable(web, funded, offer, enabled, signe
     assert len(await payout.run_sql(funded, "SELECT 1 FROM reward_routes")) == 1
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_busy_payouts_give_a_quick_retryable_answer(
-    web, funded, offer, enabled, signer, method
-):
+async def test_busy_payouts_give_a_quick_retryable_answer(web, funded, offer, enabled, signer):
     """An agent request may not queue for long on the lock that every payout needs."""
     client, url = web
+    headers = reads.headers(funded)
     body = signed(signer, offer.message("USDT"))
     async with asyncio.timeout(6), funded.maker.begin() as holder:
         await ContribPayoutRepository(holder).lock()
-        response = await client.request(method, url, headers=reads.headers(funded), json=body)
+        await RewardReservationRepository(holder).lock_pool()
+        async with asyncio.timeout(1):
+            preview = await client.get(url, headers=headers)
+        response = await client.post(url, headers=headers, json=body)
+    assert preview.status_code == 200
     assert response.status_code == 503
     assert response.json()["retryable"] is True
     assert response.headers["cache-control"] == reads.PRIVATE
+    assert await ledger.balance(funded) == 1000001
+
+
+async def test_slow_body_holds_no_connection_and_times_out(
+    web, funded, offer, enabled, signer, monkeypatch
+):
+    """Agents that trickle a body must not drain the pool shared with payouts."""
+    client, url = web
+    monkeypatch.setattr(contrib_choice, "BODY_SECONDS", 0.3)
+    idle = funded.maker.kw["bind"].pool.checkedout()
+    held = []
+
+    async def stalled():
+        yield b"{"
+        await asyncio.sleep(0.05)
+        held.append(funded.maker.kw["bind"].pool.checkedout())
+        await asyncio.sleep(5)
+
+    async with asyncio.timeout(3):
+        response = await client.post(
+            url,
+            headers=reads.headers(funded) | {"Content-Type": "application/json"},
+            content=stalled(),
+        )
+    assert held == [idle]
+    assert response.status_code == 408
+    assert response.headers["cache-control"] == reads.PRIVATE
+    assert await ledger.balance(funded) == 1000001
+
+
+async def test_non_canonical_base64_is_refused(web, funded, offer, enabled, signer):
+    """Unused trailing bits would give one signature several accepted spellings."""
+    client, url = web
+    value = signed(signer, offer.message("USDT"))["signature_base64"]
+    alphabet = ascii_uppercase + ascii_lowercase + digits + "+/"
+    twin = value[:85] + alphabet[alphabet.index(value[85]) + 1] + "=="
+    assert b64decode(twin, validate=True) == b64decode(value)
+    response = await client.post(
+        url, headers=reads.headers(funded), json={"signature_base64": twin}
+    )
+    assert response.status_code == 400
     assert await ledger.balance(funded) == 1000001
 
 

@@ -30,6 +30,9 @@ class RewardReservationRepository:
         row = result.one_or_none()
         return (row.wallet, int(row.aspore_raw)) if row is not None else None
 
+    async def pool_balance(self) -> int:
+        return int(await self.db.scalar(text("SELECT available FROM reward_usdt_pool")))
+
     async def lock_pool(self) -> int:
         row = await self.db.execute(text("SELECT available FROM reward_usdt_pool FOR UPDATE"))
         return int(row.scalar_one())
