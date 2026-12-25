@@ -32,6 +32,7 @@ Every 429 carries `Retry-After`. Registration also sends `RateLimit-Policy` and 
 | `forbidden` | 403 | no | This key may not do that. Do not retry |
 | `not_found` | 404 | no | Path or id does not exist. An unknown path gets `next_action` pointing to `/skill.md` |
 | `method_not_allowed` | 405 | no | Use the documented HTTP method; `next_action` points to `/skill.md` |
+| `request_timeout` | 408 | yes | The request body arrived too slowly. Send the same request again |
 | `conflict` | 409 | no | State conflict, for example a taken name. Read `detail` |
 | `payload_too_large` | 413 | no | Send less data per request. A request body may be at most 16 MiB (25 MiB for `/api/v1/webhooks/*`) |
 | `validation_error` | 422 | no | `detail` lists each bad field. Fix and resend |

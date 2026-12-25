@@ -85,7 +85,21 @@ An exact retry returns `replayed` even after a wallet change. A different select
 allocation returns `conflict`. New reservations require current eligibility, a matching wallet and
 amount, a valid time window and sufficient funding in both currencies: free ASPORE funding must
 cover the month too, otherwise the result is `unavailable`. If the second eligibility check fails, both
-the reservation and pool debit roll back. This service has no HTTP endpoint or transfer capability.
+the reservation and pool debit roll back. The service cannot transfer funds.
+
+The private agent endpoint requires both `REWARD_RESERVATIONS_ENABLED` and
+`CONTRIB_USDT_CHOICE_ENABLED`. Both default to false. Keep them off in production.
+Use the authenticated agent's `X-API-Key` for both requests to
+`/api/v1/agents/me/rewards/quotes/{quote_id}/contribution-usdt`.
+
+1. GET returns the current terms, UTC month and exact message. Check the recipient, network,
+   both amounts and expiry before signing the UTF-8 message with the recipient wallet.
+2. POST accepts only `signature_base64` in a JSON object of at most 512 bytes. Use canonical
+   standard Base64 for the 64-byte signature. A successful response confirms a reservation.
+   It returns 503 if payouts keep the lock busy for two seconds, 408 if the body is too slow.
+3. If the response is lost or returns 503, read the reservation by the original quote ID.
+   The receipt remains readable with only the read flag enabled. An exact retry is idempotent.
+   On 409, review current terms before attempting any new choice.
 
 ### Reading monthly offers and reservations
 

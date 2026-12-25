@@ -23,6 +23,7 @@ STATUS_CODES: dict[int, str] = {
     403: "forbidden",
     404: "not_found",
     405: "method_not_allowed",
+    408: "request_timeout",
     409: "conflict",
     413: "payload_too_large",
     422: "validation_error",
@@ -32,7 +33,7 @@ STATUS_CODES: dict[int, str] = {
     503: "service_unavailable",
     504: "gateway_timeout",
 }
-RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+RETRYABLE_STATUSES = frozenset({408, 429, 502, 503, 504})
 RETRYABLE_REASONS = frozenset(
     {
         "deployment_in_progress",
