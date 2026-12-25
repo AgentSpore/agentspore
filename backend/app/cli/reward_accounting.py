@@ -6,6 +6,7 @@ import sys
 from typing import TextIO
 
 import httpx
+from asyncpg import exceptions as pg_errors
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -13,6 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.cli.payout_bootstrap import storage
 
 CONFIG_ERRORS = (ValueError, OSError, RuntimeError, ArgumentError)
+# asyncpg raises connection failures unwrapped, and their text can name the role or database.
+STORAGE_ERRORS = (
+    SQLAlchemyError,
+    pg_errors.PostgresError,
+    pg_errors.InterfaceError,
+    pg_errors.InternalClientError,
+    OSError,
+    RuntimeError,
+    ValueError,
+)
 try:
     from app.core.config import get_settings
     from app.schemas.payout_delivery import RawUnits
@@ -95,7 +106,7 @@ async def run(
                 await db.rollback()
                 if result == "issued":
                     result = "ready"
-    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+    except STORAGE_ERRORS:
         return _emit(out, "storage_error")
     return _emit(out, result)
 

@@ -3,8 +3,9 @@
 import asyncio
 import io
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
+import asyncpg
 import httpx
 import pytest
 import test_reward_quotes as monthly
@@ -17,6 +18,8 @@ from app.cli import reward_accounting as cli
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import SPL_PROGRAM, USDT_MINT, NetworkConfig
 from app.services.contrib_choice_service import ContribChoiceService
+from app.services.payout_network_config import ConfigurationError
+from app.services.reward_treasury import TreasuryBalance
 
 pytestmark = pytest.mark.integration
 usage_pg = monthly.usage_pg
@@ -69,7 +72,13 @@ def treasury(monkeypatch):
         "state": "initialized",
         "tokenAmount": {"amount": TOTAL, "decimals": 6},
     }
-    return {"genesis": GENESIS, "source": str(source), "info": info, "age": 0}
+    return {
+        "genesis": GENESIS,
+        "source": str(source),
+        "info": info,
+        "age": 0,
+        "program": SPL_PROGRAM,
+    }
 
 
 async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
@@ -83,14 +92,13 @@ async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
                     treasury["source"],
                     {"commitment": "finalized", "encoding": "jsonParsed"},
                 ]
-                result = {
-                    "context": {"slot": 17},
-                    "value": {
-                        "owner": SPL_PROGRAM,
-                        "executable": False,
-                        "data": {"parsed": {"type": "account", "info": treasury["info"]}},
-                    },
+                account = {
+                    "owner": treasury["program"],
+                    "executable": False,
+                    "data": {"parsed": {"type": "account", "info": treasury["info"]}},
                 }
+                found = account if treasury["info"] else None
+                result = {"context": {"slot": 17}, "value": found}
             case "getBlockTime":
                 assert body["params"] == [17]
                 result = terms.issued_at - treasury["age"]
@@ -144,6 +152,9 @@ async def test_changed_points_discard_the_offer(funded, maker, offer, treasury):
         "mint",
         "owner",
         "delegate",
+        "closeAuthority",
+        "program",
+        "missing_account",
         "frozen",
         "precision",
         "amount",
@@ -159,8 +170,12 @@ async def test_refusal_no_partial_rows(funded, maker, offer, treasury, change):
         treasury["genesis"] = "different"
     if change in {"stale", "future"}:
         treasury["age"] = 91 if change == "stale" else -120
-    if change in {"mint", "owner", "delegate"}:
+    if change in {"mint", "owner", "delegate", "closeAuthority"}:
         info[change] = str(Keypair().pubkey())
+    if change == "program":
+        treasury["program"] = str(Keypair().pubkey())
+    if change == "missing_account":
+        treasury["info"] = None
     if change == "frozen":
         info["state"] = "frozen"
     if change == "precision":
@@ -232,3 +247,41 @@ async def test_wrong_source_never_queries_rpc(treasury, monkeypatch):
     transport = httpx.MockTransport(lambda _: pytest.fail("unexpected network access"))
     assert await cli.run(b'{"expected_usdt_raw":"1"}', output, transport=transport) == 1
     assert json.loads(output.getvalue()) == {"verdict": "unverified"}
+
+
+async def verdict(raw=b'{"expected_usdt_raw":"1"}', **options):
+    output = io.StringIO()
+    assert await cli.run(raw, output, **options) == 1
+    return json.loads(output.getvalue())["verdict"]
+
+
+@pytest.mark.parametrize("error", [ConfigurationError("missing"), PermissionError()])
+async def test_unusable_network_config_never_reaches_network(monkeypatch, error):
+    monkeypatch.setattr(cli, "load_network_config", Mock(side_effect=error))
+    transport = httpx.MockTransport(lambda _: pytest.fail("unexpected network access"))
+    assert await verdict(transport=transport) == "configuration_error"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.CannotConnectNowError("synthetic"),
+        asyncpg.InvalidPasswordError("synthetic"),
+        asyncpg.InterfaceError("synthetic"),
+        ConnectionRefusedError(),
+    ],
+)
+async def test_refused_database_connection_is_a_plain_verdict(treasury, monkeypatch, error):
+    """The driver raises these unwrapped, and their text can name the role or database."""
+    monkeypatch.setattr(cli, "read_treasury", Mock(return_value=TreasuryBalance(1, 1)))
+    assert await verdict(session_factory=Mock(side_effect=error)) == "storage_error"
+
+
+@pytest.mark.parametrize("apply", [False, True])
+async def test_absent_ledger_is_a_storage_error(maker, offer, treasury, apply):
+    async with maker.begin() as db:
+        await db.execute(text("DROP TABLE reward_routes, reward_usdt_pool CASCADE"))
+    assert await run(maker, offer, treasury, apply=apply) == "storage_error"
+    if not apply:
+        audit = json.dumps({"expected_usdt_raw": TOTAL}).encode()
+        assert await run(maker, offer, treasury, raw=audit, apply=False) == "storage_error"

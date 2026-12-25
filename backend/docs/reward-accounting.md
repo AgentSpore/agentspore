@@ -50,6 +50,17 @@ silence a mismatch. A matching snapshot does not authorize a transfer.
 This pilot assumes no outbound settlements. Before enabling settlement,
 reconcile finalized outflows and define the release of corresponding holds.
 
+## Refusals
+
+| Verdict | Next step |
+|---|---|
+| `invalid_input` | Correct the document. Nothing was read or written. |
+| `configuration_error` | Check the settings and the network configuration file. |
+| `unverified` | The RPC did not prove the account, its slot is stale, or the three totals differ. Check each before retrying. |
+| `unavailable` | Free units do not cover the offer, or the agent cannot select it. Nothing was issued. |
+| `storage_error` | The commit may be unknown. After `--apply`, resend the identical document. |
+| Any other | See [issuing monthly offers](contrib-payouts.md#issuing-monthly-offers-in-isolated-tests). |
+
 ## Verification
 
 Run `python -m pytest -q tests/test_reward_accounting.py` with the backend
