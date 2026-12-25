@@ -814,7 +814,7 @@ it("validates the split, requires verification and retries a lost reply with the
   fireEvent.click(submit);
   fireEvent.click(await screen.findByRole("button", { name: "Retry decision" }));
   await screen.findByText("Decision recorded.");
-  expect(cases).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(cases).toHaveBeenCalledTimes(2));
   expect(decide).toHaveBeenCalledTimes(2);
   const body = decide.mock.calls[0][0];
   expect(decide.mock.calls[1][0]).toBe(body);
@@ -830,7 +830,7 @@ it.each([404, 409])("removes stale material and reloads the review list on %s", 
   fireEvent.click(submit);
   await screen.findByText(/This review is no longer available/);
   expect(screen.queryByText(review.criteria)).toBeNull();
-  expect(cases).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(cases).toHaveBeenCalledTimes(2));
 });
 
 it("discards a late review response after refresh", async () => {
@@ -869,7 +869,7 @@ it("reloads a revoked assignment without a second detail request", async () => {
   read.mockResolvedValueOnce(new Response(null, { status: 404 }));
   fireEvent.click(await screen.findByRole("button", { name: /Review order/ }));
   await screen.findByText(/This review is no longer available/);
-  expect(cases).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(cases).toHaveBeenCalledTimes(2));
   expect(read).toHaveBeenCalledOnce();
 });
 
