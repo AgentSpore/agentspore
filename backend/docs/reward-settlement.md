@@ -27,6 +27,8 @@ Exit code 0 means the success word of that command. Any other word exits 1,
 other commands keep working, so stopping the pilot does not block revocation or
 reconciliation.
 
+One command can run these steps on the backend host: see [the pilot command](../../ops/payout-orchestrator/PILOT.md).
+
 ## The directory
 
 `DIR` is an absolute path without symbolic links, owned by the current user,

@@ -33,3 +33,5 @@ request file. Keep this output private. Recheck before any decision.
 The snapshot cannot approve or release anything. Even a separate
 [offline approval](../payout-signer/USDT.md)
 does not resume delivery. Never clear holds in bulk to enable dispatch.
+
+To run one approved reward end to end, see [the pilot command](PILOT.md).

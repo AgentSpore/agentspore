@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import pilot
 from .config import load_config
 from .executor import DockerExecutor
 from .journal import Journal
@@ -13,6 +14,8 @@ from .tick import Tick
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ["pilot"]:
+        return pilot.main(args[1:])
     review = len(args) == 2 and args[0] == "review"
     if not review and (len(args) != 1 or args[0] == "review"):
         sys.stderr.write("usage: payout-orchestrator [review] CONFIG_PATH\n")
