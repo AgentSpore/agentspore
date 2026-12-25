@@ -1,0 +1,47 @@
+[Unit]
+Description=USDT verification for pilot request %i
+Documentation=https://github.com/AgentSpore/agentspore/blob/main/ops/payout-deploy/README.md
+CollectMode=inactive
+
+[Service]
+Type=oneshot
+# The pilot reads the exit status after the run, then stops the instance.
+RemainAfterExit=yes
+User=payout-usdt-verify
+# Not the signing group: the setgid decision directory hands it to new files.
+Group=payout-usdt-verify
+SupplementaryGroups=payout-usdt-in
+ReadWritePaths=/var/lib/payout-usdt/decisions
+InaccessiblePaths=-/etc/payout-usdt -/var/lib/payout-usdt-signer -/etc/payout-signer -/var/lib/payout-signer
+UMask=0027
+TimeoutStartSec=45s
+ExecStart=/opt/payout-signer/bin/python -I -m payout_signer.verified /var/lib/payout-usdt/decisions \
+    /var/lib/payout-usdt/in/%i.reservation.json /var/lib/payout-usdt/in/%i.binding.json \
+    /var/lib/payout-usdt/in/%i.request.json /var/lib/payout-usdt/in/%i.evidence.json
+
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources

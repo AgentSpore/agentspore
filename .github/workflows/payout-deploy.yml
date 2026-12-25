@@ -45,6 +45,17 @@ jobs:
           sudo install -m 0600 /dev/null /etc/payout-signer/keypair.json
           sudo install -D -m 0644 -t /etc/systemd/system payout-orchestrator.service payout-orchestrator.timer 'payout-signer@.service' payout-alerts.service
           sudo ln -s /etc/systemd/system/payout-signer@.service /etc/systemd/system/payout-signer@a.1.service
+          for name in sysusers tmpfiles; do
+            sudo install -m 0644 "payout-usdt.$name.conf" "/etc/$name.d/payout-usdt.conf"
+          done
+          sudo systemd-sysusers
+          sudo systemd-tmpfiles --create /etc/tmpfiles.d/payout-usdt.conf
+          sudo install -D -m 0755 /bin/true /opt/payout-signer/bin/python
+          sudo install -m 0600 /dev/null /etc/payout-usdt/keypair.json
+          for kind in verify sign; do
+            sudo install -m 0644 "payout-usdt-$kind@.service" /etc/systemd/system/
+            sudo ln -s "/etc/systemd/system/payout-usdt-$kind@.service" "/etc/systemd/system/payout-usdt-$kind@a.1.service"
+          done
       - name: systemd-analyze verify
         run: |
           set -euo pipefail
@@ -52,10 +63,52 @@ jobs:
             /etc/systemd/system/payout-orchestrator.service \
             /etc/systemd/system/payout-orchestrator.timer \
             /etc/systemd/system/payout-alerts.service \
-            /etc/systemd/system/payout-signer@a.1.service 2>&1) || { echo "$out"; exit 1; }
+            /etc/systemd/system/payout-signer@a.1.service \
+            /etc/systemd/system/payout-usdt-verify@a.1.service \
+            /etc/systemd/system/payout-usdt-sign@a.1.service 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
           # verify can exit 0 while printing warnings; any output fails the job
           test -z "$out"
+      - name: The two pilot users cannot cross their boundaries
+        run: |
+          set -euo pipefail
+          base=/var/lib/payout-usdt
+          as_signer() { sudo -u payout-usdt-sign "$@"; }
+          as_verifier() { sudo -u payout-usdt-verify "$@"; }
+          # positive controls first, so a missing user cannot pass the refusals below
+          as_verifier sh -c "umask 027; echo ok > $base/decisions/probe"
+          as_signer cat "$base/decisions/probe"
+          as_signer touch "$base/out/probe"
+          as_signer test -x "$base/in"
+          if as_signer touch "$base/in/forged"; then exit 1; fi
+          if as_signer touch "$base/decisions/forged"; then exit 1; fi
+          if as_signer rm -f "$base/decisions/probe"; then exit 1; fi
+          if as_verifier touch "$base/in/forged"; then exit 1; fi
+          if as_verifier touch "$base/out/forged"; then exit 1; fi
+          sudo test -f /etc/payout-usdt/keypair.json
+          if as_verifier cat /etc/payout-usdt/keypair.json; then exit 1; fi
+          if as_signer cat /etc/payout-usdt/keypair.json; then exit 1; fi
+          # what root writes under the pilot command's umask stays readable by both users
+          sudo sh -c "umask 027; echo ok > $base/in/probe"
+          as_signer cat "$base/in/probe"
+          as_verifier cat "$base/in/probe"
+      - name: The pilot stub units run and release the key copy
+        run: |
+          set -euo pipefail
+          sudo systemctl daemon-reload
+          for kind in verify sign; do
+            unit="payout-usdt-$kind@ci.1.service"
+            sudo systemctl start "$unit"
+            shown=$(systemctl show -p ExecMainCode,ExecMainStatus,Result "$unit")
+            for want in ExecMainCode=1 ExecMainStatus=0 Result=success; do
+              grep -qx "$want" <<<"$shown" || { echo "$unit: $shown"; exit 1; }
+            done
+          done
+          # positive control, so a wrong directory name cannot pass the check after stop
+          copy=/run/credentials/payout-usdt-sign@ci.1.service
+          sudo test -d "$copy"
+          sudo systemctl stop payout-usdt-sign@ci.1.service
+          if sudo test -e "$copy"; then exit 1; fi
       - name: Exposure scores (informational)
         run: |
           sudo systemd-analyze security --no-pager payout-signer@a.1.service payout-orchestrator.service || true
