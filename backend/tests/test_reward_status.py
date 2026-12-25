@@ -108,7 +108,7 @@ async def test_scoped_preview_and_receipt(api, enabled, funded, offer):
     assert other.json()["items"] == []
     path = STATUS + str(offer.quote_id)
     assert (await api.get(path, headers=headers(funded))).status_code == 404
-    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=1000001")
+    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=5250000")
     async with funded.maker.begin() as db:
         await ledger.reserve(db, offer.quote_id)
     receipt = await api.get(path, headers=headers(funded))
@@ -117,7 +117,7 @@ async def test_scoped_preview_and_receipt(api, enabled, funded, offer):
         "program": "contrib.v1",
         "status": "reserved",
         "asset": "USDT",
-        "raw_amount": "1000001",
+        "raw_amount": "5250000",
         "decimals": 6,
     }
     assert (await api.get(QUOTES, headers=headers(funded))).json()["items"] == []

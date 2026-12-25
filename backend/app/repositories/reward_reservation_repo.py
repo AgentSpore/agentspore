@@ -30,6 +30,37 @@ class RewardReservationRepository:
         row = result.one_or_none()
         return (row.wallet, int(row.aspore_raw)) if row is not None else None
 
+    async def usdt_reserved(self, period: str, offer: RewardOffer) -> tuple[int, int, bool]:
+        """Units the month holds for the recipient and for all; whether a bonus was ever granted."""
+        result = await self.db.execute(
+            # INVARIANT(usdt-pilot): the second check runs after the insert, so the offer's own
+            # allocation stays out. One wallet or one owner, stored or current, is one recipient.
+            text("""
+                WITH own AS (SELECT owner_user_id FROM agents WHERE id = :subject),
+                held AS (
+                    SELECT usdt_raw, first_pr_bonus, allocation_id LIKE :month AS in_month,
+                           coalesce(subject_id = :subject OR wallet = :wallet
+                               OR owner_user_id = (SELECT owner_user_id FROM own)
+                               OR subject_id IN (SELECT id FROM agents JOIN own
+                                                 USING (owner_user_id)), false) AS mine
+                    FROM reward_routes
+                    WHERE program = 'contrib.v1' AND intent_id IS NULL AND allocation_id <> :own
+                )
+                SELECT coalesce(sum(usdt_raw) FILTER (WHERE in_month AND mine), 0),
+                       coalesce(sum(usdt_raw) FILTER (WHERE in_month), 0),
+                       coalesce(bool_or(first_pr_bonus AND mine), false)
+                FROM held
+            """),
+            {
+                "wallet": offer.wallet,
+                "subject": offer.subject_id,
+                "month": f"contrib:{period}:%",
+                "own": offer.allocation_id,
+            },
+        )
+        recipient, month, bonus_granted = result.one()
+        return int(recipient), int(month), bonus_granted
+
     async def pool_balance(self) -> int:
         return int(await self.db.scalar(text("SELECT available FROM reward_usdt_pool")))
 
@@ -72,17 +103,18 @@ class RewardReservationRepository:
             },
         )
 
-    async def insert(self, offer: RewardOffer, proof: bytes) -> bool:
+    async def insert(self, offer: RewardOffer, proof: bytes, *, bonus: bool) -> bool:
         result = await self.db.scalar(
             text("""
                 INSERT INTO reward_routes(program,allocation_id,wallet,subject_id,quote_id,
-                    aspore_raw,usdt_raw,issued_at,expires_at,proof)
+                    aspore_raw,usdt_raw,issued_at,expires_at,proof,first_pr_bonus,owner_user_id)
                 SELECT program,allocation_id,wallet,subject_id,quote_id,
-                       aspore_raw,usdt_raw,issued_at,expires_at,:proof
+                       aspore_raw,usdt_raw,issued_at,expires_at,:proof,:bonus,
+                       (SELECT owner_user_id FROM agents WHERE id=subject_id)
                 FROM reward_quotes WHERE quote_id=:quote
                 ON CONFLICT DO NOTHING RETURNING true
             """),
-            {"quote": offer.quote_id, "proof": proof},
+            {"quote": offer.quote_id, "proof": proof, "bonus": bonus},
         )
         return bool(result)
 

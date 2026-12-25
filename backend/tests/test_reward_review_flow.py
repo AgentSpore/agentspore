@@ -152,7 +152,7 @@ async def test_invalid_stored_proof_stops_review(maker, offer, treasury):
     assert await accounting.run(maker, offer, treasury) == "issued"
     network = accounting.cli.load_network_config("")
     async with maker.begin() as db:
-        assert await RewardReservationRepository(db).insert(offer, bytes(64))
+        assert await RewardReservationRepository(db).insert(offer, bytes(64), bonus=False)
     with no_network() as client:
         result = await compile_review(maker, client, network, request_context(offer), FUNDED)
     assert result == "invalid_proof"

@@ -59,6 +59,9 @@ CREATE TABLE reward_routes (
     issued_at bigint,
     expires_at bigint,
     proof bytea CHECK (octet_length(proof)=64),
+    -- Snapshots without a foreign key: deleting an agent must not reset its owner's limits.
+    owner_user_id uuid,
+    first_pr_bonus boolean NOT NULL DEFAULT false CHECK (intent_id IS NULL OR NOT first_pr_bonus),
     PRIMARY KEY (program, allocation_id),
     CONSTRAINT reward_quote_terms FOREIGN KEY
         (quote_id,program,allocation_id,subject_id,wallet,aspore_raw,usdt_raw,issued_at,expires_at)

@@ -28,6 +28,7 @@ from test_welcome_payout_link import (
 from app.cli import contrib_payouts as cli
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
 from app.services import contrib_payout_service as service_module
+from app.services import usdt_policy
 from app.services.contrib_payout_service import ContribPayoutService
 from app.services.payout_destination import ChainChecker, associated_token_account
 
@@ -59,7 +60,9 @@ def chain():
 
 
 @pytest.fixture
-async def world(usage_world):  # noqa: F811 - fixture imported from test_service_usage
+async def world(usage_world, monkeypatch):  # noqa: F811 - fixture imported from test_service_usage
+    # Months close by the database clock, so the real first USDT month cannot be reached yet.
+    monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", PERIOD)
     await run_sql(usage_world, "UPDATE agents SET solana_wallet=NULL")
     return usage_world
 

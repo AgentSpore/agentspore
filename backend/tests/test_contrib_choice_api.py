@@ -36,7 +36,7 @@ offer = quotes.offer
 @pytest.fixture
 async def web(funded, offer, monkeypatch):
     assert await quotes.issue(funded, offer) == "issued"
-    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=1000001")
+    await payout.run_sql(funded, "UPDATE reward_usdt_pool SET available=5250000")
     app = FastAPI()
     install_problem_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
@@ -84,7 +84,7 @@ async def test_approval_and_recovery(web, funded, offer, enabled, signer, monkey
         "period": payout.PERIOD,
         "message": offer.message("USDT").decode(),
     }
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []
     body = signed(signer, preview.json()["message"].encode())
     results = await asyncio.wait_for(
@@ -100,7 +100,7 @@ async def test_approval_and_recovery(web, funded, offer, enabled, signer, monkey
         assert result.json() == {
             "asset": "USDT",
             "program": "contrib.v1",
-            "raw_amount": "1000001",
+            "raw_amount": "5250000",
             "decimals": 6,
             "status": "reserved",
         }
@@ -129,7 +129,7 @@ async def test_agent_scope_and_flags(web, funded, offer, enabled, signer, monkey
     for method in ("GET", "POST"):
         response = await client.request(method, url, headers=reads.headers(funded), json=payload)
         assert response.status_code == 404
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_tampering_and_stale_points(web, funded, offer, enabled, signer):
@@ -152,7 +152,7 @@ async def test_tampering_and_stale_points(web, funded, offer, enabled, signer):
     await payout.add_row(funded, offer.subject_id, 2)
     assert (await client.get(url, headers=headers)).status_code == 409
     assert (await client.post(url, headers=headers, json=payload)).status_code == 409
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_commit_failure_never_reports_success(
@@ -165,7 +165,7 @@ async def test_commit_failure_never_reports_success(
         response = await client.post(url, headers=reads.headers(funded), json=body)
         assert response.status_code == 503
         assert "synthetic" not in response.text
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []
 
 
@@ -188,7 +188,7 @@ async def test_strict_wire_format(web, funded, offer, enabled, signer):
         assert result.status_code == 400
         assert signature not in result.text
     assert (await client.post(url, headers=headers, content=valid)).status_code == 400
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
     accepted = await client.post(
         url,
         headers=headers | {"Content-Type": "application/json; charset=utf-8"},
@@ -236,7 +236,7 @@ async def test_busy_payouts_give_a_quick_retryable_answer(web, funded, offer, en
     assert response.status_code == 503
     assert response.json()["retryable"] is True
     assert response.headers["cache-control"] == reads.PRIVATE
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_slow_body_holds_no_connection_and_times_out(
@@ -265,7 +265,7 @@ async def test_slow_body_holds_no_connection_and_times_out(
     assert response.json()["code"] == "request_timeout"
     assert response.json()["retryable"] is True
     assert response.headers["cache-control"] == reads.PRIVATE
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_non_canonical_base64_is_refused(web, funded, offer, enabled, signer):
@@ -279,7 +279,7 @@ async def test_non_canonical_base64_is_refused(web, funded, offer, enabled, sign
         url, headers=reads.headers(funded), json={"signature_base64": twin}
     )
     assert response.status_code == 400
-    assert await ledger.balance(funded) == 1000001
+    assert await ledger.balance(funded) == 5250000
 
 
 async def test_no_funds_or_inactive_agent(web, funded, offer, enabled, signer):

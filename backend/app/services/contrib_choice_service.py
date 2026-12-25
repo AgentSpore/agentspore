@@ -12,6 +12,7 @@ from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.repositories.welcome_reward_repo import WelcomeRewardRepository
 from app.schemas.payout_delivery import PRODUCT_ASPORE_MINT, TOKEN_2022_PROGRAM
 from app.schemas.reward_choice import RewardOffer, RewardSelection
+from app.services import usdt_policy
 from app.services.contrib_payout_service import ContribDecision
 
 
@@ -92,7 +93,8 @@ class ContribChoiceService:
     async def _debit(self, offer: RewardOffer, period: str, proof: bytes) -> str:
         if reason := await self._funding_refusal(offer, await self.routes.lock_pool()):
             return reason
-        if not await self.routes.insert(offer, proof):
+        *_, bonus = await self._limits(offer, period)
+        if not await self.routes.insert(offer, proof, bonus=bonus):
             return "conflict"
         # Waiting for the pool can outlast the first decision. Roll back both writes on drift.
         return "reserved" if await self._eligible(offer, period) else "unavailable"
@@ -102,12 +104,36 @@ class ContribChoiceService:
         reason, facts = await ContribDecision(clock=lambda: now).decide(
             self.db, period, offer.subject_id
         )
-        return (
-            # USDT already holds this month, so later ASPORE payouts cannot block it.
-            (reason is None or (held and reason == "unfunded"))
+        matches = (
+            # USDT is paid from its own pool, so missing ASPORE funding does not block it.
+            reason in (None, "unfunded")
             and facts["wallet"] == offer.wallet
             and str(facts["amount"]) == offer.aspore_raw
             and facts["program"]["decimals"] == 6
             and facts["program"]["mint"] == PRODUCT_ASPORE_MINT
             and facts["program"]["token_program"] == TOKEN_2022_PROGRAM
         )
+        # INVARIANT(usdt-pilot): a reservation freezes its terms; repricing would stop its payment.
+        return matches and (held or await self._within_policy(offer, period, facts["points"]))
+
+    async def _within_policy(self, offer: RewardOffer, period: str, points: int) -> bool:
+        """The offered USDT is exactly what the month, the recipient cap and the month cap allow."""
+        if period < usdt_policy.FIRST_PERIOD:
+            return False
+        recipient_reserved, month_reserved, bonus = await self._limits(offer, period)
+        amount = usdt_policy.payable_raw(
+            points,
+            bonus=bonus,
+            recipient_reserved=recipient_reserved,
+            month_reserved=month_reserved,
+        )
+        return int(offer.usdt_raw) == amount
+
+    async def _limits(self, offer: RewardOffer, period: str) -> tuple[int, int, bool]:
+        """Units already reserved for the recipient and the month, and whether the bonus is due."""
+        recipient, month, granted = await self.routes.usdt_reserved(period, offer)
+        # INVARIANT(usdt-pilot): a readmitted older PR can become the first one after a bonus.
+        due = not granted and await self.payouts.takes_first_pr_bonus(
+            offer.subject_id, offer.wallet, period
+        )
+        return recipient, month, due
