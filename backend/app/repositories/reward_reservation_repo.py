@@ -96,3 +96,15 @@ class RewardReservationRepository:
             """),
             {"subject": subject, "quote": quote},
         )
+
+    async def pool_snapshot(self) -> tuple[int, int]:
+        """One snapshot covers the pool and all USDT holds, excluding ASPORE intents."""
+        result = await self.db.execute(
+            text("""
+            SELECT available, (SELECT coalesce(sum(usdt_raw),0)
+                               FROM reward_routes WHERE intent_id IS NULL)
+            FROM reward_usdt_pool
+        """)
+        )
+        available, reserved = result.one()
+        return int(available), int(reserved)
