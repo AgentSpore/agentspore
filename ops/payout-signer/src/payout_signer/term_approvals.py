@@ -1,5 +1,6 @@
 """One human approval of reward terms: quote, wallet and amount, valid for a day."""
 
+import argparse
 import os
 import re
 import time
@@ -72,3 +73,28 @@ def revoke_terms(directory: Path, quote: str) -> None:
     name = f"terms-{_quote(quote)}.revoked"
     with _directory(directory, writing=True) as fd:
         _persist(fd, name)
+
+
+DONE = {"approve": "terms_approved", "revoke": "terms_revoked"}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=tuple(DONE))
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("subject", help="reservation file to approve, or quote id to revoke")
+    args = parser.parse_args()
+    try:
+        if args.action == "approve":
+            approve_terms(args.directory, Path(args.subject))
+        else:
+            revoke_terms(args.directory, args.subject)
+    except (OSError, ValueError, TypeError):
+        print("decision_failed")
+        return 1
+    print(DONE[args.action])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

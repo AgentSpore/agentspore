@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import runpy
 import sys
 import time
 
@@ -11,9 +10,9 @@ import pytest
 from solders.hash import Hash
 from solders.keypair import Keypair
 
-from payout_signer.operator_cli import main as cli
 from payout_signer.signer import sign_request
 from payout_signer.term_approvals import approve_terms, revoke_terms
+from payout_signer.term_approvals import main as cli
 from payout_signer.verdict import Verdict
 
 from . import conftest
@@ -35,20 +34,23 @@ def attempt(pilot, usdt, monkeypatch):
     files = pilot[0]
     wallet = json.loads(files[1].read_bytes())["wallet"]
 
-    def build(epoch=2, height=1001, prior="expired", seed=7):
+    def build(epoch=2, height=1001, prior="expired", seed=7, at=761):
+        monkeypatch.setattr(time, "time", lambda: at)
         blockhash = Hash.from_bytes(bytes([seed]) * 32)
         monkeypatch.setattr(conftest, "BLOCKHASH", blockhash)
         dest = conftest.get_associated_token_address(
             conftest.Pubkey.from_string(wallet), usdt.mint, usdt.program
         )
         request = usdt.request(usdt.message(dest=dest), name=f"request-{epoch}-{seed}")
-        context = {"epoch": epoch, "last_valid_block_height": "2000"}
+        context = {"epoch": epoch, "last_valid_block_height": str(1000 * epoch)}
         change(request, **context)
         change(files[2], recent_blockhash=str(blockhash), **context)
         change(
             files[4],
             epoch=epoch,
             height=height,
+            checked_at=at - 1,
+            lease_expires_at=at + 59,
             prior_outcome=prior,
             request_sha256=hashlib.sha256(request.read_bytes()).hexdigest(),
         )
@@ -115,7 +117,7 @@ def test_height_must_pass_every_bound_attempt(pilot, attempt, quote):
     files = pilot[0]
     assert approve(files) == 0
     other = files[0] / f"quote-{quote}.2"
-    other.write_text(f"{'a' * 64} 1500")
+    other.write_text(f"{'a' * 64} 1500 101")
     assert approve(attempt(epoch=3, height=1001)) == 1
     assert approve(attempt(epoch=3, height=1501)) == 0
 
@@ -252,7 +254,7 @@ def test_damaged_decision_file_refuses(pilot, usdt, attempt, quote, target, dama
 @pytest.mark.parametrize("name", ["quote-{}.0", "quote-{}.01", "quote-{}.1.bak"])
 def test_malformed_binding_name_refuses(pilot, quote, name):
     files = pilot[0]
-    (files[0] / name.format(quote)).write_text(f"{'a' * 64} 500")
+    (files[0] / name.format(quote)).write_text(f"{'a' * 64} 500 101")
     assert approve(files) == 1
 
 
@@ -270,25 +272,53 @@ def test_malformed_reservation_is_not_approved(pilot, usdt, key, value):
 def test_terms_commands(pilot, quote, monkeypatch, capsys):
     files = pilot[0]
     for action, value, expected, code in [
-        ("approve-terms", str(files[1]) + ".missing", "decision_failed", 1),
-        ("approve-terms", str(files[1]), "terms_approved", 0),
-        ("revoke-terms", "../x", "decision_failed", 1),
-        ("revoke-terms", quote, "terms_revoked", 0),
-        ("approve-terms", str(files[1]), "decision_failed", 1),
+        ("approve", str(files[1]) + ".missing", "decision_failed", 1),
+        ("approve", str(files[1]), "terms_approved", 0),
+        ("revoke", "../x", "decision_failed", 1),
+        ("revoke", quote, "terms_revoked", 0),
+        ("approve", str(files[1]), "decision_failed", 1),
     ]:
-        monkeypatch.setattr(sys, "argv", ["approvals", action, str(files[0]), value])
+        monkeypatch.setattr(sys, "argv", ["term_approvals", action, str(files[0]), value])
         assert cli() == code
         assert capsys.readouterr().out == expected + "\n"
 
 
-def test_documented_module_command_reaches_both_kinds_of_action(pilot, quote, monkeypatch, capsys):
-    for action, value, expected in [
-        ("revoke-terms", quote, "terms_revoked\n"),
-        ("revoke", pilot[1], "revoked\n"),
-    ]:
-        monkeypatch.setattr(sys, "argv", ["approvals", action, str(pilot[0][0]), value])
-        monkeypatch.delitem(sys.modules, "payout_signer.approvals", raising=False)
-        monkeypatch.delitem(sys.modules, "payout_signer.operator_cli", raising=False)
-        with pytest.raises(SystemExit) as done:
-            runpy.run_module("payout_signer.approvals", run_name="__main__")
-        assert (done.value.code, capsys.readouterr().out) == (0, expected)
+@pytest.mark.parametrize(("at", "code"), [(760, 1), (761, 0)])
+def test_later_epoch_waits_on_the_signer_clock(pilot, attempt, at, code):
+    assert approve(pilot[0]) == 0
+    assert approve(attempt(at=at)) == code
+
+
+def test_forged_height_cannot_skip_the_wait(pilot, attempt, quote):
+    files = pilot[0]
+    assert approve(files) == 0
+    assert approve(attempt(height=1900, at=200)) == 1
+    assert not (files[0] / f"quote-{quote}.2").exists()
+
+
+def test_every_earlier_binding_must_be_old_enough(pilot, attempt):
+    assert approve(pilot[0]) == 0
+    assert approve(attempt()) == 0
+    assert approve(attempt(epoch=3, height=2001, at=1420, seed=8)) == 1
+    assert approve(attempt(epoch=3, height=2001, at=1421, seed=8)) == 0
+
+
+@pytest.mark.parametrize("bound_at", ["99999999999", "x", "-1", "1.5", "", "1" * 13])
+def test_future_or_malformed_bind_time_refuses(pilot, attempt, quote, bound_at):
+    files = pilot[0]
+    assert approve(files) == 0
+    path = files[0] / f"quote-{quote}.1"
+    path.write_text(path.read_text().rsplit(" ", 1)[0] + " " + bound_at)
+    assert approve(files) == 1
+    assert approve(attempt()) == 1
+
+
+def test_retry_keeps_the_first_bind_time(pilot, monkeypatch, quote):
+    files, digest = pilot
+    assert approve(files) == 0
+    path = files[0] / f"quote-{quote}.1"
+    assert path.read_text() == f"{digest} 1000 101"
+    monkeypatch.setattr(time, "time", lambda: 130)
+    change(files[4], checked_at=129)
+    assert approve(files) == 0
+    assert path.read_text() == f"{digest} 1000 101"

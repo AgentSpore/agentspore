@@ -39,7 +39,7 @@ A person approves one reward: the quote, the wallet and the amount. Run this
 with the same independent RESERVATION.
 
 ```sh
-python -m payout_signer.approvals approve-terms "$APPROVAL_DIR" "$RESERVATION"
+python -m payout_signer.term_approvals approve "$APPROVAL_DIR" "$RESERVATION"
 ```
 
 The approval lasts 24 hours. Repeat the same terms to extend it. A quote never
@@ -47,7 +47,7 @@ accepts a different wallet or amount. To stop all signing for a quote, run the
 command below. It is permanent and acts at once, even on a verified request.
 
 ```sh
-python -m payout_signer.approvals revoke-terms "$APPROVAL_DIR" "$QUOTE_ID"
+python -m payout_signer.term_approvals revoke "$APPROVAL_DIR" "$QUOTE_ID"
 ```
 
 ## Verify each attempt
@@ -94,6 +94,8 @@ while it is live. Verification requires all of the following:
 - the epoch is higher than every bound epoch of the quote;
 - the finalized height is above the block height limit of every earlier bound
   attempt;
+- at least 660 seconds have passed, by the signer host clock, since each
+  earlier attempt was first verified;
 - prior_outcome is failed or expired.
 
 Epochs may be skipped. One epoch accepts one request. A directory with an older

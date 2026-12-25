@@ -4,7 +4,6 @@ import argparse
 import fcntl
 import os
 import re
-import runpy
 import stat
 import time
 from collections.abc import Callable, Generator
@@ -156,5 +155,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # By name: the signer imports this module, so it must not import the command line.
-    runpy.run_module("payout_signer.operator_cli", run_name="__main__")
+    raise SystemExit(main())

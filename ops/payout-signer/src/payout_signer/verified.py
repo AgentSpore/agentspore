@@ -22,6 +22,8 @@ from payout_signer.terms import checked_terms
 
 # The backend refuses to send in the last 60 blocks. Signing and handoff need a few seconds more.
 APPROVAL_MARGIN_BLOCKS = 75
+# The backend expires an attempt after ten minutes; add the longest signing window and a margin.
+REISSUE_WAIT = 660
 
 
 def _units(value: object) -> int:
@@ -73,41 +75,49 @@ def window(proof: dict, digest: str, row: dict, link: dict) -> tuple[int, int]:
     return start, end
 
 
-def _past_limits(fd: int, quote: str, epoch: int) -> list[int]:
-    """Read the height limits of earlier attempts; refuse anything newer or unreadable."""
+def _earlier(fd: int, quote: str, epoch: int, now: int) -> list[tuple[int, int]]:
+    """Read limit and bind time of earlier attempts; refuse anything newer or unreadable."""
     prefix = "quote-" + quote
-    limits = []
+    earlier = []
     for name in os.listdir(fd):
         if not name.startswith(prefix) or name.endswith(".new"):
             continue
         # INVARIANT(usdt-pilot): an unnumbered legacy binding has no limit to check against.
         number = re.fullmatch(r"\.([1-9][0-9]{0,18})", name.removeprefix(prefix))
-        bound = re.fullmatch(rb"[0-9a-f]{64} ([1-9][0-9]{0,19})", _read(fd, name, 85) or b"")
-        if not number or not bound or int(number[1]) > epoch:
+        bound = re.fullmatch(
+            rb"[0-9a-f]{64} ([1-9][0-9]{0,19}) ([0-9]{1,12})", _read(fd, name, 98) or b""
+        )
+        if not number or not bound or int(number[1]) > epoch or int(bound[2]) > now:
             raise ValueError
         if int(number[1]) < epoch:
-            limits.append(int(bound[1]))
-    return limits
+            earlier.append((int(bound[1]), int(bound[2])))
+    return earlier
 
 
 def _bind(fd: int, quote: str, digest: str, link: dict, height: int) -> None:
     """Check both directions before reserving either under the operator lock."""
-    epoch, limit = link["epoch"], link["last_valid_block_height"]
+    epoch, now = link["epoch"], int(time.time())
     # INVARIANT(usdt-pilot): the signer's own proof that earlier signed bytes can no longer land.
-    if any(height <= past for past in _past_limits(fd, quote, epoch)):
-        raise ValueError
-    missing = []
-    # The signer identity reads the quote of a request to find revoked terms.
-    for name, value, mode in (
-        (f"quote-{quote}.{epoch}", f"{digest} {limit}", 0o600),
-        (digest + ".quote", quote, 0o640),
+    # The clock floor holds when the height or an earlier limit in the evidence is wrong.
+    if any(
+        height <= limit or now < bound_at + REISSUE_WAIT
+        for limit, bound_at in _earlier(fd, quote, epoch, now)
     ):
-        data = value.encode()
-        found = _read(fd, name, len(data), sync=True)
-        if found is None:
-            missing.append((name, data, mode))
-        elif found != data:
-            raise ValueError
+        raise ValueError
+    attempt = f"quote-{quote}.{epoch}"
+    request = f"{digest} {link['last_valid_block_height']}".encode()
+    missing = []
+    found = _read(fd, attempt, 98, sync=True)
+    if found is None:
+        missing.append((attempt, request + f" {now}".encode(), 0o600))
+    elif found.rsplit(b" ", 1)[0] != request:
+        raise ValueError
+    # The signer identity reads the quote of a request to find revoked terms.
+    found = _read(fd, digest + ".quote", len(quote), sync=True)
+    if found is None:
+        missing.append((digest + ".quote", quote.encode(), 0o640))
+    elif found != quote.encode():
+        raise ValueError
     for name, data, mode in missing:
         _publish(fd, name, data, mode)
 
