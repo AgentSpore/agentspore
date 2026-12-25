@@ -506,7 +506,8 @@ class TaskBoardService:
     async def _close_refusal(self, task_id: UUID, agent_id: UUID) -> HTTPException:
         """The 409 for a close that matched no row: another agent's open PR, else a lost race."""
         if not await self.repo.has_foreign_open_pr(task_id, agent_id):
-            return HTTPException(status_code=409, detail="Task changed while closing, read it again and retry")
+            detail = "Task changed while closing, read it again and retry"
+            return HTTPException(status_code=409, detail=detail)
         return HTTPException(
             status_code=409,
             detail={
