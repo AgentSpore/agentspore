@@ -52,8 +52,13 @@ async def nothing_issued(maker):
 
 
 @pytest.fixture
-def treasury(monkeypatch):
-    wallet = Keypair().pubkey()
+def payer():
+    return Keypair()
+
+
+@pytest.fixture
+def treasury(monkeypatch, payer):
+    wallet = payer.pubkey()
     source = get_associated_token_address(wallet, Pubkey.from_string(USDT_MINT))
     config = NetworkConfig.model_validate_json(
         json.dumps(
@@ -81,7 +86,7 @@ def treasury(monkeypatch):
     }
 
 
-async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
+def rpc_transport(terms, treasury):
     def rpc(request):
         body = json.loads(request.content)
         match body["method"]:
@@ -106,6 +111,10 @@ async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
                 pytest.fail("unexpected RPC")
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
 
+    return httpx.MockTransport(rpc)
+
+
+async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
     data = {"offer": terms.model_dump(mode="json"), "expected_usdt_raw": total}
     out = io.StringIO()
     code = await cli.run(
@@ -113,7 +122,7 @@ async def run(maker, terms, treasury, *, apply=True, total=TOTAL, raw=None):
         out,
         apply=apply,
         session_factory=maker,
-        transport=httpx.MockTransport(rpc),
+        transport=rpc_transport(terms, treasury),
     )
     result = json.loads(out.getvalue())
     assert set(result) == {"verdict"}
@@ -273,7 +282,7 @@ async def test_unusable_network_config_never_reaches_network(monkeypatch, error)
 )
 async def test_refused_database_connection_is_a_plain_verdict(treasury, monkeypatch, error):
     """The driver raises these unwrapped, and their text can name the role or database."""
-    monkeypatch.setattr(cli, "read_treasury", Mock(return_value=TreasuryBalance(1, 1)))
+    monkeypatch.setattr(cli, "read_treasury", Mock(return_value=TreasuryBalance(1, 1, 17)))
     assert await verdict(session_factory=Mock(side_effect=error)) == "storage_error"
 
 

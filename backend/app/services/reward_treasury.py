@@ -16,9 +16,10 @@ MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 class TreasuryBalance:
     units: int
     finalized_at: int
+    slot: int
 
 
-def _amount(account: dict, wallet: str) -> int:
+def checked_usdt_amount(account: dict, wallet: str) -> int:
     if account["owner"] != SPL_PROGRAM or account["executable"] is not False:
         raise ValueError
     parsed = account["data"]["parsed"]
@@ -58,11 +59,11 @@ def read_treasury(client: httpx.Client, config: NetworkConfig) -> TreasuryBalanc
             {"commitment": "finalized", "encoding": "jsonParsed"},
         ],
     )
-    units = _amount(result["value"], config.signer_pubkey)
+    units = checked_usdt_amount(result["value"], config.signer_pubkey)
     slot = result["context"]["slot"]
     if type(slot) is not int or slot <= 0:
         raise ValueError
     timestamp = rpc_call(client, endpoint, "getBlockTime", [slot])
     if type(timestamp) is not int or timestamp <= 0:
         raise ValueError
-    return TreasuryBalance(units, timestamp)
+    return TreasuryBalance(units, timestamp, slot)

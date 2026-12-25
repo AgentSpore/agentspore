@@ -66,3 +66,27 @@ reconcile finalized outflows and define the release of corresponding holds.
 Run `python -m pytest -q tests/test_reward_accounting.py` with the backend
 test dependencies and Docker. Tests use disposable PostgreSQL and synthetic
 RPC responses. No funded wallet is required.
+
+## Rehearse the handoff
+
+Run `python -m pytest -q tests/test_reward_review_flow.py` from backend in
+a full checkout. The tests use the repository's [queue](../../ops/payout-orchestrator/REVIEW.md)
+and [offline approval](../../ops/payout-signer/USDT.md) modules. They inject an
+ephemeral payer, simulated finalized RPC responses and a synthetic review
+lease. No key files, funded accounts or live network are needed.
+
+The internal `compile_review` function takes a trusted review context. The
+private intent ID is the original quote UUID. The function checks the stored
+USDT choice signature again and requires a fresh funding match. It produces
+one unsigned classic SPL transfer for an existing associated token account.
+Before compilation, the recipient account must be initialized and match
+the wallet, mint and token program. The blockhash must be valid and height
+below the limit. The finalized reads use the treasury slot as a lower bound.
+Keep the draft private. It grants no lease and does not enqueue a payment. An offline signature proves
+neither dispatch nor settlement.
+
+Any future live worker must separately prove exclusive ownership of the
+lease, current recipient eligibility, destination account readiness, block
+validity, funding and absence of an earlier payment. Keep the existing
+automatic worker separate. On ambiguous delivery, reconcile the original
+transaction before considering another attempt.
