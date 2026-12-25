@@ -206,7 +206,7 @@ async def run(
     except (*STORAGE_ERRORS, *RECEIPT_ERRORS) as exc:
         # The text can carry a URL or SQL parameters. A dispatch may already be claimed.
         logger.error("USDT command stopped: {} {}", command, type(exc).__name__)
-        stopped = "storage_error" if isinstance(exc, STORAGE_ERRORS) else "failed"
+        stopped = "storage_error" if isinstance(exc, STORAGE_ERRORS) else "internal_error"
         verdict = "reconcile_required" if command == "dispatch" else stopped
     finally:
         if directory is not None:

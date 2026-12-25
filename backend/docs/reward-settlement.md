@@ -32,13 +32,18 @@ attempt, and `envelope.json`, the signed envelope. Use a new directory for every
 attempt.
 
 Sign `request.json` within its deadline, store the envelope, run `dispatch DIR`,
-then run `reconcile` until it answers `settled` or `failed`.
+then run `reconcile` until it answers `settled` or `failed`. Any other answer is
+explained below. Never pay by hand while an attempt is open.
 
 ## Refusals
 
 | Verdict | Next step |
 |---|---|
-| `reconcile_required` | The send right may be taken. Run `reconcile`, and never pay by hand. |
+| `reconcile_required` | The send right may be taken. Run `reconcile`. |
+| `not_sent` | The newest attempt has not been sent. Repeat `dispatch` before its deadline, otherwise `expire` it. |
+| `not_finalized` | Repeat `reconcile`. If this lasts ten minutes past the deadline, run `expire`. |
+| `absent` | The reward has no attempt. |
+| `storage_error`, `internal_error` | The result is unknown. Repeat the command. |
 | `unsafe_directory` | Fix the path, the owner or the mode. |
 
 Other words come from the [attempt rules](reward-accounting.md).

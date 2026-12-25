@@ -248,7 +248,7 @@ async def test_switched_off_pilot_sends_nothing(operator, payer, settings, monke
         patch.setattr(cli, "load_network_config", lambda _: pytest.fail("config read"))
         patch.setattr(cli, "storage", lambda *_: pytest.fail("database"))
         assert await operator.run("dispatch", directory) == "disabled"
-    assert await operator.run("reconcile") == "absent"
+    assert await operator.run("reconcile") == "not_sent"
     assert await operator.run("expire") == "not_expired"
     assert await operator.run("revoke", directory) == "revoked"
     assert not operator.sent
@@ -261,6 +261,32 @@ async def test_broken_dispatch_asks_for_reconciliation(operator, payer, monkeypa
     broken = AsyncMock(side_effect=outcome, return_value="ledger_unavailable")
     monkeypatch.setattr(RewardSettlementService, "dispatch", broken)
     assert await operator.run("dispatch", directory) == "reconcile_required"
+    assert "secret" not in "".join(operator.log)
+
+
+async def test_reconcile_never_answers_for_an_older_attempt(operator, payer, monkeypatch):
+    assert await operator.run("reconcile") == "absent"
+    first = await operator.open_attempt()
+    sign(first, payer)
+    assert await operator.run("dispatch", first) == "submitted"
+    operator.receipt = base.Pilot.landed(operator, err="failure")
+    assert await operator.run("reconcile") == "failed"
+    operator.fresh_blockhash(last_valid=1200)
+    second = await operator.open_attempt("two")
+    sign(second, payer)
+    with monkeypatch.context() as patch:
+        lost = AsyncMock(side_effect=ConnectionResetError)
+        patch.setattr(RewardSettlementService, "_claim", lost)
+        assert await operator.run("dispatch", second) == "reconcile_required"
+    assert await operator.run("reconcile") == "not_sent"
+    assert await operator.run("dispatch", second) == "submitted"
+    assert len(set(operator.sent)) == 2
+
+
+async def test_unforeseen_error_is_not_an_outcome(operator, monkeypatch):
+    broken = AsyncMock(side_effect=KeyError("secret"))
+    monkeypatch.setattr(RewardSettlementService, "reconcile", broken)
+    assert await operator.run("reconcile") == "internal_error"
     assert "secret" not in "".join(operator.log)
 
 
