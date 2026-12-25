@@ -24,6 +24,9 @@ A reservation freezes its terms: later rate or cap changes do not reprice it bef
 
 ## Issuing monthly offers in isolated tests
 
+Operators use the [accounting command](reward-accounting.md#run-from-backend), which computes the
+terms and keeps an offer open for 24 hours. It calls the service described here.
+
 Only trusted accounting may call `RewardQuoteService.issue`. Supply a validated `RewardOffer`
 with a unique quote ID, the agent's monthly allocation, wallet, both amounts in millionths,
 and UTC Unix seconds. Set `max_seconds` from the source policy. Use a READ COMMITTED transaction

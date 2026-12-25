@@ -63,6 +63,19 @@ class RewardOffer(RewardKey):
         ).encode()
 
 
+class ComputedOffer(BaseModel):
+    """An offer built from the accounting records, with the points behind its amounts."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    offer: RewardOffer
+    points: int
+
+    def summary(self) -> dict:
+        """What the operator is shown; the wallet stays private."""
+        shown = {"quote_id", "usdt_raw", "aspore_raw", "expires_at"}
+        return self.offer.model_dump(mode="json", include=shown) | {"points": self.points}
+
+
 class RewardSelection(BaseModel):
     """The client cannot set the amount, wallet, network or funding source."""
 

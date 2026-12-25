@@ -14,8 +14,7 @@ configured signer on Solana mainnet. Do not repoint the ASPORE worker.
 Use a trusted RPC independent of the accounting statement. No signing key
 is needed. Never accept input from a public endpoint, agent or profile.
 
-Accounting approves both amounts in millionths for a single allocation.
-Their ratio is a fixed budget alternative. No market price is inferred.
+The command computes both amounts by the [USDT amount](contrib-usdt-choice.md#usdt-amount) rules.
 The external funding statement must cover cumulative funding of the dedicated account at
 the same cutoff. Do not derive it from either the database or the RPC.
 
@@ -27,28 +26,26 @@ out of shell history, process arguments and logs.
 | Invocation | Input | Success |
 |---|---|---|
 | `python -m app.cli.reward_accounting` | Only `expected_usdt_raw` as a canonical unsigned decimal string | `matched` for the balance snapshot |
-| Same command | Positive `expected_usdt_raw` plus `offer` | `ready` after trial issuance and rollback |
-| Add `--apply` | Same approved document with offer | `issued` after commit |
+| Same command | `agent_id`, `period` (`YYYY-MM`) and positive `expected_usdt_raw` | `ready` after trial issuance and rollback |
+| Add `--apply` | Same document with agent and month | `issued` after commit |
 
 Only monthly contribution rewards get an offer. The welcome reward stays in ASPORE.
-Supply the exact RewardOffer fields inside the offer object. They are
-program (`contrib.v1`), allocation_id, subject_id, wallet, quote_id,
-aspore_raw, usdt_raw, issued_at and expires_at. Times are integer UTC Unix
-seconds. The maximum lifetime is 120 seconds. Retry an ambiguous commit with
-the identical document. A `replayed` verdict confirms only a previous issuance.
-It does not extend the window, confirm eligibility or certify current funding.
-Run a balance-only check for a new snapshot.
+`ready` and `issued` also print `quote_id`, `usdt_raw`, `aspore_raw`, `points` and `expires_at`
+(UTC Unix seconds), never the wallet. A `ready` quote ID is discarded with the trial.
+An offer lives 24 hours. After an unclear commit run the same document again: `active` means an
+offer is open (the agent sees it in its quote list), `already_admitted` that the month is taken.
+If the points or wallet change after issue, or a cap no longer covers the amount, the offer
+cannot be selected, and a new one is possible only after `expires_at`.
 
 A finalized RPC slot must have a block time within the previous 90 seconds
 according to PostgreSQL. Free units plus outstanding reservations must equal
-the finalized balance. Adding settled units must give cumulative funding. An offer never holds funds. Selection separately
-checks available funds under lock.
+the finalized balance. Adding settled units must give cumulative funding. An offer never holds funds. Selection separately checks available funds under lock.
 
 On any nonzero exit, stop and check the statement, configuration, RPC
 freshness, eligibility and existing holds. Never adjust balances solely to
 silence a mismatch. A matching snapshot does not authorize a transfer.
-A transfer that has landed but has no verified receipt causes a mismatch.
-Reconcile it before issuing more offers. Never refund the original ASPORE hold.
+A transfer without a verified receipt causes a mismatch: reconcile it before issuing more offers.
+Never refund the original ASPORE hold.
 
 ## Refusals
 
@@ -58,14 +55,17 @@ Reconcile it before issuing more offers. Never refund the original ASPORE hold.
 | `configuration_error` | Check the settings and the network configuration file. |
 | `unverified` | The RPC did not prove the account, its slot is stale, or the three totals differ. Check each before retrying. |
 | `unavailable` | Free units do not cover the offer, or the agent cannot select it. Nothing was issued. |
-| `storage_error` | The commit may be unknown. After `--apply`, resend the identical document. |
+| `storage_error` | The commit may be unknown. After `--apply`, run the same document again. |
+| `period_open`, `wallet_paused`, `no_wallet`, `nothing_payable`, `rewards_excluded`, `agent_missing`, `agent_inactive`, `program_disabled` | Nothing is due to the agent now. |
+| `before_first_period` | The month is paid in ASPORE only. |
+| `recipient_cap`, `month_cap` | The recipient or the month has no USDT left for this amount. |
+| `active`, `already_admitted` | An offer is already open, or the month is already paid or reserved. |
 | Any other | See [issuing monthly offers](contrib-usdt-choice.md#issuing-monthly-offers-in-isolated-tests). |
 
 ## Verification
 
-Run `python -m pytest -q tests/test_reward_accounting.py` with the backend
-test dependencies and Docker. Tests use disposable PostgreSQL and synthetic
-RPC responses. No funded wallet is required.
+Run `python -m pytest -q tests/test_reward_accounting.py` with the backend test dependencies
+and Docker. Tests use disposable PostgreSQL and synthetic RPC responses. No funded wallet is required.
 
 ## Rehearse the handoff
 

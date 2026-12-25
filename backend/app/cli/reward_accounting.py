@@ -3,11 +3,12 @@
 import asyncio
 import json
 import sys
-from typing import TextIO
+from typing import Annotated, TextIO
+from uuid import UUID
 
 import httpx
 from asyncpg import exceptions as pg_errors
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -27,10 +28,10 @@ STORAGE_ERRORS = (
 try:
     from app.core.config import get_settings
     from app.schemas.payout_delivery import RawUnits
-    from app.schemas.reward_choice import RewardOffer
+    from app.schemas.reward_choice import CONTRIBUTION_PERIOD
     from app.schemas.solana_choice import PositiveUnits
     from app.services.payout_network_config import ConfigurationError, load_network_config
-    from app.services.reward_accounting import audit, publish_checked
+    from app.services.reward_accounting import audit, publish_computed
     from app.services.reward_treasury import read_treasury
 except CONFIG_ERRORS:
     IMPORT_READY = False
@@ -43,7 +44,8 @@ else:
 
     class Statement(BaseModel):
         model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
-        offer: RewardOffer
+        agent_id: UUID
+        period: Annotated[str, Field(pattern=CONTRIBUTION_PERIOD)]
         expected_usdt_raw: PositiveUnits
 
 
@@ -54,9 +56,9 @@ def _unique(items: list[tuple[str, object]]) -> dict:
     return obj
 
 
-def _emit(out: TextIO, verdict: str) -> int:
-    out.write(json.dumps({"verdict": verdict}) + "\n")
-    return 0 if verdict in {"ready", "issued", "replayed", "matched"} else 1
+def _emit(out: TextIO, verdict: str, details: dict | None = None) -> int:
+    out.write(json.dumps({"verdict": verdict} | (details or {})) + "\n")
+    return 0 if verdict in {"ready", "issued", "matched"} else 1
 
 
 def _parse(raw: bytes, apply: bool) -> "Statement | AuditRequest":
@@ -65,7 +67,7 @@ def _parse(raw: bytes, apply: bool) -> "Statement | AuditRequest":
     data = json.loads(raw, object_pairs_hook=_unique)
     if not isinstance(data, dict):
         raise ValueError
-    schema = Statement if apply or "offer" in data else AuditRequest
+    schema = Statement if apply or data.keys() - {"expected_usdt_raw"} else AuditRequest
     return schema.model_validate_json(raw)
 
 
@@ -99,16 +101,19 @@ async def run(
             if isinstance(statement, AuditRequest):
                 result = await audit(db, expected, balance)
             else:
-                result = await publish_checked(db, statement.offer, expected, balance)
-            if apply and result == "issued":
+                result = await publish_computed(
+                    db, statement.agent_id, statement.period, expected, balance
+                )
+            if apply and not isinstance(result, str):
                 await db.commit()
             else:
                 await db.rollback()
-                if result == "issued":
-                    result = "ready"
     except STORAGE_ERRORS:
         return _emit(out, "storage_error")
-    return _emit(out, result)
+    details = None
+    if not isinstance(result, str):
+        result, details = "issued" if apply else "ready", result.summary()
+    return _emit(out, result, details)
 
 
 def main(args: list[str]) -> int:

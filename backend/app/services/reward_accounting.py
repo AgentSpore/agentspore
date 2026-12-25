@@ -1,15 +1,28 @@
 """Publish only exact accounting alternatives with independently observed USDT backing."""
 
+from uuid import UUID
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
-from app.schemas.reward_choice import RewardOffer
+from app.schemas.reward_choice import ComputedOffer, RewardOffer
 from app.services.contrib_choice_service import ContribChoiceService
 from app.services.reward_quote_service import RewardQuoteService
 from app.services.reward_treasury import TreasuryBalance
 
-MAX_SECONDS = 120
+MAX_SECONDS = 86400
 MAX_BALANCE_AGE = 90
+
+
+async def publish_computed(
+    db: AsyncSession, subject: UUID, period: str, expected: int, balance: TreasuryBalance
+) -> ComputedOffer | str:
+    """Compute the month's offer and publish it through the same checks as any other."""
+    computed = await ContribChoiceService(db).propose(subject, period, lifetime=MAX_SECONDS)
+    if isinstance(computed, str):
+        return computed
+    verdict = await publish_checked(db, computed.offer, expected, balance)
+    return computed if verdict == "issued" else verdict
 
 
 async def publish_checked(
