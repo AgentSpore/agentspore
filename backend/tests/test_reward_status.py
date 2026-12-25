@@ -8,12 +8,15 @@ import test_contrib_reservation_db as ledger
 import test_reward_quotes as quotes
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from loguru import logger
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import install_problem_handlers
+from app.repositories.reward_quote_repo import RewardQuoteRepository
 
 pytestmark = pytest.mark.integration
 usage_pg = payout.usage_pg
@@ -130,7 +133,37 @@ async def test_missing_pilot_schema_is_generic(api, enabled, funded):
         response = await api.get(path, headers=headers(funded))
         assert response.status_code == 503
         assert response.json()["detail"] == "Rewards unavailable"
+        assert "UndefinedTable" not in response.text
         assert response.headers["cache-control"] == PRIVATE
+
+
+async def test_unreachable_database_is_retryable_and_logged(api, enabled, funded):
+    engine = create_async_engine("postgresql+asyncpg://127.0.0.1:1/none")
+
+    async def session():
+        async with AsyncSession(engine) as db:
+            yield db
+
+    api._transport.app.dependency_overrides[get_db] = session
+    lines: list[str] = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        response = await api.get(QUOTES, headers=headers(funded))
+    finally:
+        logger.remove(sink)
+        await engine.dispose()
+    assert response.status_code == 503
+    assert response.json()["retryable"] is True
+    assert response.headers["cache-control"] == PRIVATE
+    assert any("Reward read failed" in line for line in lines)
+
+
+async def test_offer_disappears_at_the_exact_expiry(funded, offer):
+    assert await quotes.issue(funded, offer) == "issued"
+    async with funded.maker() as db:
+        repo = RewardQuoteRepository(db)
+        for now, count in ((offer.expires_at - 1, 1), (offer.expires_at, 0)):
+            assert len(await repo.visible(offer.subject_id, now=now, after=None, limit=5)) == count
 
 
 async def test_filter_before_cursor_and_limit(api, enabled, funded, offer):
@@ -177,7 +210,10 @@ async def test_malformed_inputs_and_read_only(api, enabled, funded, offer):
         response = await api.get(path, headers=headers(funded))
         assert response.status_code == 422
         assert response.headers["cache-control"] == PRIVATE
-        assert response.json()["detail"] == "Invalid request"
+        (error,) = response.json()["detail"]
+        assert set(error) == {"loc", "msg", "type"}
+        assert error["loc"][-1] in {"after", "quote_id"}
+        assert "bad-id" not in response.text
     for path in (QUOTES, STATUS + str(offer.quote_id)):
         assert (await api.post(path, headers=headers(funded))).status_code == 405
     assert await payout.run_sql(funded, "SELECT 1 FROM reward_routes") == []

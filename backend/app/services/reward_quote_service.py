@@ -22,6 +22,8 @@ class RewardQuoteService:
         if offer.contribution_period() is None:
             return "invalid_allocation"
         ledger = WelcomeRewardRepository(self.db)
+        # INVARIANT(usdt-pilot): decision_clock() rejects REPEATABLE READ. An old snapshot hides
+        # an ASPORE approval, and a paid month would get a new offer.
         await ledger.decision_clock()
         await ledger.limit_lock_wait()
         if prior := await self.repo.prior(offer):

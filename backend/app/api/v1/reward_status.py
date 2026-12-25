@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
+from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import DatabaseSession
@@ -29,9 +30,13 @@ async def require_pilot(request: Request, response: Response) -> AsyncIterator[N
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **PRIVATE}
         raise
-    except RequestValidationError:
-        raise HTTPException(422, "Invalid request", headers=PRIVATE) from None
-    except SQLAlchemyError:
+    except RequestValidationError as exc:
+        fields = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
+        raise HTTPException(422, fields, headers=PRIVATE) from None
+    except (SQLAlchemyError, OSError) as exc:
+        # The error text carries SQL parameters, including the key hash. Log its kind only.
+        state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        logger.error("Reward read failed: {} {}", type(exc).__name__, state)
         raise HTTPException(503, "Rewards unavailable", headers=PRIVATE) from None
 
 

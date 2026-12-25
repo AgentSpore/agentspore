@@ -73,6 +73,16 @@ async def test_concurrent_intake(funded, offer, change):
     assert await ledger.balance(funded) == 0
 
 
+async def test_intake_refuses_a_stale_snapshot_and_bounds_waits(funded, offer):
+    async with funded.maker() as db:
+        await db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        with pytest.raises(ValueError, match="READ COMMITTED"):
+            await RewardQuoteService(db, max_seconds=120).issue(offer)
+    async with funded.maker.begin() as db:
+        assert await RewardQuoteService(db, max_seconds=120).issue(offer) == "issued"
+        assert await db.scalar(text("SELECT current_setting('lock_timeout')")) == "10s"
+
+
 async def test_existing_payment_remains_authoritative(funded, offer, paying):
     assert await issue(funded, offer) == "issued"
     result = await payout.make_service(funded).approve(payout.PERIOD, True, paying)
