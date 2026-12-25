@@ -66,7 +66,7 @@ class Journal:
             entries = list(self._load().values())
         except (OSError, ValueError, AttributeError, RecursionError):
             return 0
-        reasons = {"awaiting_review", "review_reconcile"}
+        reasons = ("awaiting_review", "review_reconcile")
         return sum(isinstance(row, dict) and row.get("hold") in reasons for row in entries)
 
     def restore(self, intent: str, entry: dict | None) -> None:

@@ -254,7 +254,7 @@ def test_ordinary_holds_do_not_widen_the_default_scan(config, backend, clock, mo
     assert fetched_limit(config, backend, clock, monkeypatch) == str(config.per_tick * 4 + 2)
 
 
-@pytest.mark.parametrize("body", ["{bad", '{"x": null}', "[]"])
+@pytest.mark.parametrize("body", ["{bad", '{"x": null}', '{"x": {"hold": ["y"]}}', "[]"])
 def test_unusual_journal_never_stops_the_scan(config, backend, clock, monkeypatch, body):
     config.journal_path.parent.mkdir()
     config.journal_path.write_text(body)
