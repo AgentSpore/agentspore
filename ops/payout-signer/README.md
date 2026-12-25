@@ -8,12 +8,12 @@ signing key never enters the internet-facing backend container.
 ## Threat model
 
 - Backend compromise: the attacker can submit any request file, but the signer
-  signs only one exact Token-2022 `TransferChecked` from its own associated
+  signs only one exact `TransferChecked` from its own associated
   account for the configured mint and decimals, and only within the configured
   amount, recipient, total, count and account-creation limits over a rolling 24 hours. Anything else
   is refused. The transfer may be preceded by one associated-token-account
   `CreateIdempotent` paid by the signer; it is signed only if the new account is the
-  derived Token-2022 account of an on-curve recipient wallet (not the signer, the mint
+  derived account for the selected token program of an on-curve recipient wallet (not the signer, the mint
   or a program id), the transfer pays exactly that account, and the whole message
   equals the signer's own build byte for byte. The backend produces this shape only with
   its `create_recipient_ata` flag on ([PAYOUT_RECIPIENT_ATA.md](../../docs/PAYOUT_RECIPIENT_ATA.md)).
@@ -31,7 +31,7 @@ signing key never enters the internet-facing backend container.
 
 The signer signs only what it can reproduce itself. The backend intent must have
 `fee_payer` equal to `authority` equal to the signer's public key, and `source`
-equal to the signer's Token-2022 associated token account for the configured mint.
+equal to the signer's associated token account for the configured mint.
 Any other intent is rejected by design.
 
 ## Commands
@@ -41,7 +41,7 @@ Any other intent is rejected by design.
 
 `sign` prints one JSON verdict and nothing else (no keys, bytes, addresses or
 amounts). Exit codes: `signed` 0, `replayed` 10, `paused` 11, `rejected` 12,
-`limit_exceeded` 13, `config_error` 14. A repeated request with the same message
+`limit_exceeded` 13, `config_error` 14. An authorized replay with the same message
 digest returns the identical signed transaction and is not counted twice. The
 output file is created exclusively with mode 0600; existing paths and symbolic
 links are refused. The ledger row is committed and fsynced before the output is
@@ -50,7 +50,26 @@ written; an exclusive file lock serialises concurrent signers.
 `status` prints numbers only: usage in the last 24 hours against each limit
 (including `ata_creations`), and whether the pause file exists.
 
-## Config (TOML, every key required, no defaults, unknown keys refused)
+## Config (TOML, unknown keys refused)
+
+- `asset` defaults to `token-2022`. The isolated `usdt-solana` pilot requires
+  classic SPL Token, the official mainnet USDT mint, six decimals and the
+  mainnet genesis hash. Keep the payer, ledger, limits and decision directory
+  separate from the ASPORE deployment.
+- `approval_dir` is optional for Token-2022 and mandatory for USDT. This
+  absolute directory belongs to a trusted operator. The signer needs read
+  access only. The backend must have no write access to it or its parents.
+  Missing, revoked, pending and expired decisions prevent USDT signing,
+  including replays. An ordinary approval marker cannot authorize USDT.
+  A verified decision binds the entire request file for at most 30 seconds.
+  Keep operator and signer clocks synchronized. Pausing or revoking a decision
+  cannot recall an envelope already delivered.
+  This package has no command that issues a verified decision, so USDT stays
+  unsignable.
+- Approve or revoke a Token-2022 request as the operator, with the SHA-256 of
+  the request file: `python -m payout_signer.approvals approve|revoke DIR DIGEST`.
+  Revocation is final.
+
 
 - `keypair_credential`: file name inside `$CREDENTIALS_DIRECTORY` holding the
   Solana JSON-array keypair. The key is never read from env or argv.

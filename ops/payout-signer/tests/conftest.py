@@ -36,6 +36,8 @@ class Env:
         self.root = root
         self.signer = Keypair()
         self.mint = Keypair().pubkey()
+        self.program = TOKEN_2022
+        self.genesis = str(Hash.from_bytes(bytes(32)))
         creds = root / "creds"
         creds.mkdir()
         (creds / "keypair").write_text(json.dumps(list(bytes(self.signer))))
@@ -63,7 +65,7 @@ class Env:
 
     @property
     def ata(self) -> Pubkey:
-        return get_associated_token_address(self.signer.pubkey(), self.mint, TOKEN_2022)
+        return get_associated_token_address(self.signer.pubkey(), self.mint, self.program)
 
     def message(
         self,
@@ -73,7 +75,7 @@ class Env:
     ) -> bytes:
         """Build the exact valid message; keyword tweaks produce one malformation each."""
         authority = tweak.get("authority") or self.signer.pubkey()
-        program = tweak.get("program") or TOKEN_2022
+        program = tweak.get("program") or self.program
         decimals = tweak.get("decimals", DECIMALS)
         data = bytes([12]) + amount.to_bytes(8, "little") + bytes([decimals])
         metas = [
@@ -92,14 +94,14 @@ class Env:
         """Create-idempotent then transfer; keyword tweaks produce one malformation each."""
         wallet = wallet or Keypair().pubkey()
         signer = self.signer.pubkey()
-        ata = get_associated_token_address(wallet, self.mint, TOKEN_2022)
+        ata = get_associated_token_address(wallet, self.mint, self.program)
         create_metas = [
             AccountMeta(tweak.get("payer") or signer, True, True),
             AccountMeta(tweak.get("ata") or ata, False, True),
             AccountMeta(tweak.get("owner") or wallet, False, False),
             AccountMeta(tweak.get("create_mint") or self.mint, False, False),
             AccountMeta(tweak.get("system") or SYSTEM, False, False),
-            AccountMeta(tweak.get("token_program") or TOKEN_2022, False, False),
+            AccountMeta(tweak.get("token_program") or self.program, False, False),
         ]
         if tweak.get("swap"):
             create_metas[1], create_metas[2] = create_metas[2], create_metas[1]
@@ -113,7 +115,7 @@ class Env:
             AccountMeta(tweak.get("dest") or ata, False, True),
             AccountMeta(signer, True, False),
         ]
-        transfer = Instruction(TOKEN_2022, data, transfer_metas)
+        transfer = Instruction(self.program, data, transfer_metas)
         instructions = [create, transfer] + ([transfer] if tweak.get("extra") else [])
         return bytes(Message.new_with_blockhash(instructions, signer, BLOCKHASH))
 
@@ -122,7 +124,7 @@ class Env:
             "intent_id": "00000000-0000-4000-8000-000000000001",
             "worker_id": "00000000-0000-4000-8000-000000000002",
             "epoch": 1,
-            "genesis_hash": str(Hash.from_bytes(bytes(32))),
+            "genesis_hash": self.genesis,
             "last_valid_block_height": "1000",
             "recent_blockhash": str(BLOCKHASH),
             "format_version": 1,

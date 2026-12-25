@@ -6,18 +6,22 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from solders.message import Message
 from solders.transaction import Transaction
 
-from payout_signer.config import Config, ConfigError, load_config, load_keypair
+from payout_signer.approvals import authorization
+from payout_signer.config import USDT_ASSET, Config, ConfigError, load_config, load_keypair
 from payout_signer.ledger import Ledger
 from payout_signer.limits import Transfer, within_limits
 from payout_signer.message import RejectedMessageError, validate_message
 from payout_signer.verdict import Verdict
 
+MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 MAX_REQUEST_BYTES = 16384
 CONTEXT_KEYS = (
     "intent_id",
@@ -35,17 +39,34 @@ class RejectedRequestError(Exception):
     """The request file is not the exact signing request shape."""
 
 
-def read_request(path: Path) -> dict:
-    """Read a bounded, strictly shaped request without following symlinks."""
+def _unique_fields(pairs: list[tuple]) -> dict:
+    body = dict(pairs)
+    if len(body) != len(pairs):
+        raise RejectedRequestError
+    return body
+
+
+def read_object(path: Path) -> tuple[dict, str]:
+    """Accept only a bounded regular JSON file with unambiguous fields."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise RejectedRequestError
             data = handle.read(MAX_REQUEST_BYTES + 1)
         if len(data) > MAX_REQUEST_BYTES:
             raise RejectedRequestError
-        body = json.loads(data)
+        body = json.loads(data, object_pairs_hook=_unique_fields)
+        if not isinstance(body, dict):
+            raise RejectedRequestError
     except (OSError, ValueError, RecursionError):
         raise RejectedRequestError from None
+    return body, hashlib.sha256(data).hexdigest()
+
+
+def read_request(path: Path) -> tuple[dict, str]:
+    """Read a bounded, strictly shaped request without following symlinks."""
+    body, digest = read_object(path)
     strings = ("intent_id", "worker_id", "genesis_hash", "recent_blockhash", "message_digest")
     valid = (
         isinstance(body, dict)
@@ -59,7 +80,7 @@ def read_request(path: Path) -> dict:
     )
     if not valid:
         raise RejectedRequestError
-    return body
+    return body, digest
 
 
 def _decode_message(body: dict, config: Config, signer) -> tuple[bytes, Transfer]:
@@ -69,14 +90,18 @@ def _decode_message(body: dict, config: Config, signer) -> tuple[bytes, Transfer
         raise RejectedRequestError from None
     if not 1 <= len(raw) <= 1232 or hashlib.sha256(raw).hexdigest() != body["message_digest"]:
         raise RejectedRequestError
-    transfer = validate_message(raw, signer.pubkey(), config.mint, config.decimals)
+    transfer = validate_message(raw, signer.pubkey(), config)
     if str(Message.from_bytes(raw).recent_blockhash) != body["recent_blockhash"]:
         raise RejectedMessageError
     return raw, transfer
 
 
-def _write_envelope(output: Path, body: dict, raw: bytes, signer) -> None:
+def _write_envelope(
+    output: Path, body: dict, raw: bytes, signer, approved: Callable[[], bool]
+) -> None:
     message = Message.from_bytes(raw)
+    if not approved():
+        raise Refusal(Verdict.REJECTED)
     signed = Transaction([signer], message, message.recent_blockhash)
     envelope = {k: body[k] for k in CONTEXT_KEYS}
     envelope["signed_transaction_base64"] = base64.b64encode(bytes(signed)).decode()
@@ -100,14 +125,23 @@ def _sign(config_path: Path, request_path: Path, output_path: Path, now: float) 
     config = load_config(config_path)
     if os.path.lexists(config.pause_file):
         raise Refusal(Verdict.PAUSED)
-    body = read_request(request_path)
+    body, request_digest = read_request(request_path)
+    if config.asset == USDT_ASSET and body["genesis_hash"] != MAINNET_GENESIS:
+        raise RejectedRequestError
     signer = load_keypair(config)
     raw, transfer = _decode_message(body, config, signer)
     if os.path.lexists(output_path):
         raise Refusal(Verdict.REJECTED)
-    with Ledger.locked(config.ledger_path) as ledger:
+    with (
+        Ledger.locked(config.ledger_path) as ledger,
+        authorization(
+            config.approval_dir, request_digest, usdt=config.asset == USDT_ASSET
+        ) as approved,
+    ):
         if config.paused:  # pausing while we waited for the lock must still win
             raise Refusal(Verdict.PAUSED)
+        if not approved():
+            raise Refusal(Verdict.REJECTED)
         replay = ledger.has(body["message_digest"])
         if not replay and not within_limits(config, ledger.usage(now), transfer):
             raise Refusal(Verdict.LIMIT_EXCEEDED)
@@ -119,7 +153,7 @@ def _sign(config_path: Path, request_path: Path, output_path: Path, now: float) 
                 now,
                 transfer.creates_ata,
             )
-        _write_envelope(output_path, body, raw, signer)
+        _write_envelope(output_path, body, raw, signer, approved)
     return Verdict.REPLAYED if replay else Verdict.SIGNED
 
 
