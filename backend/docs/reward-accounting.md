@@ -81,7 +81,7 @@ USDT choice signature again and requires a fresh funding match. It produces
 one unsigned classic SPL transfer for an existing associated token account.
 Before compilation, the recipient account must be initialized and match
 the wallet, mint and token program. The blockhash must be valid and height
-below the limit. The finalized reads use the treasury slot as a lower bound.
+at least 60 blocks below the limit. The finalized reads use the treasury slot as a lower bound.
 
 | Refusal | Next step |
 |---|---|

@@ -25,6 +25,9 @@ from app.services.payout_delivery_service import rpc_call
 from app.services.reward_accounting import audit
 from app.services.reward_treasury import MAINNET, checked_usdt_amount, read_treasury
 
+# Finality trails the tip by about 32 blocks; ten seconds of checks and locks take 25 more.
+SEND_MARGIN_BLOCKS = 60
+
 
 async def compile_review(
     sessions: async_sessionmaker[AsyncSession],
@@ -97,7 +100,8 @@ def _chain_refusal(
     height = rpc_call(client, endpoint, "getBlockHeight", [options])
     if type(height) is not int or height <= 0:
         raise ValueError
-    return None if height < int(context.last_valid_block_height) else "expired"
+    limit = int(context.last_valid_block_height) - SEND_MARGIN_BLOCKS
+    return None if height < limit else "expired"
 
 
 def _recent(result: dict, minimum: int) -> Any:

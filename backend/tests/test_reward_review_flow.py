@@ -220,7 +220,7 @@ def review_rpc(terms, treasury, context, problem=None):
             result = {"context": {"slot": slot}, "value": problem != "hash"}
         elif body["method"] == "getBlockHeight":
             assert params == [options]
-            result = 1000 if problem == "expired" else 950
+            result = {"expired": 1000, "closing": 940}.get(problem, 939)
         else:
             return base.handle_request(request)
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
@@ -239,6 +239,7 @@ async def test_review_checks_chain_before_handoff(maker, offer, treasury, signer
         "rpc": "rpc_unverified",
         "hash": "expired",
         "expired": "expired",
+        "closing": "expired",
     }
     sessions = ShortSessions(maker)
     for problem in (*reasons, None, "delegate", "closeAuthority"):
