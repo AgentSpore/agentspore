@@ -112,7 +112,8 @@ def main() -> int:
         print(f"rejected {rejected} entries of {SERVICES_ENV}", file=sys.stderr)
         code = 1
     path = Path(directory) / "state.json"
-    state = load_state(path)
+    # A service that left the list starts from zero when it is listed again.
+    state = {name: old for name, old in load_state(path).items() if name in services}
     for name, container in services.items():
         state[name] = advance(name, probe(container), state.get(name), time.time())
         try:

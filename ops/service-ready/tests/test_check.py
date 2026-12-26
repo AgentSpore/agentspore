@@ -143,6 +143,16 @@ def test_repeated_name_is_rejected_and_the_first_stays(run, monkeypatch):
     assert [argv[2] for argv, _ in docker.calls] == ["c-one"]
 
 
+def test_service_listed_again_starts_from_zero(run, monkeypatch):
+    for now in (0, 300, 600):
+        run(DOWN, now=now)
+    monkeypatch.setenv("SERVICE_READY_SERVICES", "two=c-two")
+    run(now=900, **{"c-two": OK})
+    monkeypatch.setenv("SERVICE_READY_SERVICES", "one=c-one")
+    alerts = [run(DOWN, now=now)[1] for now in (1200, 1500, 1800)]
+    assert alerts == [[], [], [not_ready()]]
+
+
 def test_list_is_limited_so_a_full_pass_fits_the_unit_timeout(run, monkeypatch):
     names = [f"s{number}" for number in range(check.MAX_SERVICES + 1)]
     monkeypatch.setenv("SERVICE_READY_SERVICES", " ".join(f"{name}={name}" for name in names))

@@ -13,7 +13,7 @@ The request uses no proxy and follows no redirect. Only status 200 means ready. 
 is a failure: 404, a redirect, 503, no answer, no container, timeout.
 
 List a service only after its image has `/ready`, and remove it from the list when you roll it
-back to an older image.
+back to an older image. Its counters are then dropped, without a recovery message.
 
 ## Alerts
 
