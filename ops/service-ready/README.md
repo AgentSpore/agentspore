@@ -9,15 +9,11 @@ Every 5 minutes, for each service, the program runs `docker exec <container> pyt
 which calls `GET http://127.0.0.1:8000/ready` inside the container. Nothing goes over the
 public network.
 
-| Answer of `/ready` | Meaning |
-|---|---|
-| 200 | ready, the failure count returns to 0 |
-| 404 | an image without the endpoint: no alert, no recovery message, the count returns to 0 |
-| 503, any other status, no answer, no container, timeout | failure |
+The request uses no proxy and follows no redirect. Only status 200 means ready. Anything else
+is a failure: 404, a redirect, 503, no answer, no container, timeout.
 
-A 404 is logged as `{"check": "unsupported", "service": "<name>"}`, which is not forwarded.
-Rolling a service back to an older image therefore raises no false alert. An alert already raised
-stays open until the service answers 200.
+List a service only after its image has `/ready`, and remove it from the list when you roll it
+back to an older image.
 
 ## Alerts
 
@@ -29,6 +25,8 @@ stays open until the service answers 200.
 
 The exit code is 0 when every listed service was checked and recorded, whatever it answered.
 It is 1 when the list is empty, an entry is rejected, or the counters cannot be saved.
+`payout-alerts` forwards that as `unit_failed` about every 10 minutes until it is fixed.
+An entry is rejected when it is malformed, repeats a name, or is past the limit of 12 services.
 Counters are kept in `$STATE_DIRECTORY/state.json`; a damaged file starts from zero.
 
 ## Install
@@ -43,7 +41,9 @@ Counters are kept in `$STATE_DIRECTORY/state.json`; a damaged file starts from z
 
    A name matches `[a-z0-9][a-z0-9-]{0,39}`; a container matches
    `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`.
-4. `systemctl daemon-reload && systemctl enable --now service-ready.timer`
+4. `systemctl daemon-reload && systemctl start service-ready.service`, and check that it exits 0
+   (`systemctl status service-ready.service`).
+5. `systemctl enable --now service-ready.timer`
 
 Rollback: `systemctl disable --now service-ready.timer`.
 

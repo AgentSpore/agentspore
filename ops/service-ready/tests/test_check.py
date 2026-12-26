@@ -1,11 +1,17 @@
 import json
+import re
 import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 from service_ready import check
 
 DAY = 86400
+SYSTEMD = Path(__file__).parents[1] / "systemd"
 
 
 class FakeDocker:
@@ -26,7 +32,6 @@ class FakeDocker:
 
 OK = (0, "200\n")
 DOWN = (0, "503\n")
-OLD = (0, "404\n")
 GONE = (1, "")
 
 
@@ -61,6 +66,8 @@ def ready_again(name="one"):
         GONE,
         (1, "200\n"),
         (0, "500\n"),
+        (0, "404\n"),
+        (0, "302\n"),
         (0, "garbage"),
         (0, ""),
         subprocess.TimeoutExpired("docker", 1),
@@ -94,14 +101,6 @@ def test_recovery_is_reported_once(run):
     assert run(OK)[1] == []
 
 
-def test_404_is_neither_a_failure_nor_a_recovery(run):
-    for answer in (OLD, OLD, OLD, OLD, DOWN, DOWN, OLD, DOWN, DOWN):
-        assert run(answer)[1] == []
-    assert run(DOWN)[1] == [not_ready()]
-    assert run(OLD)[1] == []
-    assert run(OK)[1] == [ready_again()]
-
-
 @pytest.mark.parametrize(
     "content",
     [
@@ -110,6 +109,7 @@ def test_404_is_neither_a_failure_nor_a_recovery(run):
         '{"one": 5}',
         '{"one": {"failures": "2", "alerted_at": "x"}}',
         '{"one": {"failures": true, "alerted_at": true}}',
+        '{"one": {"failures": -5, "alerted_at": null}}',
         "[" * 100000,
         "\udcff",
     ],
@@ -119,6 +119,81 @@ def test_corrupt_state_is_a_fresh_start(run, tmp_path, content):
     assert run(DOWN)[:2] == (0, [])
     assert run(DOWN)[1] == []
     assert run(DOWN)[1] == [not_ready()]
+
+
+@pytest.mark.parametrize("alerted_at", ["NaN", "Infinity", "-Infinity", "5000", "1" + "0" * 400])
+def test_impossible_alert_time_repeats_now_and_still_reports_recovery(run, tmp_path, alerted_at):
+    state = f'{{"one": {{"failures": 2, "alerted_at": {alerted_at}}}}}'
+    (tmp_path / "state.json").write_text(state)
+    assert run(DOWN, now=1000)[:2] == (0, [not_ready()])
+    assert run(OK, now=1300)[1] == [ready_again()]
+
+
+@pytest.mark.parametrize("alerted_at", ["NaN", "5000"])
+def test_known_alert_recovers_without_a_new_failure(run, tmp_path, alerted_at):
+    state = f'{{"one": {{"failures": 3, "alerted_at": {alerted_at}}}}}'
+    (tmp_path / "state.json").write_text(state)
+    assert run(OK, now=1000)[1] == [ready_again()]
+
+
+def test_repeated_name_is_rejected_and_the_first_stays(run, monkeypatch):
+    monkeypatch.setenv("SERVICE_READY_SERVICES", "one=c-one one=c-two")
+    code, _, docker = run(**{"c-one": OK, "c-two": OK})
+    assert code == 1
+    assert [argv[2] for argv, _ in docker.calls] == ["c-one"]
+
+
+def test_list_is_limited_so_a_full_pass_fits_the_unit_timeout(run, monkeypatch):
+    names = [f"s{number}" for number in range(check.MAX_SERVICES + 1)]
+    monkeypatch.setenv("SERVICE_READY_SERVICES", " ".join(f"{name}={name}" for name in names))
+    code, _, docker = run(**dict.fromkeys(names, OK))
+    assert code == 1
+    assert [argv[2] for argv, _ in docker.calls] == names[:-1]
+    unit = (SYSTEMD / "service-ready.service").read_text()
+    found = re.search(r"^TimeoutStartSec=(\d+)min$", unit, re.M)
+    assert found
+    assert check.MAX_SERVICES == 12
+    assert check.MAX_SERVICES * check.EXEC_SECONDS < int(found[1]) * 60
+
+
+def test_check_still_runs_when_docker_cannot_start():
+    unit = (SYSTEMD / "service-ready.service").read_text()
+    assert "After=docker.service" in unit
+    assert "Requires=" not in unit
+
+
+class ReadyHandler(BaseHTTPRequestHandler):
+    status = 200
+
+    def do_GET(self):
+        status = self.status if self.path == "/ready" else 200
+        self.send_response(status)
+        if status == 302:
+            self.send_header("Location", "/elsewhere")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("status", "proxy"),
+    [(200, ""), (503, ""), (302, ""), (200, "http://127.0.0.1:1")],
+)
+def test_probe_source_prints_the_status_of_ready(status, proxy):
+    handler = type("Handler", (ReadyHandler,), {"status": status})
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        done = subprocess.run(  # noqa: S603 - own interpreter, source under test
+            [sys.executable, "-c", check.probe_source(server.server_port)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env={"http_proxy": proxy} if proxy else {},
+        )
+        server.shutdown()
+    assert (done.returncode, done.stdout) == (0, f"{status}\n")
 
 
 def test_state_is_replaced_atomically(run, tmp_path, monkeypatch):
@@ -149,7 +224,7 @@ def test_one_failing_service_does_not_stop_the_others(run, monkeypatch):
 def test_command_is_an_argument_list_with_a_timeout(run):
     argv, kwargs = run(OK)[2].calls[0]
     assert argv[:5] == ["docker", "exec", "c-one", "python", "-c"]
-    assert "http://127.0.0.1:8000/ready" in argv[5]
+    assert argv[5] == check.probe_source(8000)
     assert kwargs["timeout"] > 0
     assert not kwargs.get("shell")
 

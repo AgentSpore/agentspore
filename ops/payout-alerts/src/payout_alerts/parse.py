@@ -5,7 +5,8 @@ import re
 
 UNIT_FAILED_ID = "d9b373ed55a64feb8242e02dbe79a49c"
 WATCHED_UNIT = re.compile(
-    r"payout-orchestrator\.service|service-ready\.service|welcome-pending-signal\.service|agentspore-pg-backup\.service"
+    r"payout-orchestrator\.service|service-ready\.service|welcome-pending-signal\.service"
+    r"|agentspore-pg-backup\.service"
     r"|payout-signer@[A-Za-z0-9_.:-]+\.service"
 )
 SAFE_VALUE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")

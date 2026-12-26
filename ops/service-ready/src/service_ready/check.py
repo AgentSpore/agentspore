@@ -19,13 +19,20 @@ FAILURES_TO_ALERT = 3
 REPEAT_SECONDS = 86400
 PROBE_SECONDS = 15
 EXEC_SECONDS = 20
-# Runs inside the service container and prints the HTTP status of /ready.
-PROBE = f"""
-import urllib.error, urllib.request
-try:
-    print(urllib.request.urlopen("http://127.0.0.1:8000/ready", timeout={PROBE_SECONDS}).status)
-except urllib.error.HTTPError as error:
-    print(error.code)
+# A full pass must fit TimeoutStartSec of the unit: 12 * EXEC_SECONDS = 240 s under 5 min.
+MAX_SERVICES = 12
+
+
+def probe_source(port: int = 8000) -> str:
+    """Program run inside the service container: prints the HTTP status of /ready.
+
+    http.client takes no proxy from the environment and follows no redirect.
+    """
+    return f"""
+import http.client
+connection = http.client.HTTPConnection("127.0.0.1", {port}, timeout={PROBE_SECONDS})
+connection.request("GET", "/ready")
+print(connection.getresponse().status)
 """
 
 
@@ -38,7 +45,8 @@ def parse_services(value: str) -> tuple[dict[str, str], int]:
     services, rejected = {}, 0
     for entry in value.split():
         name, _, container = entry.partition("=")
-        if NAME.fullmatch(name) and CONTAINER.fullmatch(container):
+        safe = NAME.fullmatch(name) and CONTAINER.fullmatch(container)
+        if safe and name not in services and len(services) < MAX_SERVICES:
             services[name] = container
         else:
             rejected += 1
@@ -47,7 +55,7 @@ def parse_services(value: str) -> tuple[dict[str, str], int]:
 
 def probe(container: str) -> str:
     """HTTP status of /ready as text, or an empty string when the container gave none."""
-    argv = ["docker", "exec", container, "python", "-c", PROBE]
+    argv = ["docker", "exec", container, "python", "-c", probe_source()]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=EXEC_SECONDS)  # noqa: S603 - fixed argv, no shell, names checked by NAME and CONTAINER
     except (OSError, subprocess.SubprocessError, UnicodeError):
@@ -77,18 +85,15 @@ def advance(name: str, status: str, record: object, now: float) -> dict:
     """The next counters of one service; prints the alert line when one is due."""
     record = record if isinstance(record, dict) else {}
     failures, alerted_at = record.get("failures"), record.get("alerted_at")
-    failures = failures if type(failures) is int else 0
+    failures = failures if type(failures) is int and failures >= 0 else 0
     alerted_at = alerted_at if type(alerted_at) in (int, float) else None
     if status == "200":
         if alerted_at is not None:
             emit(alert="service_ready_again", service=name)
         return {"failures": 0, "alerted_at": None}
-    if status == "404":
-        # An image without the endpoint: unknown, so no alert and no recovery claim.
-        emit(check="unsupported", service=name)
-        return {"failures": 0, "alerted_at": alerted_at}
     failures += 1
-    due = alerted_at is None or now - alerted_at >= REPEAT_SECONDS
+    # Comparisons only: a damaged time (NaN, future, huge) is due and cannot overflow.
+    due = alerted_at is None or not now - REPEAT_SECONDS < alerted_at <= now
     if failures >= FAILURES_TO_ALERT and due:
         emit(alert="service_not_ready", service=name)
         alerted_at = now
