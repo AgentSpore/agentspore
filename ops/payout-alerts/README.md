@@ -5,7 +5,8 @@ Stdlib-only Python 3.12.
 
 ## Forwarded
 
-From `payout-orchestrator.service`, `welcome-pending-signal.service`, `agentspore-pg-backup.service`
+From `payout-orchestrator.service`, `welcome-pending-signal.service`, `agentspore-pg-backup.service`,
+`service-ready.service`
 and `payout-signer@*.service` only:
 
 - a `MESSAGE` that is a JSON object with a string `alert` key; only `alert`, `intent_id`,
@@ -13,6 +14,8 @@ and `payout-signer@*.service` only:
   else `?`;
 - for `alert` = `welcome_pending` only, the keys `pending` and `clean` too, and only as plain
   integers 0..1000000 (anything else, including a string, is `?`); other alerts never pass them;
+- from `service-ready.service` only, for `alert` = `service_not_ready` or `service_ready_again`, the
+  key `service` too (same value rule); no other unit or alert passes it;
 - from the backup unit only: a JSON `MESSAGE` with `backup` = `fail` becomes
   `alert=backup_fail stage=<stage>`, where `stage` is one of `mkdir`, `lock`, `diskspace`, `dump`,
   `verify`, `rename`, `weekly` (anything else is `?`). `backup` = `ok` lines and every other key

@@ -1,0 +1,50 @@
+# service-ready
+
+Asks each listed service whether it can produce a result, and raises an alert when it cannot.
+Stdlib-only Python 3.12.
+
+## Check
+
+Every 5 minutes, for each service, the program runs `docker exec <container> python -c ...`,
+which calls `GET http://127.0.0.1:8000/ready` inside the container. Nothing goes over the
+public network.
+
+| Answer of `/ready` | Meaning |
+|---|---|
+| 200 | ready, the failure count returns to 0 |
+| 404 | an image without the endpoint: no alert, no recovery message, the count returns to 0 |
+| 503, any other status, no answer, no container, timeout | failure |
+
+A 404 is logged as `{"check": "unsupported", "service": "<name>"}`, which is not forwarded.
+Rolling a service back to an older image therefore raises no false alert. An alert already raised
+stays open until the service answers 200.
+
+## Alerts
+
+- Three failures in a row (about 15 minutes):
+  `{"alert": "service_not_ready", "service": "<name>"}`, repeated once a day while it lasts.
+- First success after an alert: `{"alert": "service_ready_again", "service": "<name>"}`.
+
+[payout-alerts](../payout-alerts/README.md) forwards these lines. Update it before enabling the timer.
+
+The exit code is 0 when every listed service was checked and recorded, whatever it answered.
+It is 1 when the list is empty, an entry is rejected, or the counters cannot be saved.
+Counters are kept in `$STATE_DIRECTORY/state.json`; a damaged file starts from zero.
+
+## Install
+
+1. Install the program under `/opt/service-ready`, so that `bin/service-ready` runs it
+   (`root`, not writable by others).
+2. Copy both files from `systemd/` to `/etc/systemd/system/`.
+3. List the services in a drop-in (`systemctl edit service-ready.service`):
+
+        [Service]
+        Environment="SERVICE_READY_SERVICES=example=example-backend other=other-backend"
+
+   A name matches `[a-z0-9][a-z0-9-]{0,39}`; a container matches
+   `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`.
+4. `systemctl daemon-reload && systemctl enable --now service-ready.timer`
+
+Rollback: `systemctl disable --now service-ready.timer`.
+
+Dev: `uv sync && uv run ruff check . && uv run ty check src tests && uv run pytest -q`.
