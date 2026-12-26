@@ -146,3 +146,30 @@ def test_backup_unit_failed_is_forwarded_next_to_the_stage_alert():
     # Texts differ, so the 600 s dedupe does not merge them: the stage line says where the
     # script stopped, unit_failed also covers a run that died before writing any line.
     assert alert_text(failed(unit=BACKUP_UNIT)) == f"unit_failed {BACKUP_UNIT} exit-code"
+
+
+READY_UNIT = "service-ready.service"
+
+
+@pytest.mark.parametrize("alert", ["service_not_ready", "service_ready_again"])
+def test_service_name_forwarded_for_service_ready_alerts(alert):
+    msg = json.dumps({"alert": alert, "service": "example-1", "url": "leak"})
+    assert alert_text(entry(msg, unit=READY_UNIT)) == f"alert={alert} service=example-1"
+
+
+@pytest.mark.parametrize("bad", ["a b", "a\nb", "a;b", "s" * 65, "", 5, ["a"]])
+def test_unsafe_service_name_becomes_question_mark(bad):
+    msg = json.dumps({"alert": "service_not_ready", "service": bad})
+    out = alert_text(entry(msg, unit=READY_UNIT))
+    assert out == "alert=service_not_ready service=?"
+
+
+def test_service_name_dropped_for_other_alerts_and_other_units():
+    msg = json.dumps({"alert": "other", "service": "example"})
+    assert alert_text(entry(msg, unit=READY_UNIT)) == "alert=other"
+    msg = json.dumps({"alert": "service_not_ready", "service": "example"})
+    assert alert_text(entry(msg)) == "alert=service_not_ready"
+
+
+def test_service_ready_unit_failure_is_forwarded():
+    assert alert_text(failed(unit=READY_UNIT)) == f"unit_failed {READY_UNIT} exit-code"

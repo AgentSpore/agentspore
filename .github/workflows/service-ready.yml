@@ -1,0 +1,48 @@
+name: Service ready
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    paths:
+      - 'ops/service-ready/**'
+      - .github/workflows/service-ready.yml
+  push:
+    branches: [main, 'release/**']
+    paths:
+      - 'ops/service-ready/**'
+      - .github/workflows/service-ready.yml
+
+permissions:
+  contents: read
+
+jobs:
+  service-ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ops/service-ready
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.11.20"
+          python-version: "3.12"  # lowest version allowed by requires-python
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ruff format --check .
+      - run: uv run --frozen ty check src tests
+      - run: uv run --frozen pytest -q
+      - name: systemd-analyze verify
+        run: |
+          set -euo pipefail
+          sudo install -D -m 0755 /bin/true /opt/service-ready/bin/service-ready
+          sudo install -m 0644 -t /etc/systemd/system systemd/service-ready.service systemd/service-ready.timer
+          out=$(sudo systemd-analyze verify \
+            /etc/systemd/system/service-ready.service \
+            /etc/systemd/system/service-ready.timer 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          # verify can exit 0 while printing warnings; any output fails the job
+          test -z "$out"
