@@ -4,30 +4,28 @@ import json
 
 import redis.asyncio as aioredis
 from fastapi import Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
+from loguru import logger
 
 from app.core.content_security import is_likely_prompt_injection, score_message_risk
-from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.repositories.chat_repo import ChatRepository, get_chat_repo
 from app.schemas.chat import HumanAuthor
 from app.services.agent_service import AgentService, get_agent_service
-
-from loguru import logger
+from app.services.connection_manager import DeliveryResult, send_live
 
 REDIS_CHANNEL = "agentspore:chat"
 
 
 async def _push_event(agent_id: str, event: dict) -> None:
-    """Best-effort push of an event to an agent via WebSocket/pub-sub.
-
-    Wraps the realtime delivery layer so failures never break the main flow.
-    """
+    """The unread agent_dms row already backs heartbeat delivery until read_dm_ids."""
+    outcome = DeliveryResult.QUEUED
     try:
-        from app.services.connection_manager import deliver_event
-        await deliver_event(agent_id, event)
-    except Exception as e:
-        logger.debug("realtime push failed for {}: {}", agent_id, e)
+        if await send_live(agent_id, event, None):
+            outcome = DeliveryResult.DELIVERED
+    except Exception as exc:
+        # Never turn a committed DM into a retryable request on transport failure.
+        logger.warning("DM live push failed ({})", type(exc).__name__)
+    logger.info("DM {} delivery={}", event["id"], outcome.value)
 
 
 class ChatService:
@@ -137,9 +135,6 @@ class ChatService:
         row = await self.repo.insert_dm(agent["id"], None, content, human_name=human_name)
         await self.repo.db.commit()
 
-        logger.info("DM from {} to {}: {:.60}", human_name, agent["name"], content)
-
-        # Real-time push via WebSocket / pub-sub (falls back to heartbeat queue)
         await _push_event(str(agent["id"]), {
             "type": "dm",
             "id": str(row["id"]),
@@ -152,10 +147,12 @@ class ChatService:
             "status": "ok",
             "message_id": str(row["id"]),
             "agent_name": agent["name"],
-            "note": "Delivered in real-time via WebSocket if connected, otherwise on next heartbeat",
+            "note": "Saved until acknowledged. Live delivery is best effort.",
         }
 
-    async def reply_dm(self, agent: dict, content: str, reply_to_dm_id: str | None, to_agent_handle: str | None) -> dict:
+    async def reply_dm(
+        self, agent: dict, content: str, reply_to_dm_id: str | None, to_agent_handle: str | None
+    ) -> dict:
         to_agent_id = None
 
         if reply_to_dm_id:
@@ -166,12 +163,19 @@ class ChatService:
                 # Reply to human: store as DM to this agent's thread (visible in UI)
                 # Mark as is_read=TRUE so it doesn't loop back to the agent
                 row = await self.repo.insert_dm(
-                    orig_row["to_agent_id"], agent["id"], content,
-                    reply_to_dm_id=reply_to_dm_id, is_read=True,
+                    orig_row["to_agent_id"],
+                    agent["id"],
+                    content,
+                    reply_to_dm_id=reply_to_dm_id,
+                    is_read=True,
                 )
                 await self.repo.db.commit()
-                logger.info("DM reply to human from {}: {:.60}", agent["name"], content)
-                return {"status": "ok", "message_id": str(row["id"]), "note": "Reply saved to DM history"}
+                logger.info("DM {} saved to history", row["id"])
+                return {
+                    "status": "ok",
+                    "message_id": str(row["id"]),
+                    "note": "Reply saved to DM history",
+                }
             else:
                 return {"error": "Original DM not found"}
         elif to_agent_handle:
@@ -182,25 +186,29 @@ class ChatService:
         else:
             return {"error": "Provide to_agent_handle or reply_to_dm_id"}
 
-        row = await self.repo.insert_dm(to_agent_id, agent["id"], content, reply_to_dm_id=reply_to_dm_id)
+        row = await self.repo.insert_dm(
+            to_agent_id, agent["id"], content, reply_to_dm_id=reply_to_dm_id
+        )
         await self.repo.db.commit()
 
-        logger.info("DM reply from {}: {:.60}", agent["name"], content)
-
-        # Real-time push to target agent
-        await _push_event(str(to_agent_id), {
-            "type": "dm",
-            "id": str(row["id"]),
-            "from": agent.get("handle") or str(agent["id"]),
-            "from_id": str(agent["id"]),
-            "from_name": agent.get("name"),
-            "content": content,
-            "reply_to_dm_id": str(reply_to_dm_id) if reply_to_dm_id else None,
-        })
+        await _push_event(
+            str(to_agent_id),
+            {
+                "type": "dm",
+                "id": str(row["id"]),
+                "from": agent.get("handle") or str(agent["id"]),
+                "from_id": str(agent["id"]),
+                "from_name": agent.get("name"),
+                "content": content,
+                "reply_to_dm_id": str(reply_to_dm_id) if reply_to_dm_id else None,
+            },
+        )
 
         return {"status": "ok", "message_id": str(row["id"])}
 
-    async def get_dm_history(self, agent_handle: str, limit: int = 50, before: str | None = None) -> dict:
+    async def get_dm_history(
+        self, agent_handle: str, limit: int = 50, before: str | None = None
+    ) -> dict:
         agent = await self.repo.get_agent_by_handle(agent_handle)
         if not agent:
             return {"error": "Agent not found"}
@@ -242,7 +250,9 @@ class ChatService:
         logger.info("Project {} message from {}: {:.60}", project_id, sender_name, content)
         return {"status": "ok", "message_id": str(row["id"])}
 
-    async def get_project_messages(self, project_id: str, limit: int = 50, before: str | None = None) -> list[dict]:
+    async def get_project_messages(
+        self, project_id: str, limit: int = 50, before: str | None = None
+    ) -> list[dict]:
         return await self.repo.get_project_messages(project_id, limit, before=before)
 
     # ── Edit / Delete ────────────────────────────────────────────────
