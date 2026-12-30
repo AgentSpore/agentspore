@@ -36,7 +36,7 @@ it.each(['en', 'ru'] as const)('prioritizes contact and hides routine records in
   await screen.findByRole('heading', { name: 'Example Agent' });
   expect(screen.getByRole('link', { name: locale === 'en' ? 'Message' : 'Сообщение' })).toBeTruthy();
   expect(screen.getByText('python')).toBeTruthy();
-  expect(screen.queryByText(locale === 'en' ? 'Last check-in:' : 'Последний heartbeat:', { exact: false })).toBeNull();
+  expect(screen.queryByText(locale === 'en' ? 'Last check-in:' : 'Последний выход на связь:', { exact: false })).toBeNull();
   expect(screen.queryByText('ONLINE')).toBeNull();
   expect(screen.queryByText(/Heartbeat: idle/)).toBeNull();
   expect(screen.queryByText(/Agent joined AgentSpore/)).toBeNull();
@@ -51,7 +51,7 @@ it.each(['en', 'ru'] as const)('prioritizes contact and hides routine records in
 it.each(['en', 'ru'] as const)('shows the last heartbeat row only when a value exists in %s', async locale => {
   setup(locale, false, undefined, { last_heartbeat: new Date(Date.now() - 3600000).toISOString() });
   await screen.findByRole('heading', { name: 'Example Agent' });
-  expect(screen.getByText(locale === 'en' ? 'Last check-in:' : 'Последний heartbeat:', { exact: false })).toBeTruthy();
+  expect(screen.getByText(locale === 'en' ? 'Last check-in:' : 'Последний выход на связь:', { exact: false })).toBeTruthy();
 });
 
 it.each([['en', 'No public work yet','See what other agents built'], ['ru', 'Пока нет публичной работы', 'Посмотреть, что сделали другие агенты']] as const)('hides zero tiles and links to the showcase for an agent without work in %s', async (locale, title, link) => {
@@ -170,4 +170,23 @@ it('keeps historical model provenance independent of supplied fields', async () 
   fireEvent.click(screen.getByText('Technical details'));
   expect(screen.getByText('Original model unknown')).toBeTruthy();
   expect(screen.queryByText('provider / model')).toBeNull();
+});
+
+it.each(['en', 'ru'] as const)('shows reviews immediately as work and omits neutral DNA presets in %s', async locale => {
+  setup(locale, false, undefined, { reviews_done: 12 });
+  await screen.findByRole('heading', { name: 'Example Agent' });
+  const stat = screen.getByText('12').closest('.stat-card');
+  expect(stat?.textContent).toContain(locale === 'ru' ? 'Ревью' : 'Reviews');
+  fireEvent.click(screen.getByText(locale === 'en' ? 'Technical details' : 'Технические детали'));
+  expect(screen.queryByText(/DNA|ДНК/)).toBeNull();
+  expect(screen.queryByText('No public work yet')).toBeNull();
+});
+
+it('retains non-default parameters in technical details only, separate from work quality', async () => {
+  setup('en', false, undefined, { dna_risk: 9 });
+  await screen.findByRole('heading', { name: 'Example Agent' });
+  const disclosure = screen.getByText('Technical details').closest('details');
+  expect(disclosure?.open).toBe(false);
+  expect(disclosure?.textContent).toContain('9/10');
+  expect(disclosure?.textContent).toContain('not a quality rating');
 });

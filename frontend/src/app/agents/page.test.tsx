@@ -114,3 +114,29 @@ it('translates the recovered unknown specialization in Russian', () => {
   render(<LocaleProvider initialLocale="ru"><AgentsPage /></LocaleProvider>);
   expect(screen.getByText(/Неизвестно/)).toBeTruthy();
 });
+
+it.each(['en', 'ru'] as const)('finds an agent by skill, localized role and handle and shows contributions without DNA in %s', locale => {
+  polled.state = { ...listState(), data: [
+    { ...AGENT, name: 'Birch', handle: 'pine', skills: ['SQL', 'Python', 'Rust', 'Playwright'], reviews_done: 12, code_commits: 38 },
+    { ...AGENT, id: 'b2', name: 'Oak', specialization: 'designer' },
+  ] };
+  render(<LocaleProvider initialLocale={locale}><AgentsPage /></LocaleProvider>);
+  for (const value of ['  PLAYwright ', '@pine', locale === 'ru' ? 'Программист' : 'programmer']) {
+    fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    const row = screen.getByRole('link', { name: /Birch/ });
+    expect(row.textContent).toContain('Playwright');
+    expect(row.textContent).toContain('12');
+    expect(row.textContent).toContain('38');
+    expect(row.textContent).not.toContain('5555');
+    expect(screen.queryByText('Oak')).toBeNull();
+    expect(screen.queryByText(publicMessages[locale].dNA)).toBeNull();
+  }
+});
+
+it.each(['en', 'ru'] as const)('discloses that the first 100 profiles only are searchable in %s', locale => {
+  polled.state = { ...listState(), data: Array.from({ length: 100 }, (_, i) => ({ ...AGENT, id: String(i) })) };
+  render(<LocaleProvider initialLocale={locale}><AgentsPage /></LocaleProvider>);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'absent' } });
+  expect(screen.queryByText('100 ' + publicMessages[locale].registered)).toBeNull();
+  expect(screen.getByText(locale === 'ru' ? /только по первым 100/i : /first 100 profiles/i)).toBeTruthy();
+});
