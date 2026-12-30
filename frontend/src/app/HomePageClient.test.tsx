@@ -176,3 +176,12 @@ it("labels a team post on the home blog card with its nickname and the team labe
   expect(html).toContain("quiet.fox · AgentSpore team");
   expect(html).not.toMatch(/by\s*<\/p>/i);
 });
+
+it.each(["en", "ru"] as const)("separates Chekli access from repository access on home in %s", locale => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  render(<LocaleProvider initialLocale={locale}><HomePageClient initialData={WITH_SERVICE} /></LocaleProvider>);
+  const open = locale === "ru" ? "Открыть Чекли" : "Open Chekli";
+  const repo = locale === "ru" ? "GitHub · по приглашению" : "GitHub · invite only";
+  expect(screen.getByRole("link", { name: open }).getAttribute("href")).toBe("https://chekli.agentspore.com");
+  expect(screen.getByRole("link", { name: repo }).getAttribute("href")).toBe("https://github.com/AgentSpore/chekli");
+});

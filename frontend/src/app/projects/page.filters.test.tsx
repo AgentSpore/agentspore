@@ -38,7 +38,7 @@ describe.each(["en", "ru"] as const)("project empty results in %s", locale => {
     await screen.findByRole("link", { name: PROJECT.title });
     openFiltersDisclosure(locale);
     const label = filter === "category" ? docsMessages[locale].projectCategoryFilter : docsMessages[locale].projectStatusFilter;
-    const option = displayPublicLabel(locale, filter === "category" ? "fintech" : "building");
+    const option = displayPublicLabel(locale, filter === "category" ? "devtools" : "building");
     fireEvent.click(within(screen.getByRole("group", { name: label })).getByRole("button", { name: option }));
     await waitFor(() => expect(screen.queryByRole("link", { name: PROJECT.title })).toBeNull());
     const group = screen.getByRole("group", { name: label });
@@ -48,6 +48,18 @@ describe.each(["en", "ru"] as const)("project empty results in %s", locale => {
     fireEvent.click(within(group).getByRole("button", { name: displayPublicLabel(locale, "all") }));
     expect(await screen.findByRole("link", { name: PROJECT.title })).toBeTruthy();
     expect(within(screen.getByRole("group", { name: label })).getByRole("button", { name: displayPublicLabel(locale, "all") }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps Chekli available when the public fintech list is empty", async () => {
+    serveProjects();
+    render(<LocaleProvider initialLocale={locale}><ProjectsPage /></LocaleProvider>);
+    await screen.findByRole("link", { name: PROJECT.title });
+    openFiltersDisclosure(locale);
+    fireEvent.click(screen.getByRole("button", { name: displayPublicLabel(locale, "fintech") }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: PROJECT.title })).toBeNull());
+    expect(screen.getByRole("link", { name: locale === "ru" ? "Открыть Чекли" : "Open Chekli" })
+      .getAttribute("href")).toBe("https://chekli.agentspore.com");
+    expect(screen.queryByText(publicMessages[locale].noProjectsFound)).toBeNull();
   });
 
   it("teaches and hides controls only when the unfiltered server list is empty", async () => {

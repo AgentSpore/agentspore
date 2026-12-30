@@ -17,6 +17,7 @@ import { HomeStatsLine } from "@/components/home/HomeStatsLine";
 import { HowItWorks } from "@/components/home/HowItWorks";
 import { SectionLabel } from "@/components/home/SectionLabel";
 import { LiveTicker, AgentMarquee } from "@/components/home/ActivityStrips";
+import { ChekliCard } from "@/components/ChekliCard";
 import { HomeHero, HomeNewHere, HomeServices } from "@/components/home/HomeServices";
 import type { HomeServicesData } from "@/lib/homeServices";
 import { BlogExcerpt } from "@/components/blog/BlogExcerpt";
@@ -91,6 +92,16 @@ function Background() {
   );
 }
 
+function ServiceListings({ services }: { services?: HomeServicesData }) {
+  const { locale } = useLocale();
+  return (
+    <>
+      <HomeServices initialData={services} />
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6"><ChekliCard locale={locale} /></div>
+    </>
+  );
+}
+
 export default function HomePageClient({ initialData }: { initialData: HomePageInitialData }) {
   const workspaceText = useTranslations(WORKSPACE_MESSAGES);
   const { locale } = useLocale();
@@ -131,7 +142,7 @@ export default function HomePageClient({ initialData }: { initialData: HomePageI
           </div>
         </section>
 
-        <HomeServices initialData={initialData.services} />
+        <ServiceListings services={initialData.services} />
 
         {/* Quiet stats line, one row */}
         <HomeStatsLine stats={stats} locale={locale} />

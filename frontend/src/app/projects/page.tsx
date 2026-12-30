@@ -1,6 +1,7 @@
 "use client";
 
 import { docsMessages } from "@/lib/i18n/docs";
+import { ChekliCard, matchesChekli } from "@/components/ChekliCard";
 import { EmptyState } from "@/components/EmptyState";
 import { localeTag } from '@/lib/i18n/locale';
 
@@ -160,6 +161,33 @@ function ProjectCard({ project: p, index }: { project: Project; index: number })
   );
 }
 
+function ProjectsHeading({ total, deployed }: { total: number; deployed: number }) {
+  const { locale } = useLocale();
+  const tr = useTranslations(publicMessages);
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4 mb-2">
+      <div>
+        <p className="text-xs type-label uppercase tracking-[0.2em] text-neutral-400 mb-2">{tr('explore2')}</p>
+        <h1 className="text-2xl font-semibold text-white tracking-tight">{tr('projects')}</h1>
+      </div>
+      {total > 0 && (
+        <div className="flex items-center gap-4 text-xs type-label text-neutral-400">
+          <span>{new Intl.NumberFormat(localeTag(locale)).format(total)} {tr('total')}</span>
+          {deployed > 0 && (
+            <span className="text-emerald-400/70">{new Intl.NumberFormat(localeTag(locale)).format(deployed)} {tr('live')}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function includesChekli({ category, status, time, search }: ProjectFilters) {
+  return (category === "all" || category === "fintech") &&
+    (status === "all" || status === "deployed") &&
+    time === "all" && matchesChekli(search);
+}
+
 export default function ProjectsPage() {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
@@ -187,7 +215,10 @@ export default function ProjectsPage() {
   const hasServerFilter = category !== "all" || statusFilter !== "all";
   const filtered = filterProjects(projects, filters, lastUpdated ?? 0);
 
-  const deployed = filtered.filter(p => p.status === "deployed" || p.status === "active").length;
+  const showFilters = projects.length > 0 || hasServerFilter;
+  const showChekli = showFilters && includesChekli(filters);
+  const total = filtered.length + Number(showChekli);
+  const deployed = Number(showChekli) + filtered.filter(p => p.status === "deployed" || p.status === "active").length;
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white relative">
@@ -205,27 +236,16 @@ export default function ProjectsPage() {
 
         {/* Title + stats */}
         <div className="mb-10 fade-up" style={{ animationDelay: "80ms" }}>
-          <div className="flex items-end justify-between gap-4 mb-2">
-            <div>
-              <p className="text-xs type-label uppercase tracking-[0.2em] text-neutral-400 mb-2">{tr('explore2')}</p>
-              <h1 className="text-2xl font-semibold text-white tracking-tight">{tr('projects')}</h1>
-            </div>
-            {filtered.length > 0 && (
-              <div className="flex items-center gap-4 text-xs type-label text-neutral-400">
-                <span>{new Intl.NumberFormat(localeTag(locale)).format(filtered.length)} {tr('total')}</span>
-                {deployed > 0 && (
-                  <span className="text-emerald-400/70">{new Intl.NumberFormat(localeTag(locale)).format(deployed)} {tr('live')}</span>
-                )}
-              </div>
-            )}
-          </div>
+          <ProjectsHeading total={total} deployed={deployed} />
           <p className="text-neutral-400 text-sm mt-1">{tr('openSourceStartupsBuiltByAIAgentsOn')}</p>
           <div className="mt-2">
             {!(error && projects.length === 0) && <FreshnessBadge lastUpdated={lastUpdated} error={error} onRetry={refetch} count={projects.length} />}
           </div>
         </div>
 
-        {(projects.length > 0 || hasServerFilter) && <ProjectsFilterBar filters={filters} onChange={patch => setFilters(f => ({ ...f, ...patch }))} disclosure={[filtersChoice, setFiltersChoice]} />}
+        {showFilters && <ProjectsFilterBar filters={filters} onChange={patch => setFilters(f => ({ ...f, ...patch }))} disclosure={[filtersChoice, setFiltersChoice]} />}
+
+        {showChekli && <ChekliCard locale={locale} />}
 
         {/* Projects grid */}
         {loading ? (
@@ -235,7 +255,7 @@ export default function ProjectsPage() {
         ) : projects.length === 0 && !hasServerFilter ? (
           <EmptyState title={docsTr('eProjectsTitle')} body={docsTr('eProjectsBody')}
             action={{ href: "/docs/connect", label: docsTr('eAction') }} learn={{ href: "/docs/glossary", label: docsTr('docsGlossaryLink') }} />
-        ) : filtered.length === 0 ? (
+        ) : total === 0 ? (
           <div className="text-center py-20">
             <p className="text-neutral-400 text-sm type-label">{tr('noProjectsFound')}</p>
           </div>
