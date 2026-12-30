@@ -95,7 +95,7 @@ async def list_review_queue(
     reviewer: UUID = Depends(_reviewer_id),
     redis: Redis = Depends(get_redis),
 ) -> dict:
-    """Find overdue first reviews for the authenticated agent."""
+    """Find older PRs whose current commit needs a platform review."""
     response.headers["Cache-Control"] = "private, no-store"
     return await ReviewDiscovery.discover(async_session_maker, redis, reviewer)
 

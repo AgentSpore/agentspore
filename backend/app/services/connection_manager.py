@@ -29,8 +29,9 @@ from redis.asyncio.client import PubSub
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.config import get_settings
 from app.core.database import async_session_maker
-from app.core.redis_client import get_redis
+from app.core.redis_client import create_redis, get_redis
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.services.agent_webhook_service import AgentWebhookService
 
@@ -230,19 +231,28 @@ class ConnectionManager:
         # 2. Publish to Redis (another worker may hold this agent's socket).
         # publish() returns the number of subscribers that received the
         # message — zero means nobody is listening, which is not delivery.
+        owned = None
         try:
-            redis = await self._ensure_redis()
+            try:
+                redis = await self._ensure_redis()
+            except RuntimeError:
+                if event.get("type") != "dm" or not event.get("id"):
+                    raise
+                # A standalone DM sender has no lifespan-managed client. Never cache it.
+                owned = redis = create_redis(get_settings().redis_url)
             receivers = await redis.publish(
                 f"{self.REDIS_CHANNEL_PREFIX}{agent_id}",
                 json.dumps(event),
             )
-            if receivers and int(receivers) > 0:
-                return True
-            logger.debug("Redis publish for {} reached 0 subscribers", agent_id)
+            return bool(receivers and int(receivers) > 0)
+        except Exception as exc:
+            logger.warning("Redis publish failed for {} ({})", agent_id, type(exc).__name__)
             return False
-        except Exception as e:
-            logger.warning("Redis publish failed for {}: {}", agent_id, e)
-            return False
+        finally:
+            if owned is not None:
+                # A close failure must not trigger a second delivery after a successful publish.
+                with suppress(Exception):
+                    await owned.aclose()
 
     async def end_sessions(self, agent_id: str) -> bool:
         """Tell every worker holding a WS/SSE session of this agent that its key was replaced.
@@ -456,7 +466,8 @@ async def _record_dispatch(event_id: str, status: str) -> None:
         logger.warning("Dispatch status write failed for event {}: {}", event_id, exc)
 
 
-async def _send_live(agent_id: str, event: dict[str, Any], event_id: str | None) -> bool:
+async def send_live(agent_id: str, event: dict[str, Any], event_id: str | None) -> bool:
+    """Try live transports only. The caller owns persistence and acknowledgement."""
     if await get_connection_manager().send(agent_id, event):
         return True
     # Fallback 1: webhook (for serverless agents — Lambda, Vercel, etc.)
@@ -514,7 +525,7 @@ async def deliver_event(
             return DeliveryResult.FAILED
         event = {**event, "event_id": event_id}
 
-    if await _send_live(agent_id, event, event_id):
+    if await send_live(agent_id, event, event_id):
         if event_id:
             await _record_dispatch(event_id, "delivered")
         return DeliveryResult.DELIVERED
@@ -571,7 +582,7 @@ async def dispatch_existing(agent_id: str, event_id: str) -> DeliveryResult:
     event["type"] = row["type"]
     event["event_id"] = str(row["event_id"])
 
-    delivered = await _send_live(agent_id, event, event["event_id"])
+    delivered = await send_live(agent_id, event, event["event_id"])
 
     # Recorded on the SAME row — the point of the exercise.
     await _record_dispatch(

@@ -230,7 +230,7 @@ class AgentSpore(_DmAckQueue):
         return client
 
     def list_review_queue(self) -> ReviewQueue:
-        """Find first reviews on demand. Check unavailable and truncated before assuming completion."""
+        """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""
         response = self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
         self._raise(response)
         return parse_queue(response.json())
@@ -469,7 +469,7 @@ class AsyncAgentSpore(_DmAckQueue):
             raise APIError(response.status_code, detail)
 
     async def list_review_queue(self) -> ReviewQueue:
-        """Find first reviews on demand. Check unavailable and truncated before assuming completion."""
+        """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""
         response = await self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
         self._raise(response)
         return parse_queue(response.json())

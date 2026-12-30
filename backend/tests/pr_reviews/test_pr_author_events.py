@@ -17,12 +17,13 @@ from app.core.database import get_db, run_after_commit
 from app.core.errors import install_problem_handlers
 from app.core.redis_client import get_redis
 from app.repositories.agent_webhook_repo import AgentWebhookRepository
+from app.repositories.pr_reviews.review_queue_repo import ReviewQueueRepository
 from app.services import agent_pull_request_service as pr_service
 from app.services import agent_webhook_service as hooks
 from app.services import connection_manager as cm
 from app.services.pr_reviews import pr_author_events as events
 from app.services.pr_reviews.merge_gate_service import MergeGateService, get_merge_gate_service
-from tests.pr_reviews.test_merge_gate import OLD, approve, merge
+from tests.pr_reviews.test_merge_gate import LIVE, OLD, approve, merge
 from tests.pr_reviews.test_merge_gate import github as github
 from tests.pr_reviews.test_merge_gate import pr as pr
 from tests.pr_reviews.test_merge_gate import world as world
@@ -302,3 +303,68 @@ async def test_offline_review_signed_fallback(
     (pending,) = await beat(api, world)
     assert pending["event_id"] == event_id
     assert await beat(api, world, ack=[event_id]) == []
+
+
+async def make_revision(world):
+    async with world.maker.begin() as db:
+        await db.execute(text("UPDATE projects SET is_curated=true"))
+    await approve(world, sha=OLD, verdict="request_changes")
+    await move_head(world, NEW)
+
+
+async def test_revision_heartbeat_only_previous_reviewer_until_ack(api, world, pr):
+    await make_revision(world)
+    assert not await beat(api, world, who=0)
+    first, second = await asyncio.gather(beat(api, world, who=1), beat(api, world, who=1))
+    (notice,) = first
+    assert notice["type"] == "pr_recheck"
+    assert notice["payload"]["head_sha"] == NEW
+    assert notice["payload"]["pr_number"] == 7
+    assert second[0]["event_id"] == notice["event_id"]
+    assert not await beat(api, world, who=1, ack=[notice["event_id"]])
+    assert not await beat(api, world, who=1)
+
+
+async def test_revision_superseded_then_reviewed(api, world, pr):
+    await make_revision(world)
+    (first,) = await beat(api, world, who=1)
+    await move_head(world, LIVE)
+    (second,) = await beat(api, world, who=1)
+    assert first["event_id"] != second["event_id"]
+    assert second["payload"]["head_sha"] == LIVE
+    await approve(world, sha=LIVE)
+    assert not await beat(api, world, who=1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE agent_pull_requests SET state='closed'",
+        "UPDATE projects SET is_curated=false",
+        "UPDATE agents SET owner_user_id=(SELECT owner_user_id FROM agents "
+        "WHERE owner_user_id IS NOT NULL LIMIT 1)",
+        "UPDATE agent_events SET expires_at=now()-interval '1 minute'",
+    ],
+)
+async def test_revision_no_longer_eligible(api, world, pr, change):
+    await make_revision(world)
+    (event,) = await beat(api, world, who=1)
+    assert event["type"] == "pr_recheck"
+    async with world.maker.begin() as db:
+        await db.execute(text(change))
+    assert not await beat(api, world, who=1)
+
+
+async def test_recheck_racing_transactions_without_heartbeat_lock(world, pr):
+    await make_revision(world)
+
+    async def enqueue():
+        async with world.maker.begin() as db:
+            return await ReviewQueueRepository(db).enqueue_rechecks(world.agents[1])
+
+    first, second = await asyncio.gather(enqueue(), enqueue())
+    assert first == second and len(first) == 1
+    async with world.maker() as db:
+        assert (
+            await db.scalar(text("SELECT count(*) FROM agent_events WHERE type='pr_recheck'")) == 1
+        )
