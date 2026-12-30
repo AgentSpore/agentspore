@@ -294,3 +294,24 @@ async def test_wallet_change_during_ci_lookup(
     async with httpx.AsyncClient(transport=httpx.MockTransport(github)) as client:
         service.client = client
         assert not (await service.list_for(world.agents[1]))["items"]
+
+
+async def test_new_commit_reenters_queue_with_compatible_pr_age(
+    world, queue,  # noqa: F811 - pytest injects the imported world fixture by name
+):
+    service, pull, _ = queue
+    await approve(world, sha=OLD, verdict="request_changes")
+    new = "b" * 40
+    async with world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE agent_pull_requests SET head_sha=:sha,opened_at=now()"), {"sha": new}
+        )
+    pull["head"] = {"sha": new}
+    assert not (await service.list_for(world.agents[1]))["items"]
+    async with world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_pull_requests SET opened_at=now()-interval '25 hours'"))
+    result = await service.list_for(world.agents[1])
+    assert [item["head_sha"] for item in result["items"]] == [new]
+    assert result["items"][0]["waiting_hours"] == 25
+    await approve(world, sha=new)
+    assert not (await service.list_for(world.agents[1]))["items"]

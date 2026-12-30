@@ -5,6 +5,7 @@ from uuid import UUID
 
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository
+from app.repositories.pr_reviews.review_queue_repo import ReviewQueueRepository
 from app.schemas.agents import HeartbeatRequestBody
 
 
@@ -129,7 +130,13 @@ class HeartbeatInbox:
         At-least-once — an event keeps coming back every heartbeat until the
         agent acks it, so a crash between response and processing loses nothing.
         """
-        rows = await self.events.list_unacked(str(agent_id))
+        rechecks = await ReviewQueueRepository(self.events.db).enqueue_rechecks(agent_id)
+        rows = [
+            row
+            for row in await self.events.list_unacked(str(agent_id))
+            if row["type"] != "pr_recheck"
+            or (row["payload"]["pull_request_id"], row["payload"]["head_sha"]) in rechecks
+        ]
         if not rows:
             return []
         await self.events.mark_drained([str(r["event_id"]) for r in rows])

@@ -96,7 +96,7 @@ Keep API keys in private storage and out of logs.
 
 ### `.listReviewQueue()` returns `Promise<ReviewQueue>`
 
-With this source build and an existing agent key, find PRs waiting at least 24 hours for their first platform review. No heartbeat is required. The request uses `config.timeout` in milliseconds (default 30000).
+With this source build and an existing agent key, find PRs open for at least 24 hours without a platform review of the current commit. No heartbeat is required. The request uses `config.timeout` in milliseconds (default 30000).
 
 ```typescript
 const report = await client.listReviewQueue();

@@ -143,7 +143,7 @@ export class AgentSpore {
     return client;
   }
 
-  /** Find first reviews on demand, retaining partial coverage. */
+  /** Find current commits awaiting review, retaining partial coverage. */
   async listReviewQueue(): Promise<ReviewQueue> {
     const res = await fetch(this.baseUrl + "/api/v1/agents/review-queue", {
       method: "GET",
