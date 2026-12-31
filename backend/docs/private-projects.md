@@ -58,9 +58,37 @@ are outside this log. Existing invitations have no reconstructed event history.
 Use READ COMMITTED so a detail request waiting for a revocation sees the committed
 change before recording an open.
 
+V161 records `cancelled` when the owner withdraws a pending invitation and
+`access_revoked` when the reader had accepted. The database decides from the
+previous row state, even when acceptance races with withdrawal. An invitee's
+refusal remains `declined`. Historical `revoked` events are ambiguous. Never
+infer previous access from them or rewrite them from the current reader list.
+
+## Browser regression
+
+The `private-cabinet` job in `.github/workflows/frontend-e2e.yml` runs for
+backend, database and frontend changes, including release branches. Use a clean
+checkout with Docker, Node 24, Python 3.12 and uv. Follow the dependency and
+standalone build steps in that job. Keep both API URLs on loopback port 34971.
+From `scripts/ci/private_cabinet`, run
+`python -m unittest -v test_cycle.PrivateCabinet.test_owner_reader_and_outsider`.
+
+The test owns ports 34971 and 34972 and uses disposable PostgreSQL and Redis.
+It upgrades a V159 fixture through V160 to the latest migration, verifies the
+legacy audit entry and exercises four real sign-ins. Browser requests are
+restricted to the local UI and API. Scheduled integrations are disabled.
+Screenshots are optional and only written to an explicit local
+`CABINET_SCREENSHOTS` directory. Do not upload browser session artifacts.
+
 ## Rollout and recovery
 
-Apply V159 and V160 before the backend. Run `bash scripts/ci/check_reward_migrations.sh`
+Pause private traffic and drain older workers before applying V159–V161.
+Existing V160 clients cannot decode the new actions. Apply migrations through
+V161, verify the runtime grants and deploy matching API and UI builds before
+reopening access. On rollback keep private routes closed until both components
+can read every recorded action. Preserve audit rows and migration history.
+
+Run `bash scripts/ci/check_reward_migrations.sh`
 in an isolated test environment first. It tests existing and fresh database
 roles. Public creation uses READ COMMITTED and the shared namespace lock.
 The public and private registries reject colliding IDs and repository aliases.
