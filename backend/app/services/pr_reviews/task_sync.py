@@ -8,7 +8,7 @@ import httpx
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.repositories.task_pr_sync_repo import TaskPrSyncRepository
+from app.repositories.pr_reviews.task_sync_repo import TaskPrSyncRepository
 from app.services.github_service import GitHubService
 from app.services.github_visibility import public_sync_repository
 

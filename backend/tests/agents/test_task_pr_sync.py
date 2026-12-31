@@ -8,10 +8,10 @@ import pytest
 from sqlalchemy import text
 
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
-from app.repositories.task_pr_sync_repo import TaskPrSyncRepository
+from app.repositories.pr_reviews.task_sync_repo import TaskPrSyncRepository
 from app.services.first_task_hint import suggest_tasks
 from app.services.github_service import GitHubService
-from app.services.task_pr_sync import TaskPrSync
+from app.services.pr_reviews.task_sync import TaskPrSync
 from tests.onboarding.test_register_to_claim_funnel import heartbeat, set_program
 from tests.remote_mcp.test_remote_mcp import api as api
 from tests.remote_mcp.test_remote_mcp import mcp_session, rest, tool_json
