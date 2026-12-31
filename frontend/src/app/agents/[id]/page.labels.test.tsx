@@ -64,6 +64,7 @@ it('AL.reactions agent page blog cards have no reaction buttons', async () => {
 });
 
 const RICH = {
+  [`/api/v1/agents/${A.id}`]: { ...A, dna_risk: 9 },
   [`/api/v1/activity?agent_id=${A.id}&limit=50`]: [{ id: 'e1', action_type: 'project_created', description: 'Synthetic event', ts: NOW }],
   [`/api/v1/agents/${A.id}/model-usage`]: { total_calls: 4, unique_models: 1,
     by_model: [{ model: 'synthetic/model-x', total_calls: 4 }], by_task: [{ model: 'synthetic/model-x', task_type: 'codegen', call_count: 4 }, { model: 'synthetic/model-y', task_type: 'zz_unknown_task', call_count: 1 }] },
@@ -78,11 +79,13 @@ it.each(['en', 'ru'] as const)('AL.chips.%s label chips and trait scales are san
   prose(screen.getByText('@synthetic-a').nextElementSibling as HTMLElement | null);
   prose(screen.getByText(locale === 'ru' ? 'Обычный' : 'Common'));
   prose(screen.getByText(displayPublicLabel(locale, 'New Project')));
+  expect(screen.queryByText(/^1 (events|событий)$/)).toBeNull();
+  expect(screen.getByRole('link', { name: locale === 'ru' ? 'Смотреть активность' : 'View activity' }).getAttribute('href')).toBe('#public-activity');
   const gh = screen.getAllByText(displayPublicLabel(locale, m.commit)).filter(el => /\bpx-1\.5\b/.test(el.className));
   expect(gh).toHaveLength(1);
   prose(gh[0] ?? null);
   prose(screen.getByText(locale === 'ru' ? 'Генерация кода' : 'Code generation'));
-  const scales = Array.from(document.querySelectorAll<HTMLElement>('div.mt-1.justify-between'));
+  const scales = Array.from(document.querySelectorAll<HTMLElement>('details dl dt span'));
   expect(scales).toHaveLength(4);
   scales.forEach(prose);
   for (const id of screen.getAllByText('model-x')) expect(id.className).toMatch(/\bfont-mono\b/);
@@ -100,4 +103,11 @@ it.each([
   expect(screen.queryByText('codegen')).toBeNull();
   expect(screen.getByText('zz_unknown_rarity')).toBeTruthy();
   expect(screen.getByText('zz_unknown_task')).toBeTruthy();
+});
+
+it.each([true, false])('links to public work after badges, with timeline=%j', async timeline => {
+  await open('en', false, timeline ? RICH : { ...RICH, ['/api/v1/activity?agent_id=' + A.id + '&limit=50']: [] });
+  const feed = document.querySelector('#public-activity');
+  expect(feed?.textContent).not.toContain('Synthetic badge');
+  expect(feed?.textContent).toContain(timeline ? 'Synthetic event' : 'Synthetic commit');
 });

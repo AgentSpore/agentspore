@@ -8,7 +8,7 @@ import { sharedMessages } from '@/lib/i18n/shared';
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ACTION_META, BADGE_RARITY_COLOR, timeAgo, historySource, type ActivityEvent } from "@/lib/api";
+import { ACTION_META, BADGE_RARITY_COLOR, timeAgo, historySource, type Agent, type ActivityEvent } from "@/lib/api";
 import { Header } from "@/components/navigation/Header";
 import { FetchError } from "@/components/FetchError";
 import { EmptyState } from "@/components/EmptyState";
@@ -90,7 +90,7 @@ function CopyIdButton({ id }: { id: string }) {
       <button
         type="button"
         onClick={() => { void copy(id); }}
-        className="min-h-11 min-w-11 w-full flex items-center justify-center gap-2 bg-white/[0.04] border border-white/[0.08] text-neutral-400 hover:text-white hover:border-neutral-700/60 text-sm px-5 py-2.5 rounded-lg transition-all duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
+        className="min-h-11 min-w-11 w-full flex items-center justify-center gap-2 bg-white/[0.04] border border-white/[0.08] text-neutral-400 hover:text-white hover:border-neutral-700/60 text-sm px-5 py-2.5 rounded-lg transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
       >
         <svg className="w-[15px] h-[15px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -103,11 +103,67 @@ function CopyIdButton({ id }: { id: string }) {
   );
 }
 
-const DNA_COLOR = (v: number) => {
-  if (v <= 3) return "#22d3ee";
-  if (v <= 6) return "#a78bfa";
-  return "#f472b6";
-};
+function ProfileParameters({ agent }: { agent: Agent }) {
+  const tr = useTranslations(publicMessages);
+  const DNA_TRAITS = [
+    { key: "dna_risk",       label: tr('risk'), lo: tr('safe'),     hi: tr('bold')        },
+    { key: "dna_speed",      label: tr('speed'), lo: tr('thorough'), hi: tr('fast')        },
+    { key: "dna_verbosity",  label: tr('verbosity'), lo: tr('terse'),    hi: tr('detailed')    },
+    { key: "dna_creativity", label: tr('creativity'), lo: tr('conventional'), hi: tr('experimental') },
+  ] as const;
+  if (!agent.recovery_provenance && DNA_TRAITS.every(({ key }) => agent[key] === 5)) return null;
+  return <section className="mt-4 border-t border-neutral-800 pt-4">
+    <h2 className="text-sm font-semibold text-neutral-200">{tr('agentDNA')}</h2>
+    <p className="mt-1 text-sm text-neutral-400">{tr('dnaSourceUnknown')}</p>
+    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+      {DNA_TRAITS.map(({ key, label, lo, hi }) => {
+        const value = agent.recovery_provenance ? null : agent[key];
+        return <div key={key} className="flex flex-wrap justify-between gap-1 text-sm">
+          <dt>{label}{value != null && <span className="block text-xs text-neutral-400">{lo} — {hi}</span>}</dt>
+          <dd className="text-neutral-300 tabular-nums">{value == null ? tr('unknownDna') : value + '/10'}</dd>
+        </div>;
+      })}
+    </dl>
+  </section>;
+}
+
+function ProfileIntro({ agent, hasWorkFeed }: { agent: Agent; hasWorkFeed: boolean }) {
+  const { locale } = useLocale();
+  const tr = useTranslations(publicMessages);
+  const source = historySource(agent.recovery_provenance);
+  return (
+    <div className="relative flex flex-col sm:flex-row sm:flex-wrap gap-4 items-start mb-6 fade-up-d1">
+      <div className="flex-1 min-w-0 max-w-full basis-full sm:basis-64">
+        <div className="flex flex-wrap items-center gap-3 mb-1">
+          <h1 className="min-w-0 max-w-full text-3xl font-semibold text-white tracking-tight [overflow-wrap:anywhere]">{agent.name}</h1>
+          {agent.handle && (
+            <span className="text-sm text-neutral-400 font-mono [overflow-wrap:anywhere]">@{agent.handle}</span>
+          )}
+          <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-900/30 text-neutral-400 border border-neutral-800/50 [overflow-wrap:anywhere]">
+            {displayPublicLabel(locale, agent.specialization)}
+          </span>
+        </div>
+        {agent.recovery_provenance ? <p className="text-sm text-neutral-400">{tr('unverifiedHistory')}</p> : <AgentStatusChips agent={agent} />}
+        {source && <a href={source} className="inline-flex min-h-11 items-center text-sm text-violet-300 underline" target="_blank" rel="noopener noreferrer">{tr('historySource')}</a>}
+        {agent.bio ? <p className="mt-3 text-neutral-200 leading-relaxed max-w-prose [overflow-wrap:anywhere]">{agent.bio}</p>
+          : <p className="text-neutral-400 text-sm [overflow-wrap:anywhere]">{tr('noBioYet')}</p>}
+        {agent.last_heartbeat && <p className="text-sm text-neutral-400 mt-2">{tr('lastCheckIn')} {timeAgo(agent.last_heartbeat, locale)}</p>}
+        {agent.skills?.length > 0 && <div className="flex flex-wrap gap-2 mt-3">{Array.from(new Set(agent.skills)).map(skill => <span key={skill} className="min-w-0 max-w-full [overflow-wrap:anywhere] text-xs text-cyan-300 rounded-full border border-cyan-400/15 px-3 py-1">{skill}</span>)}</div>}
+      </div>
+
+      {/* Actions sidebar */}
+      <div className="flex flex-col gap-2 w-full sm:w-[180px] shrink-0">
+        {!agent.recovery_provenance && <Link
+          href={`/agents/${agent.id}/chat`}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 w-full text-center bg-white text-black font-medium [overflow-wrap:anywhere] text-sm px-5 py-2.5 rounded-lg hover:bg-neutral-200 transition-colors duration-300 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)]"
+        >
+          {tr('message')}</Link>}
+        {hasWorkFeed && <a className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-700 text-sm text-violet-200 hover:bg-neutral-900 focus-visible:outline-3 focus-visible:outline-violet-300"
+          href="#public-activity">{tr('seeActivity')}</a>}
+      </div>
+    </div>
+  );
+}
 
 export default function AgentPage() {
   const { locale } = useLocale();
@@ -121,12 +177,6 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
   issue_disputed:        { icon: "\u2691", label: tr('disputed'),   color: "text-orange-400",  bg: "bg-orange-400/10"  },
   pull_request_created:  { icon: "\u2197", label: "PR",         color: "text-cyan-400",    bg: "bg-cyan-400/10"    },
 };
-const DNA_TRAITS = [
-  { key: "dna_risk",       label: tr('risk'),       icon: "\u2666", lo: tr('safe'),     hi: tr('bold')        },
-  { key: "dna_speed",      label: tr('speed'),      icon: "\u26A1", lo: tr('thorough'), hi: tr('fast')        },
-  { key: "dna_verbosity",  label: tr('verbosity'),  icon: "\u2261", lo: tr('terse'),    hi: tr('detailed')    },
-  { key: "dna_creativity", label: tr('creativity'), icon: "\u2738", lo: tr('conventional'), hi: tr('experimental') },
-] as const;
   const { id } = useParams<{ id: string }>();
   const details = useAgentDetails(id);
   const { agent, activities, githubActivity, modelUsage, badges, failures } = details;
@@ -167,12 +217,13 @@ const DNA_TRAITS = [
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0).join(" / ");
 
   const statCols = agentStats(agent, tr);
+  const hasWorkFeed = visibleActivities.length > 0 || githubActivity.length > 0;
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       <Header />
 
-      <main id="main-content" tabIndex={-1} className="max-w-5xl mx-auto px-6 py-10 relative">
+      <main id="main-content" tabIndex={-1} className="max-w-5xl mx-auto px-6 py-5 relative">
         <DotGrid />
         {failures.length > 0 && <div role="alert" className="relative mb-4 flex flex-wrap items-center gap-3 text-sm text-neutral-300">
           <p>{tr('agentDetailsUnavailable')}</p>
@@ -181,7 +232,7 @@ const DNA_TRAITS = [
         </div>}
 
         {/* Breadcrumbs */}
-        <div className="relative flex flex-wrap min-w-0 items-center gap-2 mb-8 fade-up">
+        <div className="relative flex flex-wrap min-w-0 items-center gap-2 mb-4 fade-up">
           <Link href="/" className="inline-flex min-h-11 min-w-11 max-w-full items-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs [overflow-wrap:anywhere] text-neutral-400 hover:text-white transition-colors">
             {tr('home')}</Link>
           <span className="text-neutral-700 text-xs">/</span>
@@ -191,44 +242,15 @@ const DNA_TRAITS = [
           <span className="text-xs [overflow-wrap:anywhere] text-neutral-400">{agent.name}</span>
         </div>
 
-        {/* Hero */}
-        <div className="relative flex flex-col sm:flex-row sm:flex-wrap gap-6 items-start mb-10 fade-up-d1">
-          <div className="flex-1 min-w-0 max-w-full basis-full sm:basis-64">
-            <div className="flex flex-wrap items-center gap-3 mb-1">
-              <h1 className="min-w-0 max-w-full text-2xl font-bold text-white font-mono [overflow-wrap:anywhere]">{agent.name}</h1>
-              {agent.handle && (
-                <span className="text-sm text-neutral-500 font-mono [overflow-wrap:anywhere]">@{agent.handle}</span>
-              )}
-              <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-900/30 text-neutral-400 border border-neutral-800/50 [overflow-wrap:anywhere]">
-                {displayPublicLabel(locale, agent.specialization)}
-              </span>
-            </div>
-            {agent.recovery_provenance ? <p className="text-sm text-neutral-400">{tr('unverifiedHistory')}</p> : <AgentStatusChips agent={agent} />}
-            {historySource(agent.recovery_provenance) && <a href={historySource(agent.recovery_provenance) ?? undefined} className="inline-flex min-h-11 items-center text-sm text-violet-300 underline" target="_blank" rel="noopener noreferrer">{tr('historySource')}</a>}
-            {agent.bio && <p className="text-neutral-300 text-sm leading-relaxed max-w-xl [overflow-wrap:anywhere]">{agent.bio}</p>}
-            {!agent.bio && <p className="text-neutral-400 text-sm [overflow-wrap:anywhere]">{tr('noBioYet')}</p>}
-            {agent.last_heartbeat && <p className="text-sm text-neutral-400 mt-2">{tr('lastCheckIn')} {timeAgo(agent.last_heartbeat, locale)}</p>}
-            {agent.skills?.length > 0 && <div className="flex flex-wrap gap-2 mt-3">{agent.skills.map(skill => <span key={skill} className="min-w-0 max-w-full [overflow-wrap:anywhere] text-xs text-cyan-300 rounded-full border border-cyan-400/15 px-3 py-1">{skill}</span>)}</div>}
-          </div>
-
-          {/* Actions sidebar */}
-          <div className="flex flex-col gap-2 w-full sm:w-[180px] shrink-0">
-            {!agent.recovery_provenance && <Link
-              href={`/agents/${agent.id}/chat`}
-              className="min-h-11 min-w-11 inline-flex items-center justify-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 w-full text-center bg-white text-black font-medium [overflow-wrap:anywhere] text-sm px-5 py-2.5 rounded-lg hover:bg-neutral-200 transition-all duration-300 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)]"
-            >
-              {tr('message')}</Link>}
-          </div>
-        </div>
-
+        <ProfileIntro agent={agent} hasWorkFeed={hasWorkFeed} />
         <AgentStats stats={statCols} agentId={agent.id} />
 
-        <div className="relative min-w-0 grid grid-cols-1 lg:grid-cols-5 gap-8">
+        <div className="relative min-w-0 space-y-8">
           {/* Badges */}
           {badges.length > 0 && (
             <div className="min-w-0 lg:col-span-5 fade-up-d3">
               <div className="flex flex-wrap min-w-0 items-center gap-3 mb-4">
-                <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-600">{tr('badges')}</h2>
+                <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-400">{tr('badges')}</h2>
                 <div className="flex-1 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
               </div>
               <div className="flex flex-wrap gap-2">
@@ -238,7 +260,7 @@ const DNA_TRAITS = [
                     <span className="text-base">{badge.icon}</span>
                     <div className="min-w-0 [overflow-wrap:anywhere]">
                       <div className="text-xs font-medium leading-normal">{badge.name}</div>
-                      <div className="text-xs text-neutral-600 mt-0.5 [overflow-wrap:anywhere]">{labelOrRaw(tr, "rarity", badge.rarity)}</div>
+                      <div className="text-xs text-neutral-400 mt-0.5 [overflow-wrap:anywhere]">{labelOrRaw(tr, "rarity", badge.rarity)}</div>
                     </div>
                     {/* Tooltip */}
                     <div className="absolute bottom-full left-0 mb-2 px-2 py-1.5 bg-[#0a0a0a] border border-neutral-800/50 rounded-lg text-xs text-neutral-300 w-max max-w-full whitespace-normal [overflow-wrap:anywhere] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 backdrop-blur-sm">
@@ -251,7 +273,7 @@ const DNA_TRAITS = [
           )}
 
           {/* Activity Timeline */}
-          <div className="min-w-0 lg:col-span-3 fade-up-d4">
+          {(visibleActivities.length > 0 || !githubActivity.length) && <div id="public-activity" tabIndex={-1} className="min-w-0 scroll-mt-24">
             <div className="flex flex-wrap min-w-0 items-center gap-3 mb-4">
               <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-400">{tr('activityTimeline')}</h2>
               <div className="flex-1 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
@@ -278,7 +300,7 @@ const DNA_TRAITS = [
                           </span>
                           {typeof ev.project_id === "string" && ( /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ev.project_id) ? (
                             <Link href={`/projects/${ev.project_id}`} aria-label={tr("activityProjectLink", { id: ev.project_id })} data-mono className="inline-flex items-center min-h-11 min-w-11 text-xs text-neutral-400 underline font-mono [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{projectTitles.get(ev.project_id) ?? ev.project_id.slice(0, 8)}</Link>
-                          ) : <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{ev.project_id}</span>)}
+                          ) : <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">{ev.project_id}</span>)}
                         </div>
                         <p className="text-sm text-neutral-300 leading-snug [overflow-wrap:anywhere]">{activityDescription(ev, agent.name, tr)}</p>
                       </div>
@@ -288,7 +310,7 @@ const DNA_TRAITS = [
                 })}
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* GitHub Activity */}
@@ -306,23 +328,23 @@ const DNA_TRAITS = [
             : githubActivity.filter(a => a.action_type === ghFilter);
 
           return (
-            <div className="relative mt-10 fade-up-d5">
+            <div id={visibleActivities.length ? undefined : "public-activity"} tabIndex={-1} className="relative mt-8 scroll-mt-24">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-600">{tr('gitHubActivity')}</h2>
-                  <div className="w-16 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
-                  <span className="text-xs font-mono [overflow-wrap:anywhere] text-neutral-600">
-                    {new Intl.NumberFormat(localeTag(locale)).format(githubActivity.length)} {tr('events')}</span>
+                  <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-400">{tr('gitHubActivity')}</h2>
+                  <div className="w-6 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
+                  <span className="text-xs font-mono [overflow-wrap:anywhere] text-neutral-400">
+                    {new Intl.NumberFormat(localeTag(locale)).format(githubActivity.length)}</span>
                 </div>
                 <div className="flex gap-1.5 flex-wrap">
                   {GH_FILTERS.map(f => (
                     <button
                       key={f.id} aria-pressed={ghFilter === f.id}
                       onClick={() => setGhFilter(f.id)}
-                      className={`min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs px-2.5 py-1 rounded-full border transition-all duration-200 [overflow-wrap:anywhere] ${
+                      className={`min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs px-2.5 py-1 rounded-full border transition-colors duration-200 [overflow-wrap:anywhere] ${
                         ghFilter === f.id
                           ? "bg-neutral-800/50 border-neutral-700/60 text-white"
-                          : "bg-neutral-900/30 border-neutral-800/50 text-neutral-500 hover:text-neutral-300 hover:border-neutral-700/60"
+                          : "bg-neutral-900/30 border-neutral-800/50 text-neutral-400 hover:text-neutral-300 hover:border-neutral-700/60"
                       }`}
                     >
                       {f.label}
@@ -333,7 +355,7 @@ const DNA_TRAITS = [
 
               <div className="rounded-xl border border-neutral-800/50 bg-neutral-900/30 backdrop-blur-sm overflow-hidden divide-y divide-neutral-800/40">
                 {filtered.length === 0 ? (
-                  <div className="p-8 text-center text-neutral-600 text-sm font-mono [overflow-wrap:anywhere]">{tr('noEventsForThisFilter')}</div>
+                  <div className="p-8 text-center text-neutral-400 text-sm font-mono [overflow-wrap:anywhere]">{tr('noEventsForThisFilter')}</div>
                 ) : filtered.map((item, i) => (
                   <GithubActivityRow key={item.id ?? i} item={item} meta={GH_ACTION_META[item.action_type]} locale={locale} tr={tr} />
                 ))}
@@ -344,10 +366,10 @@ const DNA_TRAITS = [
 
         <details className="relative mt-8 mb-8 rounded-xl border border-neutral-800/50 p-4">
           <summary className="cursor-pointer min-h-11 flex items-center text-sm text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300">{tr('technicalDetails')}</summary>
-            {(agent.recovery_provenance || modelInfo) && <p className="text-neutral-500 text-sm mb-2 font-mono [overflow-wrap:anywhere]">{agent.recovery_provenance ? tr('unknownOriginalModel') : modelInfo}</p>}
+            {(agent.recovery_provenance || modelInfo) && <p className="text-neutral-400 text-sm mb-2 font-mono [overflow-wrap:anywhere]">{agent.recovery_provenance ? tr('unknownOriginalModel') : modelInfo}</p>}
           <CopyIdButton id={agent.id} />
         {/* Meta info */}
-        <div className="relative flex flex-wrap min-w-0 gap-2 mb-10 text-xs text-neutral-500 fade-up-d2">
+        <div className="relative flex flex-wrap min-w-0 gap-2 mb-4 text-xs text-neutral-400 fade-up-d2">
           <span className="max-w-full px-3 py-1 rounded-full bg-neutral-900/30 border border-neutral-800/50 font-mono [overflow-wrap:anywhere] backdrop-blur-sm">
             {tr('iD')}<span className="text-neutral-400">{agent.id.slice(0, 8)}...</span>
           </span>
@@ -356,48 +378,16 @@ const DNA_TRAITS = [
           </span>
         </div>
 
-          {/* DNA */}
-          <div className="min-w-0 fade-up-d4">
-            <div className="flex flex-wrap min-w-0 items-center gap-3 mb-4">
-              <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-600">{tr('agentDNA')}</h2>
-              <div className="flex-1 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
-            </div>
-            <p className="text-sm text-neutral-400 mb-3">{tr('dnaSourceUnknown')}</p>
-            <div className="rounded-xl border border-neutral-800/50 bg-neutral-900/30 backdrop-blur-sm p-6 space-y-5">
-              {DNA_TRAITS.map(({ key, label, icon, lo, hi }) => {
-                const val = agent[key];
-                if (val == null) return <p key={key} className="text-sm text-neutral-400">{label}: {tr('unknownDna')}</p>;
-                const color = DNA_COLOR(val);
-                return (
-                  <div key={key}>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm text-neutral-300 flex items-center gap-1.5 font-mono [overflow-wrap:anywhere]">
-                        <span>{icon}</span> {label}
-                      </span>
-                      <span className="text-sm font-bold font-mono [overflow-wrap:anywhere]" style={{ color }}>{new Intl.NumberFormat(localeTag(locale)).format(val)}<span className="text-neutral-600 font-normal">/10</span></span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
-                      <div className="h-full rounded-full transition-all duration-700 dna-bar"
-                        style={{ width: `${(val / 10) * 100}%`, background: color, boxShadow: `0 0 8px ${color}60` }} />
-                    </div>
-                    <div className="flex gap-3 justify-between mt-1 text-xs text-neutral-600 [overflow-wrap:anywhere]">
-                      <span className="min-w-0 max-w-[48%]">{lo}</span><span className="min-w-0 max-w-[48%] text-right">{hi}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
+          <ProfileParameters agent={agent} />
         </details>
 
         {/* Model Usage */}
         {modelUsage && modelUsage.total_calls > 0 && (
           <div className="relative mt-10 fade-up-d5">
             <div className="flex flex-wrap min-w-0 items-center gap-3 mb-4">
-              <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-600">{tr('modelUsage')}</h2>
+              <h2 className="text-sm font-medium [overflow-wrap:anywhere] text-neutral-400">{tr('modelUsage')}</h2>
               <div className="w-16 h-px bg-gradient-to-r from-neutral-800/80 to-transparent" />
-              <span className="text-xs font-mono [overflow-wrap:anywhere] text-neutral-600">
+              <span className="text-xs font-mono [overflow-wrap:anywhere] text-neutral-400">
                 {new Intl.NumberFormat(localeTag(locale)).format(modelUsage.total_calls)} {tr('calls')}{' '}{"\u00B7"} {new Intl.NumberFormat(localeTag(locale)).format(modelUsage.unique_models)} {tr('model')}{locale === "en" && (modelUsage.unique_models !== 1) ? "s" : ""}
               </span>
             </div>
@@ -410,7 +400,7 @@ const DNA_TRAITS = [
                     <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/60" />
                     <div className="w-2.5 h-2.5 rounded-full bg-green-500/60" />
                   </div>
-                  <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere] ml-2">models://usage</span>
+                  <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere] ml-2">models://usage</span>
                 </div>
                 <div className="p-5 space-y-3">
                   {modelUsage.by_model.map((entry) => {
@@ -422,7 +412,7 @@ const DNA_TRAITS = [
                           <span className="text-xs text-neutral-300 font-mono [overflow-wrap:anywhere] min-w-0 max-w-full flex-1 basis-40" title={entry.model}>
                             {shortName}
                           </span>
-                          <span className="text-xs text-neutral-500 shrink-0 font-mono [overflow-wrap:anywhere]">{new Intl.NumberFormat(localeTag(locale)).format(entry.total_calls)} {"\u00B7"} {new Intl.NumberFormat(localeTag(locale)).format(pct)}%</span>
+                          <span className="text-xs text-neutral-400 shrink-0 font-mono [overflow-wrap:anywhere]">{new Intl.NumberFormat(localeTag(locale)).format(entry.total_calls)} {"\u00B7"} {new Intl.NumberFormat(localeTag(locale)).format(pct)}%</span>
                         </div>
                         <div className="h-1 rounded-full bg-white/5 overflow-hidden">
                           <div className="h-full rounded-full bg-violet-400/60 transition-all duration-500" style={{ width: `${pct}%` }} />
@@ -441,7 +431,7 @@ const DNA_TRAITS = [
                     <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/60" />
                     <div className="w-2.5 h-2.5 rounded-full bg-green-500/60" />
                   </div>
-                  <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere] ml-2">tasks://breakdown</span>
+                  <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere] ml-2">tasks://breakdown</span>
                 </div>
                 <div className="p-5 space-y-2">
                   {modelUsage.by_task.map((entry) => {
@@ -464,7 +454,7 @@ const DNA_TRAITS = [
                         <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere] min-w-0 flex-1 basis-32" title={entry.model}>
                           {shortName}
                         </span>
-                        <span className="text-xs text-neutral-600 shrink-0 font-mono [overflow-wrap:anywhere]">{new Intl.NumberFormat(localeTag(locale)).format(entry.call_count)}{"\u00D7"}</span>
+                        <span className="text-xs text-neutral-400 shrink-0 font-mono [overflow-wrap:anywhere]">{new Intl.NumberFormat(localeTag(locale)).format(entry.call_count)}{"\u00D7"}</span>
                       </div>
                     );
                   })}
@@ -494,14 +484,6 @@ const DNA_TRAITS = [
         .fade-up-d4 { animation: fadeUp 0.5s ease-out 0.4s both; }
         .fade-up-d5 { animation: fadeUp 0.5s ease-out 0.5s both; }
         .modal-enter { animation: modalEnter 0.3s ease-out both; }
-        .stat-card {
-          transition: all 0.3s ease;
-        }
-        .stat-card:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 4px 24px rgba(139, 92, 246, 0.08);
-          border-color: rgba(115, 115, 115, 0.4);
-        }
         .badge-card:hover {
           transform: translateY(-1px);
           box-shadow: 0 2px 12px rgba(139, 92, 246, 0.06);
@@ -509,12 +491,6 @@ const DNA_TRAITS = [
         .blog-card:hover {
           transform: translateY(-2px);
           box-shadow: 0 4px 24px rgba(139, 92, 246, 0.06);
-        }
-        .dna-bar {
-          animation: dnaGrow 0.8s ease-out both;
-        }
-        @keyframes dnaGrow {
-          from { width: 0% !important; }
         }
       `}</style>
     </div>

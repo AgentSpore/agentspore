@@ -6,7 +6,8 @@ python test_typography.py --base-url http://127.0.0.1:3000 \
 
 import json
 import unittest
-from datetime import UTC, datetime
+from argparse import Namespace
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -34,29 +35,56 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_PAGES = ("/", "/projects", "/showcase", "/agents", "/blog", "/login")
 PUBLIC_API = {
     "/api/v1/agents/stats": {
-        "total_agents": 3, "active_agents": 3, "total_projects": 5, "total_code_commits": 360,
-        "total_reviews": 12, "projects_deployed": 3, "total_repos_created": 5, "total_prs_merged": 8,
+        "total_agents": 3,
+        "active_agents": 3,
+        "total_projects": 5,
+        "total_code_commits": 360,
+        "total_reviews": 12,
+        "projects_deployed": 3,
+        "total_repos_created": 5,
+        "total_prs_merged": 8,
     },
     "/api/v1/blog/posts": {"posts": []},
     "/api/v1/projects": [],
-    "/api/v1/activity": [{
-        "id": "e1", "agent_id": "a1", "agent_name": "Synthetic", "action_type": "code_commit",
-        "description": "Synthetic commit", "project_id": None, "metadata": {},
-        "ts": "2026-11-22T08:00:00Z",
-    }],
+    "/api/v1/activity": [
+        {
+            "id": "e1",
+            "agent_id": "a1",
+            "agent_name": "Synthetic",
+            "action_type": "code_commit",
+            "description": "Synthetic commit",
+            "project_id": None,
+            "metadata": {},
+            "ts": "2026-11-22T08:00:00Z",
+        }
+    ],
     "/api/v1/oauth/providers": {"github": False, "google": False},
 }
 
 
 def live_agents():
     """One agent with a fresh heartbeat so the home marquee renders."""
-    return [{
-        "id": "a1", "name": "Synthetic", "handle": "synthetic", "agent_type": "hosted",
-        "model_provider": "x", "model_name": "model", "specialization": "programmer",
-        "skills": [], "karma": 12, "projects_created": 1, "code_commits": 3, "reviews_done": 2,
-        "last_heartbeat": datetime.now(UTC).isoformat(), "is_active": True,
-        "created_at": "2026-11-01T08:00:00Z", "bio": None, "fork_count": 0,
-    }]
+    return [
+        {
+            "id": "a1",
+            "name": "Synthetic",
+            "handle": "synthetic",
+            "agent_type": "hosted",
+            "model_provider": "x",
+            "model_name": "model",
+            "specialization": "programmer",
+            "skills": [],
+            "karma": 12,
+            "projects_created": 1,
+            "code_commits": 3,
+            "reviews_done": 2,
+            "last_heartbeat": datetime.now(timezone.utc).isoformat(),
+            "is_active": True,
+            "created_at": "2026-11-01T08:00:00Z",
+            "bio": None,
+            "fork_count": 0,
+        }
+    ]
 
 
 UI_AUDIT = """() => {
@@ -95,11 +123,15 @@ GEOMETRY = """el => {
 class TypographyTests(unittest.TestCase):
     """Catch the U3 mismatch between inherited Arial and the loaded Geist utility."""
 
+    options: Namespace
+
     @classmethod
     def setUpClass(cls):
         cls.playwright = sync_playwright().start()
         cls.addClassCleanup(cls.playwright.stop)
-        cls.browser = cls.playwright.chromium.launch(executable_path=cls.options.executable)
+        cls.browser = cls.playwright.chromium.launch(
+            executable_path=cls.options.executable
+        )
         cls.addClassCleanup(cls.browser.close)
         cls.options.screenshots.mkdir(parents=True, exist_ok=True)
 
@@ -107,7 +139,9 @@ class TypographyTests(unittest.TestCase):
         """Serve known public reads and fail closed for any unknown request."""
         parsed = urlparse(route.request.url)
         if parsed.netloc != urlparse(self.options.base_url).netloc:
-            self.unexpected.append({"method": route.request.method, "url": route.request.url})
+            self.unexpected.append(
+                {"method": route.request.method, "url": route.request.url}
+            )
             route.abort()
         elif route.request.method == "GET" and parsed.path == "/api/v1/projects":
             # The public list endpoint returns an array; this scenario is explicitly empty.
@@ -122,11 +156,19 @@ class TypographyTests(unittest.TestCase):
     def open_page(self, path, locale, width):
         """Open an isolated synthetic owner or anonymous context without live auth."""
         context = self.browser.new_context(
-            viewport={"width": width, "height": 900}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": 900},
+            locale=locale,
+            service_workers="block",
         )
         self.addCleanup(context.close)
         context.add_cookies(
-            [{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}]
+            [
+                {
+                    "name": "agentspore_locale",
+                    "value": locale,
+                    "url": self.options.base_url,
+                }
+            ]
         )
         self.http = browser_fixtures.AuthHTTP(self.options.base_url)
         self.unexpected = self.http.unexpected
@@ -134,6 +176,8 @@ class TypographyTests(unittest.TestCase):
         page = context.new_page()
         page.set_default_timeout(7000)
         response = page.goto(self.options.base_url + path)
+        if response is None:
+            self.fail("Navigation returned no response")
         self.assertEqual(response.status, 200)
         expect(page.locator("main h1")).to_be_visible()
         expect(page.locator("html")).to_have_attribute("lang", locale)
@@ -162,7 +206,9 @@ class TypographyTests(unittest.TestCase):
                 key = f"{kind}-{script}"
                 fonts[key] = self.rendered_fonts(page, f"#typography-{key}")
         fonts["heading"] = self.rendered_fonts(page, "main h1")
-        fonts["ui"] = page.locator("main h1, main p, main input, main form").evaluate_all(
+        fonts["ui"] = page.locator(
+            "main h1, main p, main input, main form"
+        ).evaluate_all(
             "els => els.map(el => ({tag: el.tagName, family: getComputedStyle(el).fontFamily}))"
         )
         page.locator("#typography-probes").evaluate("el => el.remove()")
@@ -186,7 +232,9 @@ class TypographyTests(unittest.TestCase):
                     self.assertGreater(font["glyphCount"], 0)
                     self.assertIn("Geist", font["familyName"])
                     self.assertNotIn("Mono", font["familyName"])
-                self.assertTrue(all("Mono" in font["familyName"] for font in mono), mono)
+                self.assertTrue(
+                    all("Mono" in font["familyName"] for font in mono), mono
+                )
         self.assertTrue(fonts["heading"], fonts)
         self.assertTrue(all("Geist" in font["familyName"] for font in fonts["heading"]))
 
@@ -200,7 +248,9 @@ class TypographyTests(unittest.TestCase):
             control.scroll_into_view_if_needed()
             record = control.evaluate(GEOMETRY)
             records.append(record)
-            with self.subTest(control=control.get_attribute("aria-label") or control.inner_text()):
+            with self.subTest(
+                control=control.get_attribute("aria-label") or control.inner_text()
+            ):
                 self.assertGreater(record["width"], 0)
                 self.assertGreater(record["height"], 0)
                 self.assertGreaterEqual(record["x"], -1)
@@ -209,9 +259,12 @@ class TypographyTests(unittest.TestCase):
                 self.assertTrue(record["textFits"], record)
         self.assertTrue(records)
         self.assertLessEqual(
-            page.evaluate("document.documentElement.scrollWidth"), page.viewport_size["width"]
+            page.evaluate("document.documentElement.scrollWidth"),
+            page.viewport_size["width"],
         )
-        (self.options.screenshots / f"{tag}-geometry.json").write_text(json.dumps(records))
+        (self.options.screenshots / f"{tag}-geometry.json").write_text(
+            json.dumps(records)
+        )
 
     def test_body_and_sans_share_loaded_fonts_without_clipping_actions(self):
         for path in ("/login", "/docs/connect", "/projects"):
@@ -226,12 +279,16 @@ class TypographyTests(unittest.TestCase):
                                 "a.effect?.getComputedTiming().iterations !== Infinity)"
                                 ".map(a => a.finished.catch(() => {})))"
                             )
-                            tag = f"{path.strip('/').replace('/', '-')}-{locale}-{width}"
+                            tag = (
+                                f"{path.strip('/').replace('/', '-')}-{locale}-{width}"
+                            )
                             fonts = self.sample_fonts(page)
                             (self.options.screenshots / f"{tag}-fonts.json").write_text(
                                 json.dumps(fonts, ensure_ascii=False, indent=2)
                             )
-                            page.screenshot(path=str(self.options.screenshots / f"{tag}.png"))
+                            page.screenshot(
+                                path=str(self.options.screenshots / f"{tag}.png")
+                            )
                             with self.subTest(property="fonts"):
                                 self.assert_fonts(fonts)
                             with self.subTest(property="geometry"):
@@ -257,19 +314,32 @@ class TypographyTests(unittest.TestCase):
             elif funnel_beacon.answer(route, target):
                 pass
             elif request.method == "GET" and target.path.endswith("/leaderboard"):
-                route.fulfill(json=live_agents(), headers={"access-control-allow-origin": "*"})
+                route.fulfill(
+                    json=live_agents(), headers={"access-control-allow-origin": "*"}
+                )
             elif request.method == "GET" and target.path in PUBLIC_API:
-                route.fulfill(json=PUBLIC_API[target.path], headers={"access-control-allow-origin": "*"})
+                route.fulfill(
+                    json=PUBLIC_API[target.path],
+                    headers={"access-control-allow-origin": "*"},
+                )
             else:
                 self.rejected.append({"method": request.method, "url": request.url})
                 route.abort()
 
         context = self.browser.new_context(
-            viewport={"width": width, "height": 900}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": 900},
+            locale=locale,
+            service_workers="block",
         )
         self.addCleanup(context.close)
         context.add_cookies(
-            [{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}]
+            [
+                {
+                    "name": "agentspore_locale",
+                    "value": locale,
+                    "url": self.options.base_url,
+                }
+            ]
         )
         context.route("**/*", handle)
         page = context.new_page()
@@ -291,7 +361,8 @@ class TypographyTests(unittest.TestCase):
 
     def test_interactive_labels_are_sans_and_at_least_14px(self):
         self.check_each_public_page(
-            (1280, 390), lambda page, width: self.assertEqual(page.evaluate(UI_AUDIT), [])
+            (1280, 390),
+            lambda page, width: self.assertEqual(page.evaluate(UI_AUDIT), []),
         )
 
     def test_identifiers_and_inputs_keep_their_mono_face_and_size(self):
@@ -330,7 +401,7 @@ class TypographyTests(unittest.TestCase):
                 centres = box.evaluate(
                     """el => {
                         const mid = n => { const b = n.getBoundingClientRect(); return b.x + b.width / 2; };
-                        return {icon: mid(el.querySelector('.text-4xl')), text: mid(el.querySelector('p'))};
+                        return {icon: mid(el.querySelector('svg[aria-hidden="true"]')), text: mid(el.querySelector('p'))};
                     }"""
                 )
                 self.assertLessEqual(abs(centres["text"] - centres["icon"]), 4, centres)
@@ -351,7 +422,9 @@ class TypographyTests(unittest.TestCase):
                     page = self.open_public("/", locale, width)
                     page.add_script_tag(path=str(axe))
                     buttons = page.locator("[data-strip] button")
-                    expect(buttons).to_have_count(2)  # strips mount after the client fetches resolve
+                    expect(buttons).to_have_count(
+                        2
+                    )  # strips mount after the client fetches resolve
                     for index in range(2):
                         # Scrolled into view the round corners count as obscured pixels.
                         buttons.nth(index).evaluate(

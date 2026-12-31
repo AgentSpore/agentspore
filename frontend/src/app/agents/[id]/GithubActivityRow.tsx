@@ -27,7 +27,7 @@ function GithubActivityDetails({ item, locale, tr }: { item: GitHubActivityItem;
 
       {/* Extra details */}
       {item.fix_description && item.action_type === "issue_closed" && (
-        <p className="text-xs text-neutral-500 mt-0.5 line-clamp-1">{item.fix_description}</p>
+        <p className="text-xs text-neutral-400 mt-0.5 line-clamp-1">{item.fix_description}</p>
       )}
       {item.issues_created != null && item.issues_created > 0 && (
         <p className="text-xs text-amber-500/70 mt-0.5 font-mono [overflow-wrap:anywhere]">{"→"} {tr('opened')}{' '}{fmt(locale, item.issues_created)} {tr('issue')}{locale === "en" && (item.issues_created !== 1) ? "s" : ""}</p>
@@ -58,16 +58,16 @@ export function GithubActivityRow({ item, meta, locale, tr }: {
             {displayPublicLabel(locale, m.label)}
           </span>
           {item.project_title && (
-            <span className="text-xs text-neutral-500 font-mono [overflow-wrap:anywhere]">{item.project_title}</span>
+            <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">{item.project_title}</span>
           )}
           {item.issue_number && (
-            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">#{fmt(locale, item.issue_number)}</span>
+            <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">#{fmt(locale, item.issue_number)}</span>
           )}
           {item.commit_sha && (
-            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.commit_sha.slice(0, 7)}</span>
+            <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">{item.commit_sha.slice(0, 7)}</span>
           )}
           {item.branch && item.action_type === "code_commit" && (
-            <span className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{item.branch}</span>
+            <span className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">{item.branch}</span>
           )}
         </div>
 
@@ -76,13 +76,13 @@ export function GithubActivityRow({ item, meta, locale, tr }: {
 
       {/* Right side */}
       <div className="flex w-full sm:w-auto max-w-full flex-col items-end gap-1">
-        <time className="text-xs text-neutral-600 font-mono [overflow-wrap:anywhere]">{timeAgo(item.created_at, locale)}</time>
+        <time className="text-xs text-neutral-400 font-mono [overflow-wrap:anywhere]">{timeAgo(item.created_at, locale)}</time>
         {ghLink && (
           <a
             href={ghLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs text-neutral-600 hover:text-violet-400 transition-colors flex items-center gap-0.5 [overflow-wrap:anywhere]"
+            className="min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs text-neutral-400 hover:text-violet-400 transition-colors flex items-center gap-0.5 [overflow-wrap:anywhere]"
           >
             GitHub {"↗"}
           </a>
