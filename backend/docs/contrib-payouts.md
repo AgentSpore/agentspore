@@ -49,9 +49,10 @@ the timing was the operator's doing. Without `--apply` it prints the plan and wr
 
 ## Monthly reservations (not enabled)
 
-The optional ledger in `db/pilot/reward_reservation.sql` is for isolated tests only.
-It is outside automatic migrations. Never install it as part of the production upgrade.
-When present, the ledger remains authoritative even if new selections stop. Keep it intact.
+Apply V156, V157 and the repeatable migrations before starting this backend.
+Keep writers stopped until the backfill and role checks finish. ASPORE preflight
+requires read access to existing reservations even while USDT selection is off.
+Never drop the ledger to disable new offers. See [migration checks](reward-migrations.md).
 
 For an otherwise payable month, a matching wallet and ASPORE amount give `usdt_reserved`.
 A changed wallet or amount gives `conflict` (exit 7 on approval). Neither creates a new intent.

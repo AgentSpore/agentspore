@@ -6,9 +6,9 @@ The pilot is not enabled. There is no timer, only a person starts it, and it
 has not been run with the real programs on a systemd host. CI only runs the
 units with stub programs and checks the directory permissions.
 
-**It cannot run on a normal installation yet.** The tables it needs exist only
-as `db/pilot/reward_reservation.sql` for isolated tests. They are not a
-migration.
+The [database rehearsal](../../backend/docs/reward-migrations.md)
+checks the migrated ledger on disposable databases. A successful rehearsal
+does not enable the pilot, verify real funding or authorize a transfer.
 
 Evidence lives 30 seconds and a blockhash one or two minutes, so one command
 runs every step back to back:

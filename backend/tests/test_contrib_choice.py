@@ -65,8 +65,6 @@ async def offered(funded, monkeypatch, request):
         await payout.add_row(funded, agent, extra)
     offer = RewardOffer.model_validate(terms | params)
     async with funded.maker.begin() as db:
-        raw = await (await db.connection()).get_raw_connection()
-        await raw.driver_connection.execute(ledger.PILOT.read_text())
         await db.execute(text("UPDATE reward_usdt_pool SET available=5250000"))
         await db.execute(
             text("""
@@ -239,6 +237,7 @@ async def test_only_the_recorded_quote_and_proof_replay(funded, offered):
     async with funded.maker.begin() as db:
         routes = RewardReservationRepository(db)
         offer = await routes.owned_quote(funded.agents[0], offered.quote_id)
+        assert offer is not None
         other = offer.model_copy(update={"quote_id": uuid4()})
         assert await routes.prior(offer, offered.signature) == "replayed"
         assert await routes.prior(other, offered.signature) == "conflict"
@@ -378,8 +377,6 @@ async def ledgered(funded, monkeypatch):
         WelcomeRewardRepository, "decision_clock", AsyncMock(return_value=payout.CLOSED)
     )
     async with funded.maker.begin() as db:
-        raw = await (await db.connection()).get_raw_connection()
-        await raw.driver_connection.execute(ledger.PILOT.read_text())
         await db.execute(text("UPDATE reward_usdt_pool SET available=1000000000"))
 
     async def propose(usdt, *, points=0, agent=0, signer=None):
@@ -650,6 +647,7 @@ async def test_usdt_does_not_need_aspore_funding(funded, ledgered):
     assert reason == "unfunded"
     async with funded.maker() as db:
         offer = await ContribChoiceService(db).review(subject, choice.quote_id)
+        assert isinstance(offer, RewardOffer)
         assert offer.usdt_raw == "30000000"
     assert await chosen(funded, (subject, choice)) == "reserved"
 
@@ -670,7 +668,9 @@ async def test_reserved_terms_survive_a_policy_change(funded, ledgered, monkeypa
         monkeypatch.setattr(usdt_policy, name, value)
     monkeypatch.setattr(usdt_policy, "FIRST_PERIOD", "2030-01")
     async with funded.maker.begin() as db:
-        offer, _ = await RewardReservationRepository(db).signed_reservation(choice.quote_id)
+        reservation = await RewardReservationRepository(db).signed_reservation(choice.quote_id)
+        assert reservation is not None
+        offer, _ = reservation
         assert await ContribChoiceService(db).lock_eligible(offer)
 
 
