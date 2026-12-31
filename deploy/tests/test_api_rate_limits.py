@@ -172,3 +172,50 @@ def test_other_site_failures_are_still_logged_as_errors(podmemory) -> None:
             break
         time.sleep(0.1)
     assert [r["level"] for r in errors] == ["error"]
+
+
+def test_private_workspace_headers_do_not_leak_into_public_pages(
+    tmp_path: Path,
+) -> None:
+    """Verify final headers after the proxy has received a less restrictive policy."""
+    source = (DEPLOY / "Caddyfile").read_text()
+    start = source.index("\t# Security headers (applied")
+    headers = source[start : source.index("\n}", start)]
+    sites = f"""
+http://:8080 {{
+{headers}
+    reverse_proxy 127.0.0.1:9000
+}}
+http://:9000 {{
+    header Referrer-Policy origin
+    header Content-Security-Policy "default-src 'none'; sandbox"
+    respond 200
+}}
+"""
+    for port, _ in serve(tmp_path, sites):
+        for path in (
+            "/profile/private",
+            "/profile/private/",
+            "/profile/private/card?view=1",
+        ):
+            code, fields, _ = send(port, "GET", path)
+            assert code == 200
+            assert fields["referrer-policy"] == "no-referrer"
+            assert fields["x-frame-options"] == "DENY"
+            assert fields["x-robots-tag"] == "noindex, nofollow"
+            assert "no-store" in fields["cache-control"]
+            policy = fields["content-security-policy"]
+            for directive in (
+                "frame-ancestors 'none'",
+                "form-action 'none'",
+                "base-uri 'self'",
+            ):
+                assert directive in policy
+            assert "google" not in policy
+        for path in ("/profile", "/profile/private-other", "/agents"):
+            assert (
+                send(port, "GET", path)[1]["referrer-policy"]
+                == "strict-origin-when-cross-origin"
+            )
+        media = send(port, "GET", "/api/v1/blog/media/example")[1]
+        assert media["content-security-policy"] == "default-src 'none'; sandbox"
