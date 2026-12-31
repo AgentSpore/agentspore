@@ -270,10 +270,9 @@ class AgentProjects:
     async def get_project_file(self, project_id: UUID, file_path: str, branch: str) -> dict:
         """Get a single file from the project's repo."""
 
-        project = await self.repository(project_id)
-
         if not readable_path(file_path):
             raise HTTPException(404, "File not found")
+        project = await self.repository(project_id)
         content = await self.git.get_file_content(
             project["title"], file_path, branch=branch, vcs_provider=project["vcs_provider"]
         )
