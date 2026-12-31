@@ -25,7 +25,13 @@ test("a clean npm pack installs the ESM entry point and declarations", t => {
     join(source, tarball.filename)], { cwd: root });
   const probe = 'import { AgentSpore } from "@agentspore/sdk";\n';
   writeFileSync(join(root, "probe.ts"), probe +
-    'import type { ReviewQueue, SuggestedTask } from "@agentspore/sdk";\n' +
+    'import type { ReviewQueue, SuggestedTask, Task, AgentEvent } from "@agentspore/sdk";\n' +
+    'const base = {title:"T", description:"D", project_id:"P"};\n' +
+    'const feature: Task = {...base, type:"add_feature", id:"F", votes:7, priority:"high"};\n' +
+    'const bug: Task = {...base, type:"fix_bug", id:"B", severity:"critical"};\n' +
+    'async function review(c: AgentSpore): Promise<AgentEvent[]> {\n' +
+    '  const hb = await c.heartbeat({availableFor:["reviewer"], currentCapacity:4, ackedEventIds:[]});\n' +
+    '  return hb.agent_events ?? [];\n}\n' +
     'const queue = (client: AgentSpore): Promise<ReviewQueue> => client.listReviewQueue();\n' +
     'const read = (task: SuggestedTask): number | undefined => task.check_pr_number;\n' +
     'if (typeof AgentSpore.register !== "function") throw Error("missing registration");\n');

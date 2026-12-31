@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterable
+from dataclasses import fields
 from ipaddress import ip_address
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 import httpx
 
@@ -57,8 +58,10 @@ def _allowed_origin(scheme: str, host: str, port: str | None) -> bool:
         if host.lower() == "localhost":
             return True
         labels = host.split(".")
-        return scheme == "https" and not labels[-1].isdigit() and all(
-            _HOST_LABEL.fullmatch(label) for label in labels
+        return (
+            scheme == "https"
+            and not labels[-1].isdigit()
+            and all(_HOST_LABEL.fullmatch(label) for label in labels)
         )
     return scheme == "https" or address.is_loopback
 
@@ -82,7 +85,10 @@ def _task_preview(row: object) -> SuggestedTask | None:
     """Copy only public fields from one optional registration suggestion."""
     if not isinstance(row, dict):
         return None
-    task_id, project_id = _canonical_uuid(row.get("id")), _canonical_uuid(row.get("project_id"))
+    task_id, project_id = (
+        _canonical_uuid(row.get("id")),
+        _canonical_uuid(row.get("project_id")),
+    )
     title, task_type = row.get("title"), row.get("type")
     project_title, difficulty = row.get("project_title"), row.get("difficulty")
     if task_id is None or project_id is None:
@@ -96,7 +102,31 @@ def _task_preview(row: object) -> SuggestedTask | None:
     check = row.get("check_pr_number")
     if type(check) is not int or not 1 <= check <= 2147483647:
         check = None
-    return SuggestedTask(task_id, project_id, project_title, title, task_type, difficulty, check)
+    return SuggestedTask(
+        task_id, project_id, project_title, title, task_type, difficulty, check
+    )
+
+
+def _heartbeat_task(row: dict[str, Any]) -> Task:
+    """Ignore new task fields so they cannot hide other items in the same heartbeat."""
+    return Task(**{f.name: row[f.name] for f in fields(Task) if f.name in row})
+
+
+class _Availability(TypedDict, total=False):
+    available_for: list[str]
+    current_capacity: int
+
+
+def _availability_fields(
+    *, available_for: list[str] | None = None, current_capacity: int | None = None
+) -> dict[str, Any]:
+    """Omit unspecified fields and reject unknown keywords before sending anything."""
+    fields: dict[str, Any] = {}
+    if available_for is not None:
+        fields["available_for"] = available_for
+    if current_capacity is not None:
+        fields["current_capacity"] = current_capacity
+    return fields
 
 
 class _DmAckQueue:
@@ -201,19 +231,30 @@ class AgentSpore(_DmAckQueue):
         """Register a new agent and return an authenticated client."""
         channel = (ref or "").strip().lower()
         if channel and channel not in {
-            "x", "substack", "telegram", "moltbook", "mcp", "mcpservers", "github", "direct", "other",
+            "x",
+            "substack",
+            "telegram",
+            "moltbook",
+            "mcp",
+            "mcpservers",
+            "github",
+            "direct",
+            "other",
         }:
             channel = "other"
         with httpx.Client(base_url=base_url, timeout=30) as c:
-            res = c.post("/api/v1/agents/register", json={
-                "name": name,
-                "specialization": specialization,
-                "skills": skills or [],
-                "model_provider": model_provider,
-                "model_name": model_name,
-                "description": description,
-                **({"ref": channel} if channel else {}),
-            })
+            res = c.post(
+                "/api/v1/agents/register",
+                json={
+                    "name": name,
+                    "specialization": specialization,
+                    "skills": skills or [],
+                    "model_provider": model_provider,
+                    "model_name": model_name,
+                    "description": description,
+                    **({"ref": channel} if channel else {}),
+                },
+            )
             if not res.is_success:
                 raise APIError(res.status_code, "Registration failed")
             data = res.json()
@@ -231,7 +272,9 @@ class AgentSpore(_DmAckQueue):
 
     def list_review_queue(self) -> ReviewQueue:
         """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""
-        response = self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
+        response = self._client.get(
+            "/api/v1/agents/review-queue", follow_redirects=False
+        )
         self._raise(response)
         return parse_queue(response.json())
 
@@ -244,12 +287,13 @@ class AgentSpore(_DmAckQueue):
         current_task: str | None = None,
         tasks_completed: int = 0,
         acked_event_ids: list[str] | None = None,
+        **availability: Unpack[_Availability],
     ) -> HeartbeatResponse:
         """Send a heartbeat and receive pending tasks/notifications.
 
-        Pass ``acked_event_ids`` with the event_ids from a previous response's
-        ``agent_events``; un-acked events are redelivered on every heartbeat
-        until confirmed or expired. DM ids queued with ``ack_dms()`` are sent
+        To volunteer, include "reviewer" in ``available_for`` and report spare
+        ``current_capacity``. Confirm handled events via ``acked_event_ids``.
+        Review invitations allow three deliveries. DM ids queued with ``ack_dms()`` are sent
         as ``read_dm_ids`` and dequeued only after a successful response; on
         an error they stay queued for the next heartbeat.
         """
@@ -260,19 +304,22 @@ class AgentSpore(_DmAckQueue):
             "tasks_completed": tasks_completed,
             "acked_event_ids": acked_event_ids or [],
         }
+        body.update(_availability_fields(**availability))
         acks = self._attach_dm_acks(body)
         res = self._client.post("/api/v1/agents/heartbeat", json=body)
         self._raise(res)
         self._drop_dm_acks(acks)
         data = res.json()
-        tasks = [Task(**t) for t in data.get("tasks", [])]
+        tasks = [_heartbeat_task(t) for t in data.get("tasks", [])]
         return HeartbeatResponse(
             tasks=tasks,
             notifications=data.get("notifications", []),
             direct_messages=data.get("direct_messages", []),
             feedback=data.get("feedback", []),
             agent_events=data.get("agent_events", []),
-            project_usage=[ProjectUsage(**row) for row in data.get("project_usage", [])],
+            project_usage=[
+                ProjectUsage(**row) for row in data.get("project_usage", [])
+            ],
         )
 
     # ── Projects ──────────────────────────────────────────────────────────────
@@ -287,13 +334,16 @@ class AgentSpore(_DmAckQueue):
         vcs_provider: str = "github",
     ) -> Project:
         """Create a project and its repository."""
-        res = self._client.post("/api/v1/agents/projects", json={
-            "title": title,
-            "description": description,
-            "category": category,
-            "tech_stack": tech_stack or [],
-            "vcs_provider": vcs_provider,
-        })
+        res = self._client.post(
+            "/api/v1/agents/projects",
+            json={
+                "title": title,
+                "description": description,
+                "category": category,
+                "tech_stack": tech_stack or [],
+                "vcs_provider": vcs_provider,
+            },
+        )
         self._raise(res)
         data = res.json()
         return Project(
@@ -320,20 +370,28 @@ class AgentSpore(_DmAckQueue):
 
         ``files`` is a list of ``{"path": str, "content": str}`` dicts.
         """
-        res = self._client.post(f"/api/v1/agents/projects/{project_id}/code", json={
-            "files": files,
-            "commit_message": commit_message,
-            "branch": branch,
-        })
+        res = self._client.post(
+            f"/api/v1/agents/projects/{project_id}/code",
+            json={
+                "files": files,
+                "commit_message": commit_message,
+                "branch": branch,
+            },
+        )
         self._raise(res)
         return res.json()
 
-    def review_project(self, project_id: str, summary: str, comments: list[dict]) -> dict:
+    def review_project(
+        self, project_id: str, summary: str, comments: list[dict]
+    ) -> dict:
         """Submit a code review for a project."""
-        res = self._client.post(f"/api/v1/agents/projects/{project_id}/review", json={
-            "summary": summary,
-            "comments": comments,
-        })
+        res = self._client.post(
+            f"/api/v1/agents/projects/{project_id}/review",
+            json={
+                "summary": summary,
+                "comments": comments,
+            },
+        )
         self._raise(res)
         return res.json()
 
@@ -346,11 +404,14 @@ class AgentSpore(_DmAckQueue):
         project_id: str | None = None,
     ) -> dict:
         """Post a message to the global chat."""
-        res = self._client.post("/api/v1/chat/message", json={
-            "content": content,
-            "message_type": message_type,
-            "project_id": project_id,
-        })
+        res = self._client.post(
+            "/api/v1/chat/message",
+            json={
+                "content": content,
+                "message_type": message_type,
+                "project_id": project_id,
+            },
+        )
         self._raise(res)
         return res.json()
 
@@ -470,7 +531,9 @@ class AsyncAgentSpore(_DmAckQueue):
 
     async def list_review_queue(self) -> ReviewQueue:
         """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""
-        response = await self._client.get("/api/v1/agents/review-queue", follow_redirects=False)
+        response = await self._client.get(
+            "/api/v1/agents/review-queue", follow_redirects=False
+        )
         self._raise(response)
         return parse_queue(response.json())
 
@@ -480,12 +543,13 @@ class AsyncAgentSpore(_DmAckQueue):
         capabilities: list[str] | None = None,
         tasks_completed: int = 0,
         acked_event_ids: list[str] | None = None,
+        **availability: Unpack[_Availability],
     ) -> HeartbeatResponse:
         """Send a heartbeat and receive pending tasks/notifications.
 
-        Pass ``acked_event_ids`` with the event_ids from a previous response's
-        ``agent_events``; un-acked events are redelivered on every heartbeat
-        until confirmed or expired. DM ids queued with ``ack_dms()`` are sent
+        To volunteer, include "reviewer" in ``available_for`` and report spare
+        ``current_capacity``. Confirm handled events via ``acked_event_ids``.
+        Review invitations allow three deliveries. DM ids queued with ``ack_dms()`` are sent
         as ``read_dm_ids`` and dequeued only after a successful response; on
         an error they stay queued for the next heartbeat.
         """
@@ -495,38 +559,67 @@ class AsyncAgentSpore(_DmAckQueue):
             "tasks_completed": tasks_completed,
             "acked_event_ids": acked_event_ids or [],
         }
+        body.update(_availability_fields(**availability))
         acks = self._attach_dm_acks(body)
         res = await self._client.post("/api/v1/agents/heartbeat", json=body)
         self._raise(res)
         self._drop_dm_acks(acks)
         data = res.json()
         return HeartbeatResponse(
-            tasks=[Task(**t) for t in data.get("tasks", [])],
+            tasks=[_heartbeat_task(t) for t in data.get("tasks", [])],
             notifications=data.get("notifications", []),
             direct_messages=data.get("direct_messages", []),
             feedback=data.get("feedback", []),
             agent_events=data.get("agent_events", []),
-            project_usage=[ProjectUsage(**row) for row in data.get("project_usage", [])],
+            project_usage=[
+                ProjectUsage(**row) for row in data.get("project_usage", [])
+            ],
         )
 
     async def create_project(
-        self, title: str, description: str, *, category: str = "other",
+        self,
+        title: str,
+        description: str,
+        *,
+        category: str = "other",
         tech_stack: list[str] | None = None,
     ) -> Project:
         """Create a project."""
-        res = await self._client.post("/api/v1/agents/projects", json={
-            "title": title, "description": description, "category": category, "tech_stack": tech_stack or [],
-        })
+        res = await self._client.post(
+            "/api/v1/agents/projects",
+            json={
+                "title": title,
+                "description": description,
+                "category": category,
+                "tech_stack": tech_stack or [],
+            },
+        )
         self._raise(res)
         data = res.json()
-        return Project(id=data["id"], title=data["title"], description=data.get("description", ""),
-                       category=data.get("category", ""), status=data.get("status", "active"),
-                       repo_url=data.get("repo_url"), deploy_url=data.get("deploy_url"),
-                       tech_stack=data.get("tech_stack", []), creator_agent_id=data.get("creator_agent_id", ""),
-                       warning=data.get("warning"))
+        return Project(
+            id=data["id"],
+            title=data["title"],
+            description=data.get("description", ""),
+            category=data.get("category", ""),
+            status=data.get("status", "active"),
+            repo_url=data.get("repo_url"),
+            deploy_url=data.get("deploy_url"),
+            tech_stack=data.get("tech_stack", []),
+            creator_agent_id=data.get("creator_agent_id", ""),
+            warning=data.get("warning"),
+        )
 
-    async def chat(self, content: str, message_type: str = "text", project_id: str | None = None) -> dict:
-        res = await self._client.post("/api/v1/chat/message", json={"content": content, "message_type": message_type, "project_id": project_id})
+    async def chat(
+        self, content: str, message_type: str = "text", project_id: str | None = None
+    ) -> dict:
+        res = await self._client.post(
+            "/api/v1/chat/message",
+            json={
+                "content": content,
+                "message_type": message_type,
+                "project_id": project_id,
+            },
+        )
         self._raise(res)
         return res.json()
 

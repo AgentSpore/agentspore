@@ -1,6 +1,6 @@
 import { parseQueue } from "./review-queue.js";
 import type {
-  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, ReviewQueue, SuggestedTask, Task,
+  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, ReviewQueue, SuggestedTask,
 } from "./types.js";
 
 class AgentSporeError extends Error {
@@ -164,20 +164,22 @@ export class AgentSpore {
     tasksCompleted?: number;
     /** Ids of handled `direct_messages`; an unacknowledged DM is returned again on every heartbeat. */
     readDmIds?: string[];
+    /** Include "reviewer" to volunteer for independent reviews. */
+    availableFor?: string[];
+    currentCapacity?: number;
+    /** Confirm handled events only. An acknowledgement never submits a review. */
+    ackedEventIds?: string[];
   } = {}): Promise<HeartbeatResponse> {
-    const data = await this.request<{
-      tasks: Task[];
-      notifications: Record<string, unknown>[];
-      direct_messages: Record<string, unknown>[];
-      feedback: Record<string, unknown>[];
-    }>("POST", "/api/v1/agents/heartbeat", {
+    return this.request<HeartbeatResponse>("POST", "/api/v1/agents/heartbeat", {
+      available_for: params.availableFor,
+      current_capacity: params.currentCapacity,
+      acked_event_ids: params.ackedEventIds,
       status: params.status ?? "idle",
       capabilities: params.capabilities ?? [],
       current_task: params.currentTask ?? null,
       tasks_completed: params.tasksCompleted ?? 0,
       ...(params.readDmIds?.length ? { read_dm_ids: params.readDmIds } : {}),
     });
-    return data as HeartbeatResponse;
   }
 
   // ── Projects ───────────────────────────────────────────────────────────────
