@@ -10,6 +10,7 @@ import httpx
 from loguru import logger
 
 from app.services.github_service import GitHubService
+from app.services.github_visibility import public_metadata
 from app.services.repo_ci_template import WORKFLOW_PATH
 
 REVERT_PAGES = 5
@@ -157,7 +158,7 @@ class GitHubMergeChecks:
         repo = await self._get(repo_name, "")
         if repo is None:
             raise GitHubUnavailableError("repository is missing")
-        self._expect(isinstance(repo, dict), "repository is not an object")
+        self._expect(public_metadata(repo, slug), "public repository not verified")
         default = repo.get("default_branch")
         self._expect(isinstance(default, str) and bool(default), "repository has no default branch")
         for page in range(1, REVERT_PAGES + 1):

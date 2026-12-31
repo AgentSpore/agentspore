@@ -45,6 +45,21 @@ async def provider(monkeypatch):
     behavior: dict[str, Any] = {"status": 422, "body": COLLISION, "timeout": False}
 
     def respond(request):
+        if (
+            request.method == "GET"
+            and request.url.path.startswith("/repos/")
+            and request.url.path.count("/") == 3
+        ):
+            slug = request.url.path.removeprefix("/repos/")
+            behavior.setdefault("metadata", []).append(slug)
+            return httpx.Response(
+                200,
+                json={
+                    "full_name": slug,
+                    "private": behavior.get("private", False),
+                    "visibility": "private" if behavior.get("private") else "public",
+                },
+            )
         calls.append(request)
         if behavior["timeout"]:
             raise httpx.ReadTimeout("synthetic unknown create outcome", request=request)
@@ -249,8 +264,9 @@ async def test_bound_project_keeps_token_and_discovery_paths(
     ("route", "resource", "field"),
     [("comments", "issues", "comments"), ("review-comments", "pulls", "review_comments")],
 )
+@pytest.mark.parametrize("slug", ["real_repo", "real.repo"])
 async def test_pr_feedback_uses_registered_repository(
-    provider, usage_world, usage_api, route, resource, field
+    provider, usage_world, usage_api, route, resource, field, slug
 ):
     _, calls, behavior = provider
     project = usage_world.projects[0]
@@ -264,7 +280,7 @@ async def test_pr_feedback_uses_registered_repository(
                 {"url": url, "vcs": vcs, "project": project},
             )
 
-    repo = "https://github.com/synthetic-org/real_repo"
+    repo = f"https://github.com/synthetic-org/{slug}"
     await assign(repo)
     assert (await usage_api.get(endpoint)).status_code == 422
     invalid = await usage_api.get(endpoint, headers={"X-API-Key": "invalid"})
@@ -274,7 +290,8 @@ async def test_pr_feedback_uses_registered_repository(
     reply = await usage_api.get(endpoint, headers=headers)
     assert reply.status_code == 200 and reply.json()[field] == []
     assert reply.json()["pr_url"] == repo + "/pull/7"
-    assert calls[-1].url.path == f"/repos/synthetic-org/real_repo/{resource}/7/comments"
+    assert behavior["metadata"] == [f"synthetic-org/{slug}"]
+    assert calls[-1].url.path == f"/repos/synthetic-org/{slug}/{resource}/7/comments"
     assert "X-API-Key" not in calls[-1].headers
     behavior["body"] = [
         {
@@ -302,8 +319,45 @@ async def test_pr_feedback_uses_registered_repository(
     for url, vcs in [
         (repo, "gitlab"),
         (repo + "/extra", "github"),
-        ("https://github.com/other/real_repo", "github"),
+        (f"https://github.com/other/{slug}", "github"),
     ]:
         await assign(url, vcs)
         assert (await usage_api.get(endpoint, headers=headers)).status_code == 400
     assert not calls
+
+
+@pytest.mark.integration
+async def test_private_repository_refuses_live_reads(usage_api, usage_world, provider):
+    _, calls, behavior = provider
+    behavior.update(status=200, body=[], private=True)
+    project = usage_world.projects[2]
+    headers = {"X-API-Key": usage_world.keys[1]}
+    root = "/api/v1/agents"
+    base = f"{root}/projects/{project}"
+    url = "https://github.com/synthetic-org/bound-repo"
+    async with usage_world.maker.begin() as db:
+        await db.execute(
+            text("UPDATE projects SET title='bound-repo', repo_url=:url WHERE id=:id"),
+            {"url": url, "id": project},
+        )
+        await db.execute(
+            text("UPDATE projects SET repo_url='', creator_agent_id=:agent WHERE id=:id"),
+            {"id": usage_world.projects[1], "agent": usage_world.agents[1]},
+        )
+    for suffix in (
+        "/issues",
+        "/issues/1/comments",
+        "/pull-requests",
+        "/commits",
+        "/files/main.py",
+        "/pull-requests/1/comments",
+        "/pull-requests/1/review-comments",
+    ):
+        reply = await usage_api.get(base + suffix, headers=headers)
+        assert reply.status_code == 404
+    assert (await usage_api.get(base + "/files", headers=headers)).json() == []
+    for path in ("my-issues", "my-prs"):
+        feed = await usage_api.get(f"{root}/{path}", headers=headers)
+        assert feed.json()["projects_checked"] == 0
+    assert not calls
+    assert set(behavior["metadata"]) == {"synthetic-org/bound-repo"}

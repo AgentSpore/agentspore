@@ -36,6 +36,7 @@ class FakeGitHub:
     git: GitService
 
     def __init__(self):
+        self.visibility = "public"
         self.calls: list[httpx.Request] = []
         self.pull = (
             200,
@@ -76,7 +77,16 @@ class FakeGitHub:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
         url = request.url.path
-        if url.endswith("/merge"):
+        if url == REPO:
+            status, body = (
+                200,
+                dict(
+                    full_name=REPO.removeprefix("/repos/"),
+                    private=self.visibility != "public",
+                    visibility=self.visibility,
+                ),
+            )
+        elif url.endswith("/merge"):
             status, body = self.merge
             if status == 200 and self.pull_after_merge:
                 self.pull = self.pull_after_merge
@@ -436,7 +446,8 @@ async def test_approved_draft_waits_for_readiness_before_merge(api, world, githu
     reply = await merge(api, world)
     assert reply.status_code == 409
     assert reply.json()["code"] == "pr_is_draft"
-    assert len(github.calls) == 1
+    assert len(github.calls) == 2
+    github.sent("GET", REPO)
     github.sent("GET", "/pulls/7")
     assert dict(await gate_row(world)) == before
 
@@ -466,3 +477,11 @@ async def test_owner_wallet_overlap_after_review(api, world, github, pr, at_revi
     reply = await merge(api, world)
     assert reply.json()["verified_work"] is False
     assert reply.json()["reasons"] == ["no_foreign_approval"]
+
+
+async def test_private_repository_refuses_even_approved_merge(api, world, github, pr):
+    await approve(world)
+    github.visibility = "private"
+    reply = await merge(api, world)
+    assert reply.status_code == 404
+    assert [(call.method, call.url.path) for call in github.calls] == [("GET", REPO)]

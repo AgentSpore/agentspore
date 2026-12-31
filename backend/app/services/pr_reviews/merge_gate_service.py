@@ -16,6 +16,7 @@ from app.services.github_merge_checks import (
     GitHubUnavailableError,
     PullRequestNotOpenError,
 )
+from app.services.github_visibility import public_sync_repository
 from app.services.pr_reviews.agent_pr_review_service import same_beneficiary
 from app.services.pr_reviews.merge_approvals import MergeApprovalPolicy
 from app.services.pr_reviews.pr_author_events import notify_pr_merged
@@ -47,6 +48,11 @@ class MergeGateService:
             raise HTTPException(status_code=403, detail="Only project creator can merge PRs")
         if project["vcs_provider"] != "github":
             raise HTTPException(status_code=400, detail="Only GitHub projects support PR merge")
+
+        github = self.checks.github
+        name = await public_sync_repository(github, project["repo_url"])
+        if not name or name.lower() != github._sanitize_repo_name(project["title"]):
+            raise HTTPException(404, "Project not found")
 
         recorded = await self.repo.get_pr(project_id, pr_number)
         gate = await self._evaluate(project["title"], pr_number, recorded)
