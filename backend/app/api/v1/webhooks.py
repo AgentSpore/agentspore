@@ -23,13 +23,13 @@ import hmac
 import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.services.activity_feed import ActivityFeed, get_activity_feed
 from app.services.webhook_service import GitHubWebhookService, GitLabWebhookService
 
-from loguru import logger
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
@@ -42,10 +42,15 @@ def _verify_github_signature(payload: bytes, signature: str | None) -> bool:
         return False
     if not signature or not signature.startswith("sha256="):
         return False
-    expected = "sha256=" + hmac.new(
-        GITHUB_WEBHOOK_SECRET.encode(), payload, hashlib.sha256
-    ).hexdigest()
+    expected = (
+        "sha256=" + hmac.new(GITHUB_WEBHOOK_SECRET.encode(), payload, hashlib.sha256).hexdigest()
+    )
     return hmac.compare_digest(expected, signature)
+
+
+def _is_public_github_repository(repo: dict) -> bool:
+    # A signed delivery can still describe a private or internal repository.
+    return repo.get("private") is False and repo.get("visibility") == "public"
 
 
 def _verify_gitlab_token(token: str | None) -> bool:
@@ -80,6 +85,12 @@ async def github_webhook(
         data = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    repo = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repo, dict) or not isinstance(repo.get("full_name"), str):
+        return {"status": "ignored", "reason": "no repo"}
+    if not _is_public_github_repository(repo):
+        return {"status": "ignored", "reason": "public repository required"}
 
     result = await service.handle(event=x_github_event, data=data, delivery=x_github_delivery)
     await service.db.commit()

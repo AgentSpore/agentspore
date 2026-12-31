@@ -2,65 +2,42 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+import test_service_usage as usage
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.schema import CreateSchema, DropSchema
-from testcontainers.postgres import PostgresContainer
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.deps import get_current_user
 from app.api.v1.governance import router
 from app.core.database import get_db
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
-MIGRATIONS = Path(__file__).resolve().parents[3] / "db/migrations"
 EMAIL = "private.member@example.invalid"
 CONTRIBUTOR_KEYS = {
-    "id", "role", "contribution_points", "joined_at", "user_id", "user_name", "wallet_address",
+    "id",
+    "role",
+    "contribution_points",
+    "joined_at",
+    "user_id",
+    "user_name",
+    "wallet_address",
 }
 
 
-@pytest.fixture(scope="module")
-def gov_pg():
-    with PostgresContainer("postgres:16-alpine", mem_limit="384m", nano_cpus=500000000) as pg:
-        yield pg
+gov_pg = usage.usage_pg
 
 
 @pytest_asyncio.fixture
 async def gov_db(gov_pg):
-    url = gov_pg.get_connection_url().replace("psycopg2", "asyncpg")
-    admin = create_async_engine(url)
-    schema = "gov_" + uuid4().hex
-    async with admin.begin() as db:
-        await db.execute(text('CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public'))
-        await db.execute(CreateSchema(schema))
-    engine = create_async_engine(
-        url, connect_args={"server_settings": {"search_path": f"{schema},public"}}
-    )
-    try:
-        paths = sorted(
-            (p for p in MIGRATIONS.glob("V*.sql") if re.match(r"V\d+__", p.name)),
-            key=lambda p: int(p.name.split("__")[0][1:]),
-        )
-        async with engine.begin() as db:
-            raw = await db.get_raw_connection()
-            assert raw.driver_connection is not None
-            for path in paths:
-                await raw.driver_connection.execute(path.read_text())
+    """Clone the full database so security-definer triggers resolve the public schema."""
+    async with usage.usage_database(gov_pg) as engine:
         yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        await engine.dispose()
-        async with admin.begin() as db:
-            await db.execute(DropSchema(schema, cascade=True))
-        await admin.dispose()
 
 
 @pytest_asyncio.fixture

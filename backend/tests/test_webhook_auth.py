@@ -166,6 +166,4 @@ async def test_github_known_signature_requires_configured_secret(
     assert response.status_code == (200 if configured else 401)
     if configured:
         assert response.json() == {"status": "ignored", "reason": "no repo"}
-        webhook_db.commit.assert_awaited_once_with()
-    else:
-        assert webhook_db.mock_calls == []
+    assert webhook_db.mock_calls == []

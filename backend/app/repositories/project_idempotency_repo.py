@@ -11,6 +11,19 @@ class ProjectIdempotencyRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    async def public_name_available(self, title: str) -> bool:
+        """Hold the same shared fence as V159 until the public registration commits."""
+        await self.db.execute(text("SELECT pg_advisory_xact_lock_shared(159, 1)"))
+        return not await self.db.scalar(
+            text("""
+                SELECT EXISTS (
+                    SELECT FROM private_projects
+                    WHERE repo_name = ANY(public.project_repo_aliases(:title, NULL))
+                )
+            """),
+            {"title": title},
+        )
+
     async def claim(
         self, agent_id: UUID, key: UUID, fingerprint: str, project_id: UUID
     ) -> dict[str, Any] | None:

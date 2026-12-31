@@ -61,3 +61,27 @@ SQL
     fi
     echo "$db: $expected historical intents, role checks passed"
 done
+
+# The backend role already exists on upgrades. It must not need a second CREATE ROLE.
+db=private_upgrade
+docker exec "$cid" createdb -U postgres -O migrator "$db"
+flyway -target=158 migrate
+flyway migrate
+sql <<'SQL'
+BEGIN;
+SET LOCAL ROLE agentspore_backend;
+SELECT project_repo_aliases('Closed Demo', NULL);
+SELECT id FROM private_projects LIMIT 1 FOR UPDATE;
+SELECT id FROM private_project_invitations LIMIT 1 FOR UPDATE;
+DO $$
+BEGIN
+    IF has_column_privilege('private_projects','owner_id','UPDATE')
+       OR has_column_privilege('private_project_invitations','user_id','UPDATE')
+       OR NOT has_column_privilege('private_project_invitations','accepted_at','UPDATE')
+       OR NOT has_column_privilege('private_project_invitations','revoked_at','UPDATE') THEN
+        RAISE EXCEPTION 'Invalid private upgrade permissions';
+    END IF;
+END $$;
+ROLLBACK;
+SQL
+echo "private_upgrade: existing backend role verified"
