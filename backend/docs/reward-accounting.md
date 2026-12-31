@@ -2,7 +2,7 @@
 
 2026-12-25 · Private pilot · [Monthly payouts](contrib-payouts.md)
 
-Use the isolated database with `db/pilot/reward_reservation.sql` installed.
+Use an isolated database after the [migration rehearsal](reward-migrations.md).
 Keep public reward flags off. This command never signs, transfers, funds the
 pool or releases ASPORE.
 

@@ -104,6 +104,17 @@ jobs:
         if: steps.scope.outputs.backend == 'true'
         run: uv run --frozen --extra dev python -m unittest discover -s ../.github/tests -p '*backend*.py'
 
+  reward-migrations:
+    needs: backend-checks
+    if: needs.backend-checks.outputs.affected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/check_reward_migrations.sh
+
   pytest:
     needs: backend-checks
     if: needs.backend-checks.outputs.affected == 'true'
@@ -138,7 +149,7 @@ jobs:
           overwrite: true
 
   backend:
-    needs: [backend-checks, pytest]
+    needs: [backend-checks, pytest, reward-migrations]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -147,11 +158,12 @@ jobs:
         env:
           CHECKS: ${{ needs.backend-checks.result }}
           AFFECTED: ${{ needs.backend-checks.outputs.affected }}
+          MIGRATIONS: ${{ needs.reward-migrations.result }}
           SUITE: ${{ needs.pytest.result }}
         run: |
           test "$CHECKS" = success
-          case "$AFFECTED:$SUITE" in
-            true:success|false:skipped) ;;
+          case "$AFFECTED:$SUITE:$MIGRATIONS" in
+            true:success:success|false:skipped:skipped) ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,6 +1,7 @@
 """Accounting intake for a monthly choice in the private PostgreSQL pilot."""
 
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -38,8 +39,6 @@ async def offer(funded, signer, monkeypatch):
     await payout.bind(funded, agent, str(signer.pubkey()))
     await payout.add_row(funded, agent, 1)
     async with funded.maker.begin() as db:
-        raw = await (await db.connection()).get_raw_connection()
-        await raw.driver_connection.execute(ledger.PILOT.read_text())
         now = await RewardReservationRepository(db).now()
     return RewardOffer(
         program="contrib.v1",
@@ -214,3 +213,35 @@ async def test_reused_id_rejects_changed_terms(funded, offer):
     ):
         assert await issue(funded, offer.model_copy(update=changes)) == "conflict"
     assert await issue(funded, offer) == "replayed"
+
+
+async def test_migrated_ledger_with_restricted_roles(funded, offer):
+    """The normal quote, reservation, status and legacy checks share one ledger."""
+    grants = Path(__file__).resolve().parents[2] / "db/permissions/reward_roles.sql"
+    async with funded.maker() as db:
+        raw = await (await db.connection()).get_raw_connection()
+        await raw.driver_connection.execute(grants.read_text())
+        await db.execute(text("UPDATE reward_usdt_pool SET available=5250000"))
+        repo = RewardReservationRepository(db)
+        await db.execute(text("SET LOCAL ROLE reward_legacy_writer"))
+        assert await repo.contribution_terms(offer.subject_id, payout.PERIOD) is None
+        await db.execute(text("SET LOCAL ROLE reward_quote_writer"))
+        assert await repo.lock_pool() == 5_250_000
+        assert await repo.funding_snapshot() == (5_250_000, 0, 0)
+        assert await repo.last_settled_slot() == 0
+        assert await RewardQuoteService(db, max_seconds=120).issue(offer) == "issued"
+        await db.execute(text("SET LOCAL ROLE reward_reservation_writer"))
+        assert await repo.lock_pool() == 5_250_000
+        assert await repo.insert(offer, bytes(64), bonus=False)
+        assert await repo.receipt(offer.subject_id, offer.quote_id) == {
+            "raw_amount": "5250000",
+            "status": "reserved",
+        }
+        await db.execute(text("SET LOCAL ROLE reward_legacy_writer"))
+        assert await repo.contribution_terms(offer.subject_id, payout.PERIOD) == (
+            offer.wallet,
+            payout.RATE,
+        )
+        await db.execute(text("SET LOCAL ROLE reward_settlement_writer"))
+        assert await repo.lock_pool() == 0
+        assert await repo.funding_snapshot() == (0, 5_250_000, 0)

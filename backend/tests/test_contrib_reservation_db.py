@@ -3,7 +3,6 @@
 import asyncio
 import io
 import json
-from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -11,7 +10,7 @@ import pytest
 import test_contrib_payouts as payout
 import test_contrib_readmit as readmit
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from app.cli import contrib_readmit as cli
 from app.repositories.contrib_payout_repo import ContribPayoutRepository
@@ -25,7 +24,6 @@ world = payout.world
 funded = payout.funded
 paying = payout.paying
 chain = payout.chain
-PILOT = Path(__file__).resolve().parents[2] / "db/pilot/reward_reservation.sql"
 
 
 @pytest.fixture
@@ -35,8 +33,6 @@ async def offered(funded):
     await payout.add_row(funded, agent, 1)
     quote = uuid4()
     async with funded.maker.begin() as db:
-        raw = await (await db.connection()).get_raw_connection()
-        await raw.driver_connection.execute(PILOT.read_text())
         await db.execute(text("UPDATE reward_usdt_pool SET available=1000001"))
         await db.execute(
             text("""
@@ -203,3 +199,12 @@ async def test_changed_terms_surface_conflict(funded, offered, paying, change):
     assert result["conflict"] == 1
     assert await payout.intents(funded) == []
     assert await balance(funded) == 0
+
+
+async def test_missing_ledger_cannot_clear_aspore_preflight(funded):
+    async with funded.maker() as db:
+        await db.execute(text("DROP TABLE reward_routes CASCADE"))
+        with pytest.raises(ProgrammingError, match="reward_routes"):
+            await RewardReservationRepository(db).contribution_terms(
+                funded.agents[0], payout.PERIOD
+            )

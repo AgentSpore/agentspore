@@ -1,4 +1,4 @@
-"""Read the optional pilot ledger even when new reservations are disabled."""
+"""Read the migrated reward ledger even when new reservations are disabled."""
 
 from uuid import UUID
 
@@ -14,14 +14,13 @@ class RewardReservationRepository:
 
     async def contribution_terms(self, agent: UUID, period: str) -> tuple[str, int] | None:
         """Check the route at preflight and again after the caller takes the admission lock."""
-        if not await self.db.scalar(text("SELECT to_regclass('reward_routes') IS NOT NULL")):
-            return None
+        # V156 is mandatory. An unreadable ledger must stop ASPORE admission.
         # A transaction snapshot taken before the lock wait could miss the winner.
         if await self.db.scalar(text("SHOW transaction_isolation")) != "read committed":
             raise ValueError("Reservation checks require READ COMMITTED")
         result = await self.db.execute(
             text("""
-                SELECT wallet, aspore_raw FROM reward_routes
+                SELECT wallet, aspore_raw FROM public.reward_routes
                 WHERE program = 'contrib.v1' AND allocation_id = :allocation
                   AND intent_id IS NULL
             """),
@@ -65,7 +64,7 @@ class RewardReservationRepository:
         return int(await self.db.scalar(text("SELECT available FROM reward_usdt_pool")))
 
     async def lock_pool(self) -> int:
-        row = await self.db.execute(text("SELECT available FROM reward_usdt_pool FOR UPDATE"))
+        row = await self.db.execute(text("SELECT public.lock_reward_pool()"))
         return int(row.scalar_one())
 
     async def now(self) -> int:

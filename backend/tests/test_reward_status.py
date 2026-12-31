@@ -131,6 +131,8 @@ async def test_scoped_preview_and_receipt(api, enabled, funded, offer):
 
 
 async def test_missing_pilot_schema_is_generic(api, enabled, funded):
+    # The disposable database now starts with V156. Reproduce storage loss explicitly.
+    await payout.run_sql(funded, "DROP TABLE reward_routes, reward_quotes CASCADE")
     for path in (QUOTES, STATUS + str(uuid4())):
         response = await api.get(path, headers=headers(funded))
         assert response.status_code == 503
