@@ -1,4 +1,4 @@
-"""Compile and validate the deliberately offline legacy Token-2022 transfer subset."""
+"""Compile and validate the deliberately offline legacy SOL and Token-2022 transfers."""
 
 import base64
 import hashlib
@@ -7,6 +7,7 @@ from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
 from solders.message import Message
 from solders.pubkey import Pubkey
+from solders.system_program import TransferParams, transfer
 from solders.transaction import SanitizeError, TransactionError, VersionedTransaction
 from spl.token.constants import TOKEN_2022_PROGRAM_ID
 from spl.token.instructions import TransferCheckedParams, transfer_checked
@@ -29,6 +30,18 @@ def build_payout_message(
     intent: TransferIntent, blockhash: str, create_ata: bool = False
 ) -> Message:
     """Use native SPL compilation; with `create_ata` the transfer follows CreateIdempotent."""
+    if intent.program == SYSTEM_PROGRAM:
+        if create_ata:
+            raise InvalidPayoutCandidateError
+        payer = Pubkey.from_string(intent.source)
+        instruction = transfer(
+            TransferParams(
+                from_pubkey=payer,
+                to_pubkey=Pubkey.from_string(intent.recipient),
+                lamports=int(intent.raw_amount),
+            )
+        )
+        return Message.new_with_blockhash([instruction], payer, Hash.from_string(blockhash))
     if {intent.authority, intent.fee_payer} & {
         intent.mint,
         intent.program,

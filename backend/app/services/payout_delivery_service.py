@@ -1,4 +1,4 @@
-"""Read-only verification of the two deliberately narrow legacy payout receipt shapes."""
+"""Read-only verification of legacy token and native SOL payout receipts."""
 
 import hashlib
 import struct
@@ -23,6 +23,7 @@ from app.schemas.payout_delivery import (
     TransferIntent,
     solana_hash,
 )
+from app.services.payout_sol_receipt import sol_receipt_matches
 from app.services.payout_transaction import (
     bind_signed_candidate,
     compile_signing_request,
@@ -205,6 +206,8 @@ def receipt_verdict(receipt: dict, intent: ReceiptIntent) -> str:
         if not isinstance(meta["err"], (str, dict)) or not meta["err"]:
             raise ValueError
         return "failed"
+    if intent.program == SYSTEM_PROGRAM:
+        return "matching" if sol_receipt_matches(receipt, intent) else "unsupported"
     message = transaction["message"]
     count = len(message["instructions"])
     if not count:

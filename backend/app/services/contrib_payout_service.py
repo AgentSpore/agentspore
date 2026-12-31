@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.contrib_payout_repo import NAMESPACE, ContribPayoutRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.agent_wallet import PAYOUT_PAUSE
-from app.schemas.payout_delivery import AllocationKey
+from app.schemas.payout_delivery import SOL_NAMESPACE, AllocationKey
 from app.services.payable_contributions import D8_ENABLED_AT
 from app.services.payout_destination import (
     ChainChecker,
@@ -53,6 +53,16 @@ class ContribDecision:
             return None, facts["owner_wallet"]
         return "no_wallet", None
 
+    @staticmethod
+    def _existing_reward(existing: dict, rate: int) -> tuple[str, dict]:
+        if existing["producer_namespace"] == SOL_NAMESPACE:
+            return "sol_admitted", {}
+        return "replayed", {
+            "intent_id": str(existing["intent_id"]),
+            "admitted": int(existing["raw_amount"]),
+            "rate": rate,
+        }
+
     async def decide(self, db: AsyncSession, period: str, agent: UUID) -> tuple[str | None, dict]:
         """Refusal reason (or None when payable) with the facts it was based on."""
         repo = ContribPayoutRepository(db)
@@ -61,11 +71,7 @@ class ContribDecision:
             return "program_disabled", {}
         key = AllocationKey(producer_namespace=NAMESPACE, allocation_id=f"contrib:{period}:{agent}")
         if existing := await repo.admitted(key.allocation_id):
-            return "replayed", {
-                "intent_id": str(existing["intent_id"]),
-                "admitted": int(existing["raw_amount"]),
-                "rate": program["amount_raw"],
-            }
+            return self._existing_reward(existing, program["amount_raw"])
         facts = await repo.agent_period(agent, period, D8_ENABLED_AT)
         if facts is None:
             return "agent_missing", {}

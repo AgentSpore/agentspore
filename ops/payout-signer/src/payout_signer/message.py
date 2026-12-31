@@ -1,21 +1,24 @@
-"""Accept one configured TransferChecked from the signer's own associated account.
+"""Accept one native SOL transfer or one configured TransferChecked.
 
-The transfer may be preceded by one CreateIdempotent for the recipient's associated account.
+Token transfers must come from the signer's own associated account.
+The token transfer may be preceded by one CreateIdempotent for the recipient's associated account.
 """
 
 from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
 from solders.message import Message
 from solders.pubkey import Pubkey
+from solders.system_program import TransferParams, transfer
 from solders.token.associated import get_associated_token_address
 
-from payout_signer.config import USDT_ASSET, Config
+from payout_signer.config import SOL_ASSET, SOL_MINT, USDT_ASSET, USDT_MINT, Config
 from payout_signer.limits import Transfer
 
 TOKEN_2022 = Pubkey.from_string("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
 TOKEN_CLASSIC = Pubkey.from_string("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
 SYSTEM_PROGRAM = Pubkey.default()
 ATA_PROGRAM = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+ASPORE_MINT = Pubkey.from_string("5ZkjEjfDAPuSg7pRxCRJsJuZ8FByRSyAgAA8SLMMpump")
 TRANSFER_CHECKED = 12
 CREATE_IDEMPOTENT = b"\x01"
 
@@ -30,6 +33,8 @@ def validate_message(raw: bytes, signer: Pubkey, config: Config) -> Transfer:
     program = TOKEN_CLASSIC if config.asset == USDT_ASSET else TOKEN_2022
     try:
         message = Message.from_bytes(raw)
+        if config.asset == SOL_ASSET:
+            return _native_transfer(raw, message, signer)
         keys = message.account_keys
         *creates, instruction = message.instructions
         if len(creates) > 1:
@@ -52,6 +57,32 @@ def validate_message(raw: bytes, signer: Pubkey, config: Config) -> Transfer:
     if not exact or amount < 1 or bytes(expected) != raw:
         raise RejectedMessageError
     return Transfer(recipient=str(destination), amount=amount, creates_ata=wallet is not None)
+
+
+def _native_transfer(raw: bytes, message: Message, signer: Pubkey) -> Transfer:
+    """Bind the byte-for-byte System Program transfer, including payer and account flags."""
+    (instruction,) = message.instructions
+    source, destination = (message.account_keys[i] for i in instruction.accounts)
+    reserved = (
+        signer,
+        SYSTEM_PROGRAM,
+        TOKEN_CLASSIC,
+        TOKEN_2022,
+        ATA_PROGRAM,
+        SOL_MINT,
+        USDT_MINT,
+        ASPORE_MINT,
+    )
+    if source != signer or not destination.is_on_curve() or destination in reserved:
+        raise RejectedMessageError
+    if len(instruction.data) != 12:
+        raise RejectedMessageError
+    lamports = int.from_bytes(instruction.data[4:], "little")
+    params = TransferParams(from_pubkey=signer, to_pubkey=destination, lamports=lamports)
+    expected = Message.new_with_blockhash([transfer(params)], signer, message.recent_blockhash)
+    if not lamports or bytes(expected) != raw:
+        raise RejectedMessageError
+    return Transfer(recipient=str(destination), amount=lamports)
 
 
 def _created_wallet(instruction, keys: list, signer: Pubkey, mint: Pubkey) -> Pubkey:

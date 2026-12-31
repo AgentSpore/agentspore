@@ -5,10 +5,26 @@ backend signing request (`prepare-message --output`) into the signed envelope th
 `prepare-commit` accepts, under hard limits. It has no network access and the
 signing key never enters the internet-facing backend container.
 
+## Native SOL
+
+Set `asset = "sol"`, `decimals = 9` and
+`mint = "So11111111111111111111111111111111111111112"`. The mint identifies
+the asset in configuration only. A native payout uses one System Program
+transfer in a legacy message. The signer is both source and fee payer.
+The destination is the recipient wallet. There is no token instruction or ATA
+creation. The signing request must identify Solana mainnet.
+
+Keep a dedicated key, ledger and operator-owned `approval_dir` for SOL.
+Verify the recipient, lamports and blockhash against independent records
+before approving the exact request digest. Every changed request needs
+fresh approval. Per-recipient limits count lamports per destination wallet.
+Fees are additional and must be budgeted separately. Set
+`max_ata_creations_24h = 0` for this profile.
+
 ## Threat model
 
 - Backend compromise: the attacker can submit any request file, but the signer
-  signs only one exact `TransferChecked` from its own associated
+  in token mode signs only one exact `TransferChecked` from its own associated
   account for the configured mint and decimals, and only within the configured
   amount, recipient, total, count and account-creation limits over a rolling 24 hours. Anything else
   is refused. The transfer may be preceded by one associated-token-account
@@ -23,13 +39,13 @@ signing key never enters the internet-facing backend container.
 - The ledger is local state on the host; the signer trusts it. Deleting it resets
   the limits, so it lives in the service-private state directory
   (`StateDirectory=` of the `payout-signer` system user), which other users cannot write.
-- The per-recipient limit is counted per destination token account in both shapes,
+- The token per-recipient limit is counted per destination token account in both shapes,
   not per owner wallet. A compromised backend can spread the total across many token
   accounts of one owner, so only the per-transfer, total and count limits bound it.
 
 ## Backend intent requirements
 
-The signer signs only what it can reproduce itself. The backend intent must have
+The signer signs only what it can reproduce itself. A token intent must have
 `fee_payer` equal to `authority` equal to the signer's public key, and `source`
 equal to the signer's associated token account for the configured mint.
 Any other intent is rejected by design.
@@ -58,7 +74,7 @@ written; an exclusive file lock serialises concurrent signers.
   classic SPL Token, the official mainnet USDT mint, six decimals and the
   mainnet genesis hash. Keep the payer, ledger, limits and decision directory
   separate from the ASPORE deployment.
-- `approval_dir` is optional for Token-2022 and mandatory for USDT. This
+- `approval_dir` is optional for Token-2022 and mandatory for USDT and SOL. This
   absolute directory belongs to a trusted operator. The signer needs read
   access only. The backend must have no write access to it or its parents.
   Missing, revoked, pending and expired decisions prevent USDT signing,
@@ -67,7 +83,7 @@ written; an exclusive file lock serialises concurrent signers.
   Keep operator and signer clocks synchronized. Pausing or revoking a decision
   cannot recall an envelope already delivered.
   Only [`payout_signer.verified`](USDT.md) issues a verified decision.
-- Approve or revoke a Token-2022 request as the operator, with the SHA-256 of
+- Approve or revoke a SOL or Token-2022 request as the operator, with the SHA-256 of
   the request file: `python -m payout_signer.approvals approve|revoke DIR DIGEST`.
   Revocation is final.
 

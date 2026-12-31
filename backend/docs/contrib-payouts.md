@@ -89,3 +89,25 @@ Offers, the USDT amount, selection and reading: [monthly USDT choice](contrib-us
 The recipient is computed at admission and the intent is never rewritten: a rerun after the
 agent rebinds its wallet reports `replayed` and keeps the first recipient. Admissions are
 serialised by one advisory lock per program, so two approvers cannot overspend the funding.
+
+## Native SOL rehearsal (D45, V158)
+
+The regular producer and scheduler still use ASPORE. Native SOL intake and
+dispatch are available only in the isolated rehearsal. From `backend`, run
+`uv run --frozen --extra dev pytest -q tests/test_payout_native_sol.py tests/test_payout_sol_cycle.py tests/test_payout_sol_receipt.py`
+with Docker and the test configuration. Never use a treasury key for this test.
+
+- Keep the same contribution allocation ID for both assets. The SOL namespace
+  `contrib.sol.v1` shares the unique `contrib.v1` route with ASPORE and USDT.
+  V158 installs this fence atomically with the native identity check.
+  The monthly ASPORE list reports `sol_admitted` and excludes lamports from ASPORE totals.
+- Use positive, integer lamports. The signer pays the network fee separately.
+  The native mint is only a storage tag. Neither wrapped SOL nor ATA creation
+  is part of a native transfer. See the [signer rules](../../ops/payout-signer/README.md#native-sol).
+- A disposable signer approves the exact request digest. A process-local
+  LiteSVM executes the signed transaction. The test RPC loses the reply,
+  then supplies a synthetic finalized receipt using the observed balance
+  changes. Reconciliation must record one confirmation without resending.
+- The tests do not establish mainnet finality, price a contribution in SOL,
+  or authorize a real payment. The live scheduler excludes SOL. Do not copy
+  ASPORE limits or funding entries into a lamport budget.

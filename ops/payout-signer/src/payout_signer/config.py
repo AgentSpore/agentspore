@@ -10,6 +10,8 @@ from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 
 DEFAULT_ASSET = "token-2022"
+SOL_ASSET = "sol"
+SOL_MINT = Pubkey.from_string("So11111111111111111111111111111111111111112")
 USDT_ASSET = "usdt-solana"
 USDT_MINT = Pubkey.from_string("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB")
 MAX_U63 = 2**63 - 1
@@ -46,7 +48,10 @@ class Config:
         if self.asset == USDT_ASSET:
             if self.mint != USDT_MINT or self.decimals != 6 or self.approval_dir is None:
                 raise ConfigError("usdt-solana")
-        elif self.asset != DEFAULT_ASSET or self.mint == USDT_MINT:
+        elif self.asset == SOL_ASSET:
+            if self.mint != SOL_MINT or self.decimals != 9 or self.approval_dir is None:
+                raise ConfigError("sol")
+        elif self.asset != DEFAULT_ASSET or self.mint in (USDT_MINT, SOL_MINT):
             raise ConfigError("asset")
 
     @property
@@ -77,7 +82,7 @@ def _absolute(raw: dict, key: str) -> Path:
 
 
 def load_config(path: Path) -> Config:
-    """Parse the TOML file; USDT requires approval_dir. Reject unknown keys."""
+    """Parse the TOML file; USDT and SOL require approval_dir. Reject unknown keys."""
     try:
         raw = tomllib.loads(Path(path).read_text())
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):

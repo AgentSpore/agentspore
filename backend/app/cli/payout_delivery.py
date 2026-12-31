@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import get_settings
 from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.schemas.payout_delivery import (
+    SYSTEM_PROGRAM,
     AllocationIntent,
     AllocationKey,
     ClaimFence,
@@ -51,7 +52,7 @@ from app.services.payout_reconciliation import (
     record_confirmation,
     show_confirmation,
 )
-from app.services.payout_send import send_stored_wire
+from app.services.payout_send import rehearse_sol, send_stored_wire
 from app.services.payout_transaction import InvalidPayoutCandidateError, parse_signed_candidate
 
 ADMISSION_EXIT_CODES = {
@@ -104,13 +105,21 @@ ADMISSION_ERRORS = (
 )
 
 
+def _native_blocked(program: str, transport: httpx.BaseTransport | None) -> bool:
+    """The native pilot must never fall back to a real RPC."""
+    return program == SYSTEM_PROGRAM and not isinstance(transport, httpx.MockTransport)
+
+
 def run(source: TextIO, destination: TextIO, transport: httpx.BaseTransport | None = None) -> int:
     """Own input validation, HTTP lifetime and machine-readable output."""
     try:
         payload = source.read(65537)
         intent = ReceiptIntent.model_validate_json(payload if len(payload) <= 65536 else "")
-        with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
-            verdict = verify_receipt(client, intent)
+        if _native_blocked(intent.program, transport):
+            verdict = "unsupported"
+        else:
+            with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
+                verdict = verify_receipt(client, intent)
     except (ValueError, TypeError, OSError, RecursionError):
         verdict = "invalid_input"
     destination.write(json.dumps({"verdict": verdict}) + "\n")
@@ -129,6 +138,8 @@ async def reconcile_attempt(
         target = await load_target(PayoutDeliveryRepository(db), request)
     if target is None:
         return {"verdict": "not_found"}
+    if _native_blocked(target.transfer.program, transport):
+        return {"verdict": "unsupported"}
     with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
         verdict, evidence = await asyncio.to_thread(fetch_evidence, client, target, request)
     if evidence is None:
@@ -151,6 +162,8 @@ async def send_attempt(
         return {"verdict": "not_found"}
     if target.stored is not None:
         return {"verdict": "already_confirmed"}
+    if target.transfer.program == SYSTEM_PROGRAM:
+        return {"verdict": await asyncio.to_thread(rehearse_sol, transport, target, request)}
     with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
         return {"verdict": await asyncio.to_thread(send_stored_wire, client, target, request)}
 
@@ -178,7 +191,7 @@ async def auto_compile_attempt(
         transfer = await read_transfer(PayoutDeliveryRepository(db), fence)
     if transfer is None:
         return {"verdict": "not_found"}
-    if not intent_matches_config(transfer, config):
+    if _native_blocked(transfer.program, transport) or not intent_matches_config(transfer, config):
         return {"verdict": "unsupported"}
     try:
         with httpx.Client(timeout=10, transport=transport, trust_env=False) as client:
@@ -211,9 +224,9 @@ async def dispatch_command(
     config: NetworkConfig | None = None,
 ) -> dict:
     """Run one command in its own caller-owned transaction, or the split reconcile flow."""
-    if isinstance(intent, PendingRequest):
-        async with session_factory.begin() as db:
-            return await list_pending(PayoutDeliveryRepository(db), intent.limit)
+    # A rehearsal must not create real allocations that would block ASPORE.
+    if isinstance(intent, AllocationIntent) and _native_blocked(intent.program, transport):
+        return {"verdict": "unsupported"}
     if isinstance(intent, ClaimFence) and config is not None and command == "auto-compile":
         return await auto_compile_attempt(session_factory, intent, config, transport)
     if isinstance(intent, ReconcileRequest):
@@ -221,10 +234,30 @@ async def dispatch_command(
     if isinstance(intent, SendRequest):
         return await send_attempt(session_factory, intent, transport)
     async with session_factory.begin() as db:
-        repo = PayoutDeliveryRepository(db)
-        if command == "confirmation-show" and isinstance(intent, ClaimKey):
-            return await show_confirmation(repo, intent)
-        return await handle_payout_request(repo, command, intent)
+        return await _dispatch_local(PayoutDeliveryRepository(db), command, intent)
+
+
+async def _dispatch_local(
+    repo: PayoutDeliveryRepository, command: str, intent: AllocationKey | ClaimKey | PendingRequest
+) -> dict:
+    if isinstance(intent, PendingRequest):
+        return await list_pending(repo, intent.limit)
+    if command == "confirmation-show" and isinstance(intent, ClaimKey):
+        return await show_confirmation(repo, intent)
+    return await handle_payout_request(repo, command, intent)
+
+
+def _storage_verdict(error: DBAPIError, intent: AllocationKey | ClaimKey | PendingRequest) -> str:
+    state = getattr(error.orig, "sqlstate", None)
+    if isinstance(intent, ClaimKey) and state in {"55P03", "57014"}:
+        return "busy"
+    constraint = getattr(getattr(error.orig, "__cause__", None), "constraint_name", None)
+    if state == "23505" and (
+        (constraint == "reward_routes_pkey" and isinstance(intent, AllocationIntent))
+        or (constraint == "payout_attempt_signature_unique" and isinstance(intent, SignedEnvelope))
+    ):
+        return "conflict"
+    return "storage_error"
 
 
 async def execute_admission(
@@ -244,20 +277,7 @@ async def execute_admission(
     except InvalidPayoutCandidateError:
         result = {"verdict": "invalid_input"}
     except DBAPIError as error:
-        state = getattr(error.orig, "sqlstate", None)
-        constraint = getattr(getattr(error.orig, "__cause__", None), "constraint_name", None)
-        verdict = (
-            "busy"
-            if isinstance(intent, ClaimKey) and state in {"55P03", "57014"}
-            else "storage_error"
-        )
-        if (
-            isinstance(intent, SignedEnvelope)
-            and state == "23505"
-            and constraint == "payout_attempt_signature_unique"
-        ):
-            verdict = "conflict"
-        result = {"verdict": verdict}
+        result = {"verdict": _storage_verdict(error, intent)}
     except ADMISSION_ERRORS:
         # The process boundary must never expose SQL, connection URLs or payloads.
         result = {"verdict": "storage_error"}

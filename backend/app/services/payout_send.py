@@ -5,13 +5,14 @@ from typing import Any
 
 import httpx
 
-from app.schemas.payout_delivery import ReceiptIntent, ReconcileTarget, SendRequest
+from app.schemas.payout_delivery import SYSTEM_PROGRAM, ReceiptIntent, ReconcileTarget, SendRequest
 from app.services.payout_delivery_service import (
     RECEIPT_ERRORS,
     NetworkMismatchError,
     rpc_result,
 )
 from app.services.payout_reconciliation import receipt_intent, restore_candidate
+from app.services.payout_sol import funded
 from app.services.payout_transaction import InvalidPayoutCandidateError
 
 SEND_OPTIONS = {
@@ -68,18 +69,38 @@ def mint_supported(account: Any, intent: ReceiptIntent) -> bool:
 
 def send_stored_wire(client: httpx.Client, target: ReconcileTarget, request: SendRequest) -> str:
     """Re-verify stored bytes, bind the RPC and the mint, then send the stored wire unchanged."""
+    if target.transfer.program == SYSTEM_PROGRAM:
+        return "unsupported"
+    return _send(client, target, request)
+
+
+def rehearse_sol(
+    transport: httpx.BaseTransport | None, target: ReconcileTarget, request: SendRequest
+) -> str:
+    """Native dispatch is limited to an in-process simulator until pilot activation."""
+    if target.transfer.program != SYSTEM_PROGRAM or not isinstance(transport, httpx.MockTransport):
+        return "unsupported"
+    with httpx.Client(transport=transport, trust_env=False) as client:
+        return _send(client, target, request)
+
+
+def _send(client: httpx.Client, target: ReconcileTarget, request: SendRequest) -> str:
     if request.trusted_genesis_hash != target.transfer.genesis_hash:
         return "unsupported"
     try:
-        restore_candidate(target)
+        wire_candidate = restore_candidate(target)
     except InvalidPayoutCandidateError:
         return "storage_error"
     intent = receipt_intent(target, request.rpc_endpoint)
     try:
         if rpc_result(client, intent, "getGenesisHash", []) != intent.genesis_hash:
             raise NetworkMismatchError
-        mint = rpc_result(client, intent, "getAccountInfo", [intent.mint, MINT_OPTIONS])
-        if not mint_supported(mint, intent):
+        if intent.program == SYSTEM_PROGRAM:
+            if not funded(client, intent, wire_candidate):
+                return "insufficient_sol"
+        elif not mint_supported(
+            rpc_result(client, intent, "getAccountInfo", [intent.mint, MINT_OPTIONS]), intent
+        ):
             raise NetworkMismatchError
         wire = base64.b64encode(target.signed_bytes).decode()
         response = client.post(

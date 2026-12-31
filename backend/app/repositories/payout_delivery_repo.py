@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.payout_delivery import (
     PRODUCT_ASPORE_NAMESPACE,
+    SOL_NAMESPACE,
     USDT_NAMESPACE,
     AllocationIntent,
     AllocationKey,
@@ -249,9 +250,10 @@ class PayoutDeliveryRepository:
                 "LEFT JOIN payout_delivery_claims cl ON cl.intent_id = i.intent_id "
                 "LEFT JOIN payout_delivery_attempts a ON a.intent_id = i.intent_id "
                 "LEFT JOIN payout_delivery_confirmations c ON c.intent_id = i.intent_id "
-                "WHERE i.producer_namespace NOT IN (:held_aspore, :held_usdt) "
+                # The legacy ASPORE scheduler must never claim a native payout.
+                "WHERE i.producer_namespace NOT IN (:held_aspore, :held_usdt, :native) "
                 "ORDER BY (c.intent_id IS NOT NULL), i.intent_id LIMIT :limit"
             ),
-            {"limit": limit, **HELD},
+            {"limit": limit, "native": SOL_NAMESPACE, **HELD},
         )
         return [dict(row) for row in rows.mappings()]
