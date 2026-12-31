@@ -4,7 +4,8 @@ import type { TokenPayout } from '@/lib/api';
 import { accountMessages } from '@/lib/i18n/account';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { localeTag } from '@/lib/i18n/locale';
-import type { ProfileRead } from './useProfileRead';
+import { OwnerRecipient } from './RecipientProfile';
+import type { ProfileRead, ProfileUser } from './useProfileRead';
 
 const STATUS_CLASSES = {
   pending: 'bg-amber-400/10 text-amber-400 border-amber-400/20',
@@ -35,14 +36,19 @@ function PayoutRow({ payout }: { payout: TokenPayout }) {
 }
 
 /** Keep loading, failed, empty and populated history visible in one section. */
-export function ProfilePayouts({ read, welcomePaid = false }: { read: ProfileRead<TokenPayout[]>; welcomePaid?: boolean }) {
+type PayoutProps = { read: ProfileRead<TokenPayout[]>; welcomePaid?: boolean; owner: ProfileUser; token: string | null };
+
+export function ProfilePayouts({ read, welcomePaid = false, owner, token }: PayoutProps) {
   const tr = useTranslations(accountMessages);
-  return <section aria-labelledby="payout-history-title" className="space-y-4">
+  return <>
+    <OwnerRecipient user={owner} token={token} />
+    <section aria-labelledby="payout-history-title" className="space-y-4">
     <div><h2 id="payout-history-title" className="text-lg font-semibold text-white">{tr('catPayoutsLog')}</h2>
       <p className="mt-1 text-sm text-neutral-300">{tr('monthlyASPOREDistributions')}</p></div>
     {read.state.kind === 'loading' ? <div role="status" aria-busy="true" className="space-y-3 text-sm text-neutral-300"><p>{tr('loadingPayouts')}</p><SkeletonText lines={3} /></div>
       : read.state.kind !== 'success' ? <FetchError onRetry={read.retry} />
       : read.state.data.length === 0 ? <p className="rounded-xl border border-neutral-800/50 p-5 text-sm text-neutral-300">{tr(welcomePaid ? 'noPayoutsWelcome' : 'noPayouts')}</p>
       : <div className="space-y-2">{read.state.data.map(payout => <PayoutRow key={payout.id} payout={payout} />)}</div>}
-  </section>;
+    </section>
+  </>;
 }
