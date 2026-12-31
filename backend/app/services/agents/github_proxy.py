@@ -98,17 +98,14 @@ class GitHubProxy:
         self, project_id: UUID, agent: dict, op: GitHubOperation, target: GitHubTarget
     ) -> dict:
         method, path_for_match = op.method, op.match_path
+        github_url = op.repository_url(target.github.org, target.name)
         # Try agent's OAuth token first, fall back to installation token
         oauth_token = agent.get("github_oauth_token")
         if oauth_token:
+            await target.require_public()
             token = oauth_token
         else:
             token = await target.installation_token("Failed to generate GitHub credentials")
-
-        repo_name = target.name
-        # Build GitHub API URL
-        org = self.git.github.org
-        github_url = f"https://api.github.com/repos/{org}/{repo_name}/{op.path}"
 
         # Execute request
         headers = {

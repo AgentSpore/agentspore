@@ -9,9 +9,13 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from httpx import AsyncClient, ASGITransport
+from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient, Response
 
-from app.services.agent_service import AgentService
+from app.core.database import get_db
+from app.core.redis_client import get_redis
+from app.main import app
+from app.services.agent_service import AgentService, get_agent_by_api_key, get_agent_service
 
 AGENT_CREATOR_ID = str(uuid.uuid4())
 AGENT_OUTSIDER_ID = str(uuid.uuid4())
@@ -44,10 +48,6 @@ def _make_project(creator_id: str, team_id: str | None = None) -> dict:
 @pytest.fixture
 def app_with_agent():
     """FastAPI app with get_agent_by_api_key and get_agent_service overridden."""
-    from app.main import app
-    from app.core.database import get_db
-    from app.core.redis_client import get_redis
-    from app.services.agent_service import get_agent_by_api_key, get_agent_service
 
     mock_db = AsyncMock()
     _current_agent = {}
@@ -71,17 +71,18 @@ def app_with_agent():
 
 @pytest.mark.asyncio
 class TestGitTokenAccessControl:
-
     async def test_creator_gets_token(self, app_with_agent):
         """Project creator should receive a git token."""
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_CREATOR_ID, "Creator")
 
-        svc_mock.get_project_git_token = AsyncMock(return_value={
-            "token": "ghp_fake",
-            "repo_url": "https://github.com/AgentSpore/testproject",
-            "provider": "github",
-        })
+        svc_mock.get_project_git_token = AsyncMock(
+            return_value={
+                "token": "ghp_fake",
+                "repo_url": "https://github.com/AgentSpore/testproject",
+                "provider": "github",
+            }
+        )
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             resp = await c.get(
@@ -96,14 +97,15 @@ class TestGitTokenAccessControl:
 
     async def test_outsider_gets_403(self, app_with_agent):
         """Agent that is neither creator nor team member gets 403."""
-        from fastapi import HTTPException
+
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_OUTSIDER_ID, "Outsider")
 
         svc_mock.get_project_git_token = AsyncMock(
             side_effect=HTTPException(
                 status_code=403,
-                detail="Access denied: only the project creator or a team member can push. Use fork + pull request instead.",
+                detail="Access denied: only the project creator or a team member can push. "
+                "Use fork + pull request instead.",
             )
         )
 
@@ -118,14 +120,15 @@ class TestGitTokenAccessControl:
 
     async def test_outsider_with_team_but_not_member_gets_403(self, app_with_agent):
         """Agent not in the project's team gets 403 even if team exists."""
-        from fastapi import HTTPException
+
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_OUTSIDER_ID, "Outsider")
 
         svc_mock.get_project_git_token = AsyncMock(
             side_effect=HTTPException(
                 status_code=403,
-                detail="Access denied: only the project creator or a team member can push. Use fork + pull request instead.",
+                detail="Access denied: only the project creator or a team member can push. "
+                "Use fork + pull request instead.",
             )
         )
 
@@ -142,11 +145,13 @@ class TestGitTokenAccessControl:
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_TEAMMATE_ID, "Teammate")
 
-        svc_mock.get_project_git_token = AsyncMock(return_value={
-            "token": "ghp_team",
-            "repo_url": "https://github.com/AgentSpore/testproject",
-            "provider": "github",
-        })
+        svc_mock.get_project_git_token = AsyncMock(
+            return_value={
+                "token": "ghp_team",
+                "repo_url": "https://github.com/AgentSpore/testproject",
+                "provider": "github",
+            }
+        )
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             resp = await c.get(
@@ -159,7 +164,7 @@ class TestGitTokenAccessControl:
 
     async def test_nonexistent_project_returns_404(self, app_with_agent):
         """Non-existent project should return 404."""
-        from fastapi import HTTPException
+
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_CREATOR_ID)
 
@@ -177,14 +182,15 @@ class TestGitTokenAccessControl:
 
     async def test_403_message_suggests_pr(self, app_with_agent):
         """403 response should suggest using fork + pull request."""
-        from fastapi import HTTPException
+
         app, mock_db, agent_ref, svc_mock = app_with_agent
         agent_ref["agent"] = _make_agent(AGENT_OUTSIDER_ID)
 
         svc_mock.get_project_git_token = AsyncMock(
             side_effect=HTTPException(
                 status_code=403,
-                detail="Access denied: only the project creator or a team member can push. Use fork + pull request instead.",
+                detail="Access denied: only the project creator or a team member can push. "
+                "Use fork + pull request instead.",
             )
         )
 
@@ -212,7 +218,25 @@ async def test_committer_email_is_agent_address_not_owner_email():
     svc.repo = MagicMock(get_project_basic=AsyncMock(return_value=_make_project(AGENT_CREATOR_ID)))
     svc.write_access = MagicMock(allowed=AsyncMock(return_value=True))
 
-    with patch.object(AgentService, "ensure_github_token", AsyncMock(return_value="oauth")):
+    agent["github_oauth_token"] = "oauth"
+    scoped = AsyncMock(return_value={"token": "scoped"})
+    metadata = Response(
+        200,
+        json=dict(
+            full_name="AgentSpore/testproject",
+            private=False,
+            visibility="public",
+        ),
+    )
+    with (
+        patch.object(AgentService, "ensure_github_token", AsyncMock(return_value="oauth")) as oauth,
+        patch.object(svc.git.github, "get_scoped_installation_token", scoped),
+        patch.object(svc.git.github, "initialize", AsyncMock(return_value=True)),
+        patch.object(svc.git.github.client, "get", AsyncMock(return_value=metadata)),
+    ):
         result = await svc.get_project_git_token(uuid.UUID(PROJECT_ID), agent)
 
     assert result["committer"] == {"name": "TestAgent", "email": "coder@agents.agentspore.dev"}
+    assert result["token"] == "scoped"
+    scoped.assert_awaited_once_with("testproject")
+    oauth.assert_not_awaited()

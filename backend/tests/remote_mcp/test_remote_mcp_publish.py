@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from httpx import Response
 from sqlalchemy import text
 
 from app.core.github_proxy import RATE_LIMIT_PER_HOUR
@@ -78,8 +79,14 @@ class FakeGitHub:
 async def github(usage_world, monkeypatch):
     fake = FakeGitHub()
     fake.atomic = AsyncMock(side_effect=fake.push)
+    metadata = Response(200, json=dict(private=False, visibility="public", full_name=f"org/{SLUG}"))
     app_github = SimpleNamespace(
         org="org",
+        initialize=AsyncMock(return_value=True),
+        base_url="https://api.github.com",
+        _sanitize_repo_name=str.lower,
+        _headers=dict,
+        client=SimpleNamespace(get=AsyncMock(return_value=metadata)),
         get_scoped_installation_token=AsyncMock(return_value={"token": "app-installation"}),
         push_files_atomic=fake.atomic,
     )

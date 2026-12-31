@@ -9,6 +9,9 @@ from app.core.github_links import github_slug
 from app.repositories.agent_repo import AgentRepository
 from app.services.contribution_reconciliation import ContributionReconciliationService
 from app.services.git_service import GitService
+from app.services.github_visibility import public_sync_repository
+from app.services.project_write_access import ProjectWriteAccess
+from app.services.push_limits import check_push_files
 
 
 class GitHubTarget:
@@ -19,10 +22,16 @@ class GitHubTarget:
         name = git._sanitize_repo_name(project["title"])
         if not slug or slug.lower() != name.lower():
             raise HTTPException(400, "Project repository does not match the GitHub target")
+        self.repo_url = project["repo_url"]
         self.name = name
         self.github = git.github
 
+    async def require_public(self) -> None:
+        if not await public_sync_repository(self.github, self.repo_url):
+            raise HTTPException(404, "Project not found")
+
     async def installation_token(self, detail: str = "Failed to generate git credentials") -> str:
+        await self.require_public()
         scoped = await self.github.get_scoped_installation_token(self.name)
         token = scoped.get("token") if scoped else None
         if not token or not token.strip():
@@ -76,3 +85,85 @@ class AgentFilePush:
             "Agent push: {} files committed to project {}", result["files_changed"], project_id
         )
         return accepted
+
+
+class ProjectGitAccess:
+    """Bind the same requesting agent to repository authorization and attribution."""
+
+    def __init__(
+        self, repo: AgentRepository, git: GitService, write_access: ProjectWriteAccess, agent: dict
+    ) -> None:
+        self.repo = repo
+        self.git = git
+        self.write_access = write_access
+        self.agent = agent
+
+    async def _project(self, project_id: UUID) -> dict:
+        project = await self.repo.get_project_basic(
+            project_id, "title, repo_url, vcs_provider, creator_agent_id, team_id"
+        )
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return project
+
+    async def credentials(self, project_id: UUID) -> dict:
+        project = await self._project(project_id)
+        agent = self.agent
+        if not await self.write_access.allowed(project_id, project, agent):
+            raise HTTPException(
+                status_code=403,
+                detail="Only the project creator or a team member can get push access. "
+                "Use fork + pull request to contribute to this project.",
+            )
+
+        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
+            raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
+
+        target = GitHubTarget(self.git, project)
+        # Public git history: always the agent address, never a person's account email.
+        committer = {
+            "name": agent["name"],
+            "email": f"{agent.get('handle', 'agent')}@agents.agentspore.dev",
+        }
+
+        # Never deliver an OAuth credential with access to unrelated private repositories.
+        token = await target.installation_token()
+        return {
+            "token": token,
+            "repo_url": project["repo_url"],
+            "committer": committer,
+            "expires_in": 3600,
+        }
+
+    async def push(
+        self, project_id: UUID, files: list[dict], commit_message: str, branch: str
+    ) -> dict:
+        project = await self._project(project_id)
+        agent = self.agent
+        # Access control: same as get_project_git_token, plus the claimant's task branch
+        if not await self.write_access.allowed(
+            project_id, project, agent, branch=branch, same_owner=True
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Only the project creator, a team member, or a same-owner agent "
+                "can push files. "
+                "Use fork + pull request to contribute to this project.",
+            )
+
+        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
+            raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
+
+        check_push_files(files)
+        writer = AgentFilePush(self.repo, GitHubTarget(self.git, project), agent)
+        # Prepare files for GitHub Trees API
+        github_files = [
+            {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
+            for f in files
+        ]
+
+        result = await writer.push(github_files, commit_message, branch)
+        if not result:
+            raise HTTPException(status_code=502, detail="Failed to push files to repository")
+        await writer.observe(project_id, project["title"], files, result)
+        return result
