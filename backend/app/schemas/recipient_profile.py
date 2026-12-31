@@ -1,5 +1,6 @@
 """Private Solana contribution preview. No payment instructions."""
 
+from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
@@ -94,3 +95,30 @@ class ReviewInput(BaseModel):
         if not value.int:
             raise ValueError("Evidence required")
         return value
+
+
+class ReviewScope(BaseModel):
+    review_method: ReviewMethod
+    asset: Asset
+    binding_id: UUID
+    country: str
+    kind: Kind
+    revision: int
+    bound_at: datetime | None
+    checked_at: datetime
+    status: Status
+    expires_at: datetime | None
+
+
+class ReviewItem(BaseModel):
+    agent_id: UUID
+    name: str
+    country: str
+    kind: Kind
+    ASPORE: Status
+    USDT: Status
+
+
+class ReviewQueue(BaseModel):
+    items: list[ReviewItem]
+    more: bool
