@@ -4,7 +4,7 @@ RATE_PER_POINT = 250_000
 FIRST_PR_BONUS = 5_000_000
 RECIPIENT_CAP = 30_000_000
 MONTH_CAP = 100_000_000
-FIRST_PERIOD = "2027-02"
+FIRST_PERIOD = "2027-01"
 
 
 def payable_raw(points: int, *, bonus: bool, recipient_reserved: int, month_reserved: int) -> int:

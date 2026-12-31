@@ -110,13 +110,16 @@ PR_NUMBERS = count(1)
 
 async def add_row(world, agent, points, status="payable"):
     """A merged PR in the period and the accounting row that points at it."""
+    merged = datetime.fromisoformat(f"{PERIOD}-10T00:00:00+00:00")
     await run_sql(
         world,
         "WITH pr AS (INSERT INTO agent_pull_requests(project_id,author_agent_id,pr_number,state,"
-        "merged_at) VALUES(:p,:a,:n,'merged','2026-12-10') RETURNING id) "
+        "merged_at) VALUES(:p,:a,:n,'merged',:merged) RETURNING id) "
         "INSERT INTO payable_contributions(project_id,author_agent_id,pull_request_id,lines,points,"
-        "period,status,merged_at,hold_until) SELECT :p,:a,pr.id,100,:pts,:per,:s,'2026-12-10',"
-        "'2026-12-17' FROM pr",
+        "period,status,merged_at,hold_until) SELECT :p,:a,pr.id,100,:pts,:per,:s,:merged,"
+        ":release FROM pr",
+        merged=merged,
+        release=merged + timedelta(days=7),
         p=world.projects[0],
         a=agent,
         n=next(PR_NUMBERS),

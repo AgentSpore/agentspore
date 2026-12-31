@@ -367,7 +367,7 @@ async def test_new_merge_during_pool_wait_rolls_back_selection(funded, offered):
 
 
 def test_real_first_month():
-    assert REAL_FIRST_PERIOD == "2027-02"
+    assert REAL_FIRST_PERIOD == "2027-01"
 
 
 @pytest.fixture
