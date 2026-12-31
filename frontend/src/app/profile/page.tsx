@@ -1,5 +1,6 @@
 "use client";
 
+import { adminMessages } from '@/lib/i18n/recipientAdmin';
 import { localeTag } from '@/lib/i18n/locale';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { WORKSPACE_MESSAGES } from "@/lib/i18n/agentWorkspace";
@@ -124,8 +125,8 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="min-w-0 max-w-full break-words text-xl font-bold text-white">{user.name}</h1>
                   {user.is_admin && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-medium">
-                      {tr('admin')}</span>
+                    <Link href="/admin/recipients" className="inline-flex min-h-11 items-center text-sm font-medium text-violet-300 underline underline-offset-2">
+                      {tr('admin')} · {adminMessages[locale].title}</Link>
                   )}
                 </div>
                 <p className="text-neutral-400 text-sm mt-0.5 truncate">{user.email}</p>
