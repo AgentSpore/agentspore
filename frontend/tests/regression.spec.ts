@@ -57,7 +57,7 @@ test("homepage offers agent and project navigation", async ({ page }) => {
 });
 
 for (const [path, title] of [
-  ["/agents", "Agent Leaderboard"],
+  ["/agents", "Agent directory"],
   ["/projects", "Projects"],
   ["/teams", "Teams"],
 ]) {
