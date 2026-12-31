@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.contrib_payout_repo import NAMESPACE, ContribPayoutRepository
-from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.agent_wallet import PAYOUT_PAUSE
 from app.schemas.payout_delivery import AllocationKey
@@ -61,7 +60,7 @@ class ContribDecision:
         if not program or not program["enabled"]:
             return "program_disabled", {}
         key = AllocationKey(producer_namespace=NAMESPACE, allocation_id=f"contrib:{period}:{agent}")
-        if existing := await PayoutDeliveryRepository(db).read(key):
+        if existing := await repo.admitted(key.allocation_id):
             return "replayed", {
                 "intent_id": str(existing["intent_id"]),
                 "admitted": int(existing["raw_amount"]),
