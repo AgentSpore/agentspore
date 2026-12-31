@@ -33,6 +33,15 @@ class Settings(BaseSettings):
 
     sandbox_ledger_enabled: bool = False
     reward_reservations_enabled: bool = False
+    recipient_preview_enabled: bool = False
+    recipient_reservation_preview_enabled: bool = False
+    recipient_review_method: Literal["manual", "persona_sandbox"] = "persona_sandbox"
+    persona_sandbox_key: SecretStr | None = None
+    persona_sandbox_environment: str = ""
+    persona_sandbox_organization: str = ""
+    persona_sandbox_template: str = ""
+    persona_sandbox_version: str = ""
+    persona_sandbox_inquiry: str = ""
     contrib_usdt_choice_enabled: bool = False
 
     # Counted approvals merge-pr needs on a curated project (ordinary / elevated change)
@@ -131,17 +140,16 @@ class Settings(BaseSettings):
     email_verification_resend_cooldown_seconds: int = 60  # 1 request/min per email
 
     # Auth rate limits (Redis-backed, per IP)
-    funnel_visit_rate_limit: int = 60   # beacon hits per visitor per minute
+    funnel_visit_rate_limit: int = 60  # beacon hits per visitor per minute
     signup_mail_daily_limit: int = Field(default=50, ge=0)
     resend_mail_daily_limit: int = Field(default=15, ge=0)
-    register_rate_limit: int = 3        # attempts per window
+    register_rate_limit: int = 3  # attempts per window
     register_rate_window_seconds: int = 3600  # 1 hour
-    login_fail_rate_limit: int = 5      # failed attempts per window
+    login_fail_rate_limit: int = 5  # failed attempts per window
     login_fail_rate_window_seconds: int = 900  # 15 minutes
 
     # Solana wallet claim: challenges a user may request per hour
     solana_wallet_challenge_rate_limit: int = 10
-
 
     @field_validator("a4_base_image_digests", mode="before")
     @classmethod
