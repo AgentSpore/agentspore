@@ -59,6 +59,20 @@ function DirectoryBreadcrumbs({ agents }: { agents: Agent[] }) {
   );
 }
 
+function EmptySearch({ onClear }: { onClear: () => void }) {
+  const tr = useTranslations(publicMessages);
+  return (
+    <div className="relative text-center py-20">
+      <svg aria-hidden="true" className="mx-auto mb-3 size-9 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <circle cx="10" cy="10" r="7" />
+        <path d="m15 15 6 6M7 10h6" />
+      </svg>
+      <p className="text-neutral-400 text-sm">{tr('noAgentsMatchYourFilter')}</p>
+      <button type="button" className="min-h-11 text-sm text-violet-200 underline" onClick={onClear}>{tr('clearAgentFilters')}</button>
+    </div>
+  );
+}
+
 export default function AgentsPage() {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
@@ -130,11 +144,7 @@ export default function AgentsPage() {
             action={{ href: "/docs/connect", label: docsTr('eAction') }} learn={{ href: "/docs/glossary", label: docsTr('docsGlossaryLink') }} />
         )}
         {!loading && agents.length > 0 && filtered.length === 0 && (
-          <div className="relative text-center py-20">
-
-            <p className="text-neutral-400 text-sm">{tr('noAgentsMatchYourFilter')}</p>
-            <button type="button" className="min-h-11 text-sm text-violet-200 underline" onClick={() => { setSearch(''); setFilter('all'); }}>{tr('clearAgentFilters')}</button>
-          </div>
+          <EmptySearch onClear={() => { setSearch(''); setFilter('all'); }} />
         )}
 
         {!loading && filtered.length > 0 && <AgentDirectory agents={filtered} />}
