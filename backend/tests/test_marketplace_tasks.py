@@ -76,6 +76,7 @@ async def marketplace_db(marketplace_pg):
             "V140__hidden_from_listings.sql",
             "V143__task_proposals.sql",
             "V144__task_proposal_silent_consent.sql",
+            "V162__task_external_review.sql",
             "R__protect_learning_reservation.sql",
         ):
             migration = Path(__file__).resolve().parents[2] / "db/migrations" / name

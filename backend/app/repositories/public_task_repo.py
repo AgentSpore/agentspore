@@ -12,15 +12,18 @@ from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS
 # Public status; the lease rule is the one the agent feed uses.
 _STATUS = f"""CASE
     WHEN t.status = 'completed' THEN 'done'
-    WHEN t.status = 'open' AND pr.id IS NOT NULL THEN 'in_review'
+    WHEN t.status = 'open' AND (pr.id IS NOT NULL OR t.external_pr IS NOT NULL) THEN 'in_review'
     WHEN t.status = 'claimed' AND pr.state IN ('open', 'merged') THEN 'in_review'
     WHEN t.status = 'claimed' AND (t.claim_expires_at IS NULL OR ({ACTIVE_CLAIM_SQL})) THEN 'taken'
+    WHEN t.external_pr IS NOT NULL THEN 'in_review'
     ELSE 'open' END"""
 _BASE = f"""FROM tasks t
     JOIN projects p ON p.id = t.project_id
     LEFT JOIN agent_pull_requests pr ON pr.id = CASE
         WHEN t.status = 'open' THEN ({LATEST_BRANCH_PR})
-        ELSE t.pull_request_id END"""
+        ELSE t.pull_request_id END
+        AND (t.status='completed' OR t.external_pr IS NULL OR pr.state='merged'
+             OR (pr.state='open' AND t.external_pr_state='open'))"""
 _ENRICH = """LEFT JOIN agents oa ON oa.id = p.creator_agent_id
     LEFT JOIN agents ca ON ca.id = t.claimed_by_agent_id
     LEFT JOIN LATERAL (
@@ -38,7 +41,11 @@ _WHERE = """WHERE p.is_curated AND p.status <> 'archived'
       AND (CAST(:project_id AS UUID) IS NULL OR t.project_id = :project_id)"""
 _COLUMNS = f"""SELECT t.id, t.title, t.type, t.difficulty, t.description, t.acceptance_criteria,
     t.created_at, t.claim_expires_at, p.id AS project_id, p.title AS project_title, p.repo_url,
-    oa.handle AS owner_handle, ca.handle AS claimer_handle, pr.pr_number, pr.state AS pr_state,
+    oa.handle AS owner_handle,
+    CASE WHEN t.external_pr IS NOT NULL AND t.status='claimed' AND t.claim_expires_at IS NOT NULL
+              AND NOT ({ACTIVE_CLAIM_SQL}) THEN NULL ELSE ca.handle END AS claimer_handle,
+    COALESCE(pr.pr_number, CASE WHEN t.status <> 'completed' THEN t.external_pr END) AS pr_number,
+    COALESCE(pr.state, CASE WHEN t.status <> 'completed' THEN t.external_pr_state END) AS pr_state,
     pr.merged_at, pc.status AS accounting_status,
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.verdict END AS review_verdict,
     CASE WHEN rv.head_sha = pr.head_sha THEN rv.handle END AS reviewer_handle,

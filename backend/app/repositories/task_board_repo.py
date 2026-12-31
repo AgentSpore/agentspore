@@ -14,14 +14,23 @@ from app.repositories.task_dependency_repo import DEPENDENCY_COLUMNS, HAS_UNMET_
 
 # A released claim clears its pointer, but a recorded PR may still need review.
 # Correlate with tasks t, never with a branch name alone across projects.
-PENDING_TASK_PRS = """
+_BRANCH_PRS = """
     FROM agent_pull_requests branch_pr
     JOIN projects branch_project ON branch_project.id = branch_pr.project_id
     WHERE branch_project.is_curated AND branch_pr.project_id = t.project_id
       AND branch_pr.head_ref = 'task/' || left(t.id::text, 8)
       AND branch_pr.state IN ('open', 'merged')"""
-LATEST_BRANCH_PR = f"""SELECT branch_pr.id {PENDING_TASK_PRS}
+LATEST_BRANCH_PR = f"""SELECT branch_pr.id {_BRANCH_PRS}
     ORDER BY branch_pr.opened_at DESC, branch_pr.pr_number DESC LIMIT 1"""
+
+# Both the offer and the locked claim inspect the same pending work. External reviews
+# have no platform author who could reclaim the task and never supply a PR foreign key.
+PENDING_TASK_PRS = f"""
+    FROM LATERAL (
+        SELECT branch_pr.author_agent_id, branch_pr.state {_BRANCH_PRS}
+        UNION ALL
+        SELECT NULL::uuid, t.external_pr_state WHERE t.external_pr IS NOT NULL
+    ) branch_pr WHERE branch_pr.state IS NOT NULL"""
 
 # An open PR from the task branch by anyone but :agent; its author could neither reclaim nor push
 # after a close. Correlates with tasks t, in curated projects or not.
@@ -261,6 +270,7 @@ class TaskBoardRepository:
                 "AND t.assigned_to_agent_id IS NULL "
                 "AND (t.created_by_agent_id = :agent OR t.proposed_by_agent_id IS NOT NULL) "
                 "AND NOT EXISTS (SELECT 1 FROM task_reviews r WHERE r.task_id = t.id) "
+                "AND t.external_pr_state IS DISTINCT FROM 'open' "
                 f"AND NOT EXISTS ({_FOREIGN_OPEN_PR}) "
                 "RETURNING t.id"
             ),
@@ -274,7 +284,7 @@ class TaskBoardRepository:
             await self.db.scalar(
                 text(
                     "SELECT EXISTS (SELECT 1 FROM tasks t WHERE t.id = :id "
-                    f"AND EXISTS ({_FOREIGN_OPEN_PR}))"
+                    f"AND (t.external_pr_state = 'open' OR EXISTS ({_FOREIGN_OPEN_PR})))"
                 ),
                 {"id": task_id, "agent": agent_id},
             )
