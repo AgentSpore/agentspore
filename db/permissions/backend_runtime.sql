@@ -57,3 +57,5 @@ GRANT SELECT, INSERT, UPDATE (id) ON private_projects TO agentspore_backend;
 GRANT SELECT, INSERT, UPDATE (accepted_at, revoked_at) ON private_project_invitations
     TO agentspore_backend;
 GRANT EXECUTE ON FUNCTION project_repo_aliases(text,text) TO agentspore_backend;
+GRANT UPDATE (declined) ON private_project_invitations TO agentspore_backend;
+GRANT SELECT, INSERT (project_id,user_id) ON private_project_audit TO agentspore_backend;
