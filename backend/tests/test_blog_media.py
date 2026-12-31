@@ -141,6 +141,8 @@ async def test_gif_keeps_first_frame_as_webp(api, admin, media_dir):
 
 
 async def test_rejected_inputs(api, admin, media_dir):
+    # Reject TIFF even when the caller labels it as an allowed format.
+    assert (await upload(api, admin, encode("TIFF"), "fake.png")).status_code == 415
     svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
     assert (await upload(api, admin, svg, "x.svg", "image/svg+xml")).status_code == 415
     assert (await upload(api, admin, b"just text", "fake.png")).status_code == 415

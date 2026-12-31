@@ -7,6 +7,7 @@ import httpx
 import pytest
 import test_contrib_payouts as payout
 from solders.keypair import Keypair
+from sqlalchemy import event
 from test_payout_native_sol import native
 
 from app.cli.payout_delivery import execute_admission
@@ -140,3 +141,44 @@ async def test_pending_without_new_work(world, terms):
 )
 async def test_invalid_budget(terms, change):
     assert await run(json.dumps(terms | change)) == {"status": "invalid_input"}
+
+
+async def test_budget_queries_are_bounded(world, terms):
+    await payout.fund(world, payout.FUNDED)
+    service = SolBudgetService(world.maker, httpx.MockTransport(Sources()), lambda: payout.CLOSED)
+    engine = world.maker.kw["bind"].sync_engine
+    counts = []
+    for agent in world.agents:
+        await payout.bind(world, agent, str(Keypair().pubkey()))
+        await payout.add_row(world, agent, 10)
+        queries = []
+
+        def record(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            plan = await service.preview(**terms)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        counts.append(len(queries))
+    assert plan["rewards"] == {str(agent): 1200000 for agent in world.agents}
+    assert len(set(counts)) == 1, counts
+
+
+async def test_batch_excludes_admitted_and_held_agents(world, terms):
+    transport = httpx.MockTransport(Sources())
+    service = SolBudgetService(world.maker, transport, lambda: payout.CLOSED)
+    first, second = world.agents
+    data = native(terms["treasury"], str(Keypair().pubkey()))
+    data["allocation_id"] = f"contrib:{payout.PERIOD}:{first}"
+    result = await execute_admission("admit", AllocationIntent(**data), world.maker, transport)
+    assert result["verdict"] == "accepted"
+    await payout.add_row(world, first, 10)
+    await payout.add_row(world, second, 10, "held")
+    assert (await service.preview(**terms))["skipped"] == {"program_disabled": 2}
+    await payout.fund(world, payout.FUNDED)
+    plan = await service.preview(**terms)
+    assert plan["skipped"] == {"sol_admitted": 1, "period_open": 1}
+    assert plan["rewards"] == {}
+    assert plan["monthly"] == 1205000

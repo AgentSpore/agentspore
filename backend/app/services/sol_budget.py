@@ -134,13 +134,14 @@ class SolBudgetService:
             if len(agents) > MAX_AGENTS:
                 return {"status": "too_many_agents"}
             reserved = await SolBudgetRepository(db).reserved(policy.period)
-            for agent in agents:
-                if f"contrib:{policy.period}:{agent}" in reserved:
-                    skipped["usdt_reserved"] += 1
-                    continue
-                reason, facts = await decision.decide(db, policy.period, agent)
-                # ASPORE funding does not back SOL. All non-funding refusals still apply.
-                if reason not in (None, "unfunded"):
+            candidates = [
+                agent for agent in agents if f"contrib:{policy.period}:{agent}" not in reserved
+            ]
+            if len(candidates) < len(agents):
+                skipped["usdt_reserved"] = len(agents) - len(candidates)
+            decisions = await decision.sol_preview(db, policy.period, candidates)
+            for agent, (reason, facts) in decisions.items():
+                if reason is not None:
                     skipped[reason] += 1
                     continue
                 rewards[str(agent)] = self._reward(policy, str(agent), facts)

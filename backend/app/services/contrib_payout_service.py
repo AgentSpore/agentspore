@@ -73,6 +73,40 @@ class ContribDecision:
         if existing := await repo.admitted(key.allocation_id):
             return self._existing_reward(existing, program["amount_raw"])
         facts = await repo.agent_period(agent, period, D8_ENABLED_AT)
+        reason, details = self._evaluate(period, key, program, facts)
+        if reason is None and details["amount"] > await repo.free_funding():
+            return "unfunded", details
+        return reason, details
+
+    async def sol_preview(
+        self, db: AsyncSession, period: str, agents: list[UUID]
+    ) -> dict[UUID, tuple[str | None, dict]]:
+        """Evaluate one bounded, repeatable-read page. SOL has independent funding."""
+        if not agents:
+            return {}
+        repo = ContribPayoutRepository(db)
+        program = await repo.program()
+        if not program or not program["enabled"]:
+            return {agent: ("program_disabled", {}) for agent in agents}
+        keys = {
+            agent: AllocationKey(
+                producer_namespace=NAMESPACE, allocation_id=f"contrib:{period}:{agent}"
+            )
+            for agent in agents
+        }
+        existing = await repo.admitted_batch([key.allocation_id for key in keys.values()])
+        pending = [agent for agent, key in keys.items() if key.allocation_id not in existing]
+        facts = await repo.period_facts(pending, period, D8_ENABLED_AT) if pending else {}
+        return {
+            agent: self._existing_reward(existing[key.allocation_id], program["amount_raw"])
+            if key.allocation_id in existing
+            else self._evaluate(period, key, program, facts.get(agent))
+            for agent, key in keys.items()
+        }
+
+    def _evaluate(
+        self, period: str, key: AllocationKey, program: dict, facts: dict | None
+    ) -> tuple[str | None, dict]:
         if facts is None:
             return "agent_missing", {}
         amount = facts["points"] * program["amount_raw"]
@@ -82,8 +116,6 @@ class ContribDecision:
         if not facts["points"]:
             return "nothing_payable", shown
         refusal, wallet = self._recipient(facts)
-        if refusal is None and amount > await repo.free_funding():
-            refusal = "unfunded"
         return refusal, shown | {"wallet": wallet, "program": program, "key": key}
 
 

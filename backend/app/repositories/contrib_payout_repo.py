@@ -38,7 +38,7 @@ AGENT_PERIOD = """
                                 WHERE x.pull_request_id = r.id)) AS unrecorded
     FROM agents a
     LEFT JOIN users u ON u.id = a.owner_user_id
-    WHERE a.id = :agent"""
+    """
 
 FREE_FUNDING = """
     SELECT COALESCE((SELECT sum(amount_raw) FROM reward_funding_entries
@@ -81,10 +81,31 @@ class ContribPayoutRepository:
     async def agent_period(self, agent: UUID, period: str, since: datetime) -> dict | None:
         """Payable points, held rows, unrecorded merged PRs and wallets of one agent."""
         row = await self.db.execute(
-            text(AGENT_PERIOD), {"agent": agent, "period": period, "since": since}
+            text(AGENT_PERIOD + "WHERE a.id = :agent"),
+            {"agent": agent, "period": period, "since": since},
         )
         found = row.mappings().first()
         return dict(found) if found else None
+
+    async def period_facts(
+        self, agents: list[UUID], period: str, since: datetime
+    ) -> dict[UUID, dict]:
+        rows = await self.db.execute(
+            text(AGENT_PERIOD + "WHERE a.id = ANY(CAST(:agents AS uuid[]))"),
+            {"agents": agents, "period": period, "since": since},
+        )
+        return {row["agent_id"]: dict(row) for row in rows.mappings()}
+
+    async def admitted_batch(self, allocations: list[str]) -> dict[str, dict]:
+        rows = await self.db.execute(
+            text(
+                "SELECT allocation_id, producer_namespace, intent_id, raw_amount "
+                "FROM payout_delivery_intents WHERE producer_namespace IN (:program,:native) "
+                "AND allocation_id = ANY(CAST(:allocations AS text[]))"
+            ),
+            {"program": NAMESPACE, "native": SOL_NAMESPACE, "allocations": allocations},
+        )
+        return {row["allocation_id"]: dict(row) for row in rows.mappings()}
 
     async def takes_first_pr_bonus(self, agent: UUID, wallet: str, period: str) -> bool:
         """True when that first accepted PR is the agent's own and falls in the period."""
