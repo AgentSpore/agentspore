@@ -288,9 +288,8 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
           </div>
         )}
 
-
         {/* $ASPORE Payout History */}
-        {user && <ProfilePayouts read={payouts} welcomePaid={welcome.state.kind === 'success' && !!welcome.state.data.progress?.payout} />}
+        {user && <ProfilePayouts owner={user} token={authToken} read={payouts} welcomePaid={welcome.state.kind === 'success' && !!welcome.state.data.progress?.payout} />}
 
         {/* How to earn */}
         {user && (
