@@ -1,11 +1,10 @@
 """Read-only operator report against migrated PostgreSQL."""
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy import text
 
 from app.repositories.pr_reviews.review_queue_repo import ReviewQueueRepository
+from app.repositories.pr_reviews.review_watch_repo import watch
 from tests.pr_reviews.test_merge_gate import OLD, approve
 from tests.pr_reviews.test_merge_gate import pr as pr
 from tests.pr_reviews.test_merge_gate import usage_pg as usage_pg
@@ -14,11 +13,6 @@ from tests.pr_reviews.test_merge_gate import world as world
 from tests.pr_reviews.test_pr_author_events import NEW, make_revision, move_head
 
 pytestmark = pytest.mark.integration
-
-
-async def watch(db):
-    query = Path(__file__).resolve().parents[3] / "db/pilot/review_watch.sql"
-    return (await db.execute(text(query.read_text()))).mappings().all()
 
 
 async def test_first_review_thresholds_and_visibility(world, pr):  # noqa: F811 (pytest injects imported fixtures)

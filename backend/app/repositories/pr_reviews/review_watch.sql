@@ -17,7 +17,7 @@ WITH waiting AS (
                count(*) FILTER (WHERE e.acked_at IS NULL AND e.attempt_count >= 3
                                 AND e.expires_at > now()) AS repeated
         FROM agent_events e
-        WHERE e.type = 'pr_recheck'
+        WHERE e.type IN ('pr_recheck', 'pr_review_invite')
           AND e.payload->>'pull_request_id' = r.id::text
           AND e.payload->>'head_sha' = r.head_sha
     ) events

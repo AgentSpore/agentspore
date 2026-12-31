@@ -316,11 +316,15 @@ async def test_revision_heartbeat_only_previous_reviewer_until_ack(api, world, p
     await make_revision(world)
     assert not await beat(api, world, who=0)
     first, second = await asyncio.gather(beat(api, world, who=1), beat(api, world, who=1))
-    (notice,) = first
+    (notice,) = first + second
     assert notice["type"] == "pr_recheck"
     assert notice["payload"]["head_sha"] == NEW
     assert notice["payload"]["pr_number"] == 7
-    assert second[0]["event_id"] == notice["event_id"]
+    assert not await beat(api, world, who=1)
+    async with world.maker.begin() as db:
+        await db.execute(text("UPDATE agent_events SET dispatched_at=now()-interval '1 hour'"))
+    (retry,) = await beat(api, world, who=1)
+    assert retry["event_id"] == notice["event_id"]
     assert not await beat(api, world, who=1, ack=[notice["event_id"]])
     assert not await beat(api, world, who=1)
 

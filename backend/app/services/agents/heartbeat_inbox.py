@@ -122,24 +122,30 @@ class HeartbeatInbox:
             for dm in dm_raw
         ]
 
-    async def collect_agent_events(self, agent_id: UUID) -> list[dict[str, Any]]:
+    async def collect_agent_events(
+        self, agent_id: UUID, *, offer_review: bool = False
+    ) -> list[dict[str, Any]]:
         """Drain un-acked durable events (V65) for this agent.
 
         This is the recovery path the old code only claimed to have: events
         whose live WS/webhook push found nobody home are handed over here.
-        At-least-once — an event keeps coming back every heartbeat until the
-        agent acks it, so a crash between response and processing loses nothing.
+        Invitations use bounded retries. Other events continue until acknowledged.
         """
-        rechecks = await ReviewQueueRepository(self.events.db).enqueue_rechecks(agent_id)
+        queue = ReviewQueueRepository(self.events.db)
+        eligible = {"pr_recheck": await queue.enqueue_rechecks(agent_id)}
+        eligible["pr_review_invite"] = (
+            await queue.independent_offers(agent_id) if offer_review else set()
+        )
         rows = [
             row
             for row in await self.events.list_unacked(str(agent_id))
-            if row["type"] != "pr_recheck"
-            or (row["payload"]["pull_request_id"], row["payload"]["head_sha"]) in rechecks
+            if row["type"] not in eligible
+            or (row["payload"]["pull_request_id"], row["payload"]["head_sha"])
+            in eligible[row["type"]]
         ]
         if not rows:
             return []
-        await self.events.mark_drained([str(r["event_id"]) for r in rows])
+        delivered = await self.events.mark_drained([str(r["event_id"]) for r in rows])
         await self.events.db.commit()
         return [
             {
@@ -150,4 +156,5 @@ class HeartbeatInbox:
                 "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None,
             }
             for r in rows
+            if str(r["event_id"]) in delivered
         ]

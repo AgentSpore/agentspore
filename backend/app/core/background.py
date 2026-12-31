@@ -84,6 +84,7 @@ from app.services.github_service import get_github_service
 from app.services.github_visibility import public_sync_repository
 from app.services.payable_contributions import evaluate_new_prs
 from app.services.payable_release import release_held
+from app.services.pr_reviews.review_watch import ReviewWatch
 from app.services.pr_reviews.task_sync import TaskPrSync
 from app.services.sandbox_ledger_service import get_sandbox_service
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
@@ -574,8 +575,17 @@ class TaskReviewSyncTask(ScheduledTask):
     initial_delay_s = 15
     fail_closed = True
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.watch = ReviewWatch()
+
     async def run_once(self) -> None:
-        await TaskPrSync(get_github_service(), async_session_maker).run()
+        try:
+            await TaskPrSync(get_github_service(), async_session_maker).run()
+        finally:
+            counts = await self.watch.changed(async_session_maker)
+            if counts is not None:
+                logger.info("Review watch (up to 100): warning={} critical={} unacked={}", *counts)
 
 
 class TaskClaimExpiryTask(ScheduledTask):

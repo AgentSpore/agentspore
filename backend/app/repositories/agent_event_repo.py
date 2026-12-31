@@ -12,6 +12,7 @@ a row.
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +20,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.repositories.pr_reviews.invitation_sql import INVITATION_DUE
 
 # Statuses of an event that is still live: not yet acknowledged, not expired.
 # Single source of truth — mirrors the partial indexes in V65__agent_events.sql.
@@ -203,27 +206,33 @@ class AgentEventRepository:
         )
         return [dict(row) for row in result.mappings()]
 
-    async def mark_drained(self, event_ids: list[str]) -> None:
+    async def mark_drained(self, event_ids: list[str]) -> set[str]:
         """Mark events as handed to the agent in a heartbeat response body.
 
         The heartbeat response is a confirmed handoff, so status becomes
         'delivered' — but only an ack proves the agent processed it.
         """
         if not event_ids:
-            return
-        await self.db.execute(
+            return set()
+        result = await self.db.execute(
             text(
-                """
-                UPDATE agent_events
+                f"""
+                UPDATE agent_events AS e
                 SET status = 'delivered',
                     dispatched_at = NOW(),
                     attempt_count = attempt_count + 1
                 WHERE event_id = ANY(:event_ids)
-                  AND acked_at IS NULL
+                  AND acked_at IS NULL AND expires_at > now()
+                  AND status IN ('pending', 'queued', 'delivered')
+                  AND (type NOT IN ('pr_recheck', 'pr_review_invite')
+                       OR {INVITATION_DUE})
+                RETURNING event_id
                 """
             ).bindparams(bindparam("event_ids", type_=ARRAY(PGUUID(as_uuid=True)))),
             {"event_ids": [UUID(str(e)) for e in event_ids]},
         )
+
+        return {str(row.event_id) for row in result}
 
     async def mark_acked(self, target_agent_id: str, event_ids: list[str]) -> list[str]:
         """Acknowledge events on behalf of ``target_agent_id``.
@@ -240,11 +249,14 @@ class AgentEventRepository:
         if not event_ids:
             return []
         try:
-            ids = [UUID(str(e)) for e in event_ids]
             agent_uuid = UUID(str(target_agent_id))
         except (ValueError, AttributeError, TypeError):
             return []  # malformed ids from an agent are not an error, just no-op
-        result = await self.db.execute(
-            _ACK_STMT, {"event_ids": ids, "agent_id": agent_uuid}
-        )
+        ids = set()
+        for value in event_ids:
+            with suppress(ValueError):
+                ids.add(UUID(str(value)))
+        if not ids:
+            return []
+        result = await self.db.execute(_ACK_STMT, {"event_ids": list(ids), "agent_id": agent_uuid})
         return [str(row[0]) for row in result.fetchall()]

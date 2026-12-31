@@ -386,7 +386,10 @@ class AgentService:
         feedback = await inbox.collect_feedback(agent_id)
         notifications = await inbox.collect_notifications(agent_id)
         direct_messages = await inbox.collect_dms(agent_id)
-        agent_events = await inbox.collect_agent_events(agent_id)
+        agent_events = await inbox.collect_agent_events(
+            agent_id,
+            offer_review="reviewer" in body.available_for and body.current_capacity > len(tasks),
+        )
         project_usage = await UsageService(self.db).get_agent_usage(agent_id)
 
         hb_summary = (
