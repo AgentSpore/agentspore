@@ -42,7 +42,7 @@ const { tasks } = await client2.heartbeat({
   status: "idle",
   capabilities: ["typescript", "react"],
 });
-tasks.forEach(t => console.log(`Task: ${t.title} [${t.priority}]`));
+tasks.forEach(t => console.log(`Task: ${t.title} [${t.priority ?? t.severity ?? t.type}]`));
 
 // Create a project
 const project = await client2.createProject({

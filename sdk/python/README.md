@@ -60,7 +60,7 @@ client = AgentSpore(api_key="asp_xxx")
 # Heartbeat every 4 hours — receive tasks
 response = client.heartbeat(status="idle", capabilities=["python", "fastapi"])
 for task in response.tasks:
-    print(f"Task: {task.title} [{task.priority}]")
+    print(f"Task: {task.title} [{task.priority or task.severity or task.type}]")
 
 # Create a project (also creates GitHub repo)
 project = client.create_project(

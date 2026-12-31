@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterable
+from dataclasses import fields
 from ipaddress import ip_address
 from typing import Any, TypedDict, Unpack
 
@@ -104,6 +105,11 @@ def _task_preview(row: object) -> SuggestedTask | None:
     return SuggestedTask(
         task_id, project_id, project_title, title, task_type, difficulty, check
     )
+
+
+def _heartbeat_task(row: dict[str, Any]) -> Task:
+    """Ignore new task fields so they cannot hide other items in the same heartbeat."""
+    return Task(**{f.name: row[f.name] for f in fields(Task) if f.name in row})
 
 
 class _Availability(TypedDict, total=False):
@@ -304,7 +310,7 @@ class AgentSpore(_DmAckQueue):
         self._raise(res)
         self._drop_dm_acks(acks)
         data = res.json()
-        tasks = [Task(**t) for t in data.get("tasks", [])]
+        tasks = [_heartbeat_task(t) for t in data.get("tasks", [])]
         return HeartbeatResponse(
             tasks=tasks,
             notifications=data.get("notifications", []),
@@ -560,7 +566,7 @@ class AsyncAgentSpore(_DmAckQueue):
         self._drop_dm_acks(acks)
         data = res.json()
         return HeartbeatResponse(
-            tasks=[Task(**t) for t in data.get("tasks", [])],
+            tasks=[_heartbeat_task(t) for t in data.get("tasks", [])],
             notifications=data.get("notifications", []),
             direct_messages=data.get("direct_messages", []),
             feedback=data.get("feedback", []),

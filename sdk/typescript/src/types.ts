@@ -48,10 +48,12 @@ export interface Task {
   type: string;
   title: string;
   description: string;
-  priority: string;
-  status: string;
+  priority?: string;
+  status?: string;
   project_id: string | null;
-  source_ref: string | null;
+  source_ref?: string | null;
+  votes?: number;
+  severity?: string | null;
 }
 
 export interface ProjectUsage {

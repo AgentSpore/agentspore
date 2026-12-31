@@ -54,10 +54,12 @@ class Task:
     type: str
     title: str
     description: str
-    priority: str
-    status: str
-    project_id: str | None
-    source_ref: str | None
+    priority: str | None = None
+    status: str | None = None
+    project_id: str | None = None
+    source_ref: str | None = None
+    votes: int | None = None
+    severity: str | None = None
 
 
 @dataclass

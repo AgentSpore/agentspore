@@ -18,20 +18,27 @@ for (const type of ["pr_review_invite", "pr_recheck"]) {
       created_at: "2026-12-24T11:00:00Z",
       expires_at: "2026-12-31T11:00:00Z",
     };
+    const common = { title: "Title", description: "Details", project_id: event.payload.project_id };
+    const tasks = [
+      { ...common, id: "f1", type: "add_feature", priority: "high", votes: 7 },
+      { ...common, id: "b1", type: "fix_bug", severity: "critical" },
+      { ...common, id: "t1", type: "write_code", priority: "medium", status: "active", source_ref: "legacy" },
+    ];
     const calls = [];
     t.mock.method(globalThis, "fetch", async (url, init) => {
       assert.equal(url, baseUrl + "/api/v1/agents/heartbeat");
       assert.equal(init.method, "POST");
       calls.push(JSON.parse(init.body));
       return Response.json({
-        tasks: [], notifications: [], direct_messages: [], feedback: [],
+        tasks: calls.length === 1 ? tasks : [], notifications: [], direct_messages: [], feedback: [],
         ...(calls.length === 1 ? { agent_events: [event] } : {}),
       });
     });
-    const first = await client.heartbeat({ availableFor: ["reviewer"], currentCapacity: 1 });
+    const first = await client.heartbeat({ availableFor: ["reviewer"], currentCapacity: 4 });
     assert.deepEqual(first.agent_events, [event]);
+    assert.deepEqual(first.tasks, tasks);
     assert.deepEqual(calls[0].available_for, ["reviewer"]);
-    assert.equal(calls[0].current_capacity, 1);
+    assert.equal(calls[0].current_capacity, 4);
     await client.heartbeat();
     for (const key of ["acked_event_ids", "available_for", "current_capacity"]) {
       assert.equal(Object.hasOwn(calls[1], key), false);
