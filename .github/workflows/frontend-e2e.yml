@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       frontend: ${{ steps.scope.outputs.frontend }}
+      backend: ${{ steps.scope.outputs.backend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,3 +119,41 @@ jobs:
           name: e2e-${{ matrix.mode }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/e2e-out
           retention-days: 7
+
+  private-cabinet:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.backend != 'false' || needs.scope.outputs.frontend != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:34971
+      INTERNAL_API_URL: http://127.0.0.1:34971
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - name: Install API and browser dependencies separately
+        run: |
+          uv sync --project backend --frozen --extra dev
+          uv pip install --system --require-hashes -r frontend/e2e/requirements-ci.txt
+          python -m playwright install --with-deps chromium
+      - name: Build local standalone workspace
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          cp -R .next/static .next/standalone/.next/
+          cp -R public .next/standalone/
+      - name: Exercise Flyway upgrades, invitation lifecycle and revocation
+        working-directory: scripts/ci/private_cabinet
+        run: python -m unittest -v test_cycle.PrivateCabinet
