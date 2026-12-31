@@ -84,6 +84,7 @@ from app.services.github_service import get_github_service
 from app.services.github_visibility import public_sync_repository
 from app.services.payable_contributions import evaluate_new_prs
 from app.services.payable_release import release_held
+from app.services.pr_reviews.task_sync import TaskPrSync
 from app.services.sandbox_ledger_service import get_sandbox_service
 from app.services.service_health import PROBE_TIMEOUT_S, run_health_checks
 from app.services.task_board import TaskBoardService
@@ -564,6 +565,19 @@ class PayableContributionTask(ScheduledTask):
                 await release_held(async_session_maker, GitHubMergeChecks(get_github_service()))
 
 
+class TaskReviewSyncTask(ScheduledTask):
+    """Refresh direct GitHub contributions independently of commit accounting."""
+
+    name = "task_review_sync"
+    interval_s = 300
+    lock_ttl_s = lock_ttl_with_headroom(interval_s)
+    initial_delay_s = 15
+    fail_closed = True
+
+    async def run_once(self) -> None:
+        await TaskPrSync(get_github_service(), async_session_maker).run()
+
+
 class TaskClaimExpiryTask(ScheduledTask):
     """Reopens curated tasks whose 48 h claim ran out with no recorded PR."""
 
@@ -616,6 +630,7 @@ ALL_TASKS: tuple[type[ScheduledTask], ...] = (
     UsagePurgeTask,
     ServiceHealthTask,
     PayableContributionTask,
+    TaskReviewSyncTask,
     TaskClaimExpiryTask,
     TaskProposalSettleTask,
 )

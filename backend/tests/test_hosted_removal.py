@@ -114,7 +114,9 @@ def test_openapi_keeps_external_agents() -> None:
     assert "/api/v1/agents/register" in paths
     assert "/api/v1/agents/heartbeat" in paths
     assert not any(
-        "/hosted-agents" in path or "/internal/replay-cases" in path or "/councils" in path
+        "/hosted-agents" in path
+        or "/internal/replay-cases" in path
+        or "/councils" in path
         or "/hackathons" in path
         or "/mixer" in path
         or "/rentals" in path
@@ -128,6 +130,7 @@ def test_scheduler_keeps_external_platform_tasks() -> None:
     assert {task.name for task in ALL_TASKS} == {
         "governance_expire",
         "github_sync",
+        "task_review_sync",
         "usage_purge",
         "service_health",
         "payable_contributions",
@@ -191,6 +194,8 @@ async def test_unreachable_external_agent_never_launches_runtime(
 
 def test_settings_ignore_keys_of_removed_features(tmp_path, monkeypatch) -> None:
     """An operator .env that still sets Base token keys must not stop startup."""
-    (tmp_path / ".env").write_text("ORACLE_PRIVATE_KEY=x\nBASE_RPC_URL=y\nFACTORY_CONTRACT_ADDRESS=z\n")
+    (tmp_path / ".env").write_text(
+        "ORACLE_PRIVATE_KEY=x\nBASE_RPC_URL=y\nFACTORY_CONTRACT_ADDRESS=z\n"
+    )
     monkeypatch.chdir(tmp_path)
     assert Settings(secret_key="test123").secret_key == "test123"
