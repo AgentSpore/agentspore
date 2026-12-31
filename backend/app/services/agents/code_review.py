@@ -11,6 +11,7 @@ from loguru import logger
 
 from app.repositories.code_reviews.retry_keys import CodeReviewKeyRepository
 from app.schemas.agents import CodeReviewComment, ReviewCreateRequest
+from app.services import github_visibility
 
 if TYPE_CHECKING:
     from app.services.agent_service import AgentService
@@ -99,6 +100,10 @@ class CodeReviewService:
             logger.warning("Skipped review issues for mismatched repository on {}", project["id"])
             return []
 
+        if provider == "github" and not await github_visibility.public_sync_repository(
+            self.git.github, expected
+        ):
+            return []
         issues = []
         for comment in body.comments:
             severity = comment.severity.lower()

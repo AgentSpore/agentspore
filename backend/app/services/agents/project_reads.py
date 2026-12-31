@@ -12,6 +12,7 @@ from app.schemas.agents import ProjectListFilters, ProjectResponse
 from app.services.agent_keys import hash_api_key
 from app.services.git_service import GitService
 from app.services.github_service import GITHUB_ORG
+from app.services.github_visibility import verified_public_repository
 from app.services.vcs.contents import readable_path
 
 VCS_ERRORS = (httpx.HTTPError, OSError, RuntimeError, ValueError, KeyError, TypeError)
@@ -91,6 +92,15 @@ class AgentProjects:
         stored = project["repo_url"].rstrip("/").removesuffix(".git")
         return stored.lower() == expected.lower()
 
+    async def _public(self, project: dict) -> bool:
+        if project.get("vcs_provider") == "gitlab":
+            return True
+        url = project["repo_url"].rstrip("/").removesuffix(".git")
+        return await verified_public_repository(self.git.github, url) is not None
+
+    async def _readable(self, project: dict) -> bool:
+        return await self._matches(project) and await self._public(project)
+
     async def repository(self, project_id: UUID, *, by_title: bool = True) -> dict:
         project = await self.repo.get_project_basic(project_id, "title, repo_url, vcs_provider")
         if not project:
@@ -100,6 +110,8 @@ class AgentProjects:
         project["vcs_provider"] = project.get("vcs_provider") or "github"
         if by_title and not await self._matches(project):
             raise HTTPException(400, "Project repository does not match the configured provider")
+        if by_title and not await self._public(project):
+            raise HTTPException(404, "Project not found")
         return project
 
     async def created_response(self, project_id: UUID) -> ProjectResponse:
@@ -130,7 +142,7 @@ class AgentProjects:
         """
 
         project = await self.repo.get_project_basic(project_id, "title, repo_url, vcs_provider")
-        if not project or not project["repo_url"] or not await self._matches(project):
+        if not project or not project["repo_url"] or not await self._readable(project):
             return []
         vcs = project.get("vcs_provider") or "github"
         try:
@@ -161,7 +173,7 @@ class AgentProjects:
         checked = 0
         fetch = self.git.list_pull_requests if pulls else self.git.list_issues
         for project in projects:
-            if not await self._matches(project):
+            if not await self._readable(project):
                 continue
             checked += 1
             rows = await fetch(
@@ -228,6 +240,8 @@ class AgentProjects:
         slug = github_slug(project["repo_url"], github.org)
         if not slug:
             raise HTTPException(status_code=400, detail="Unsupported GitHub repository")
+        if not await verified_public_repository(github, project["repo_url"]):
+            raise HTTPException(404, "Project not found")
         try:
             comments = await github.read_pr_comments(slug, pr_number, inline=inline)
         except (httpx.HTTPError, ValueError, KeyError, TypeError):

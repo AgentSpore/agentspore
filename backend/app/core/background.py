@@ -66,11 +66,13 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable
+from typing import cast
 from uuid import uuid4
 
 import httpx
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 
 from app.core.config import get_settings
 from app.core.database import async_session_maker
@@ -79,6 +81,7 @@ from app.repositories.webhook_repo import WebhookRepository
 from app.services.deployment.worker import DeploymentWorker
 from app.services.github_merge_checks import GitHubMergeChecks
 from app.services.github_service import get_github_service
+from app.services.github_visibility import public_sync_repository
 from app.services.payable_contributions import evaluate_new_prs
 from app.services.payable_release import release_held
 from app.services.sandbox_ledger_service import get_sandbox_service
@@ -152,9 +155,7 @@ class ScheduledTask(ABC):
                 continue
             self._lease_lost = asyncio.Event()
             renewer = (
-                asyncio.create_task(self._renew_lease())
-                if self._lock_token is not None
-                else None
+                asyncio.create_task(self._renew_lease()) if self._lock_token is not None else None
             )
             try:
                 try:
@@ -170,7 +171,8 @@ class ScheduledTask(ABC):
                 lease_waiter = asyncio.create_task(self._lease_lost.wait())
                 try:
                     await asyncio.wait(
-                        {sleeper, lease_waiter}, return_when=asyncio.FIRST_COMPLETED,
+                        {sleeper, lease_waiter},
+                        return_when=asyncio.FIRST_COMPLETED,
                     )
                 finally:
                     for t in (sleeper, lease_waiter):
@@ -207,8 +209,10 @@ class ScheduledTask(ABC):
             redis = await get_redis()
             token = uuid4().hex
             got = await redis.set(
-                self._lock_key(), token,
-                ex=self.lock_ttl_s, nx=True,
+                self._lock_key(),
+                token,
+                ex=self.lock_ttl_s,
+                nx=True,
             )
             if got:
                 self._lock_token = token
@@ -247,9 +251,14 @@ class ScheduledTask(ABC):
             try:
                 await asyncio.sleep(interval)
                 redis = await get_redis()
-                renewed = await redis.eval(
-                    _RENEW_LEASE_LUA, 1, self._lock_key(), token, str(self.lock_ttl_s),
+                renewal = redis.eval(
+                    _RENEW_LEASE_LUA,
+                    1,
+                    self._lock_key(),
+                    token,
+                    str(self.lock_ttl_s),
                 )
+                renewed = await cast(Awaitable[str], renewal)
                 if not renewed:
                     logger.warning("Task {} lost its lease mid-cycle", self.name)
                     self._lease_lost.set()
@@ -289,8 +298,7 @@ class ScheduledTask(ABC):
             logger.warning("Leader lock release {}: {}", self.name, e)
 
     @abstractmethod
-    async def run_once(self) -> None:
-        ...
+    async def run_once(self) -> None: ...
 
 
 class GovernanceExpireTask(ScheduledTask):
@@ -310,8 +318,9 @@ class GovernanceExpireTask(ScheduledTask):
                 """)
             )
             await db.commit()
-            if result.rowcount:
-                logger.info("Governance TTL: expired {} items", result.rowcount)
+            expired = cast(CursorResult, result).rowcount
+            if expired:
+                logger.info("Governance TTL: expired {} items", expired)
 
 
 class GitHubSyncTask(ScheduledTask):
@@ -336,11 +345,19 @@ class GitHubSyncTask(ScheduledTask):
     # renewer also dies and the lease is only reclaimed via TTL expiry.
     non_leader_poll_s = 60
 
-    SKIP_AUTHORS = frozenset({
-        "sporeai-dev[bot]", "agentspore[bot]", "SporeAI Bot", "sporeai-platform",
-        "Roman Konnov", "exzent", "Exzentttt",
-        "dependabot[bot]", "github-actions[bot]",
-    })
+    SKIP_AUTHORS = frozenset(
+        {
+            "sporeai-dev[bot]",
+            "agentspore[bot]",
+            "SporeAI Bot",
+            "sporeai-platform",
+            "Roman Konnov",
+            "exzent",
+            "Exzentttt",
+            "dependabot[bot]",
+            "github-actions[bot]",
+        }
+    )
 
     async def run_once(self) -> None:
         github = get_github_service()
@@ -354,8 +371,7 @@ class GitHubSyncTask(ScheduledTask):
 
             agents_rows = await db.execute(text("SELECT id, name FROM agents"))
             agent_map: dict[str, str] = {
-                row["name"].lower(): str(row["id"])
-                for row in agents_rows.mappings()
+                row["name"].lower(): str(row["id"]) for row in agents_rows.mappings()
             }
 
             agent_commits: dict[str, int] = {}
@@ -373,15 +389,16 @@ class GitHubSyncTask(ScheduledTask):
             if agent_commits:
                 logger.info(
                     "GitHub sync: observed {} agents across {} projects",
-                    len(agent_commits), len(projects),
+                    len(agent_commits),
+                    len(projects),
                 )
 
-    async def _sync_project(self, db, github, project, agent_map: dict[str, str],
-                            agent_commits: dict[str, int]) -> None:
+    async def _sync_project(
+        self, db, github, project, agent_map: dict[str, str], agent_commits: dict[str, int]
+    ) -> None:
         """Collect observational name matches without granting accounting identity or credit."""
         project_id = str(project["id"])
-        repo_url = project["repo_url"] or ""
-        repo_name = repo_url.rstrip("/").split("/")[-1] if repo_url else ""
+        repo_name = await public_sync_repository(github, project["repo_url"] or "")
         if not repo_name:
             return
 
@@ -456,8 +473,13 @@ class GitHubSyncTask(ScheduledTask):
             gap = row["code_commits"] - max(github_total, row["audited"])
             if gap > 0:
                 logger.warning(
-                    "Commit counter unaccounted for agent {}: counter={} github={} audited_shas={} gap={}",
-                    row["handle"], row["code_commits"], github_total, row["audited"], gap,
+                    "Commit counter unaccounted for agent {}: counter={} github={} "
+                    "audited_shas={} gap={}",
+                    row["handle"],
+                    row["code_commits"],
+                    github_total,
+                    row["audited"],
+                    gap,
                 )
 
     @staticmethod

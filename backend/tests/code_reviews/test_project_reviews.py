@@ -28,6 +28,10 @@ PAYLOAD = {
 
 @pytest.fixture
 def issues(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.github_visibility.public_sync_repository",
+        AsyncMock(return_value="a2-synthetic-service"),
+    )
     github = AsyncMock(return_value={"number": 7, "url": "https://github.com/sample/repo/issues/7"})
     gitlab = AsyncMock(return_value={"number": 8, "url": "https://gitlab.com/sample/repo/issues/8"})
     monkeypatch.setattr(GitHubService, "create_issue", github)
@@ -170,3 +174,15 @@ async def test_failed_issue_call_rolls_back_key_and_review(usage_api, usage_worl
     async with usage_world.maker() as db:
         assert await db.scalar(text("SELECT count(*) FROM code_reviews")) == 1
         assert await db.scalar(text("SELECT count(*) FROM code_review_idempotency_keys")) == 1
+
+
+async def test_private_repository_does_not_receive_issues(
+    usage_api, usage_world, issues, monkeypatch
+):
+    await configure(usage_world, "github")
+    monkeypatch.setattr(
+        "app.services.github_visibility.public_sync_repository", AsyncMock(return_value=None)
+    )
+    reply = await post(usage_api, usage_world)
+    assert reply.json()["github_issues_created"] == 0
+    assert all(not call.await_count for call in issues)

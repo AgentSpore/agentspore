@@ -29,6 +29,7 @@ MERGED = datetime(2026, 12, 10, 12, tzinfo=UTC)
 SHA = "d" * 40
 OTHER_SHA = "e" * 40
 SLUG = "synthetic-org/release-repo"
+PUBLIC = {"full_name": SLUG, "private": False, "visibility": "public"}
 COMPARE = f"/repos/{SLUG}/compare/"
 shas = count(1)
 
@@ -49,7 +50,7 @@ class FakeGitHub:
         self.not_json: set[str] = set()  # shas whose compare answers 200 with a non-JSON body
         self.malformed: set[str] = set()  # shas whose commits lack the commit message
         self.bodies: dict[str, object] = {}  # sha -> raw compare body, 200
-        self.repo_body: object = {"default_branch": "main"}
+        self.repo_body: object = {**PUBLIC, "default_branch": "main"}
         self.calls: list[httpx.Request] = []
         self.service: GitHubService | None = None
         self.checks: GitHubMergeChecks | None = None
@@ -431,7 +432,7 @@ async def test_wrong_shaped_compare_stays_held_not_rejected(repo_world, github, 
 
 @pytest.mark.parametrize("repo_body", [{}, {"default_branch": ""}, {"default_branch": 7}, ["main"]])
 async def test_repo_answer_without_default_branch_stays_held(repo_world, github, repo_body):
-    github.repo_body = repo_body
+    github.repo_body = PUBLIC | repo_body if isinstance(repo_body, dict) else repo_body
     row, _ = await seed_held(repo_world)
     assert await release(repo_world, github) == 0
     assert (await row_state(repo_world, row))["status"] == "held"
@@ -575,3 +576,20 @@ async def test_cli_status_filter(repo_world, monkeypatch):
 async def test_cli_rejects_bad_period():
     with pytest.raises(SystemExit):
         await cli.run(["list", "--period", "2026-13"], io.StringIO())
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        {},
+        PUBLIC | {"private": True},
+        PUBLIC | {"visibility": "internal"},
+        PUBLIC | {"full_name": "other/release-repo"},
+    ],
+)
+async def test_unverified_repo_stays_held_before_comparison(repo_world, github, access):
+    github.repo_body = {**access, "default_branch": "main"}
+    row, _ = await seed_held(repo_world)
+    assert await release(repo_world, github) == 0
+    assert (await row_state(repo_world, row))["status"] == "held"
+    assert all("/compare/" not in call.url.path for call in github.calls)
