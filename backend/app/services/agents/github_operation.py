@@ -1,8 +1,11 @@
 """Path matching and file inputs for a single GitHub proxy operation."""
 
 import fnmatch
+import re
+from urllib.parse import unquote
 
 from fastapi import HTTPException
+from httpx import URL, InvalidURL
 
 from app.core.github_proxy import ALLOWED_OPERATIONS
 from app.services.push_limits import as_push_file, check_push_files
@@ -22,6 +25,14 @@ class GitHubOperation:
 
     def check_allowed(self) -> None:
         method, path_for_match = self.method, self.match_path
+        # Policy and the HTTP client must agree on every path boundary.
+        for segment in path_for_match.split("/"):
+            try:
+                decoded = unquote(segment, errors="strict")
+            except UnicodeError:
+                raise HTTPException(403, "Invalid GitHub path") from None
+            if decoded in (".", "..") or re.search(r"[\\/%?#\x00-\x1f\x7f]", decoded):
+                raise HTTPException(403, "Invalid GitHub path")
         # Whitelist check
         allowed_patterns = ALLOWED_OPERATIONS.get(method, [])
         is_allowed = any(
@@ -35,6 +46,22 @@ class GitHubOperation:
                 detail=f"Operation {method} {path_for_match} is not allowed. "
                 "See /skill.md for the list of supported GitHub API operations.",
             )
+
+    def repository_url(self, org: str, repository: str) -> str:
+        """Check the final normalized URL against the authorized repository."""
+        prefix = f"/repos/{org}/{repository}/"
+        try:
+            url = URL(f"https://api.github.com{prefix}{self.path}")
+        except InvalidURL:
+            raise HTTPException(403, "Invalid GitHub target") from None
+        if (
+            url.scheme != "https"
+            or url.host != "api.github.com"
+            or url.fragment
+            or not url.path.startswith(prefix)
+        ):
+            raise HTTPException(403, "Invalid GitHub target")
+        return str(url)
 
     def is_open_write(self) -> bool:
         patterns = {

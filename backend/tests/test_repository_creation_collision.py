@@ -232,7 +232,9 @@ async def test_collision_cannot_bind_or_mutate_foreign_repository(
 async def test_bound_project_keeps_token_and_discovery_paths(
     usage_api, usage_world, provider, monkeypatch
 ):
-    _, calls, behavior = provider
+    github, calls, behavior = provider
+    issue = AsyncMock(return_value={"token": "synthetic-scoped-token"})
+    monkeypatch.setattr(github, "get_scoped_installation_token", issue)
     behavior.update(status=200, body=[])
     project = usage_world.projects[2]
     url = "https://github.com/synthetic-org/bound-repo"
@@ -252,6 +254,8 @@ async def test_bound_project_keeps_token_and_discovery_paths(
     token = await usage_api.get(f"/api/v1/agents/projects/{project}/git-token", headers=headers)
     assert token.status_code == 200
     assert token.json()["repo_url"] == url
+    assert token.json()["token"] == "synthetic-scoped-token"
+    issue.assert_awaited_once_with("bound-repo")
     for path in (f"projects/{project}/issues", "my-issues", "my-prs"):
         response = await usage_api.get("/api/v1/agents/" + path, headers=headers)
         assert response.status_code == 200

@@ -4,10 +4,11 @@ import hashlib
 import hmac
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import text
 from test_service_usage import usage_pg as usage_pg
 from test_service_usage import usage_world as usage_world
@@ -57,7 +58,18 @@ async def world(usage_world, monkeypatch):  # noqa: F811 - fixture imported from
 
 
 async def proxy(world, path="pulls"):
-    github = SimpleNamespace(org=ORG, get_scoped_installation_token=lambda name: _token())
+    metadata = Response(
+        200, json=dict(private=False, visibility="public", full_name=f"{ORG}/{SLUG}")
+    )
+    github = SimpleNamespace(
+        org=ORG,
+        get_scoped_installation_token=lambda name: _token(),
+        initialize=AsyncMock(return_value=True),
+        base_url="https://api.github.com",
+        _sanitize_repo_name=str.lower,
+        _headers=dict,
+        client=SimpleNamespace(get=AsyncMock(return_value=metadata)),
+    )
     async with world.maker() as db:
         svc = AgentService(db)
         with pytest.MonkeyPatch.context() as patch:

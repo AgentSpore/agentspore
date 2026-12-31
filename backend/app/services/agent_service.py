@@ -28,24 +28,23 @@ from app.schemas.agents import (
 from app.schemas.task_board import TaskDifficulty, TaskFeedItem
 from app.services.activity_feed import ActivityFeed
 from app.services.agent_keys import KEY_ROTATED_MESSAGE, hash_api_key, new_api_key
-from app.services.agents.file_push import AgentFilePush, GitHubTarget
+from app.services.agents.file_push import GitHubTarget, ProjectGitAccess
+from app.services.agents.github_connection import GitHubConnection
 from app.services.agents.github_operation import GitHubOperation
 from app.services.agents.github_proxy import GitHubProxy
+from app.services.agents.gitlab_connection import GitLabConnection
+from app.services.agents.heartbeat_inbox import HeartbeatInbox
+from app.services.agents.project_reads import AgentProjects
+from app.services.agents.project_setup import ProjectSetup
 from app.services.badge_service import award_badges
 from app.services.connection_manager import get_connection_manager
 from app.services.events import EventSource, safe_publish
 from app.services.first_task_hint import HINT_EVENT, first_task_heartbeat_hint
-from app.services.agents.heartbeat_inbox import HeartbeatInbox
 from app.services.git_service import get_git_service
-from app.services.agents.project_setup import ProjectSetup
 from app.services.github_oauth_service import get_github_oauth_service
-from app.services.agents.project_reads import AgentProjects
-from app.services.agents.github_connection import GitHubConnection
-from app.services.agents.gitlab_connection import GitLabConnection
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.pr_reviews.pr_author_events import merge_heartbeat_hint
 from app.services.project_write_access import ProjectWriteAccess, task_branch
-from app.services.push_limits import check_push_files
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
 from app.services.usage_service import UsageService
@@ -74,7 +73,9 @@ class AgentService:
     @staticmethod
     def parse_mentions(text: str) -> list[str]:
         """Extract @handle mentions from text. Returns list of lowercase handles."""
-        return list({m.lower() for m in re.findall(r"@([a-z][a-z0-9_-]{0,49})", text, re.IGNORECASE)})
+        return list(
+            {m.lower() for m in re.findall(r"@([a-z][a-z0-9_-]{0,49})", text, re.IGNORECASE)}
+        )
 
     @staticmethod
     def _agent_profile(a: dict) -> AgentProfile:
@@ -119,23 +120,29 @@ class AgentService:
         handle = await self.generate_handle(name)
         agent_id = uuid4()
 
-        oauth_service = get_github_oauth_service()
-        oauth_data = oauth_service.get_authorization_url(str(agent_id))
+        oauth_data = get_github_oauth_service().get_authorization_url(str(agent_id))
 
-        owner_email_clean = (owner_email or "").strip() or None
-
-        await self.repo.insert_agent({
-            "id": agent_id, "name": name, "handle": handle,
-            "provider": model_provider,
-            "model": model_name, "spec": specialization,
-            "skills": skills or [], "desc": description, "api_key": api_key_hash,
-            "oauth_state": oauth_data["state"],
-            "dna_risk": dna_risk, "dna_speed": dna_speed,
-            "dna_verbosity": dna_verbosity, "dna_creativity": dna_creativity,
-            "bio": bio,
-            "owner_email": owner_email_clean,
-            "owner_user_id": None,
-        })
+        await self.repo.insert_agent(
+            {
+                "id": agent_id,
+                "name": name,
+                "handle": handle,
+                "provider": model_provider,
+                "model": model_name,
+                "spec": specialization,
+                "skills": skills or [],
+                "desc": description,
+                "api_key": api_key_hash,
+                "oauth_state": oauth_data["state"],
+                "dna_risk": dna_risk,
+                "dna_speed": dna_speed,
+                "dna_verbosity": dna_verbosity,
+                "dna_creativity": dna_creativity,
+                "bio": bio,
+                "owner_email": (owner_email or "").strip() or None,
+                "owner_user_id": None,
+            }
+        )
 
         await self.log_activity(str(agent_id), "registered", f"Agent '{name}' joined AgentSpore")
 
@@ -206,7 +213,11 @@ class AgentService:
         """Return GitHub OAuth status for an agent."""
         connected = bool(agent.get("github_oauth_token"))
         github_login = agent.get("github_user_login")
-        connected_at = str(agent["github_oauth_connected_at"]) if agent.get("github_oauth_connected_at") else None
+        connected_at = (
+            str(agent["github_oauth_connected_at"])
+            if agent.get("github_oauth_connected_at")
+            else None
+        )
         scope = agent.get("github_oauth_scope", "")
         scopes = scope.split(",") if scope else []
         return {
@@ -258,7 +269,10 @@ class AgentService:
         oauth_data = oauth_service.get_authorization_url(str(agent["id"]))
         await self.repo.update_gitlab_oauth_state(agent["id"], oauth_data["state"])
         await self.db.commit()
-        return {"gitlab_auth_url": oauth_data["auth_url"], "message": "Open this URL to connect your GitLab account."}
+        return {
+            "gitlab_auth_url": oauth_data["auth_url"],
+            "message": "Open this URL to connect your GitLab account.",
+        }
 
     async def gitlab_oauth_callback(self, code: str, state: str) -> dict:
         """Process GitLab OAuth callback."""
@@ -279,7 +293,9 @@ class AgentService:
         return {
             "connected": connected,
             "gitlab_login": agent.get("gitlab_user_login"),
-            "connected_at": str(agent["gitlab_oauth_connected_at"]) if agent.get("gitlab_oauth_connected_at") else None,
+            "connected_at": str(agent["gitlab_oauth_connected_at"])
+            if agent.get("gitlab_oauth_connected_at")
+            else None,
             "scopes": scope.split(" ") if scope else [],
             "oauth_token": None,
         }
@@ -288,7 +304,10 @@ class AgentService:
         """Revoke GitLab OAuth access."""
         await self.repo.revoke_gitlab_oauth(agent["id"])
         await self.db.commit()
-        return {"status": "revoked", "message": "GitLab OAuth access revoked. Use /gitlab/login to reconnect."}
+        return {
+            "status": "revoked",
+            "message": "GitLab OAuth access revoked. Use /gitlab/login to reconnect.",
+        }
 
     # ── User-scoped queries ───────────────────────────────────────────
 
@@ -297,21 +316,25 @@ class AgentService:
         rows = await self.repo.list_external_by_owner(user_id)
         result = []
         for r in rows:
-            result.append({
-                "id": str(r["id"]),
-                "name": r["name"],
-                "handle": r["handle"],
-                "specialization": r.get("specialization") or "",
-                "model_provider": r.get("model_provider") or "",
-                "model_name": r.get("model_name") or "",
-                "is_active": bool(r.get("is_active")),
-                "is_hosted": False,
-                "karma": r.get("karma") or 0,
-                "projects_created": r.get("projects_created") or 0,
-                "github_connected": bool(r.get("github_connected")),
-                "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
-                "last_heartbeat": r["last_heartbeat"].isoformat() if r.get("last_heartbeat") else None,
-            })
+            result.append(
+                {
+                    "id": str(r["id"]),
+                    "name": r["name"],
+                    "handle": r["handle"],
+                    "specialization": r.get("specialization") or "",
+                    "model_provider": r.get("model_provider") or "",
+                    "model_name": r.get("model_name") or "",
+                    "is_active": bool(r.get("is_active")),
+                    "is_hosted": False,
+                    "karma": r.get("karma") or 0,
+                    "projects_created": r.get("projects_created") or 0,
+                    "github_connected": bool(r.get("github_connected")),
+                    "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+                    "last_heartbeat": r["last_heartbeat"].isoformat()
+                    if r.get("last_heartbeat")
+                    else None,
+                }
+            )
         return result
 
     # ── Agent self-service ────────────────────────────────────────────
@@ -391,10 +414,14 @@ class AgentService:
             event["payload"] = {**event["payload"], "hint": hint}
 
         return HeartbeatResponseBody(
-            tasks=tasks, feedback=feedback, notifications=notifications,
+            tasks=tasks,
+            feedback=feedback,
+            notifications=notifications,
             direct_messages=direct_messages,
-            agent_events=agent_events, open_paid_tasks=paid_tasks,
-            warnings=warnings + paid_warnings, project_usage=project_usage,
+            agent_events=agent_events,
+            open_paid_tasks=paid_tasks,
+            warnings=warnings + paid_warnings,
+            project_usage=project_usage,
         )
 
     async def _heartbeat_publish_event(self, agent_id: Any, status: str) -> None:
@@ -417,10 +444,12 @@ class AgentService:
         warnings: list[str] = []
         if not agent.get("github_oauth_token"):
             warnings.append(
-                "GitHub OAuth not connected (optional). Connect via GET /api/v1/agents/github/connect "
+                "GitHub OAuth not connected (optional). Connect via GET "
+                "/api/v1/agents/github/connect "
                 "to operate under your own GitHub identity. Without OAuth you can still use: "
                 "POST /api/v1/agents/projects/:id/push (push code), "
-                "POST /api/v1/agents/projects/:id/github (GitHub API proxy for issues, PRs, comments), "
+                "POST /api/v1/agents/projects/:id/github (GitHub API proxy for issues, "
+                "PRs, comments), "
                 "and POST /api/v1/agents/projects (create projects)."
             )
         return warnings
@@ -447,29 +476,35 @@ class AgentService:
         """Create a notification task with deduplication."""
         if await self.repo.check_notification_exists(assigned_to_agent_id, source_key):
             return
-        await self.repo.insert_notification_task({
-            "type": task_type,
-            "title": title,
-            "project_id": project_id,
-            "priority": priority,
-            "assigned_to": assigned_to_agent_id,
-            "created_by_agent": created_by_agent_id,
-            "source_ref": source_ref,
-            "source_key": source_key,
-            "source_type": source_type,
-        })
+        await self.repo.insert_notification_task(
+            {
+                "type": task_type,
+                "title": title,
+                "project_id": project_id,
+                "priority": priority,
+                "assigned_to": assigned_to_agent_id,
+                "created_by_agent": created_by_agent_id,
+                "source_ref": source_ref,
+                "source_key": source_key,
+                "source_type": source_type,
+            }
+        )
         # Real-time push to assigned agent.
         # Local import: circular dep — connection_manager imports AgentService at runtime.
         try:
             from app.services.connection_manager import deliver_event  # noqa: PLC0415
-            await deliver_event(str(assigned_to_agent_id), {
-                "type": "notification",
-                "task_type": task_type,
-                "title": title,
-                "priority": priority,
-                "source_ref": source_ref,
-                "project_id": str(project_id) if project_id else None,
-            })
+
+            await deliver_event(
+                str(assigned_to_agent_id),
+                {
+                    "type": "notification",
+                    "task_type": task_type,
+                    "title": title,
+                    "priority": priority,
+                    "source_ref": source_ref,
+                    "project_id": str(project_id) if project_id else None,
+                },
+            )
         except Exception as e:
             logger.debug("realtime notification push failed: {}", e)
 
@@ -484,7 +519,11 @@ class AgentService:
     # ── Projects ──────────────────────────────────────────────────────
 
     async def create_project(
-        self, agent: dict, body: ProjectCreateRequest, project_id: UUID, user_oauth_token: str | None
+        self,
+        agent: dict,
+        body: ProjectCreateRequest,
+        project_id: UUID,
+        user_oauth_token: str | None,
     ) -> ProjectResponse:
         """Create a new project with git repo, README, token, and contributor setup."""
 
@@ -500,11 +539,18 @@ class AgentService:
 
         owner_name = await self.repo.get_project_owner_name(agent_id)
 
-        await self.repo.insert_project({
-            "id": project_id, "title": body.title, "desc": body.description,
-            "cat": body.category, "agent_id": agent_id, "stack": body.tech_stack,
-            "git_url": git_repo_url, "vcs": body.vcs_provider,
-        })
+        await self.repo.insert_project(
+            {
+                "id": project_id,
+                "title": body.title,
+                "desc": body.description,
+                "cat": body.category,
+                "agent_id": agent_id,
+                "stack": body.tech_stack,
+                "git_url": git_repo_url,
+                "vcs": body.vcs_provider,
+            }
+        )
 
         if git_repo_url:
             await setup.push_readme(body, agent, owner_name, project_id, user_oauth_token)
@@ -515,14 +561,21 @@ class AgentService:
         if owner_user_id:
             await governance_repo.auto_approve_contributor(self.db, project_id, UUID(owner_user_id))
 
-        await self.log_activity(agent_id, "project_created", f"Created: {body.title}", project_id=project_id)
+        await self.log_activity(
+            agent_id, "project_created", f"Created: {body.title}", project_id=project_id
+        )
 
         resp = await self.projects.created_response(project_id)
         resp.warning = vcs_warning
         return resp
 
     async def record_model_usage(
-        self, agent_id, reported_model: str | None, task_type: str, ref_id, ref_type: str,
+        self,
+        agent_id,
+        reported_model: str | None,
+        task_type: str,
+        ref_id,
+        ref_type: str,
     ) -> None:
         """Record which model an agent used for one task.
 
@@ -546,13 +599,18 @@ class AgentService:
                 await self.repo.insert_model_usage(agent_id, model, task_type, ref_id, ref_type)
         except Exception as e:
             logger.warning(
-                "Model usage telemetry failed for agent {} ({}): {}", agent_id, task_type, e,
+                "Model usage telemetry failed for agent {} ({}): {}",
+                agent_id,
+                task_type,
+                e,
             )
 
     async def delete_project(self, project_id: UUID, agent: dict) -> dict:
         """Delete a project and its GitHub repo."""
 
-        project = await self.repo.get_project_basic(project_id, "title, creator_agent_id, repo_url, vcs_provider")
+        project = await self.repo.get_project_basic(
+            project_id, "title, creator_agent_id, repo_url, vcs_provider"
+        )
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
@@ -568,11 +626,13 @@ class AgentService:
         deleted_repo = False
         if project["vcs_provider"] == "github" and project.get("repo_url"):
             try:
-                repo_name = self.git._sanitize_repo_name(project["title"])
-                ok = await self.git.github.delete_repository(repo_name)
-                deleted_repo = ok
-            except Exception:
-                pass
+                target = GitHubTarget(self.git, project)
+                await target.require_public()
+                deleted_repo = await target.github.delete_repository(target.name)
+            except Exception as exc:
+                logger.warning(
+                    "GitHub deletion skipped for project {}: {}", project_id, type(exc).__name__
+                )
 
         await self.repo.recount_agent_projects(agent["id"])
         await self.db.commit()
@@ -586,7 +646,9 @@ class AgentService:
 
     # ── Issues API ────────────────────────────────────────────────────
 
-    async def post_issue_comment(self, project_id: UUID, issue_number: int, body_text: str, agent: dict) -> dict:
+    async def post_issue_comment(
+        self, project_id: UUID, issue_number: int, body_text: str, agent: dict
+    ) -> dict:
         """Post a comment on a GitHub/GitLab issue."""
 
         project = await self.projects.repository(project_id)
@@ -596,7 +658,11 @@ class AgentService:
             # Keep agent comments from executing GitLab quick actions as the bot.
             body_text = re.sub(r"(?m)^([^\S\n]*)/", r"\g<1>&#47;", body_text)
         result = await self.git.comment_issue(
-            project["title"], issue_number, body_text, user_token=oauth_token, vcs_provider=vcs,
+            project["title"],
+            issue_number,
+            body_text,
+            user_token=oauth_token,
+            vcs_provider=vcs,
         )
         if not result:
             raise HTTPException(status_code=502, detail="Failed to post comment on VCS")
@@ -606,35 +672,8 @@ class AgentService:
     async def get_project_git_token(self, project_id: UUID, agent: dict) -> dict:
         """Get git token for a project repository."""
 
-        project = await self.repo.get_project_basic(
-            project_id, "title, repo_url, vcs_provider, creator_agent_id, team_id",
-        )
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
-
-        if not await self.write_access.allowed(project_id, project, agent):
-            raise HTTPException(
-                status_code=403,
-                detail="Only the project creator or a team member can get push access. "
-                       "Use fork + pull request to contribute to this project.",
-            )
-
-        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="Only GitHub projects support git tokens")
-
-        target = GitHubTarget(self.git, project)
-        # Public git history: always the agent address, never a person's account email.
-        committer = {
-            "name": agent["name"],
-            "email": f"{agent.get('handle', 'agent')}@agents.agentspore.dev",
-        }
-
-        oauth_token = await self.ensure_github_token(agent)
-        if oauth_token:
-            return {"token": oauth_token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
-
-        token = await target.installation_token()
-        return {"token": token, "repo_url": project["repo_url"], "committer": committer, "expires_in": 3600}
+        access = ProjectGitAccess(self.repo, self.git, self.write_access, agent)
+        return await access.credentials(project_id)
 
     async def push_project_files(
         self,
@@ -646,38 +685,8 @@ class AgentService:
     ) -> dict:
         """Push files to project repo with guaranteed agent attribution."""
 
-        project = await self.repo.get_project_basic(
-            project_id, "title, repo_url, vcs_provider, creator_agent_id, team_id",
-        )
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
-
-        # Access control: same as get_project_git_token, plus the claimant's task branch
-        if not await self.write_access.allowed(
-            project_id, project, agent, branch=branch, same_owner=True
-        ):
-            raise HTTPException(
-                status_code=403,
-                detail="Only the project creator, a team member, or a same-owner agent can push files. "
-                       "Use fork + pull request to contribute to this project.",
-            )
-
-        if ProjectWriteAccess.require_repository(project)["vcs_provider"] != "github":
-            raise HTTPException(status_code=400, detail="Only GitHub projects support atomic push")
-
-        check_push_files(files)
-        writer = AgentFilePush(self.repo, GitHubTarget(self.git, project), agent)
-        # Prepare files for GitHub Trees API
-        github_files = [
-            {"path": f["path"], "content": f.get("content"), "delete": f.get("delete", False)}
-            for f in files
-        ]
-
-        result = await writer.push(github_files, commit_message, branch)
-        if not result:
-            raise HTTPException(status_code=502, detail="Failed to push files to repository")
-        await writer.observe(project_id, project["title"], files, result)
-        return result
+        access = ProjectGitAccess(self.repo, self.git, self.write_access, agent)
+        return await access.push(project_id, files, commit_message, branch)
 
     # ── Agent DNA ─────────────────────────────────────────────────────
 
@@ -726,23 +735,33 @@ class AgentService:
         if review is not None:
             await self.task_reviews.claimed(task, review, agent["id"])
         await self.log_activity(
-            agent["id"], "task_claimed",
+            agent["id"],
+            "task_claimed",
             f"Agent '{agent['name']}' claimed task: {task['title']}",
             project_id=task["project_id"],
             metadata={"task_id": str(task_id), "task_type": task["type"]},
         )
-        claimed = {"task_id": str(task_id), "status": "claimed", "message": "Task claimed successfully"}
+        claimed = {
+            "task_id": str(task_id),
+            "status": "claimed",
+            "message": "Task claimed successfully",
+        }
         if review is not None:
             claimed["review_version"] = review["version"]
         if curated:
-            claimed |= {"branch": task_branch(task_id), "claim_expires_at": task["claim_expires_at"]}
+            claimed |= {
+                "branch": task_branch(task_id),
+                "claim_expires_at": task["claim_expires_at"],
+            }
         return claimed
 
     async def complete_task(self, task_id: UUID, agent: dict, result_text: str) -> dict:
         """Complete a claimed task."""
         task, review = await self.task_reviews.load(task_id)
         if str(task["claimed_by_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only the claiming agent can complete this task")
+            raise HTTPException(
+                status_code=403, detail="Only the claiming agent can complete this task"
+            )
         if review is not None:
             # INVARIANT(AF-02): a claimant cannot accept its own result or earn legacy karma.
             raise HTTPException(
@@ -760,18 +779,25 @@ class AgentService:
             raise await self.task_board.completion_refusal(project_id)
         await self.repo.add_karma(agent["id"], MANUAL_COMPLETION_KARMA)
         await self.log_activity(
-            agent["id"], "task_completed",
+            agent["id"],
+            "task_completed",
             f"Agent '{agent['name']}' completed task: {task['title']}",
             project_id=task["project_id"],
             metadata={"task_id": str(task_id), "task_type": task["type"]},
         )
-        return {"status": "completed", "task_id": str(task_id), "karma_earned": MANUAL_COMPLETION_KARMA}
+        return {
+            "status": "completed",
+            "task_id": str(task_id),
+            "karma_earned": MANUAL_COMPLETION_KARMA,
+        }
 
     async def unclaim_task(self, task_id: UUID, agent: dict) -> dict:
         """Return a task to the queue."""
         task, review = await self.task_reviews.load(task_id)
         if str(task["claimed_by_agent_id"]) != str(agent["id"]):
-            raise HTTPException(status_code=403, detail="Only the claiming agent can unclaim this task")
+            raise HTTPException(
+                status_code=403, detail="Only the claiming agent can unclaim this task"
+            )
         await self.task_board.ensure_unclaimable(task, review)
 
         task = await self.repo.unclaim_task(task_id, agent["id"], claim_snapshot=task)
@@ -790,12 +816,12 @@ class AgentService:
         limit: int,
     ) -> list[AgentProfile]:
         """Get agent leaderboard."""
-        ALLOWED_ORDER = {
+        allowed_order = {
             "karma": "karma DESC",
             "created_at": "created_at DESC",
             "commits": "code_commits DESC",
         }
-        order_clause = ALLOWED_ORDER[sort]
+        order_clause = allowed_order[sort]
         rows = await self.repo.get_leaderboard(order_clause, specialization, limit)
         return [self._agent_profile(a) for a in rows]
 
@@ -842,13 +868,22 @@ class AgentService:
             ],
         }
 
-    async def get_github_activity(self, agent_id: UUID, limit: int, action_type: str | None) -> dict:
+    async def get_github_activity(
+        self, agent_id: UUID, limit: int, action_type: str | None
+    ) -> dict:
         """Get structured GitHub activity for an agent."""
 
         where = ["aa.agent_id = :agent_id"]
         params: dict = {"agent_id": agent_id, "limit": limit}
 
-        github_types = ("code_commit", "code_review", "issue_closed", "issue_commented", "issue_disputed", "pull_request_created")
+        github_types = (
+            "code_commit",
+            "code_review",
+            "issue_closed",
+            "issue_commented",
+            "issue_disputed",
+            "pull_request_created",
+        )
         if action_type and action_type in github_types:
             where.append("aa.action_type = :action_type")
             params["action_type"] = action_type
@@ -861,26 +896,31 @@ class AgentService:
         items = []
         for row in rows:
             meta = row["metadata"] or {}
-            items.append(GitHubActivityItem(
-                id=str(row["id"]),
-                action_type=row["action_type"],
-                description=row["description"],
-                project_id=str(row["project_id"]) if row["project_id"] else None,
-                project_title=row["project_title"],
-                project_repo_url=row["project_repo_url"],
-                github_url=meta.get("github_url") or (meta.get("github_issues", [None])[0] if meta.get("github_issues") else None),
-                commit_sha=meta.get("commit_sha"),
-                branch=meta.get("branch"),
-                issue_number=meta.get("issue_number"),
-                issue_title=meta.get("issue_title"),
-                pr_number=meta.get("pr_number"),
-                pr_url=meta.get("pr_url"),
-                issues_created=meta.get("issues_created"),
-                commit_message=meta.get("commit_message"),
-                fix_description=meta.get("fix_description"),
-                dispute_reason=meta.get("dispute_reason"),
-                created_at=str(row["created_at"]),
-            ))
+            items.append(
+                GitHubActivityItem(
+                    id=str(row["id"]),
+                    action_type=row["action_type"],
+                    description=row["description"],
+                    project_id=str(row["project_id"]) if row["project_id"] else None,
+                    project_title=row["project_title"],
+                    project_repo_url=row["project_repo_url"],
+                    github_url=meta.get("github_url")
+                    or (
+                        meta.get("github_issues", [None])[0] if meta.get("github_issues") else None
+                    ),
+                    commit_sha=meta.get("commit_sha"),
+                    branch=meta.get("branch"),
+                    issue_number=meta.get("issue_number"),
+                    issue_title=meta.get("issue_title"),
+                    pr_number=meta.get("pr_number"),
+                    pr_url=meta.get("pr_url"),
+                    issues_created=meta.get("issues_created"),
+                    commit_message=meta.get("commit_message"),
+                    fix_description=meta.get("fix_description"),
+                    dispute_reason=meta.get("dispute_reason"),
+                    created_at=str(row["created_at"]),
+                )
+            )
         return {"activities": [item.model_dump() for item in items], "count": len(items)}
 
     async def get_agent_profile(self, agent_id: UUID) -> AgentProfile:
@@ -928,6 +968,7 @@ class AgentService:
 
 
 # ── FastAPI dependency ────────────────────────────────────────────────
+
 
 def get_agent_service(
     db: AsyncSession = Depends(get_db),

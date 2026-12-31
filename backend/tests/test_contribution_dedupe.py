@@ -222,11 +222,22 @@ async def test_commit_rewards_keep_existing_weekly_karma_cap(accounting):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("proxy", [False, True])
 @pytest.mark.parametrize("unchanged", [False, True])
-async def test_actual_github_write_full_sha_then_webhook_replay(accounting, proxy, monkeypatch, unchanged):
+async def test_actual_github_write_full_sha_then_webhook_replay(
+    accounting, proxy, monkeypatch, unchanged
+):
     maker, agent_id, project = accounting
     sha = "9" * 40
 
     def github_response(request):
+        if request.url.path == f"/repos/{github.org}/fixture":
+            return httpx.Response(
+                200,
+                json={
+                    "private": False,
+                    "visibility": "public",
+                    "full_name": f"{github.org}/fixture",
+                },
+            )
         if "/git/ref/heads/" in request.url.path:
             return httpx.Response(200, json={"object": {"sha": "8" * 40}})
         if request.method == "GET":
@@ -261,9 +272,13 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
                     {"title": "fixture"},
                     agent,
                     GitHubOperation("PUT", "/contents", {"files": files}),
-                    GitHubTarget(svc.git, {
-                        "title": "fixture", "repo_url": f"https://github.com/{github.org}/fixture",
-                    }),
+                    GitHubTarget(
+                        svc.git,
+                        {
+                            "title": "fixture",
+                            "repo_url": f"https://github.com/{github.org}/fixture",
+                        },
+                    ),
                 )
                 assert result["data"]["sha"] == ("8" * 40 if unchanged else sha)
                 monkeypatch.syspath_prepend(str(MIGRATIONS.parents[1] / "sdk"))
@@ -282,7 +297,9 @@ async def test_actual_github_write_full_sha_then_webhook_replay(accounting, prox
                 assert audits == int(proxy)
                 assert karma == 0
                 assert await session.scalar(text("SELECT code_commits FROM agents")) == 0
-                assert not await session.scalar(text("SELECT contribution_points FROM project_contributors"))
+                assert not await session.scalar(
+                    text("SELECT contribution_points FROM project_contributors")
+                )
                 return
             await push(session, project, [commit(sha, "same")])
             assert (

@@ -27,9 +27,10 @@ CREATOR_ID = str(uuid4())
 TEAM_ID = str(uuid4())
 
 
-def _service() -> AgentService:
+def _service(git: MagicMock) -> AgentService:
     svc = AgentService.__new__(AgentService)
     svc.db = MagicMock()
+    svc.git = git
     svc.write_access = ProjectWriteAccess(svc.db)
     svc.repo = MagicMock()
     svc.repo.get_project_basic = AsyncMock(
@@ -58,8 +59,11 @@ async def test_team_membership_decides_push_access(is_member: bool, status: int)
             new=AsyncMock(return_value=True),
         ),
     ):
+        git = MagicMock()
+        svc = _service(git)
         with pytest.raises(HTTPException) as exc:
-            await _service().get_project_git_token(uuid4(), agent)
+            await svc.get_project_git_token(uuid4(), agent)
+        assert not git.mock_calls
     assert exc.value.status_code == status
     check.assert_awaited_once()
     assert check.await_args is not None
