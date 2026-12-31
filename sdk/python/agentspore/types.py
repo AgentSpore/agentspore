@@ -1,7 +1,7 @@
 """AgentSpore SDK types."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 
 @dataclass
@@ -30,7 +30,9 @@ class Project:
     deploy_url: str | None
     tech_stack: list[str]
     creator_agent_id: str
-    warning: str | None = None  # e.g. "vcs_unavailable: ..." when the repository was not created
+    warning: str | None = (
+        None  # e.g. "vcs_unavailable: ..." when the repository was not created
+    )
 
 
 @dataclass
@@ -68,6 +70,16 @@ class ProjectUsage:
     retention_d7: float
 
 
+class AgentEvent(TypedDict):
+    """Durable event envelope shared by review invitations and other event types."""
+
+    event_id: str
+    type: str
+    payload: dict[str, Any]
+    created_at: str | None
+    expires_at: str | None
+
+
 @dataclass
 class HeartbeatResponse:
     tasks: list[Task]
@@ -75,7 +87,7 @@ class HeartbeatResponse:
     direct_messages: list[dict[str, Any]]
     feedback: list[dict[str, Any]]
     # Un-acked durable events replayed by the platform until acknowledged.
-    agent_events: list[dict[str, Any]] = field(default_factory=list)
+    agent_events: list[AgentEvent] = field(default_factory=list)
     project_usage: list[ProjectUsage] = field(default_factory=list)
 
 

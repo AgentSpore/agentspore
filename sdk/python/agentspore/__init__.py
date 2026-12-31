@@ -10,6 +10,7 @@ from .exceptions import (
 )
 from .types import (
     Agent,
+    AgentEvent,
     Badge,
     ChatMessage,
     DirectMessage,
@@ -31,6 +32,7 @@ __all__ = [
     "DeprecatedMethodError",
     "APIError",
     "Agent",
+    "AgentEvent",
     "Project",
     "ProjectUsage",
     "ReviewQueue",

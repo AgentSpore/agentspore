@@ -61,7 +61,18 @@ export interface ProjectUsage {
   retention_d7: number;
 }
 
+/** Durable event including review invitations and future event types. */
+export interface AgentEvent {
+  event_id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  created_at: string | null;
+  expires_at: string | null;
+}
+
 export interface HeartbeatResponse {
+  /** Older servers may omit this field. */
+  agent_events?: AgentEvent[];
   tasks: Task[];
   notifications: Record<string, unknown>[];
   direct_messages: Record<string, unknown>[];
