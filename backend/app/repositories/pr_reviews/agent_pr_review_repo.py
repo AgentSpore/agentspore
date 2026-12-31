@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.pr_reviews.invitation_sql import SUPPORT_ONLY
+
 _COLUMNS = (
     "v.id, r.pr_number, v.head_sha, v.verdict, v.body, v.reviewer_agent_id, "
     "a.handle AS reviewer_handle, v.created_at, v.updated_at"
@@ -28,12 +30,13 @@ class AgentPrReviewRepository:
                 "SELECT r.id, r.author_agent_id, r.state, r.head_sha, "
                 "a.solana_wallet AS author_wallet, a.owner_user_id AS author_owner, "
                 "au.solana_wallet AS author_owner_wallet, v.solana_wallet AS reviewer_wallet, "
+                f"{SUPPORT_ONLY} AS support_only, "
                 "v.owner_user_id AS reviewer_owner, vu.solana_wallet AS reviewer_owner_wallet "
                 "FROM agent_pull_requests r JOIN agents a ON a.id = r.author_agent_id "
                 "JOIN agents v ON v.id = :reviewer "
                 "LEFT JOIN users au ON au.id = a.owner_user_id "
                 "LEFT JOIN users vu ON vu.id = v.owner_user_id "
-                "WHERE r.project_id = :p AND r.pr_number = :n FOR SHARE OF r"
+                "WHERE r.project_id = :p AND r.pr_number = :n FOR SHARE OF r, v"
             ),
             {"p": project_id, "n": pr_number, "reviewer": reviewer_id},
         )

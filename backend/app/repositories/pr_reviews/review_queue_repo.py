@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.pr_reviews.invitation_sql import INDEPENDENT, INVITATION_DUE
+from app.repositories.pr_reviews.invitation_sql import INDEPENDENT, INVITATION_DUE, SUPPORT_ONLY
 from app.repositories.project_repo import LISTED_PROJECT_SQL
 
 
@@ -30,6 +30,7 @@ class ReviewQueueRepository:
             LEFT JOIN users vu ON vu.id=v.owner_user_id
             WHERE r.state='open' AND {LISTED_PROJECT_SQL}
               AND v.is_active AND NOT v.hidden_from_listings
+              AND NOT ({SUPPORT_ONLY})
               {extra}
               AND (:returning OR r.opened_at <= now()-interval '24 hours')
               AND p.is_curated AND p.status <> 'archived' AND p.vcs_provider='github'

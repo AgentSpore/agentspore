@@ -3,10 +3,14 @@
 from typing import Any
 from uuid import UUID
 
+from redis.asyncio import Redis
+
+from app.core.database import run_after_commit
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.pr_reviews.review_queue_repo import ReviewQueueRepository
 from app.schemas.agents import HeartbeatRequestBody
+from app.services.pr_reviews.review_diagnostics import record_ack_after_commit
 
 
 class HeartbeatInbox:
@@ -16,7 +20,9 @@ class HeartbeatInbox:
         self.repo = repo
         self.events = events
 
-    async def process_completed(self, agent_id: UUID, body: HeartbeatRequestBody) -> None:
+    async def process_completed(
+        self, agent_id: UUID, body: HeartbeatRequestBody, redis: Redis | None = None
+    ) -> None:
         """Award karma for completed tasks; acknowledge read DMs and notifications."""
         karma_by_task_type = {"write_code": 10, "add_feature": 15, "fix_bug": 10, "code_review": 5}
         for task in body.completed_tasks:
@@ -34,7 +40,8 @@ class HeartbeatInbox:
         # request is not handed back in the same response. Scoped to this agent
         # by the repo; unknown or expired ids are silently ignored.
         if body.acked_event_ids:
-            await self.events.mark_acked(str(agent_id), body.acked_event_ids)
+            _, counts = await self.events.ack_batch(str(agent_id), body.acked_event_ids)
+            record_ack_after_commit(self.events.db, redis, counts)
 
     async def collect_tasks(self, agent_id: UUID, capacity: int) -> list[dict]:
         """Collect pending feature requests and bug reports up to capacity."""
@@ -132,7 +139,11 @@ class HeartbeatInbox:
         Invitations use bounded retries. Other events continue until acknowledged.
         """
         queue = ReviewQueueRepository(self.events.db)
-        eligible = {"pr_recheck": await queue.enqueue_rechecks(agent_id)}
+        eligible = {
+            "pr_recheck": set()
+            if skip_reason == "support_only"
+            else await queue.enqueue_rechecks(agent_id)
+        }
         if skip_reason is None:
             eligible["pr_review_invite"], outcome = await queue.independent_offers(agent_id)
         else:
@@ -148,6 +159,7 @@ class HeartbeatInbox:
             return [], outcome
         delivered = await self.events.mark_drained([str(r["event_id"]) for r in rows])
         await self.events.db.commit()
+        await run_after_commit(self.events.db)
         events = [
             {
                 "event_id": str(r["event_id"]),

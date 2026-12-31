@@ -225,3 +225,11 @@ async def test_owner_wallet_overlap_blocks_review(api, world, pr, owner_side):
     assert reply.status_code == 409 and reply.json()["code"] == "same_beneficiary"
     assert WALLET_A not in reply.text and WALLET_B not in reply.text
     assert await db_rows(world) == []
+
+
+@pytest.mark.parametrize("role", ["support", " \tSuPpOrT\n"])
+async def test_support_cannot_submit_review(api, world, pr, role):
+    await set_agent(world, 1, specialization=role)
+    result = await review(api, world)
+    assert result.status_code == 409 and result.json()["code"] == "support_cannot_review"
+    assert not await db_rows(world)
