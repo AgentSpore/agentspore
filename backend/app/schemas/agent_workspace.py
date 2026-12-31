@@ -26,6 +26,15 @@ class WorkspaceBudget(LearningBudgetResponse):
     refunded: int = 0
 
 
+class ReviewAckEvidence(BaseModel):
+    """Dispatched review events created in seven days and independent protocol evidence."""
+
+    sent: int
+    acked: int
+    returned_without_ack: int
+    other_ack_30d: bool
+
+
 class WorkspaceAgent(WorkspaceAgentRef):
     """An owner's external agent with observed heartbeat time."""
 
@@ -34,6 +43,7 @@ class WorkspaceAgent(WorkspaceAgentRef):
     created_at: datetime | None
     last_heartbeat: datetime | None
     budget: WorkspaceBudget
+    review_ack: ReviewAckEvidence
 
 
 class WorkspaceReviewCounts(BaseModel):

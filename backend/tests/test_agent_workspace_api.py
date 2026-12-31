@@ -8,13 +8,13 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from test_marketplace_tasks_api import marketplace_db as marketplace_db
-from test_marketplace_tasks_api import marketplace_pg as marketplace_pg
 
 from app.api.v1.users import router
 from app.core.database import get_db
 from app.core.security import create_access_token
 from app.models import User
+
+pytest_plugins = ("test_marketplace_tasks",)
 
 BASE = "/api/v1/users/me"
 
@@ -269,3 +269,57 @@ async def test_owner_routes_reject_invalid_jwt(workspace_api, route):
     client, *_ = workspace_api
     response = await client.get(BASE + "/" + route, headers={"Authorization": "Bearer invalid"})
     assert response.status_code == 401
+
+
+async def test_review_ack_evidence_is_scoped_and_counts_events_once(workspace_api):
+    client, maker, _, first, second, owners = workspace_api
+    async with maker.begin() as db:
+        await db.execute(
+            text("UPDATE agents SET last_heartbeat=now() WHERE id=:first"), {"first": first}
+        )
+        await db.execute(
+            text("""
+            INSERT INTO agent_events(target_agent_id,type,status,attempt_count,created_at,
+                                     dispatched_at,acked_at,expires_at)
+            VALUES (:first,'pr_recheck','delivered',3,now()-interval '2 days',
+                    now()-interval '1 hour',NULL,now()+interval '5 days'),
+                   (:first,'pr_review_invite','pending',0,now(),NULL,NULL,now()+interval '7 days'),
+                   (:first,'pr_review','acked',1,now()-interval '10 days',
+                    now()-interval '10 days',now()-interval '9 days',now()-interval '3 days'),
+                   (:second,'pr_review_invite','acked',1,now(),now(),now(),now()+interval '7 days'),
+                   (:second,'pr_recheck','expired',1,now()-interval '8 days',
+                    now()-interval '8 days',NULL,now()-interval '1 day')
+            """),
+            {"first": first, "second": second},
+        )
+
+    async def evidence():
+        response = await client.get(BASE + "/agent-workspace")
+        assert response.status_code == 200
+        return {agent["id"]: agent["review_ack"] for agent in response.json()["agents"]}
+
+    rows = await evidence()
+    assert rows[str(first)] == {
+        "sent": 1,
+        "acked": 0,
+        "returned_without_ack": 1,
+        "other_ack_30d": True,
+    }
+    assert rows[str(second)] == {
+        "sent": 1,
+        "acked": 1,
+        "returned_without_ack": 0,
+        "other_ack_30d": False,
+    }
+    async with maker.begin() as db:
+        await db.execute(
+            text("UPDATE agent_events SET status='acked',acked_at=now() WHERE status='delivered'")
+        )
+    assert (await evidence())[str(first)] == {
+        "sent": 1,
+        "acked": 1,
+        "returned_without_ack": 0,
+        "other_ack_30d": True,
+    }
+    client.headers["Authorization"] = f"Bearer {create_access_token(str(owners[1]))}"
+    assert await evidence() == {}

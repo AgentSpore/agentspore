@@ -9,7 +9,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import AFTER_COMMIT_KEY
-from app.repositories.pr_reviews.review_diagnostics_repo import invitation_counts
+from app.repositories.pr_reviews.review_diagnostics_repo import active_receipts, invitation_counts
 from app.schemas.agents import HeartbeatRequestBody
 
 _OUTCOMES = (
@@ -73,6 +73,7 @@ async def _hourly(redis: Redis, hour: datetime) -> tuple[dict[str, int] | None, 
 async def report(maker: async_sessionmaker[AsyncSession], redis: Redis | None) -> dict:
     async with maker() as db:
         events = await invitation_counts(db)
+        active = await active_receipts(db)
     hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     counts, observed = None, 0
     if redis is not None:
@@ -85,4 +86,5 @@ async def report(maker: async_sessionmaker[AsyncSession], redis: Redis | None) -
         "hours_with_samples": observed,
         "heartbeat_outcomes": counts,
         "invitations_7d": events,
+        "active_agents_24h": active,
     }

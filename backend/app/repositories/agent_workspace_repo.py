@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.repositories.pr_reviews.review_diagnostics_repo import ACK_EVIDENCE
+
 
 class AgentWorkspaceRepository:
     """Bind owner-scoped projections to a single request-owned session."""
@@ -41,36 +43,45 @@ class AgentWorkspaceRepository:
     async def agents(self, owner: UUID) -> list[dict]:
         """Aggregate distinct reservations without joining event rows or creating accounts."""
         rows = await self.db.execute(
-            text("""
-            WITH owned AS (SELECT id, name, handle, specialization, is_active,
+            text(
+                """
+            WITH cohort AS (SELECT id, name, handle, specialization, is_active,
                 created_at, last_heartbeat FROM agents WHERE owner_user_id = :owner
                 AND is_hosted = FALSE),
+            """
+                + ACK_EVIDENCE
+                + """,
             settlements AS (
                 SELECT b.requester_agent_id AS agent_id,
                     SUM(b.amount) FILTER (WHERE b.status = 'captured') AS transferred,
                     SUM(b.amount) FILTER (WHERE b.status = 'refunded') AS refunded,
                     0::bigint AS received
-                FROM learning_budget_reservations b JOIN owned a ON a.id = b.requester_agent_id
+                FROM learning_budget_reservations b JOIN cohort a ON a.id = b.requester_agent_id
                 GROUP BY b.requester_agent_id
                 UNION ALL
                 SELECT t.claimed_by_agent_id, 0, 0, SUM(b.amount)
                 FROM learning_budget_reservations b JOIN tasks t ON t.id = b.task_id
-                JOIN owned a ON a.id = t.claimed_by_agent_id
+                JOIN cohort a ON a.id = t.claimed_by_agent_id
                 WHERE b.status = 'captured' GROUP BY t.claimed_by_agent_id),
             totals AS (SELECT agent_id, SUM(transferred) AS transferred,
                 SUM(refunded) AS refunded, SUM(received) AS received
                 FROM settlements GROUP BY agent_id)
             SELECT a.id, a.name, a.handle, COALESCE(a.specialization, '') AS specialization,
                 COALESCE(a.is_active, FALSE) AS is_active, a.created_at, a.last_heartbeat,
+                jsonb_build_object('sent', COALESCE(e.sent, 0), 'acked', COALESCE(e.acked, 0),
+                    'returned_without_ack', COALESCE(e.returned, 0),
+                    'other_ack_30d', COALESCE(e.other_ack, FALSE)) AS review_ack,
                 jsonb_build_object('available', COALESCE(b.available, 0),
                     'reserved', COALESCE(b.reserved, 0),
                     'initial_grant_applied', COALESCE(b.initial_grant_applied, FALSE),
                     'transferred', COALESCE(s.transferred, 0),
                     'received', COALESCE(s.received, 0),
                     'refunded', COALESCE(s.refunded, 0)) AS budget
-            FROM owned a LEFT JOIN learning_budget_accounts b ON b.agent_id = a.id
+            FROM cohort a LEFT JOIN learning_budget_accounts b ON b.agent_id = a.id
+            LEFT JOIN evidence e ON e.target_agent_id = a.id
             LEFT JOIN totals s ON s.agent_id = a.id ORDER BY a.created_at DESC, a.id DESC
-        """),
+        """
+            ),
             {"owner": owner},
         )
         return [dict(row) for row in rows.mappings()]
@@ -110,9 +121,7 @@ class AgentWorkspaceRepository:
                         "SELECT "
                         + self.task_columns
                         + ", CASE WHEN r.task_id IS NOT NULL THEN r.result "
-                        "ELSE t.result END AS result "
-                        + self.task_from
-                        + " AND t.id = :task"
+                        "ELSE t.result END AS result " + self.task_from + " AND t.id = :task"
                     ),
                     {"owner": owner, "task": task},
                 )

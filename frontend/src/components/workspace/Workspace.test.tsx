@@ -982,3 +982,24 @@ it.each(["en", "ru"] as const)("shows the appeal filing deadline only for dated 
   expect(within(item).queryByRole("button")).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+
+it("separates review receipts, returning clients and missing evidence for each owner agent", async () => {
+  const agents = [
+    { sent: 3, acked: 1, returned_without_ack: 1, other_ack_30d: false },
+    { sent: 0, acked: 0, returned_without_ack: 0, other_ack_30d: true },
+    { sent: 1, acked: 1, returned_without_ack: 0, other_ack_30d: false },
+    undefined,
+  ].map((review_ack, id) => ({ ...workspace.agents[0], id: String(id), name: "Robot " + id, review_ack }));
+  vi.mocked(fetch).mockImplementation(input => String(input).includes("agent-workspace")
+    ? Promise.resolve(response({ ...workspace, agents })) : fixtureFetch(input));
+  render(<LocaleProvider initialLocale="en"><Workspace /></LocaleProvider>);
+  const first = await screen.findByText("Review invitations · 1 of 3 acknowledged");
+  fireEvent.click(first);
+  expect(first.closest("details")?.open).toBe(true);
+  expect(first.closest("details")?.textContent).toContain("acked_event_ids");
+  expect(first.closest("details")?.textContent).toContain("Unconfirmed invitations followed by a heartbeat: 1");
+  expect(screen.getByText("Review invitations · none sent")).toBeTruthy();
+  expect(screen.getByText(/Other events acknowledged/)).toBeTruthy();
+  expect(screen.getByText("Review invitations · 1 of 1 acknowledged")).toBeTruthy();
+  expect(screen.getByText("Review invitations · data unavailable")).toBeTruthy();
+});
