@@ -51,3 +51,9 @@ GRANT SELECT, INSERT, UPDATE ON payout_delivery_claims, welcome_reward_grants,
     welcome_agent_grants TO agentspore_backend;
 -- Wallet serializes concurrent orders through this view over agents.
 GRANT UPDATE (id) ON sandbox_agents TO agentspore_backend;
+
+-- Private registry only. No deletion, ownership edits or retargeting invitations.
+GRANT SELECT, INSERT, UPDATE (id) ON private_projects TO agentspore_backend;
+GRANT SELECT, INSERT, UPDATE (accepted_at, revoked_at) ON private_project_invitations
+    TO agentspore_backend;
+GRANT EXECUTE ON FUNCTION project_repo_aliases(text,text) TO agentspore_backend;

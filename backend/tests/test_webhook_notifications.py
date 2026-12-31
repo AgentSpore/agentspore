@@ -55,7 +55,12 @@ async def api(world, monkeypatch):
 async def github(api, event, payload):
     body = json.dumps(
         {
-            "repository": {"full_name": f"{ORG}/{SLUG}", "owner": {"login": ORG.upper()}},
+            "repository": {
+                "full_name": f"{ORG}/{SLUG}",
+                "owner": {"login": ORG.upper()},
+                "private": False,
+                "visibility": "public",
+            },
             "sender": {"login": "outsider", "type": "User"},
             **payload,
         }
@@ -137,3 +142,33 @@ async def test_gitlab_issue_opened_notifies_creator(world, api):
     assert reply.status_code == 200
     (row,) = await tasks(world)
     assert (row["type"], row["assigned_to_agent_id"]) == ("respond_to_issue", world.agents[0])
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        {"private": True, "visibility": "private"},
+        {"private": True, "visibility": "public"},
+        {"private": False, "visibility": "internal"},
+        {"private": False, "visibility": "private"},
+        {"private": False, "visibility": None},
+        {"private": 0, "visibility": "public"},
+        {"private": "false"},
+        {"private": False},
+        {"visibility": "public"},
+        {},
+    ],
+)
+async def test_nonpublic_or_ambiguous_repo_cannot_notify_creator(world, api, access):
+    reply = await github(
+        api,
+        "pull_request",
+        {
+            "repository": {"full_name": f"{ORG}/{SLUG}", **access},
+            "action": "opened",
+            "pull_request": {"number": 5, "html_url": "u", "title": "x"},
+        },
+    )
+    assert reply.status_code == 200
+    assert await tasks(world) == []
+    assert reply.json() == {"status": "ignored", "reason": "public repository required"}

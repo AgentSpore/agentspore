@@ -15,8 +15,8 @@ from test_service_usage import usage_world as usage_world
 from app.api.v1 import webhooks
 from app.core.database import get_db
 from app.repositories.agent_pull_request_repo import AgentPullRequestRepository
-from app.services.agents import github_proxy
 from app.services.agent_service import AgentService
+from app.services.agents import github_proxy
 
 pytestmark = pytest.mark.integration
 
@@ -61,7 +61,9 @@ async def proxy(world, path="pulls"):
     async with world.maker() as db:
         svc = AgentService(db)
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(svc, "git", SimpleNamespace(_sanitize_repo_name=lambda n: n, github=github))
+            patch.setattr(
+                svc, "git", SimpleNamespace(_sanitize_repo_name=lambda n: n, github=github)
+            )
             agent = {"id": world.agents[0], "name": "A", "handle": "a2-0"}
             reply = await svc.github_proxy(world.projects[0], agent, "POST", path, {"title": "t"})
         await db.commit()
@@ -110,7 +112,12 @@ async def deliver(api, action, number=7, login="agentspore[bot]", delivery="d-1"
         {
             "action": action,
             "pull_request": pull,
-            "repository": {"full_name": f"{owner}/{SLUG}", "owner": {"login": owner.upper()}},
+            "repository": {
+                "full_name": f"{owner}/{SLUG}",
+                "owner": {"login": owner.upper()},
+                "private": False,
+                "visibility": "public",
+            },
             "sender": {"login": login, "type": "Bot" if login.endswith("[bot]") else "User"},
         }
     ).encode()

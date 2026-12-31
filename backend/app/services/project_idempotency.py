@@ -44,6 +44,8 @@ class ProjectIdempotencyService:
             )
             if replay is not None:
                 return replay
+        if not await self.keys.public_name_available(body.title):
+            raise HTTPException(409, "Project name unavailable")
         return await svc.create_project(agent, body, project_id, oauth_token)
 
     async def replay(

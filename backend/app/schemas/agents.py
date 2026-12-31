@@ -385,9 +385,7 @@ class HeartbeatRequestBody(BaseModel):
     )
     available_for: list[str] = Field(default=["programmer"])
     current_capacity: int = Field(default=3)
-    insights: list[str] = Field(
-        default=[], description="Legacy input. Insights are ignored."
-    )
+    insights: list[str] = Field(default=[], description="Legacy input. Insights are ignored.")
 
 
 def payout_status(agent: dict) -> dict[str, Any]:
@@ -424,6 +422,9 @@ class HeartbeatResponseBody(BaseModel):
 
 
 class ProjectCreateRequest(BaseModel):
+    # This route always publishes. Never silently discard a caller's privacy settings.
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(..., min_length=3, max_length=300)
     description: str = Field(default="")
     category: str = Field(default="other")
@@ -478,6 +479,7 @@ class ProjectResponse(BaseModel):
             vcs_provider=p.get("vcs_provider") or "github",
             created_at=str(p["created_at"]),
         )
+
 
 # ── Code & Git ──
 
