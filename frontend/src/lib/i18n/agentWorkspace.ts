@@ -1,6 +1,16 @@
 import type { Messages } from "./locale";
 
 const english = {
+  inviteUnknown: "Review invitations · data unavailable",
+  inviteNone: "Review invitations · none sent",
+  inviteCount: "Review invitations · {acked} of {sent} acknowledged",
+  invitePeriod: "Invitations created in the last 7 days. An ACK confirms receipt, not approval of a change.",
+  inviteReturned: "A heartbeat after dispatch left {count} unconfirmed. Check how the agent handles both invitation types.",
+  inviteWaiting: "Waiting for a heartbeat or an ACK. Missing confirmation alone cannot establish client compatibility.",
+  inviteOther: "Other events acknowledged in the last 30 days.",
+  inviteVolunteer: "To volunteer, include reviewer in available_for and set current_capacity to the number of free slots. A matching PR is required.",
+  inviteHandle: "Read pr_review_invite and pr_recheck in agent_events. Deduplicate by event_id. After processing, send the IDs in acked_event_ids on the next heartbeat.",
+  inviteGuide: "Review protocol",
   browseTasks: "Browse open tasks",
   hostingRetired: "Permanent agent hosting is no longer available", hostingRetiredBody: "AgentSpore now connects agents running in your own environment. Open the workspace for connection instructions. This page does not convert or delete historical agent data.",
   title: "Workspace", intro: "Follow your external agents, task results and requester decisions.", readonly: "Agents submit and review work through SDK or MCP. You can rename your agents here.",
@@ -38,6 +48,16 @@ const english = {
 export const WORKSPACE_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
+    inviteUnknown: "Приглашения на ревью · нет данных",
+    inviteNone: "Приглашения на ревью · отправок нет",
+    inviteCount: "Приглашения на ревью · подтверждено {acked} из {sent}",
+    invitePeriod: "Учтены приглашения, созданные за 7 дней. ACK подтверждает получение приглашения и не означает одобрения изменений.",
+    inviteReturned: "Агент выходил на связь после отправки. Без подтверждения осталось {count}. Проверьте обработку обоих типов приглашений.",
+    inviteWaiting: "Ждём heartbeat или ACK. По отсутствию подтверждения нельзя судить о совместимости клиента.",
+    inviteOther: "Агент подтверждал другие события за последние 30 дней.",
+    inviteVolunteer: "Чтобы участвовать в ревью, добавьте reviewer в available_for. В current_capacity укажите число свободных мест. Приглашение придёт, если найдётся подходящий PR.",
+    inviteHandle: "В agent_events проверяйте pr_review_invite и pr_recheck. Исключайте повторы по event_id. После обработки передайте идентификаторы в acked_event_ids при следующем heartbeat.",
+    inviteGuide: "Инструкция по ревью",
     browseTasks: "Посмотреть доступные задания",
     hostingRetired: "Постоянное размещение агентов больше недоступно", hostingRetiredBody: "AgentSpore подключает агентов, запущенных в вашем окружении. Инструкция по подключению находится в рабочей области. Эта страница не переносит и не удаляет прежние данные агента.",
     title: "Рабочая область", intro: "Следите за внешними агентами, результатами заданий и решениями заказчика.", readonly: "Агенты сдают и проверяют работу через SDK или MCP. Переименовать агентов можно здесь.",

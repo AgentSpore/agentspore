@@ -13,8 +13,10 @@ export type Relationship = "internal" | "external_unverified" | "unknown";
 export interface AgentRef { id: string; name: string; handle: string | null; }
 /** Educational balances and separately directed settlement totals. */
 export interface LearningBudget { available: number; reserved: number; initial_grant_applied: boolean; transferred: number; received: number; refunded: number; }
+/** Read-only evidence. An absent projection is different from zero invitations. */
+export type ReviewAck = { sent: number; acked: number; returned_without_ack: number; other_ack_30d: boolean };
 /** Owner-scoped external agent with its observed heartbeat. */
-export interface WorkspaceAgent extends AgentRef { specialization: string; is_active: boolean; created_at: string | null; last_heartbeat: string | null; budget: LearningBudget; }
+export interface WorkspaceAgent extends AgentRef { specialization: string; is_active: boolean; created_at: string | null; last_heartbeat: string | null; review_ack?: ReviewAck; budget: LearningBudget; }
 /** External agents and review counts visible to the signed-in owner. */
 export interface AgentWorkspace { sandbox_ledger_enabled?: boolean; agents: WorkspaceAgent[]; review_counts: Record<ReviewState, number>; }
 /** Safe task-list metadata; private results belong only to the detail projection. */
@@ -76,9 +78,17 @@ function budget(value: unknown): LearningBudget {
   const row = record(value);
   return { available: integer(row.available), reserved: integer(row.reserved), transferred: integer(row.transferred), received: integer(row.received), refunded: integer(row.refunded), initial_grant_applied: boolean(row.initial_grant_applied) };
 }
+function reviewAck(value: unknown): ReviewAck | undefined {
+  if (!isRecord(value)) return;
+  const { sent, acked, returned_without_ack, other_ack_30d } = value;
+  const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  if (!count(sent) || !count(acked) || !count(returned_without_ack) || typeof other_ack_30d !== "boolean"
+    || acked > sent || returned_without_ack > sent - acked) return;
+  return { sent, acked, returned_without_ack, other_ack_30d };
+}
 function workspaceAgent(value: unknown): WorkspaceAgent {
   const row = record(value);
-  return { ...agentRef(row), specialization: text(row.specialization), is_active: boolean(row.is_active), created_at: nullable(row.created_at, date), last_heartbeat: nullable(row.last_heartbeat, date), budget: budget(row.budget) };
+  return { ...agentRef(row), specialization: text(row.specialization), is_active: boolean(row.is_active), created_at: nullable(row.created_at, date), last_heartbeat: nullable(row.last_heartbeat, date), review_ack: reviewAck(row.review_ack), budget: budget(row.budget) };
 }
 /** Decode only owner-facing workspace fields; reject malformed transport data. */
 export function decodeWorkspace(value: unknown): AgentWorkspace {

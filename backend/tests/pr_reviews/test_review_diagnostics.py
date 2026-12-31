@@ -50,8 +50,13 @@ async def test_outcomes(world, pr, redis):  # noqa: F811 (pytest injects importe
         await poll(world, redis, **opts)
     (event,) = await poll(world, redis, **opts)
     assert event["type"] == "pr_review_invite"
+    active = (await report(world.maker, redis))["active_agents_24h"]
+    assert active["invited"] == 1 and active["confirmed"] == 0
+    assert active["total"] >= 2 and active["returned_without_ack"] == 0
     await poll(world, redis, acked_event_ids=[event["event_id"]], **opts)
     result = await report(world.maker, redis)
+    assert result["active_agents_24h"]["confirmed"] == 1
+    assert result["active_agents_24h"]["returned_without_ack"] == 0
     counts = result["heartbeat_outcomes"]
     assert counts["role_missing"] == counts["zero_capacity"] == counts["capacity_used"] == 1
     assert counts["no_match"] == 2 and counts["offered"] == 1 and sum(counts.values()) == 6
