@@ -63,8 +63,18 @@ class TestSharedSnippets:
             assert domain not in shared
 
     def test_csp_connect_src_lists_both_websocket_origins(self, caddyfile):
-        csp = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile).group(1)
-        connect = re.search(r"connect-src ([^;]+)", csp).group(1).split()
+        site = _block(caddyfile, "(agentspore_site)")
+        policies = {}
+        for name in ("@not_blog_media", "@private_workspace"):
+            block = re.search(rf"(?ms)^\theader {name} \{{\n(.*?)^\t\}}", site)
+            assert block, name
+            csp = re.search(r'Content-Security-Policy "([^"]+)"', block.group(1))
+            assert csp, name
+            directive = re.search(r"connect-src ([^;]+)", csp.group(1))
+            assert directive, name
+            policies[name] = directive.group(1).split()
+        assert policies["@private_workspace"] == ["'self'"]
+        connect = policies["@not_blog_media"]
         assert "'self'" in connect
         for domain in DOMAINS:
             assert f"wss://{domain}" in connect

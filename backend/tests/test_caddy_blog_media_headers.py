@@ -22,9 +22,11 @@ def header_blocks(site_block: str) -> list[tuple[str, str]]:
 
 
 def test_site_security_headers_skip_the_media_path(site_block):
-    assert f"@not_blog_media not path {MEDIA}" in site_block
+    private = "/profile/private /profile/private/*"
+    assert f"\t@not_blog_media not path {MEDIA} {private}" in site_block.splitlines()
+    assert f"\t@private_workspace path {private}" in site_block.splitlines()
     carrying_csp = [m for m, body in header_blocks(site_block) if "Content-Security-Policy" in body]
-    assert carrying_csp == ["@not_blog_media"]
+    assert sorted(carrying_csp) == ["@not_blog_media", "@private_workspace"]
 
 
 def test_no_unmatched_header_block_can_overwrite_media_headers(site_block):
