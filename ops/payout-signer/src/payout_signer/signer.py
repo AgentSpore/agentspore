@@ -15,7 +15,14 @@ from solders.message import Message
 from solders.transaction import Transaction
 
 from payout_signer.approvals import authorization
-from payout_signer.config import USDT_ASSET, Config, ConfigError, load_config, load_keypair
+from payout_signer.config import (
+    SOL_ASSET,
+    USDT_ASSET,
+    Config,
+    ConfigError,
+    load_config,
+    load_keypair,
+)
 from payout_signer.ledger import Ledger
 from payout_signer.limits import Transfer, within_limits
 from payout_signer.message import RejectedMessageError, validate_message
@@ -126,7 +133,7 @@ def _sign(config_path: Path, request_path: Path, output_path: Path, now: float) 
     if os.path.lexists(config.pause_file):
         raise Refusal(Verdict.PAUSED)
     body, request_digest = read_request(request_path)
-    if config.asset == USDT_ASSET and body["genesis_hash"] != MAINNET_GENESIS:
+    if config.asset in (SOL_ASSET, USDT_ASSET) and body["genesis_hash"] != MAINNET_GENESIS:
         raise RejectedRequestError
     signer = load_keypair(config)
     raw, transfer = _decode_message(body, config, signer)

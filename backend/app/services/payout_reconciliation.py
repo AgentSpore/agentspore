@@ -16,6 +16,7 @@ from solders.transaction import Transaction
 
 from app.repositories.payout_delivery_repo import PayoutDeliveryRepository
 from app.schemas.payout_delivery import (
+    SYSTEM_PROGRAM,
     ClaimKey,
     ConfirmationEvidence,
     ReceiptIntent,
@@ -70,7 +71,7 @@ def exact_wire(receipt: dict, target: ReconcileTarget, message_bytes: bytes) -> 
     )
 
 
-def build_evidence(receipt: dict) -> ConfirmationEvidence:
+def build_evidence(receipt: dict, *, native: bool = False) -> ConfirmationEvidence:
     """Digest the canonical verified facts; a malformed slot never validates."""
     slot, meta = receipt["slot"], receipt["meta"]
     if type(slot) is not int:
@@ -78,7 +79,7 @@ def build_evidence(receipt: dict) -> ConfirmationEvidence:
     balances = [
         [
             (b.account_index, b.mint, b.owner, b.program_id, b.token_amount.amount)
-            for b in map(TokenBalance.model_validate, meta[name])
+            for b in map(TokenBalance.model_validate, [] if native else meta[name])
         ]
         for name in ("preTokenBalances", "postTokenBalances")
     ]
@@ -151,7 +152,7 @@ def judge_receipt(
         return verdict, None
     if not exact_wire(receipt, target, message_bytes):
         return "unsupported", None
-    return "confirmed", build_evidence(receipt)
+    return "confirmed", build_evidence(receipt, native=intent.program == SYSTEM_PROGRAM)
 
 
 def confirmation_response(

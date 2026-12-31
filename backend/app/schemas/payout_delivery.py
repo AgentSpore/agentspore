@@ -41,6 +41,10 @@ TOKEN_2022_PROGRAM = str(TOKEN_2022_PROGRAM_ID)
 SPL_PROGRAM = str(TOKEN_PROGRAM_ID)
 USDT_NAMESPACE = "product.usdt.v1"
 PRODUCT_ASPORE_NAMESPACE = "product.aspore.v1"
+SOL_NAMESPACE = "contrib.sol.v1"
+# Storage discriminator only. A System transfer uses no token mint or ATA on wire.
+SOL_NATIVE_MINT = "So11111111111111111111111111111111111111112"
+SOL_MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 SYSTEM_PROGRAM = "11111111111111111111111111111111"
 
 PublicKey = Annotated[str, AfterValidator(public_key)]
@@ -62,7 +66,9 @@ class TransferIntent(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     genesis_hash: Annotated[str, AfterValidator(solana_hash)]
     mint: PublicKey
-    program: Literal["TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]
+    program: Literal[
+        "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "11111111111111111111111111111111"
+    ]
     source: PublicKey
     destination: PublicKey
     authority: PublicKey
@@ -81,6 +87,8 @@ class TransferIntent(BaseModel):
     @model_validator(mode="after")
     def destination_is_recipient_ata(self) -> Self:
         """Pin the destination to the recipient's Token-2022 ATA and keep the wallet distinct."""
+        if self.program == SYSTEM_PROGRAM:
+            return self._validate_native()
         reserved = {
             self.authority,
             self.fee_payer,
@@ -92,6 +100,31 @@ class TransferIntent(BaseModel):
         }
         if self.recipient in reserved or self.destination != self.associated_destination():
             raise ValueError
+        return self
+
+    def _validate_native(self) -> Self:
+        forbidden = {
+            SYSTEM_PROGRAM,
+            TOKEN_2022_PROGRAM,
+            SPL_PROGRAM,
+            ATA_PROGRAM,
+            SOL_NATIVE_MINT,
+            USDT_MINT,
+            PRODUCT_ASPORE_MINT,
+        }
+        if (
+            self.mint != SOL_NATIVE_MINT
+            or self.decimals != 9
+            or self.genesis_hash != SOL_MAINNET
+            or self.authority != self.source
+            or self.fee_payer != self.source
+            or self.destination != self.recipient
+            or any(
+                key in forbidden or not Pubkey.from_string(key).is_on_curve()
+                for key in (self.source, self.recipient)
+            )
+        ):
+            raise ValueError("Invalid native SOL identity")
         return self
 
     def associated_destination(self) -> str:
@@ -126,6 +159,12 @@ class AllocationKey(BaseModel):
 
 class AllocationIntent(TransferIntent, AllocationKey):
     """Require a technical allocation identity and complete transfer payload."""
+
+    @model_validator(mode="after")
+    def native_namespace(self) -> Self:
+        if (self.program == SYSTEM_PROGRAM) != (self.producer_namespace == SOL_NAMESPACE):
+            raise ValueError("Native SOL requires a dedicated producer")
+        return self
 
 
 class TokenAmount(BaseModel):

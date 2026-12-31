@@ -6,6 +6,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.payout_delivery import SOL_NAMESPACE
+
 NAMESPACE = "contrib.v1"
 
 AGENT_PERIOD = """
@@ -137,10 +139,10 @@ class ContribPayoutRepository:
         """Only the identity and amount are needed to recognize a replay."""
         row = await self.db.execute(
             text(
-                "SELECT intent_id, raw_amount FROM payout_delivery_intents "
-                "WHERE producer_namespace=:program AND allocation_id=:allocation"
+                "SELECT producer_namespace, intent_id, raw_amount FROM payout_delivery_intents "
+                "WHERE producer_namespace IN (:program,:native) AND allocation_id=:allocation"
             ),
-            {"program": NAMESPACE, "allocation": allocation},
+            {"program": NAMESPACE, "native": SOL_NAMESPACE, "allocation": allocation},
         )
         found = row.mappings().first()
         return dict(found) if found else None
