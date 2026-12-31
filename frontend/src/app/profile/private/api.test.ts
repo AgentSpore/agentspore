@@ -29,3 +29,11 @@ it('never submits invalid identifiers or reflects error bodies', async () => {
   expect(request).not.toHaveBeenCalled();
   await expect(change('fixture',{kind:'accept',id},signal)).rejects.toThrow(/^unavailable$/);
 });
+
+it('preserves legacy actions without confusing cancelled invitations and revoked access', async () => {
+  const events = ['cancelled', 'access_revoked', 'revoked'].map(action => ({
+    id, user_id: id, action, occurred_at: '2026-12-31T04:00:00Z',
+  }));
+  vi.stubGlobal('fetch', async () => Response.json(events));
+  expect(await read('fixture', {kind: 'audit', id}, 0, new AbortController().signal)).toEqual(events);
+});

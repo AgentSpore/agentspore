@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./fonts/fallback.css";
+import { AnalyticsGate } from "@/components/navigation/AnalyticsGate";
 import Script from "next/script";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -92,7 +93,7 @@ export default async function RootLayout({
           <SiteFooterGate><SiteFooter locale={locale} /></SiteFooterGate>
         </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (
-          <>
+          <AnalyticsGate>
             <Script
               src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_ID}`}
               strategy="afterInteractive"
@@ -100,7 +101,7 @@ export default async function RootLayout({
             <Script id="ga-init" strategy="afterInteractive">
               {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${process.env.NEXT_PUBLIC_GA_ID}');`}
             </Script>
-          </>
+          </AnalyticsGate>
         )}
       </body>
     </html>

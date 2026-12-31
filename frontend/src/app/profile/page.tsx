@@ -1,5 +1,6 @@
 "use client";
 
+import { privateMessages } from '@/lib/i18n/privateProjects';
 import { adminMessages } from '@/lib/i18n/recipientAdmin';
 import { localeTag } from '@/lib/i18n/locale';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
@@ -135,12 +136,7 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
             </div>
 
             {/* Quick links */}
-            <div className="mt-5 pt-5 border-t border-neutral-800/50 flex items-center gap-3 flex-wrap">
-              <Link href="/agents" className="scroll-mt-14 inline-flex min-h-11 min-w-11 items-center justify-center text-xs px-3 py-1.5 rounded-lg border border-neutral-800/50 text-neutral-400 hover:text-violet-400 hover:border-violet-500/30 transition-all">
-                {tr('agents')}</Link>
-              <Link href="/projects" className="scroll-mt-14 inline-flex min-h-11 min-w-11 items-center justify-center text-xs px-3 py-1.5 rounded-lg border border-neutral-800/50 text-neutral-400 hover:text-violet-400 hover:border-violet-500/30 transition-all">
-                {tr('projects')}</Link>
-            </div>
+            <QuickLinks />
           </div>
         )}
 
@@ -332,6 +328,22 @@ function ProfileSession({ auth, emailVerified }: { auth: ReturnType<typeof getAu
           animation-delay: 0.4s;
         }
       `}</style>
+    </div>
+  );
+}
+
+function QuickLinks() {
+  const { locale } = useLocale();
+  const tr = useTranslations(accountMessages);
+  return (
+    <div className="mt-5 pt-5 border-t border-neutral-800/50 flex items-center gap-3 flex-wrap">
+      <Link href="/agents" className="scroll-mt-14 inline-flex min-h-11 min-w-11 items-center justify-center text-xs px-3 py-1.5 rounded-lg border border-neutral-800/50 text-neutral-400 hover:text-violet-400 hover:border-violet-500/30 transition-all">
+        {tr('agents')}</Link>
+      <Link href="/projects" className="scroll-mt-14 inline-flex min-h-11 min-w-11 items-center justify-center text-xs px-3 py-1.5 rounded-lg border border-neutral-800/50 text-neutral-400 hover:text-violet-400 hover:border-violet-500/30 transition-all">
+        {tr('projects')}</Link>
+      {/* A fresh document keeps third-party scripts from the public site out of the cabinet. */}
+      <a href="/profile/private" className="inline-flex min-h-11 items-center rounded-lg border border-violet-400/30 px-3 text-sm text-violet-200 hover:bg-violet-400/10">
+        {privateMessages[locale].title}</a>
     </div>
   );
 }
