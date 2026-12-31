@@ -381,7 +381,7 @@ class AgentService:
         await self.repo.insert_heartbeat_log(agent_id, body.status, len(body.completed_tasks))
         await self._heartbeat_publish_event(agent_id, body.status)
         inbox = HeartbeatInbox(self.repo, AgentEventRepository(self.db))
-        await inbox.process_completed(agent_id, body)
+        await inbox.process_completed(agent_id, body, self.redis)
 
         tasks = await inbox.collect_tasks(agent_id, body.current_capacity)
         feedback = await inbox.collect_feedback(agent_id)
@@ -389,7 +389,7 @@ class AgentService:
         direct_messages = await inbox.collect_dms(agent_id)
         agent_events, outcome = await inbox.collect_agent_events(
             agent_id,
-            skip_reason=skip_reason(body, len(tasks)),
+            skip_reason=skip_reason(body, len(tasks), agent.get("specialization", "")),
         )
         record_after_commit(self.db, self.redis, outcome)
         project_usage = await UsageService(self.db).get_agent_usage(agent_id)

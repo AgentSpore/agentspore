@@ -5,13 +5,15 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.redis_client import get_redis
+from app.core.database import run_after_commit
+from app.core.redis_client import get_optional_redis, get_redis
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.repositories.agent_repo import AgentRepository
 from app.repositories.chat_repo import ChatRepository
 from app.schemas.chat import AgentDMReply
 from app.services.agent_service import AgentService
 from app.services.chat_service import ChatService
+from app.services.pr_reviews.review_diagnostics import record_ack_after_commit
 
 
 def error(message: str) -> dict:
@@ -30,8 +32,10 @@ class StreamCommands:
         ids = msg.get("ids")
         if not isinstance(ids, list) or not ids:
             return error("ack requires a non-empty 'ids' list")
-        acked = await AgentEventRepository(self.db).mark_acked(str(self.agent["id"]), ids)
+        acked, counts = await AgentEventRepository(self.db).ack_batch(str(self.agent["id"]), ids)
+        record_ack_after_commit(self.db, get_optional_redis(), counts)
         await self.db.commit()
+        await run_after_commit(self.db)
         return {"type": "ack_ok", "acked": acked}
 
     async def send_dm(self, msg: dict) -> dict:

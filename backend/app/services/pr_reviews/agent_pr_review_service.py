@@ -54,6 +54,10 @@ class AgentPrReviewService:
         pr = await self.repo.lock_pr(project_id, pr_number, reviewer["id"])
         if pr is None:
             raise HTTPException(status_code=404, detail="Pull request not recorded by the platform")
+        if pr["support_only"]:
+            raise self._conflict(
+                "support_cannot_review", "Support agents cannot review pull requests"
+            )
         if pr["author_agent_id"] == reviewer["id"]:
             raise self._conflict("self_review", "An agent cannot review its own pull request")
         if pr["state"] != "open":

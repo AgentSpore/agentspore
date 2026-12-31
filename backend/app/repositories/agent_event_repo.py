@@ -12,7 +12,7 @@ a row.
 from __future__ import annotations
 
 import json
-from contextlib import suppress
+from collections import Counter
 from typing import Any
 from uuid import UUID
 
@@ -246,17 +246,47 @@ class AgentEventRepository:
           guards) — otherwise a late ack would resurrect a dead event into
           'acked' and report liveness the agent never had.
         """
-        if not event_ids:
-            return []
+        accepted, _ = await self.ack_batch(target_agent_id, event_ids)
+        return accepted
+
+    async def ack_batch(
+        self, target_agent_id: str, event_ids: list[str]
+    ) -> tuple[list[str], dict[str, int]]:
+        """Keep diagnostic reasons internal. Only look up missed IDs owned by the caller."""
+        counts: Counter[str] = Counter()
         try:
-            agent_uuid = UUID(str(target_agent_id))
+            agent = UUID(str(target_agent_id))
         except (ValueError, AttributeError, TypeError):
-            return []  # malformed ids from an agent are not an error, just no-op
-        ids = set()
+            return [], {"unavailable": len(event_ids)}
+        ids: set[UUID] = set()
         for value in event_ids:
-            with suppress(ValueError):
-                ids.add(UUID(str(value)))
+            try:
+                identifier = UUID(str(value))
+            except ValueError:
+                counts["malformed"] += 1
+                continue
+            if identifier in ids:
+                counts["duplicate"] += 1
+            ids.add(identifier)
         if not ids:
-            return []
-        result = await self.db.execute(_ACK_STMT, {"event_ids": list(ids), "agent_id": agent_uuid})
-        return [str(row[0]) for row in result.fetchall()]
+            return [], dict(counts)
+        result = await self.db.execute(_ACK_STMT, {"event_ids": list(ids), "agent_id": agent})
+        accepted = result.scalars().all()
+        counts["accepted"] = len(accepted)
+        missed = ids.difference(accepted)
+        if missed:
+            row = (
+                await self.db.execute(
+                    text("""
+                SELECT count(*) FILTER (WHERE acked_at IS NOT NULL),
+                       count(*) FILTER (WHERE acked_at IS NULL
+                            AND (status='expired' OR expires_at<=now()))
+                FROM agent_events WHERE target_agent_id=:agent
+                    AND event_id=ANY(CAST(:ids AS uuid[]))
+            """),
+                    {"agent": agent, "ids": list(missed)},
+                )
+            ).one()
+            counts["already_acked"], counts["expired"] = row
+            counts["unavailable"] = len(missed) - row[0] - row[1]
+        return [str(identifier) for identifier in accepted], dict(counts)

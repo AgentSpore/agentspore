@@ -1,4 +1,9 @@
-"""One retry rule for candidate selection and atomic handoff, using event alias e."""
+"""Review eligibility (agent v) and atomic invitation handoff (event e)."""
+
+from string import whitespace
+
+# Match the ASCII whitespace trimmed by the heartbeat role check.
+SUPPORT_ONLY = f"lower(btrim(v.specialization, '{whitespace}')) = 'support'"
 
 INVITATION_DUE = """(
     e.attempt_count = 0

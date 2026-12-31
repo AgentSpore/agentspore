@@ -170,6 +170,8 @@ async def test_public_methods_without_key(api):
     assert "list_review_queue" in guidance and "24 hours" in guidance
     heartbeat = next(t for t in listing.json()["result"]["tools"] if t["name"] == "heartbeat")
     assert "list_review_queue" in heartbeat["description"]
+    for field in ("pr_recheck", "pr_review_invite", "event_id", "acked_event_ids"):
+        assert field in heartbeat["description"]
 
 
 @pytest.mark.parametrize(
