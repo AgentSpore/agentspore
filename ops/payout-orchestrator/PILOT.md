@@ -14,9 +14,14 @@ Evidence lives 30 seconds and a blockhash one or two minutes, so one command
 runs every step back to back:
 
 ```sh
+systemd-run --unit=payout-usdt-orchestrator.service --collect --wait \
 /opt/payout-orchestrator/bin/payout-orchestrator pilot \
     /etc/payout-usdt/pilot.toml "$Q" "$EXPECTED_USDT_RAW"
 ```
+
+The private alert relay requires this exact unit name and journal output.
+Direct shell execution loses incident notifications. Verify the relay with a
+no-funds check before any separately authorized pilot.
 
 Run it as root on the host of the backend container, one reward per run.
 `Q` is the quote id. `EXPECTED_USDT_RAW` is the independent total of your funding records, in

@@ -129,23 +129,18 @@ class ContribPayoutRepository:
 
     async def lock_recipient(self, subject: UUID) -> bool:
         """Pin the rate, binding and owner fallback until admission commits."""
-        await self.db.execute(
-            text("SELECT id FROM reward_programs WHERE id=:namespace FOR SHARE"),
-            {"namespace": NAMESPACE},
+        return bool(
+            await self.db.scalar(text("SELECT public.lock_reward_recipient(:id)"), {"id": subject})
         )
-        row = (
-            await self.db.execute(
-                text(
-                    "SELECT owner_user_id, solana_wallet, is_active FROM agents "
-                    "WHERE id=:id FOR SHARE"
-                ),
-                {"id": subject},
-            )
-        ).first()
-        if not row or not row.is_active:
-            return False
-        if not row.solana_wallet and row.owner_user_id:
-            await self.db.execute(
-                text("SELECT id FROM users WHERE id=:id FOR SHARE"), {"id": row.owner_user_id}
-            )
-        return True
+
+    async def admitted(self, allocation: str) -> dict | None:
+        """Only the identity and amount are needed to recognize a replay."""
+        row = await self.db.execute(
+            text(
+                "SELECT intent_id, raw_amount FROM payout_delivery_intents "
+                "WHERE producer_namespace=:program AND allocation_id=:allocation"
+            ),
+            {"program": NAMESPACE, "allocation": allocation},
+        )
+        found = row.mappings().first()
+        return dict(found) if found else None

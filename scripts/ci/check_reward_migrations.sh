@@ -52,5 +52,12 @@ SQL
     flyway migrate
     [[ $(sql -c "SELECT count(DISTINCT intent_id) FROM reward_routes") == "$expected" ]]
     { echo 'BEGIN;'; cat db/permissions/reward_roles.sql db/tests/reward_roles.sql; } | sql
+    if [[ $db == upgrade ]]; then
+        { echo "BEGIN;"; cat db/permissions/reward_roles.sql db/permissions/backend_runtime.sql; echo "COMMIT;"; } | sql
+        sql < db/tests/backend_runtime.sql
+        { echo "BEGIN;"; cat db/permissions/a4_runtime.sql; echo "COMMIT;"; } | sql
+        sql < db/tests/a4_runtime.sql
+        sql -c "BEGIN; SET LOCAL ROLE agentspore_backend; SELECT id FROM sandbox_agents LIMIT 1 FOR NO KEY UPDATE; ROLLBACK;"
+    fi
     echo "$db: $expected historical intents, role checks passed"
 done

@@ -84,3 +84,28 @@ WHERE producer_namespace IN ('welcome','welcome.agent','contrib.v1')
 AND NOT EXISTS (
     SELECT FROM reward_routes r WHERE r.intent_id = payout_delivery_intents.intent_id
 );
+
+-- SELECT FOR SHARE requires UPDATE privileges. Keep those with the migration owner.
+CREATE OR REPLACE FUNCTION lock_reward_recipient(subject uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    recipient record;
+BEGIN
+    PERFORM id FROM public.reward_programs WHERE id='contrib.v1' FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+    SELECT owner_user_id, solana_wallet, is_active INTO recipient
+    FROM public.agents WHERE id=subject FOR SHARE;
+    IF NOT FOUND OR recipient.is_active IS NOT TRUE THEN
+        RETURN false;
+    END IF;
+    IF coalesce(recipient.solana_wallet, '') = '' AND recipient.owner_user_id IS NOT NULL THEN
+        PERFORM id FROM public.users WHERE id=recipient.owner_user_id FOR SHARE;
+        IF NOT FOUND THEN
+            RETURN false;
+        END IF;
+    END IF;
+    RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION lock_reward_recipient(uuid) FROM PUBLIC;

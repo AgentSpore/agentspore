@@ -39,9 +39,9 @@ class Lease:
         self.context = context
         self.end = int(time.time()) + 90
 
-    def cli(self, module, args, data):
+    def cli(self, module, args, stdin=""):
         assert module == "payout_delivery"
-        assert json.loads(data) == {"intent_id": self.context["intent_id"]}
+        assert json.loads(stdin) == {"intent_id": self.context["intent_id"]}
         if args == ["attempt-show"]:
             return {"verdict": "not_found"}
         assert args == ["lease-show"]
@@ -51,6 +51,18 @@ class Lease:
             "state": "claimed",
             "expires_at": datetime.fromtimestamp(self.end, UTC).isoformat(),
         }
+
+    def fetch(self, container_path, host_path):
+        raise AssertionError("Review must not fetch files")
+
+    def drop(self, container_path):
+        raise AssertionError("Review must not remove files")
+
+    def sign(self, instance):
+        raise AssertionError("Review must not start a signer")
+
+    def stop(self, instance):
+        raise AssertionError("Review must not stop a signer")
 
     def block_height(self):
         return 900
@@ -209,6 +221,12 @@ def review_rpc(terms, treasury, context, problem=None):
                 "context": {"slot": 16 if problem == "lag" else 17},
                 "value": None if problem == "missing" else value,
             }
+        elif body["method"] == "getLatestBlockhash":
+            value = dict(
+                blockhash=context.recent_blockhash,
+                lastValidBlockHeight=int(context.last_valid_block_height),
+            )
+            result = {"context": {"slot": 17}, "value": value}
         elif body["method"] == "isBlockhashValid":
             assert params == [context.recent_blockhash, options]
             slot = 16 if problem == "hash_lag" else 17
@@ -255,15 +273,20 @@ async def test_review_checks_chain_before_handoff(maker, offer, treasury, signer
 
 
 async def exercise(maker, terms, treasury, signer, payer, tmp_path, monkeypatch):
-    for package in ("payout-signer", "payout-orchestrator"):
-        monkeypatch.syspath_prepend(
-            str(Path(__file__).resolve().parents[2] / "ops" / package / "src")
-        )
     network = accounting.cli.load_network_config("")
     with no_network() as client:
         early = await compile_review(maker, client, network, request_context(terms), FUNDED)
         assert early == "not_reserved"
-    network, context = await reserve(maker, terms, treasury, signer)
+    _, context = await reserve(maker, terms, treasury, signer)
+    return await sign_reserved(maker, terms, treasury, payer, tmp_path, monkeypatch, context)
+
+
+async def sign_reserved(maker, terms, treasury, payer, tmp_path, monkeypatch, context):
+    network = accounting.cli.load_network_config("")
+    for package in ("payout-signer", "payout-orchestrator"):
+        monkeypatch.syspath_prepend(
+            str(Path(__file__).resolve().parents[2] / "ops" / package / "src")
+        )
     with httpx.Client(transport=review_rpc(terms, treasury, context)) as client:
         wrong = await compile_review(maker, client, network, context, FUNDED + 1)
         assert wrong == "unverified"

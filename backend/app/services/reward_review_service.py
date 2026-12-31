@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import hashlib
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 from uuid import UUID
 
@@ -16,7 +18,7 @@ from spl.token.instructions import (
     get_associated_token_address,
     transfer_checked,
 )
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories.reward_reservation_repo import RewardReservationRepository
 from app.schemas.payout_delivery import USDT_MINT, CompileRequest, NetworkConfig, SigningRequest
@@ -27,10 +29,11 @@ from app.services.reward_treasury import MAINNET, checked_usdt_amount, read_trea
 
 # Finality trails the tip by about 32 blocks; ten seconds of checks and locks take 25 more.
 SEND_MARGIN_BLOCKS = 60
+SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 async def compile_review(
-    sessions: async_sessionmaker[AsyncSession],
+    sessions: SessionFactory,
     client: httpx.Client,
     config: NetworkConfig,
     context: CompileRequest,
@@ -59,9 +62,7 @@ async def compile_review(
     return _request(offer, config, context) if verdict == "matched" else verdict
 
 
-async def _signed_offer(
-    sessions: async_sessionmaker[AsyncSession], quote: UUID
-) -> RewardOffer | str:
+async def _signed_offer(sessions: SessionFactory, quote: UUID) -> RewardOffer | str:
     async with sessions() as db:
         routes = RewardReservationRepository(db)
         if await routes.dispatched(quote):

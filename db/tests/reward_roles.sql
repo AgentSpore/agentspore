@@ -27,7 +27,23 @@ UPDATE reward_usdt_pool SET available=8;
 SET LOCAL ROLE reward_quote_writer;
 INSERT INTO reward_quotes VALUES (gen_random_uuid(),'contrib.v1','test-hold',gen_random_uuid(),
     repeat('8',32),1,5,1,4102444800);
+DO $$ BEGIN
+    PERFORM public.lock_reward_recipient(gen_random_uuid());
+    RAISE EXCEPTION 'quote role can lock recipients';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
 SET LOCAL ROLE reward_reservation_writer;
+DO $$ BEGIN
+    IF public.lock_reward_recipient(gen_random_uuid()) IS DISTINCT FROM false THEN
+        RAISE EXCEPTION 'missing recipient passed';
+    END IF;
+    IF has_any_column_privilege(current_user, 'public.agents', 'UPDATE')
+        OR has_any_column_privilege(current_user, 'public.users', 'UPDATE')
+        OR has_any_column_privilege(current_user, 'public.reward_programs', 'UPDATE')
+        OR has_column_privilege(current_user, 'public.users', 'email', 'SELECT') THEN
+        RAISE EXCEPTION 'excessive eligibility permissions';
+    END IF;
+END $$;
 CREATE TEMP TABLE reward_usdt_pool (available numeric);
 SET LOCAL search_path = pg_temp, public;
 DO $$ BEGIN

@@ -405,3 +405,25 @@ async def test_absent_ledger_is_a_storage_error(maker, offer, treasury, apply):
     if not apply:
         audit = json.dumps({"expected_usdt_raw": TOTAL}).encode()
         assert await run(maker, offer, treasury, raw=audit, apply=False) == "storage_error"
+
+
+@pytest.mark.parametrize(
+    ("pool", "chain", "verdict"),
+    [
+        ("200000000", "200000000", "matched"),
+        ("200000000", "199999999", "unverified"),
+        ("199999999", "200000000", "unverified"),
+        ("199999999", "199999999", "unverified"),
+        ("0", "0", "unverified"),
+    ],
+)
+async def test_opening_reserve_reconciliation(maker, offer, treasury, pool, chain, verdict):
+    # Two months at 100 USDT each, six decimals. Never infer the statement from either balance.
+    statement = b'{"expected_usdt_raw":"200000000"}'
+    async with maker.begin() as db:
+        await db.execute(text("UPDATE reward_usdt_pool SET available=:pool"), {"pool": int(pool)})
+    treasury["info"]["tokenAmount"]["amount"] = chain
+    assert await run(maker, offer, treasury, raw=statement, apply=False) == verdict
+    assert await scalar(maker, "SELECT available FROM reward_usdt_pool") == int(pool)
+    assert await scalar(maker, "SELECT count(*) FROM reward_routes") == 0
+    await nothing_issued(maker)

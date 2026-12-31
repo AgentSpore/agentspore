@@ -43,7 +43,7 @@ jobs:
           sudo install -m 0640 /dev/null /etc/payout-orchestrator/config.toml
           sudo install -m 0640 /dev/null /etc/payout-signer/config.toml
           sudo install -m 0600 /dev/null /etc/payout-signer/keypair.json
-          sudo install -D -m 0644 -t /etc/systemd/system payout-orchestrator.service payout-orchestrator.timer 'payout-signer@.service' payout-alerts.service
+          sudo install -D -m 0644 -t /etc/systemd/system payout-orchestrator.service payout-orchestrator.timer 'payout-signer@.service' payout-alerts.service payout-usdt-alerts.service
           sudo ln -s /etc/systemd/system/payout-signer@.service /etc/systemd/system/payout-signer@a.1.service
           for name in sysusers tmpfiles; do
             sudo install -m 0644 "payout-usdt.$name.conf" "/etc/$name.d/payout-usdt.conf"
@@ -65,6 +65,7 @@ jobs:
             /etc/systemd/system/payout-orchestrator.service \
             /etc/systemd/system/payout-orchestrator.timer \
             /etc/systemd/system/payout-alerts.service \
+            /etc/systemd/system/payout-usdt-alerts.service \
             /etc/systemd/system/payout-signer@a.1.service \
             /etc/systemd/system/payout-usdt-verify@a.1.service \
             /etc/systemd/system/payout-usdt-sign@a.1.service 2>&1) || { echo "$out"; exit 1; }

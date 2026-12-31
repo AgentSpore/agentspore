@@ -65,6 +65,12 @@ def _alert(reason: str, verdict: str) -> None:
     sys.stderr.write(json.dumps({"alert": reason, "verdict": verdict}) + "\n")
 
 
+def report_dispatch(answer: str) -> None:
+    """An uncertain submission needs reconciliation, never another blind send."""
+    if answer != "submitted":
+        _alert("dispatch_unconfirmed", answer)
+
+
 def _valid(quote: str, expected: str) -> bool:
     try:
         canonical = str(uuid.UUID(quote)) == quote
@@ -169,8 +175,7 @@ class Pilot:
             answer = self._settlement("dispatch", body, directory, timeout=DISPATCH_TIMEOUT_SECONDS)
         except Exception:  # noqa: BLE001 (a lost reply can follow a sent transaction)
             answer = "step_failed"
-        if answer != "submitted":
-            _alert("dispatch_unconfirmed", answer)
+        report_dispatch(answer)
         state = self._reconciled(quote)
         if state in FINAL:
             self._discard(directory)

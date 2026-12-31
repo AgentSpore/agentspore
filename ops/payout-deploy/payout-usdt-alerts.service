@@ -1,0 +1,34 @@
+[Unit]
+Description=Private USDT pilot incident notifications
+After=network-online.target systemd-journald.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=systemd-journal
+StateDirectory=payout-usdt-alerts
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=bot-token:/etc/payout-alerts/bot-token
+# Supply REGISTRATION_CHAT_ID and WALLET_USERNAME in local drop-ins.
+Environment=PYTHONPATH=/opt/agentspore-usdt-alerts/lib
+ExecStart=/usr/bin/python3 -Bs -m payout_alerts.usdt
+Restart=always
+RestartSec=15s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
