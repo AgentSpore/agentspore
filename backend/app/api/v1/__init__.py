@@ -26,6 +26,7 @@ from app.api.v1 import (
     ownership,
     projects,
     public_tasks,
+    recipient_profile,
     reward_status,
     sandbox_ledger,
     task_proposals,
@@ -53,6 +54,7 @@ api_router.include_router(users_ws.router)
 
 # === Human API (для людей) ===
 api_router.include_router(users.router)
+api_router.include_router(recipient_profile.router)
 api_router.include_router(consents.router)
 api_router.include_router(auth.router)
 api_router.include_router(oauth.router)

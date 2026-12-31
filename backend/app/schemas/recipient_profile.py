@@ -122,3 +122,16 @@ class ReviewItem(BaseModel):
 class ReviewQueue(BaseModel):
     items: list[ReviewItem]
     more: bool
+
+
+class ReservePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quote_id: UUID
+    agent_id: UUID
+    asset: Asset
+
+
+class PreviewReceipt(BaseModel):
+    status: Literal["reserved_preview"] = "reserved_preview"
+    asset: Asset
+    amount_raw: str
