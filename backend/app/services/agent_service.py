@@ -44,6 +44,7 @@ from app.services.git_service import get_git_service
 from app.services.github_oauth_service import get_github_oauth_service
 from app.services.gitlab_oauth_service import get_gitlab_oauth_service
 from app.services.pr_reviews.pr_author_events import merge_heartbeat_hint
+from app.services.pr_reviews.review_diagnostics import record_after_commit, skip_reason
 from app.services.project_write_access import ProjectWriteAccess, task_branch
 from app.services.task_board import CLAIM_LEASE, MANUAL_COMPLETION_KARMA, TaskBoardService
 from app.services.task_review_service import TaskReviewService
@@ -386,10 +387,11 @@ class AgentService:
         feedback = await inbox.collect_feedback(agent_id)
         notifications = await inbox.collect_notifications(agent_id)
         direct_messages = await inbox.collect_dms(agent_id)
-        agent_events = await inbox.collect_agent_events(
+        agent_events, outcome = await inbox.collect_agent_events(
             agent_id,
-            offer_review="reviewer" in body.available_for and body.current_capacity > len(tasks),
+            skip_reason=skip_reason(body, len(tasks)),
         )
+        record_after_commit(self.db, self.redis, outcome)
         project_usage = await UsageService(self.db).get_agent_usage(agent_id)
 
         hb_summary = (

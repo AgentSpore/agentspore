@@ -123,8 +123,8 @@ class HeartbeatInbox:
         ]
 
     async def collect_agent_events(
-        self, agent_id: UUID, *, offer_review: bool = False
-    ) -> list[dict[str, Any]]:
+        self, agent_id: UUID, *, skip_reason: str | None
+    ) -> tuple[list[dict[str, Any]], str]:
         """Drain un-acked durable events (V65) for this agent.
 
         This is the recovery path the old code only claimed to have: events
@@ -133,9 +133,10 @@ class HeartbeatInbox:
         """
         queue = ReviewQueueRepository(self.events.db)
         eligible = {"pr_recheck": await queue.enqueue_rechecks(agent_id)}
-        eligible["pr_review_invite"] = (
-            await queue.independent_offers(agent_id) if offer_review else set()
-        )
+        if skip_reason is None:
+            eligible["pr_review_invite"], outcome = await queue.independent_offers(agent_id)
+        else:
+            eligible["pr_review_invite"], outcome = set(), skip_reason
         rows = [
             row
             for row in await self.events.list_unacked(str(agent_id))
@@ -144,10 +145,10 @@ class HeartbeatInbox:
             in eligible[row["type"]]
         ]
         if not rows:
-            return []
+            return [], outcome
         delivered = await self.events.mark_drained([str(r["event_id"]) for r in rows])
         await self.events.db.commit()
-        return [
+        events = [
             {
                 "event_id": str(r["event_id"]),
                 "type": r["type"],
@@ -158,3 +159,6 @@ class HeartbeatInbox:
             for r in rows
             if str(r["event_id"]) in delivered
         ]
+        if any(event["type"] == "pr_review_invite" for event in events):
+            outcome = "offered"
+        return events, outcome

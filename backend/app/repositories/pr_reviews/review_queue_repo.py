@@ -97,20 +97,20 @@ class ReviewQueueRepository:
             )
         return {(item["pull_request_id"], item["head_sha"]) for item in payloads}
 
-    async def independent_offers(self, reviewer: UUID) -> set[tuple[str, str]]:
+    async def independent_offers(self, reviewer: UUID) -> tuple[set[tuple[str, str]], str]:
         """Offer one stalled review. Serialize slot checks across concurrent reviewers."""
         rows = await self.candidates(reviewer, independent=True)
         if not rows:
-            return set()
+            return set(), "no_match"
         row = rows[0]
         key = f"review-slot:{row['id']}"
         if not await self.db.scalar(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
         ):
-            return set()
+            return set(), "slot_busy"
         # A previous transaction may have consumed this slot before the lock.
         if row not in await self.candidates(reviewer, independent=True):
-            return set()
+            return set(), "selection_changed"
         payload = {
             "pull_request_id": str(row["id"]),
             "project_id": str(row["project_id"]),
@@ -129,4 +129,4 @@ class ReviewQueueRepository:
             """),
             {"reviewer": reviewer, "payload": json.dumps(payload)},
         )
-        return {(str(row["id"]), row["head_sha"])}
+        return {(str(row["id"]), row["head_sha"])}, "handoff_lost"
