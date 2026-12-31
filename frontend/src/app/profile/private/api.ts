@@ -3,7 +3,7 @@ import { API_URL } from '@/lib/api';
 export type Project = { id: string; title: string; repo_name: string; role: 'owner' | 'reader' };
 export type Invite = { id: string; user_id: string; accepted_at: string | null; expires_at: string };
 export type Incoming = { id: string; owner_id: string; expires_at: string };
-const actions = ['invited', 'accepted', 'declined', 'revoked', 'opened'] as const;
+const actions = ['invited', 'accepted', 'declined', 'revoked', 'cancelled', 'access_revoked', 'opened'] as const;
 export type Entry = { id: string; user_id: string; occurred_at: string; action: typeof actions[number] };
 type Rows = { catalog: Project; detail: Project; inbox: Incoming; invitations: Invite; audit: Entry };
 export type View = { kind: 'catalog'; query: string } | { kind: 'inbox' }

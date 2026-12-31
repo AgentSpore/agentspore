@@ -19,10 +19,11 @@ const en = {
   confirmDecline: 'Decline this invitation? The owner will need to invite you again.',
   emptyAccess: 'Only you have access. Invite a reader by user ID.', emptyLog: 'No access events yet.',
   invited: 'Owner sent an invitation', accepted: 'Reader accepted', declined: 'Reader declined',
-  revoked: 'Owner revoked access', opened: 'Project card opened', saving: 'Saving…',
+  revoked: 'Owner cancelled an invitation or revoked access (legacy event)',
+  cancelled: 'Owner cancelled an invitation', access_revoked: 'Owner revoked access', opened: 'Project card opened', saving: 'Saving…',
   failed: 'Could not confirm the change. Check the current access list before retrying.',
   sent: 'Access list updated.', joined: 'Invitation accepted. Open Projects to view your card.',
-  dismissed: 'Invitation declined.', removed: 'Access revoked.', updated: 'Refresh',
+  dismissed: 'Invitation declined.', removed: 'Access list updated.', updated: 'Refresh',
 };
 
 const ru: Record<keyof typeof en, string> = {
@@ -46,10 +47,11 @@ const ru: Record<keyof typeof en, string> = {
   confirmDecline: 'Отклонить приглашение? Для доступа понадобится новое приглашение владельца.',
   emptyAccess: 'Доступ есть только у вас. Пригласите читателя по ID.', emptyLog: 'Записей пока нет.',
   invited: 'Владелец отправил приглашение', accepted: 'Читатель принял приглашение', declined: 'Читатель отказался',
-  revoked: 'Владелец отозвал доступ', opened: 'Открытие карточки', saving: 'Сохраняем…',
+  revoked: 'Владелец отменил приглашение или отозвал доступ (старая запись)',
+  cancelled: 'Владелец отменил приглашение', access_revoked: 'Владелец отозвал доступ', opened: 'Открытие карточки', saving: 'Сохраняем…',
   failed: 'Не удалось подтвердить изменение. Перед повтором проверьте список доступа.',
   sent: 'Список доступа обновлён.', joined: 'Приглашение принято. Карточка доступна во вкладке «Проекты».',
-  dismissed: 'Приглашение отклонено.', removed: 'Доступ отозван.', updated: 'Обновить',
+  dismissed: 'Приглашение отклонено.', removed: 'Список доступа обновлён.', updated: 'Обновить',
 };
 
 export const privateMessages = { en, ru };
