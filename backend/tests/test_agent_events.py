@@ -14,6 +14,7 @@ must fail these tests, which is the whole point of testing a migration.
 They are marked @pytest.mark.integration (need Docker).
 Steps 3/6 are pure unit tests and need no Docker.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -25,7 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
-from app.core.background import ALL_TASKS, ScheduledTask
+from app.core.background import ALL_TASKS, ScheduledTask, TaskReviewSyncTask
 from app.repositories.agent_event_repo import AgentEventRepository
 from app.schemas.agents import HeartbeatRequestBody
 from app.services import connection_manager as cm
@@ -124,27 +125,41 @@ async def test_double_ack_is_idempotent_and_leaves_one_row(db_session, agent_id)
 
     first = await repo.mark_acked(agent_id, [event_id])
     await db_session.commit()
-    row1 = (await db_session.execute(
-        text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
-        {"e": event_id},
-    )).mappings().one()
+    row1 = (
+        (
+            await db_session.execute(
+                text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
+                {"e": event_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
 
     second = await repo.mark_acked(agent_id, [event_id])
     await db_session.commit()
-    row2 = (await db_session.execute(
-        text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
-        {"e": event_id},
-    )).mappings().one()
+    row2 = (
+        (
+            await db_session.execute(
+                text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
+                {"e": event_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
 
     assert first == [event_id]
     assert second == []  # second ack transitions nothing
     assert row1["acked_at"] == row2["acked_at"]  # timestamp never moves
     assert row2["status"] == "acked"
 
-    count = (await db_session.execute(
-        text("SELECT COUNT(*) FROM agent_events WHERE target_agent_id = CAST(:a AS UUID)"),
-        {"a": agent_id},
-    )).scalar_one()
+    count = (
+        await db_session.execute(
+            text("SELECT COUNT(*) FROM agent_events WHERE target_agent_id = CAST(:a AS UUID)"),
+            {"a": agent_id},
+        )
+    ).scalar_one()
     assert count == 1
 
 
@@ -314,8 +329,13 @@ async def test_dispatch_existing_never_inserts_a_second_row():
     that persisted two ready-checks and dispatched them through deliver_event
     got four rows and two useless duplicates.
     """
-    live = [{"event_id": "evt-1", "type": "test_durable_check",
-             "payload": {"type": "test_durable_check", "request_id": "b1", "side": "a"}}]
+    live = [
+        {
+            "event_id": "evt-1",
+            "type": "test_durable_check",
+            "payload": {"type": "test_durable_check", "request_id": "b1", "side": "a"},
+        }
+    ]
     with (
         patch.object(cm, "async_session_maker"),
         patch.object(cm.AgentEventRepository, "list_unacked", AsyncMock(return_value=live)) as read,
@@ -336,8 +356,13 @@ async def test_dispatch_existing_never_inserts_a_second_row():
 @pytest.mark.asyncio
 async def test_dispatch_existing_sends_the_stored_payload_with_its_own_id():
     """The wire event is rebuilt from the row, not from the caller's memory."""
-    live = [{"event_id": "evt-9", "type": "test_durable_check",
-             "payload": {"type": "test_durable_check", "request_id": "b1", "side": "b"}}]
+    live = [
+        {
+            "event_id": "evt-9",
+            "type": "test_durable_check",
+            "payload": {"type": "test_durable_check", "request_id": "b1", "side": "b"},
+        }
+    ]
     with (
         patch.object(cm, "async_session_maker"),
         patch.object(cm.AgentEventRepository, "list_unacked", AsyncMock(return_value=live)),
@@ -425,10 +450,16 @@ async def test_ack_from_wrong_agent_leaves_row_untouched(db_session, agent_id, o
     acked = await repo.mark_acked(other_agent_id, [event_id])
     await db_session.commit()
 
-    row = (await db_session.execute(
-        text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
-        {"e": event_id},
-    )).mappings().one()
+    row = (
+        (
+            await db_session.execute(
+                text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
+                {"e": event_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
 
     assert acked == []
     assert row["acked_at"] is None
@@ -440,9 +471,7 @@ async def test_ack_from_wrong_agent_leaves_row_untouched(db_session, agent_id, o
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_heartbeat_drain_returns_unacked_event_after_failed_delivery(
-    db_session, agent_id
-):
+async def test_heartbeat_drain_returns_unacked_event_after_failed_delivery(db_session, agent_id):
     """Queue an event (delivery failed), drain it, assert identical id + payload."""
     repo = AgentEventRepository(db_session)
     payload = {"task": "duel", "deadline_seconds": 600}
@@ -468,9 +497,7 @@ async def test_heartbeat_drain_returns_unacked_event_after_failed_delivery(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_heartbeat_ack_stops_redelivery_for_an_agent_without_ws(
-    db_session, agent_id
-):
+async def test_heartbeat_ack_stops_redelivery_for_an_agent_without_ws(db_session, agent_id):
     """The recovery channel a WS-less agent actually uses, end to end.
 
     Receive via heartbeat #1 → ack via heartbeat #2 → gone by heartbeat #3.
@@ -516,10 +543,16 @@ async def test_expired_event_cannot_be_acked(db_session, agent_id):
     acked = await AgentEventRepository(db_session).mark_acked(agent_id, [expired_id])
     await db_session.commit()
 
-    row = (await db_session.execute(
-        text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
-        {"e": expired_id},
-    )).mappings().one()
+    row = (
+        (
+            await db_session.execute(
+                text("SELECT status, acked_at FROM agent_events WHERE event_id = CAST(:e AS UUID)"),
+                {"e": expired_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
 
     assert acked == []
     assert row["acked_at"] is None
@@ -623,7 +656,7 @@ async def test_only_declared_tasks_are_fail_closed():
     Remaining platform tasks keep their declared fail-open semantics.
     """
     opted_in = {t.__name__ for t in ALL_TASKS if t.fail_closed}
-    assert opted_in == {"PayableContributionTask"}
+    assert opted_in == {"PayableContributionTask", "TaskReviewSyncTask"}
     # Every other task keeps the long-standing fail-open default.
     assert [t.fail_closed for t in ALL_TASKS if t.__name__ not in opted_in] == [False] * (
         len(ALL_TASKS) - len(opted_in)
@@ -666,7 +699,10 @@ async def test_live_lookup_checks_target_and_ack(db_session, agent_id, other_age
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_shared_payload_uses_each_recipients_outbox_id(
-    db_session, session_maker, agent_id, other_agent_id,
+    db_session,
+    session_maker,
+    agent_id,
+    other_agent_id,
 ):
     payload = {"type": "test_durable_event", "event_id": "stale", "side": "a"}
     send = AsyncMock(side_effect=[True, False])
@@ -683,7 +719,7 @@ async def test_shared_payload_uses_each_recipients_outbox_id(
     assert payload["event_id"] == "stale"
     for call in send.await_args_list:
         target, event = call.args
-        row, = await AgentEventRepository(db_session).list_unacked(target)
+        (row,) = await AgentEventRepository(db_session).list_unacked(target)
         assert "event_id" not in row["payload"]
         assert event["event_id"] == str(row["event_id"])
         assert row["status"] == "delivered"
@@ -718,3 +754,19 @@ async def test_webhook_failure_keeps_event_queued_without_logging_destination():
     record.assert_awaited_once_with("evt-2", "queued")
     warning.assert_called_once()
     assert "private" not in str(warning.call_args)
+
+
+@pytest.mark.asyncio
+async def test_task_review_sync_requires_redis_leadership():
+    task = TaskReviewSyncTask()
+    task.initial_delay_s = 0
+    with (
+        patch(
+            "app.core.background.get_redis", AsyncMock(side_effect=ConnectionError("redis down"))
+        ),
+        patch("app.core.background.asyncio.sleep", AsyncMock(side_effect=TimeoutError)),
+        patch.object(task, "run_once", AsyncMock()) as run,
+        pytest.raises(TimeoutError),
+    ):
+        await task.start()
+    run.assert_not_awaited()
