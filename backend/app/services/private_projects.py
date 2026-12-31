@@ -5,14 +5,21 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.repositories.private_projects_repo import PrivateProjectsRepo
-from app.schemas.private_projects import Invitation, PrivateProject, RegisterProject
+from app.schemas.private_projects import (
+    Invitation,
+    PendingInvite,
+    PrivateProject,
+    ProjectEvent,
+    RegisteredProject,
+    RegisterProject,
+)
 
 
 class PrivateProjects:
     def __init__(self, repo: PrivateProjectsRepo) -> None:
         self.repo = repo
 
-    async def register(self, body: RegisterProject) -> PrivateProject:
+    async def register(self, body: RegisterProject) -> RegisteredProject:
         if not await self.repo.active(body.owner_id):
             raise HTTPException(404, "Not found")
         return await self.repo.register(body)
@@ -24,9 +31,23 @@ class PrivateProjects:
         found = await self.repo.accessible(project, "", 0)
         if not found:
             raise HTTPException(404, "Not found")
+        await self.repo.opened(project)
         return found[0]
 
-    async def inbox(self, offset: int) -> list[UUID]:
+    async def access(self, project: UUID) -> None:
+        if not await self.repo.has_access(project):
+            raise HTTPException(404, "Not found")
+
+    async def audit(self, project: UUID, offset: int) -> list[ProjectEvent]:
+        if not await self.repo.owner(project):
+            raise HTTPException(404, "Not found")
+        return await self.repo.audit(project, offset)
+
+    async def decline(self, invite: UUID) -> None:
+        if not await self.repo.reply(invite, accept=False):
+            raise HTTPException(404, "Not found")
+
+    async def inbox(self, offset: int) -> list[PendingInvite]:
         return await self.repo.inbox(offset)
 
     async def invitations(self, project: UUID, offset: int) -> list[Invitation]:
@@ -44,7 +65,7 @@ class PrivateProjects:
         return await self.repo.invite(project, reader)
 
     async def accept(self, invite: UUID) -> None:
-        if not await self.repo.accept(invite):
+        if not await self.repo.reply(invite, accept=True):
             raise HTTPException(404, "Not found")
 
     async def revoke(self, project: UUID, invite: UUID) -> None:

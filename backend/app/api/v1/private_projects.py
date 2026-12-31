@@ -13,8 +13,11 @@ from app.repositories.private_projects_repo import PrivateProjectsRepo
 from app.schemas.private_projects import (
     Invitation,
     InviteReader,
+    PendingInvite,
     PrivateProject,
+    ProjectEvent,
     ProjectSearch,
+    RegisteredProject,
     RegisterProject,
 )
 from app.services.private_projects import PrivateProjects
@@ -51,7 +54,7 @@ Offset = Annotated[int, Query(ge=0, le=2**31 - 1)]
 
 
 @router.post("", status_code=201, dependencies=[Depends(get_admin_user)])
-async def register(body: RegisterProject, svc: Service) -> PrivateProject:
+async def register(body: RegisterProject, svc: Service) -> RegisteredProject:
     return await svc.register(body)
 
 
@@ -67,7 +70,17 @@ async def search(body: ProjectSearch, svc: Service, offset: Offset = 0) -> list[
 
 @router.get("/invitations")
 async def inbox(svc: Service, offset: Offset = 0) -> list[UUID]:
+    return [invite.id for invite in await svc.inbox(offset)]
+
+
+@router.get("/inbox")
+async def pending(svc: Service, offset: Offset = 0) -> list[PendingInvite]:
     return await svc.inbox(offset)
+
+
+@router.post("/invitations/{invite_id}/decline", status_code=204)
+async def decline(invite_id: UUID, svc: Service) -> None:
+    await svc.decline(invite_id)
 
 
 @router.post("/invitations/{invite_id}/accept", status_code=204)
@@ -93,3 +106,13 @@ async def invite(project_id: UUID, body: InviteReader, svc: Service) -> Invitati
 @router.delete("/{project_id}/invitations/{invite_id}", status_code=204)
 async def revoke(project_id: UUID, invite_id: UUID, svc: Service) -> None:
     await svc.revoke(project_id, invite_id)
+
+
+@router.get("/{project_id}/access", status_code=204)
+async def access(project_id: UUID, svc: Service) -> None:
+    await svc.access(project_id)
+
+
+@router.get("/{project_id}/audit")
+async def audit(project_id: UUID, svc: Service, offset: Offset = 0) -> list[ProjectEvent]:
+    return await svc.audit(project_id, offset)

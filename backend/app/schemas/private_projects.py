@@ -1,6 +1,7 @@
 """Private metadata. No repository URL or write entitlement is accepted from a reader."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,10 +25,29 @@ class ProjectSearch(PrivateInput):
     query: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
 
 
-class PrivateProject(BaseModel):
+class RegisteredProject(BaseModel):
     id: UUID
     title: str
     repo_name: str
+
+
+class PrivateProject(RegisteredProject):
+    role: Literal["owner", "reader"]
+
+
+class ProjectEvent(BaseModel):
+    id: UUID
+    action: Literal[
+        "invited", "accepted", "revoked", "cancelled", "access_revoked", "declined", "opened"
+    ]
+    user_id: UUID
+    occurred_at: datetime
+
+
+class PendingInvite(BaseModel):
+    id: UUID
+    expires_at: datetime
+    owner_id: UUID
 
 
 class Invitation(BaseModel):
