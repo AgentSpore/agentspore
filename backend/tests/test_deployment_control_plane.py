@@ -71,6 +71,8 @@ async def deployment_engine(deployment_postgres) -> AsyncIterator[AsyncEngine]:
             "V115__welcome_reward_ledger.sql",
             "V116__welcome_beneficiary_identity.sql",
             "V117__payout_delivery_confirmations.sql",
+            "V123__agent_solana_wallet.sql",
+            "V133__agent_rewards_excluded.sql",
             "V134__welcome_agent_grants.sql",
             "V138__legal_consents.sql",
             "V139__agent_name_changes.sql",
@@ -82,6 +84,8 @@ async def deployment_engine(deployment_postgres) -> AsyncIterator[AsyncEngine]:
             "V151__solana_usdt_delivery.sql",
             "V152__product_revenue_shares.sql",
             "V153__product_delivery_identity.sql",
+            "V156__reward_reservation.sql",
+            "V157__recipient_preview.sql",
         )
         if (MIGRATIONS / name).is_file()
     ]
