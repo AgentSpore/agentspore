@@ -49,9 +49,16 @@ async def repository(usage_world, monkeypatch, request):
     monkeypatch.setattr(service, "_headers", lambda: {})
     service.base_url = "https://provider.test"
     calls = []
+    visibility = []
 
     def respond(req: httpx.Request) -> httpx.Response:
         path = req.url.path
+        if provider == "github" and path == "/repos/synthetic/demo":
+            assert req.method == "GET" and not req.url.query
+            visibility.append(path)
+            return httpx.Response(
+                200, json={"full_name": "synthetic/demo", "private": False, "visibility": "public"}
+            )
         if "/git/trees/" in path or path.endswith("/repository/tree"):
             tree = [
                 {"type": "blob", "path": name}
@@ -81,12 +88,17 @@ async def repository(usage_world, monkeypatch, request):
         )
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         service.client = client
-        yield f"/api/v1/agents/projects/{pid}/files", {"X-API-Key": usage_world.keys[0]}, calls
+        yield (
+            f"/api/v1/agents/projects/{pid}/files",
+            {"X-API-Key": usage_world.keys[0]},
+            calls,
+            visibility,
+        )
 
 
 @pytest.mark.parametrize("repository", ["github", "gitlab"], indirect=True)
 async def test_bad_entry_does_not_hide_other_sources(usage_api, repository):
-    path, headers, calls = repository
+    path, headers, calls, _ = repository
     response = await usage_api.get(path, headers=headers)
     assert response.status_code == 200
     assert [(f["path"], f["content"]) for f in response.json()] == [
@@ -111,13 +123,13 @@ async def test_bad_entry_does_not_hide_other_sources(usage_api, repository):
     ],
 )
 async def test_unavailable_text_is_not_found(usage_api, repository, name):
-    path, headers, _ = repository
+    path, headers, _, _ = repository
     response = await usage_api.get(f"{path}/{name}", headers=headers)
     assert response.status_code == 404
 
 
 async def test_empty_file_and_branch_are_preserved(usage_api, repository):
-    path, headers, calls = repository
+    path, headers, calls, _ = repository
     response = await usage_api.get(path + "/empty.md?branch=feature/x", headers=headers)
     assert response.status_code == 200
     assert response.json() == {"path": "empty.md", "branch": "feature/x", "content": ""}
@@ -125,14 +137,15 @@ async def test_empty_file_and_branch_are_preserved(usage_api, repository):
 
 
 async def test_unreadable_paths_never_reach_the_provider(usage_api, repository):
-    base, headers, calls = repository
+    base, headers, calls, visibility = repository
     for path in (".git/config", "private/.ENV", ".env.dev.json", "src/%252e%252e/file.py"):
         response = await usage_api.get(f"{base}/{path}", headers=headers)
         assert response.status_code == 404
     assert calls == []
+    assert visibility == []
 
 
 async def test_text_containing_nul_is_not_served(usage_api, repository):
-    base, headers, _ = repository
+    base, headers, _, _ = repository
     response = await usage_api.get(f"{base}/zero.py", headers=headers)
     assert response.status_code == 404

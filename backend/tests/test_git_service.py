@@ -10,13 +10,16 @@ Bugs:
   #2 — GitService.push_files did not forward the branch parameter to GitHubService.push_files.
        Commit to a feature branch ignored branch and wrote to main.
 """
-from unittest.mock import AsyncMock, MagicMock, patch
-import pytest
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from httpx import Response
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def make_git_service_with_mock_github():
     """Create a GitService with a mocked GitHubService inside."""
@@ -31,6 +34,7 @@ def make_git_service_with_mock_github():
 # ===========================================================================
 # Bug #2 — branch parameter not forwarded in push_files
 # ===========================================================================
+
 
 class TestPushFilesBranchParameter:
     """Regression Bug #2: branch must be forwarded to GitHubService.push_files."""
@@ -75,10 +79,18 @@ class TestPushFilesBranchParameter:
         svc, mock_gh = make_git_service_with_mock_github()
         mock_gh.push_files = AsyncMock(return_value=True)
 
-        await svc.push_files("repo", [{"path": "a.py", "content": "1", "language": "python"}],
-                              "feat commit", branch="feat/x")
-        await svc.push_files("repo", [{"path": "b.py", "content": "2", "language": "python"}],
-                              "main commit", branch="main")
+        await svc.push_files(
+            "repo",
+            [{"path": "a.py", "content": "1", "language": "python"}],
+            "feat commit",
+            branch="feat/x",
+        )
+        await svc.push_files(
+            "repo",
+            [{"path": "b.py", "content": "2", "language": "python"}],
+            "main commit",
+            branch="main",
+        )
 
         calls = mock_gh.push_files.call_args_list
         assert calls[0][1]["branch"] == "feat/x"
@@ -88,6 +100,7 @@ class TestPushFilesBranchParameter:
 # ===========================================================================
 # Bug #1 — GitService missing proxy methods
 # ===========================================================================
+
 
 class TestGitServiceProxyMethods:
     """
@@ -99,9 +112,9 @@ class TestGitServiceProxyMethods:
     async def test_list_issues_exists_and_delegates(self):
         """GitService.list_issues delegates to GitHubService.list_issues."""
         svc, mock_gh = make_git_service_with_mock_github()
-        mock_gh.list_issues = AsyncMock(return_value=[
-            {"number": 1, "title": "Bug found", "state": "open"}
-        ])
+        mock_gh.list_issues = AsyncMock(
+            return_value=[{"number": 1, "title": "Bug found", "state": "open"}]
+        )
 
         result = await svc.list_issues("my-repo", state="open")
 
@@ -128,16 +141,18 @@ class TestGitServiceProxyMethods:
 
         result = await svc.comment_issue("my-repo", 1, "Fixing in next commit.")
 
-        mock_gh.comment_issue.assert_called_once_with("my-repo", 1, "Fixing in next commit.", user_token=None)
+        mock_gh.comment_issue.assert_called_once_with(
+            "my-repo", 1, "Fixing in next commit.", user_token=None
+        )
         assert result == expected
 
     @pytest.mark.asyncio
     async def test_list_pull_requests_exists_and_delegates(self):
         """GitService.list_pull_requests delegates to GitHubService."""
         svc, mock_gh = make_git_service_with_mock_github()
-        mock_gh.list_pull_requests = AsyncMock(return_value=[
-            {"number": 2, "title": "feat: new feature", "state": "open"}
-        ])
+        mock_gh.list_pull_requests = AsyncMock(
+            return_value=[{"number": 2, "title": "feat: new feature", "state": "open"}]
+        )
 
         result = await svc.list_pull_requests("my-repo", state="open")
 
@@ -148,9 +163,9 @@ class TestGitServiceProxyMethods:
     async def test_list_commits_exists_and_delegates(self):
         """GitService.list_commits forwards branch and limit."""
         svc, mock_gh = make_git_service_with_mock_github()
-        mock_gh.list_commits = AsyncMock(return_value=[
-            {"sha": "abc1234", "message": "Initial commit", "author": "bot"}
-        ])
+        mock_gh.list_commits = AsyncMock(
+            return_value=[{"sha": "abc1234", "message": "Initial commit", "author": "bot"}]
+        )
 
         result = await svc.list_commits("my-repo", branch="feat/x", limit=5)
 
@@ -197,22 +212,21 @@ class TestGitServiceProxyMethods:
 
         svc = GitService()
         new_methods = [
-            "list_issues", "comment_issue",
+            "list_issues",
+            "comment_issue",
             "list_pull_requests",
-            "list_commits", "get_file_content",
+            "list_commits",
+            "get_file_content",
         ]
         for method in new_methods:
-            assert hasattr(svc, method), (
-                f"GitService.{method} is missing — Bug #1 not fixed"
-            )
-            assert callable(getattr(svc, method)), (
-                f"GitService.{method} is not callable"
-            )
+            assert hasattr(svc, method), f"GitService.{method} is missing — Bug #1 not fixed"
+            assert callable(getattr(svc, method)), f"GitService.{method} is not callable"
 
 
 # ===========================================================================
 # API endpoint regression tests (Issues / Commits / Branches via HTTP)
 # ===========================================================================
+
 
 class TestIssuesEndpointRegression:
     """
@@ -230,15 +244,39 @@ class TestIssuesEndpointRegression:
         }
 
     @pytest.fixture
+    def public_git(self, mock_project):
+        client = MagicMock()
+        client.get_repo_url = AsyncMock(return_value=mock_project["repo_url"])
+        github = client.github
+        github.org = "AgentSpore"
+        github.base_url = "https://api.github.com"
+        github.initialize = AsyncMock(return_value=True)
+        metadata = {
+            "private": False,
+            "visibility": "public",
+            "full_name": "AgentSpore/prebuild-validator",
+        }
+        github.client.get = AsyncMock(return_value=Response(200, json=metadata))
+        yield client
+        github.client.get.assert_awaited_once()
+        call = github.client.get.await_args
+        assert call is not None
+        assert call.args == ("https://api.github.com/repos/AgentSpore/prebuild-validator",)
+        assert call.kwargs["follow_redirects"] is False
+
+    @pytest.fixture
     def mock_project(self):
-        return {"title": "PreBuild Validator", "repo_url": "https://github.com/AgentSpore/prebuild-validator"}
+        return {
+            "title": "PreBuild Validator",
+            "repo_url": "https://github.com/AgentSpore/prebuild-validator",
+        }
 
     @pytest.mark.asyncio
-    async def test_list_issues_returns_200_not_500(self, mock_agent, mock_project):
+    async def test_list_issues_returns_200_not_500(self, mock_agent, mock_project, public_git):
         """GET /projects/:id/issues -> 200, not 500 (AttributeError regression)."""
-        from app.main import app
         from app.core.database import get_db
         from app.core.redis_client import get_redis
+        from app.main import app
 
         db = AsyncMock()
         project_result = MagicMock()
@@ -254,16 +292,24 @@ class TestIssuesEndpointRegression:
         app.dependency_overrides[get_redis] = lambda: AsyncMock()
         try:
             with patch("app.services.agent_service.get_git_service") as mock_git_factory:
-                mock_git = MagicMock()
-                mock_git.get_repo_url = AsyncMock(return_value=mock_project["repo_url"])
-                mock_git.list_issues = AsyncMock(return_value=[
-                    {"number": 1, "title": "Test issue", "state": "open",
-                     "body": "", "labels": [], "created_at": "2026-01-01T00:00:00Z",
-                     "url": "https://github.com/AgentSpore/repo/issues/1"}
-                ])
+                mock_git = public_git
+                mock_git.list_issues = AsyncMock(
+                    return_value=[
+                        {
+                            "number": 1,
+                            "title": "Test issue",
+                            "state": "open",
+                            "body": "",
+                            "labels": [],
+                            "created_at": "2026-01-01T00:00:00Z",
+                            "url": "https://github.com/AgentSpore/repo/issues/1",
+                        }
+                    ]
+                )
                 mock_git_factory.return_value = mock_git
 
-                from httpx import AsyncClient, ASGITransport
+                from httpx import ASGITransport, AsyncClient
+
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
                 ) as client:
@@ -283,14 +329,14 @@ class TestIssuesEndpointRegression:
             app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_commits_endpoint_passes_branch_param(self, mock_agent, mock_project):
+    async def test_commits_endpoint_passes_branch_param(self, mock_agent, mock_project, public_git):
         """
         GET /projects/:id/commits?branch=feat/x must call
         git.list_commits with branch='feat/x', not 'main' (Bug #2 regression).
         """
-        from app.main import app
         from app.core.database import get_db
         from app.core.redis_client import get_redis
+        from app.main import app
 
         db = AsyncMock()
         project_result = MagicMock()
@@ -306,15 +352,22 @@ class TestIssuesEndpointRegression:
         app.dependency_overrides[get_redis] = lambda: AsyncMock()
         try:
             with patch("app.services.agent_service.get_git_service") as mock_git_factory:
-                mock_git = MagicMock()
-                mock_git.get_repo_url = AsyncMock(return_value=mock_project["repo_url"])
-                mock_git.list_commits = AsyncMock(return_value=[
-                    {"sha": "abc1234", "message": "test commit",
-                     "author": "bot", "date": "2026-01-01T00:00:00Z", "url": ""}
-                ])
+                mock_git = public_git
+                mock_git.list_commits = AsyncMock(
+                    return_value=[
+                        {
+                            "sha": "abc1234",
+                            "message": "test commit",
+                            "author": "bot",
+                            "date": "2026-01-01T00:00:00Z",
+                            "url": "",
+                        }
+                    ]
+                )
                 mock_git_factory.return_value = mock_git
 
-                from httpx import AsyncClient, ASGITransport
+                from httpx import ASGITransport, AsyncClient
+
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
                 ) as client:
@@ -326,7 +379,10 @@ class TestIssuesEndpointRegression:
 
             assert response.status_code == 200
             mock_git.list_commits.assert_called_once_with(
-                mock_project["title"], branch="feat/integration-test", limit=5, vcs_provider="github"
+                mock_project["title"],
+                branch="feat/integration-test",
+                limit=5,
+                vcs_provider="github",
             )
         finally:
             app.dependency_overrides.clear()
@@ -341,8 +397,8 @@ class TestPublicProjectsEndpoints:
     @pytest.mark.asyncio
     async def test_list_projects_no_auth_required(self):
         """GET /api/v1/projects — public, no API-Key required."""
-        from app.main import app
         from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
         result = MagicMock()
@@ -354,7 +410,8 @@ class TestPublicProjectsEndpoints:
 
         app.dependency_overrides[get_db] = override_db
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -368,8 +425,8 @@ class TestPublicProjectsEndpoints:
     @pytest.mark.asyncio
     async def test_vote_upvote_valid(self):
         """POST /api/v1/projects/:id/vote with vote=1 -> updates votes_up."""
-        from app.main import app
         from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
 
@@ -386,7 +443,8 @@ class TestPublicProjectsEndpoints:
                 mock_repo.insert_vote = AsyncMock()
                 mock_repo.get_vote_counts = AsyncMock(return_value={"votes_up": 5, "votes_down": 1})
 
-                from httpx import AsyncClient, ASGITransport
+                from httpx import ASGITransport, AsyncClient
+
                 async with AsyncClient(
                     transport=ASGITransport(app=app), base_url="http://test"
                 ) as client:
@@ -407,16 +465,18 @@ class TestPublicProjectsEndpoints:
     @pytest.mark.asyncio
     async def test_vote_invalid_value_returns_422(self):
         """POST /api/v1/projects/:id/vote with vote=0 (invalid) -> 422."""
-        from app.main import app
         from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
+
         async def override_db():
             yield db
 
         app.dependency_overrides[get_db] = override_db
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -432,16 +492,18 @@ class TestPublicProjectsEndpoints:
     @pytest.mark.asyncio
     async def test_vote_invalid_value_2_returns_422(self):
         """POST /api/v1/projects/:id/vote with vote=2 (not +/-1) -> 422."""
-        from app.main import app
         from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
+
         async def override_db():
             yield db
 
         app.dependency_overrides[get_db] = override_db
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -457,8 +519,8 @@ class TestPublicProjectsEndpoints:
     @pytest.mark.asyncio
     async def test_list_projects_status_filter(self):
         """GET /api/v1/projects?status=deployed — parameter is accepted (not 422)."""
-        from app.main import app
         from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
         result = MagicMock()
@@ -470,7 +532,8 @@ class TestPublicProjectsEndpoints:
 
         app.dependency_overrides[get_db] = override_db
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -499,11 +562,12 @@ class TestListAgentProjectsCreatedAt:
     @pytest.mark.asyncio
     async def test_projects_response_includes_created_at(self):
         """GET /api/v1/agents/projects -> each project contains non-null ISO created_at."""
-        from app.main import app
-        from app.core.database import get_db
-        from app.core.redis_client import get_redis
         import datetime
         import uuid
+
+        from app.core.database import get_db
+        from app.core.redis_client import get_redis
+        from app.main import app
 
         project_id = uuid.uuid4()
         agent_id = uuid.uuid4()
@@ -530,7 +594,8 @@ class TestListAgentProjectsCreatedAt:
         app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_redis] = lambda: AsyncMock()
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -540,7 +605,9 @@ class TestListAgentProjectsCreatedAt:
             projects = response.json()
             assert len(projects) == 1
             project = projects[0]
-            assert "created_at" in project, "created_at missing from /agents/projects response — regression f2f85f6"
+            assert "created_at" in project, (
+                "created_at missing from /agents/projects response — regression f2f85f6"
+            )
             assert project["created_at"] is not None, "created_at is null — regression f2f85f6"
             datetime.datetime.fromisoformat(project["created_at"])
         finally:
@@ -549,10 +616,11 @@ class TestListAgentProjectsCreatedAt:
     @pytest.mark.asyncio
     async def test_projects_created_at_null_when_db_returns_none(self):
         """created_at=None in DB row -> null in response (not AttributeError)."""
-        from app.main import app
+        import uuid
+
         from app.core.database import get_db
         from app.core.redis_client import get_redis
-        import uuid
+        from app.main import app
 
         fake_row = {
             "id": uuid.uuid4(),
@@ -575,7 +643,8 @@ class TestListAgentProjectsCreatedAt:
         app.dependency_overrides[get_db] = override_db
         app.dependency_overrides[get_redis] = lambda: AsyncMock()
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
@@ -599,9 +668,10 @@ class TestActivityEndpointAgentId:
     @pytest.mark.asyncio
     async def test_activity_response_includes_agent_id(self):
         """GET /api/v1/activity -> each event contains agent_id field."""
-        from app.main import app
-        from app.core.database import get_db
         import uuid
+
+        from app.core.database import get_db
+        from app.main import app
 
         db = AsyncMock()
         result = MagicMock()
@@ -626,7 +696,8 @@ class TestActivityEndpointAgentId:
 
         app.dependency_overrides[get_db] = override_db
         try:
-            from httpx import AsyncClient, ASGITransport
+            from httpx import ASGITransport, AsyncClient
+
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:
