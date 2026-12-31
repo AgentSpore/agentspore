@@ -21,10 +21,14 @@ to 50 entries. The API does not expose a public project page or a source tree.
 | POST / | Administrator | Register `owner_id`, `title`, `repo_name` at the base path without a trailing slash |
 | GET / | Owner or reader | Personal catalog at the base path without a trailing slash |
 | POST /search | Owner or reader | Literal case-insensitive `query` inside the personal catalog |
-| GET /{project_id} | Owner or reader | Title, repository name and ID |
+| GET /{project_id} | Owner or reader | Title, repository name, ID and role. Records a successful open |
+| GET /{project_id}/access | Owner or reader | Check current access without recording an open (204) |
+| GET /{project_id}/audit | Owner | Access events, newest first |
 | POST /{project_id}/invitations | Owner | Invite a registered user by `user_id` |
 | GET /{project_id}/invitations | Owner | Inspect invitations |
 | GET /invitations | Invitee | Pending invitation IDs |
+| GET /inbox | Invitee | Pending invitation IDs with owner IDs and expiration times |
+| POST /invitations/{invite_id}/decline | Invitee | Decline a pending invitation |
 | POST /invitations/{invite_id}/accept | Invitee | Accept within seven days |
 | DELETE /{project_id}/invitations/{invite_id} | Owner | Revoke pending or accepted access |
 
@@ -34,9 +38,29 @@ request. Private IDs have no corresponding public project, task, agent or MCP
 membership. Agent keys and team membership do not convey personal permissions.
 Keep GitHub collaborator invitations and repository access reviews separate.
 
+## Private workspace
+
+Open `/profile/private` from Profile. The catalog and search include the caller’s
+role. Share the user ID from this page with the owner through a trusted channel.
+Compare the owner ID and short invitation code before accepting. The code displays
+the first eight characters of the invitation ID for reference. It grants no access.
+Only the addressed account can respond. The owner can cancel pending invitations
+and revoke active readers.
+
+While the card is visible, the client schedules an access check 15 seconds after
+each successful check. If verification fails it hides the card. Hiding the tab
+clears the workspace. The server checks authorization independently on each request.
+
+The owner log begins at V160. It records invitations, acceptance, decline,
+revocation and successful detail reads. For invitation events the displayed user
+is the recipient. For opens it is the viewer. Polls, searches and denied requests
+are outside this log. Existing invitations have no reconstructed event history.
+Use READ COMMITTED so a detail request waiting for a revocation sees the committed
+change before recording an open.
+
 ## Rollout and recovery
 
-Apply V159 before the backend. Run `bash scripts/ci/check_reward_migrations.sh`
+Apply V159 and V160 before the backend. Run `bash scripts/ci/check_reward_migrations.sh`
 in an isolated test environment first. It tests existing and fresh database
 roles. Public creation uses READ COMMITTED and the shared namespace lock.
 The public and private registries reject colliding IDs and repository aliases.
