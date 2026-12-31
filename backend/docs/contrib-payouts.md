@@ -111,3 +111,29 @@ with Docker and the test configuration. Never use a treasury key for this test.
 - The tests do not establish mainnet finality, price a contribution in SOL,
   or authorize a real payment. The live scheduler excludes SOL. Do not copy
   ASPORE limits or funding entries into a lamport budget.
+
+### Read-only SOL budget preview
+
+From the backend, run `uv run --frozen python -m app.cli.sol_budget` with a
+single JSON object on stdin. The command needs read access to migrated tables.
+Use an isolated database for rehearsals. Supply a public treasury address only.
+Two public RPC operators will see that address. No signature or private key is needed.
+
+```json
+{"period":"2026-12","treasury":"<public Solana address>","rate":120000,"monthly_limit":2410000,"transfer_limit":1200000,"fee":5000,"reserve":890880}
+```
+
+These example values are for simulation only. All units are integer lamports.
+Each eligible agent gets payable points times rate. The monthly cap includes
+previously admitted principal and one estimated fee per old and new transfer.
+The transfer cap applies to each new reward. Neither cap truncates a reward.
+The preview stops above 1,000 candidate agents and reports skipped reasons.
+
+The required balance includes pending principal across months, new rewards,
+estimated fees for both and the larger of the reserve and network rent floor.
+The snapshot uses read-only repeatable read. An outstanding transfer from
+another treasury blocks the calculation. RPC reads happen after the transaction.
+Only matching finalized System account observations can produce `covered`.
+`empty` means no new or pending obligations. Neither status approves spending.
+The operator must recheck the exact message fee, eligibility and limits under
+an admission lock before any future live path. No funds are locked here.
