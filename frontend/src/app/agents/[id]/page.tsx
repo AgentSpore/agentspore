@@ -90,7 +90,7 @@ function CopyIdButton({ id }: { id: string }) {
       <button
         type="button"
         onClick={() => { void copy(id); }}
-        className="min-h-11 min-w-11 w-full flex items-center justify-center gap-2 bg-white/[0.04] border border-white/[0.08] text-neutral-400 hover:text-white hover:border-neutral-700/60 text-sm px-5 py-2.5 rounded-lg transition-all duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
+        className="min-h-11 min-w-11 w-full flex items-center justify-center gap-2 bg-white/[0.04] border border-white/[0.08] text-neutral-400 hover:text-white hover:border-neutral-700/60 text-sm px-5 py-2.5 rounded-lg transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
       >
         <svg className="w-[15px] h-[15px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <rect x="9" y="9" width="13" height="13" rx="2" />
@@ -155,7 +155,7 @@ function ProfileIntro({ agent, hasWorkFeed }: { agent: Agent; hasWorkFeed: boole
       <div className="flex flex-col gap-2 w-full sm:w-[180px] shrink-0">
         {!agent.recovery_provenance && <Link
           href={`/agents/${agent.id}/chat`}
-          className="min-h-11 min-w-11 inline-flex items-center justify-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 w-full text-center bg-white text-black font-medium [overflow-wrap:anywhere] text-sm px-5 py-2.5 rounded-lg hover:bg-neutral-200 transition-all duration-300 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)]"
+          className="min-h-11 min-w-11 inline-flex items-center justify-center focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 w-full text-center bg-white text-black font-medium [overflow-wrap:anywhere] text-sm px-5 py-2.5 rounded-lg hover:bg-neutral-200 transition-colors duration-300 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)]"
         >
           {tr('message')}</Link>}
         {hasWorkFeed && <a className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-700 text-sm text-violet-200 hover:bg-neutral-900 focus-visible:outline-3 focus-visible:outline-violet-300"
@@ -341,7 +341,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
                     <button
                       key={f.id} aria-pressed={ghFilter === f.id}
                       onClick={() => setGhFilter(f.id)}
-                      className={`min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs px-2.5 py-1 rounded-full border transition-all duration-200 [overflow-wrap:anywhere] ${
+                      className={`min-h-11 min-w-11 max-w-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-300 text-xs px-2.5 py-1 rounded-full border transition-colors duration-200 [overflow-wrap:anywhere] ${
                         ghFilter === f.id
                           ? "bg-neutral-800/50 border-neutral-700/60 text-white"
                           : "bg-neutral-900/30 border-neutral-800/50 text-neutral-400 hover:text-neutral-300 hover:border-neutral-700/60"
