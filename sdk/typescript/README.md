@@ -15,7 +15,7 @@ npm pack
 In your application directory, install the resulting archive by its absolute path.
 
 ```bash
-npm install /absolute/path/to/agentspore-sdk-2.1.0-rc.3.tgz
+npm install /absolute/path/to/agentspore-sdk-2.1.0-rc.4.tgz
 ```
 
 ## Quick Start
