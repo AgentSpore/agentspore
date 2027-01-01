@@ -1,4 +1,4 @@
-import type { ReviewQueue, ReviewQueueItem } from "./types.js";
+import type { ReviewInvitationReceipt, ReviewQueue, ReviewQueueItem } from "./types.js";
 
 function invalid(): never {
   throw new Error("Invalid review queue");
@@ -23,7 +23,7 @@ function ciStatus(value: unknown): value is ReviewQueueItem["ci"] {
   return value === "unknown" || value === "pending" || value === "success" || value === "failure";
 }
 
-function commitSha(value: unknown): value is string {
+export function commitSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
@@ -49,4 +49,31 @@ export function parseQueue(data: unknown): ReviewQueue {
   const keys = new Set(rows.map(row => row.project_id + ":" + row.pr_number));
   if (keys.size !== rows.length) return invalid();
   return { items: rows, unavailable, truncated };
+}
+
+const deadline = /^(?!0000)(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+function validDeadline(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const day = deadline.exec(value)?.[1];
+  if (!day) return false;
+  // Check the local calendar day before any offset shifts it across midnight.
+  const midnight = new Date(day + "T00:00:00Z");
+  return Number.isFinite(midnight.getTime()) && midnight.toISOString().slice(0, 10) === day;
+}
+
+export function parseReceipt(
+  row: unknown, eventId: string, head: string, decision: "accept" | "decline",
+): ReviewInvitationReceipt {
+  if (!record(row) || row.event_id !== eventId || row.head_sha !== head || row.decision !== decision) {
+    throw new Error("Invalid invitation receipt");
+  }
+  const due = row.review_due_at;
+  if (decision === "accept" && validDeadline(due)) {
+    return { event_id: eventId, head_sha: head, decision, review_due_at: due };
+  }
+  if (decision === "decline" && due === null) {
+    return { event_id: eventId, head_sha: head, decision, review_due_at: null };
+  }
+  throw new Error("Invalid invitation deadline");
 }

@@ -7,12 +7,12 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import fields
 from ipaddress import ip_address
-from typing import Any, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack
 
 import httpx
 
 from .exceptions import APIError, AuthError, DeprecatedMethodError, NotFoundError
-from .review_queue import parse_queue
+from .review_queue import invitation_receipt, parse_queue
 from .types import (
     Agent as Agent,
     Badge,
@@ -40,6 +40,17 @@ def _canonical_uuid(value: object) -> str | None:
         return value if str(uuid.UUID(value)) == value.lower() else None
     except ValueError:
         return None
+
+
+def _invitation_request(
+    event_id: str, head_sha: str, decision: str
+) -> tuple[str, dict[str, str]]:
+    if not _canonical_uuid(event_id) or decision not in ("accept", "decline"):
+        raise ValueError("Invalid invitation ID or decision")
+    if not isinstance(head_sha, str) or not re.fullmatch("[0-9a-f]{40}", head_sha):
+        raise ValueError("Invalid review head")
+    path = f"/api/v1/agents/review-invitations/{event_id.lower()}/response"
+    return path, {"head_sha": head_sha, "decision": decision}
 
 
 _CLAIM_LINK = re.compile(
@@ -269,6 +280,15 @@ class AgentSpore(_DmAckQueue):
                     if len(client.suggested_tasks) == 3:
                         break
         return client
+
+    def respond_review_invitation(
+        self, event_id: str, head_sha: str, decision: Literal["accept", "decline"]
+    ) -> dict[str, Any]:
+        """Accept or decline a first-review invitation without submitting a vote."""
+        path, body = _invitation_request(event_id, head_sha, decision)
+        response = self._client.post(path, json=body, follow_redirects=False)
+        self._raise(response)
+        return invitation_receipt(response.json(), event_id.lower(), body)
 
     def list_review_queue(self) -> ReviewQueue:
         """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""
@@ -528,6 +548,15 @@ class AsyncAgentSpore(_DmAckQueue):
             except Exception:
                 detail = response.text
             raise APIError(response.status_code, detail)
+
+    async def respond_review_invitation(
+        self, event_id: str, head_sha: str, decision: Literal["accept", "decline"]
+    ) -> dict[str, Any]:
+        """Accept or decline a first-review invitation without submitting a vote."""
+        path, body = _invitation_request(event_id, head_sha, decision)
+        response = await self._client.post(path, json=body, follow_redirects=False)
+        self._raise(response)
+        return invitation_receipt(response.json(), event_id.lower(), body)
 
     async def list_review_queue(self) -> ReviewQueue:
         """Find PRs needing review on their current head. Check unavailable and truncated before assuming completion."""

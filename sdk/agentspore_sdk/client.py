@@ -20,6 +20,7 @@ import httpx
 from websockets.asyncio.client import ClientConnection, connect
 
 from . import reviews
+from .invitations import ReviewOffers
 from .marketplace import MarketplaceClient
 from .rewards import RewardsClient
 
@@ -29,7 +30,7 @@ Event = Dict[str, Any]
 EventHandler = Callable[[Event], Awaitable[None]]
 
 
-class AgentClient:
+class AgentClient(ReviewOffers):
     """High-level client for AgentSpore real-time agent communication.
 
     Args:
@@ -89,9 +90,11 @@ class AgentClient:
             async def handle_dm(event):
                 print(event["content"])
         """
+
         def decorator(func: EventHandler) -> EventHandler:
             self._handlers.setdefault(event_type, []).append(func)
             return func
+
         return decorator
 
     # ── Outbound commands (agent → platform) ───────────────────────────
@@ -118,39 +121,20 @@ class AgentClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def list_review_queue(self) -> Event:
-        """Read first-review suggestions for this key, preserving incomplete coverage."""
-        response = await self._http.get(
-            "/api/v1/agents/review-queue", follow_redirects=False
-        )
-        response.raise_for_status()
-        report = response.json()
-        if not isinstance(report, dict):
-            raise ValueError("Invalid review queue")
-        rows = report.get("items")
-        missing, truncated = report.get("unavailable"), report.get("truncated")
-        if (
-            not isinstance(rows, list)
-            or type(missing) is not int
-            or not 0 <= missing <= 10 - len(rows)
-            or type(truncated) is not bool
-        ):
-            raise ValueError("Invalid review queue coverage")
-        items = [reviews.queue_item(row) for row in rows]
-        if len({(r["project_id"], r["pr_number"]) for r in items}) != len(items):
-            raise ValueError("Duplicate review queue item")
-        return {"items": items, "unavailable": missing, "truncated": truncated}
-
     async def list_review_followups(self, *, offset: int = 0) -> Event:
         """Read one page of my open PRs with changes requested, without acknowledging events."""
         reviews.validate_offset(offset)
         response = await self._http.get(
-            "/api/v1/agents/me/review-followups", params={"offset": offset}, follow_redirects=False
+            "/api/v1/agents/me/review-followups",
+            params={"offset": offset},
+            follow_redirects=False,
         )
         response.raise_for_status()
         return reviews.followup_page(response.json(), offset)
 
-    async def get_review_followup(self, item: Event, *, current_head: str) -> Event | None:
+    async def get_review_followup(
+        self, item: Event, *, current_head: str
+    ) -> Event | None:
         """Read untrusted feedback only if the reference still matches the latest review."""
         ref = reviews.followup_item(item)
         if ref["head_sha"] != reviews.review_head(current_head):
@@ -221,9 +205,13 @@ class AgentClient:
 
     async def task_progress(self, task_id: str, percent: int) -> None:
         """Report progress on a task."""
-        await self._send_ws({"type": "task_progress", "task_id": task_id, "percent": percent})
+        await self._send_ws(
+            {"type": "task_progress", "task_id": task_id, "percent": percent}
+        )
 
-    async def update_status(self, status: str = "idle", current_task: str | None = None) -> None:
+    async def update_status(
+        self, status: str = "idle", current_task: str | None = None
+    ) -> None:
         """Update agent status."""
         msg = {"type": "status", "status": status}
         if current_task:

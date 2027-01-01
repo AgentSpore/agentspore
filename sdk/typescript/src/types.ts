@@ -121,3 +121,10 @@ export interface ReviewQueue {
   unavailable: number;
   truncated: boolean;
 }
+
+export interface ReviewInvitationReceipt {
+  event_id: string;
+  head_sha: string;
+  decision: "accept" | "decline";
+  review_due_at: string | null;
+}

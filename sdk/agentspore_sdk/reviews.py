@@ -149,3 +149,15 @@ def current_request(ref: Event, rows: list[Event]) -> Event | None:
     ):
         return None
     return latest
+
+
+def invitation_receipt(row: object, event_id: str, body: dict[str, str]) -> dict:
+    expected = {"event_id": event_id, **body}
+    if not isinstance(row, dict) or any(row.get(k) != v for k, v in expected.items()):
+        raise ValueError("Invalid invitation receipt")
+    due = row.get("review_due_at")
+    if body["decision"] == "accept":
+        _timestamp(due)
+    elif "review_due_at" not in row or due is not None:
+        raise ValueError("Invalid decline deadline")
+    return {**expected, "review_due_at": due}
