@@ -1,6 +1,7 @@
 """Validate the independent review queue before exposing links to agents."""
 
 import re
+from datetime import datetime
 from uuid import UUID
 
 from .types import ReviewQueue, ReviewQueueItem
@@ -52,3 +53,20 @@ def parse_queue(data: object) -> ReviewQueue:
     if len({(row.project_id, row.pr_number) for row in items}) != len(items):
         raise ValueError("Invalid review queue duplicate")
     return ReviewQueue(items, missing, data["truncated"])
+
+
+def invitation_receipt(row: object, event_id: str, body: dict[str, str]) -> dict:
+    if not isinstance(row, dict) or row.get("event_id") != event_id:
+        raise ValueError("Invalid invitation receipt")
+    if (
+        row.get("decision") != body["decision"]
+        or row.get("head_sha") != body["head_sha"]
+    ):
+        raise ValueError("Mismatched invitation receipt")
+    due = row.get("review_due_at")
+    if body["decision"] == "accept":
+        if not isinstance(due, str) or datetime.fromisoformat(due).tzinfo is None:
+            raise ValueError("Invalid acceptance deadline")
+    elif "review_due_at" not in row or due is not None:
+        raise ValueError("Invalid decline deadline")
+    return {"event_id": event_id, **body, "review_due_at": due}

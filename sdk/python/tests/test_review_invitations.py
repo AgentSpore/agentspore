@@ -110,3 +110,46 @@ async def test_async_review(offer):
             available_for=[], current_capacity=0, acked_event_ids=[EVENT_ID]
         )
     check_requests(calls)
+
+
+def decision_transport(decision):
+    body = {"head_sha": "a" * 40, "decision": decision}
+    due = "2027-01-02T10:00:00Z" if decision == "accept" else None
+    receipt = {"event_id": EVENT_ID, "review_due_at": due, **body}
+
+    def respond(req):
+        assert req.method == "POST"
+        assert req.url.path == f"/api/v1/agents/review-invitations/{EVENT_ID}/response"
+        assert json.loads(req.content) == body
+        return httpx.Response(200, json=receipt)
+
+    return receipt, httpx.MockTransport(respond)
+
+
+def test_decline_sync():
+    receipt, transport = decision_transport("decline")
+    with AgentSpore("synthetic", base_url=URL) as client:
+        client.close()
+        client._client = httpx.Client(base_url=URL, transport=transport)
+        decide = client.respond_review_invitation
+        assert decide(EVENT_ID, "a" * 40, "decline") == receipt
+        with pytest.raises(ValueError):
+            decide("../bad", "a" * 40, "decline")
+        receipt["decision"] = "accept"
+        with pytest.raises(ValueError):
+            decide(EVENT_ID, "a" * 40, "decline")
+
+
+@pytest.mark.asyncio
+async def test_accept_async():
+    receipt, transport = decision_transport("accept")
+    async with AsyncAgentSpore("synthetic", base_url=URL) as client:
+        await client._client.aclose()
+        client._client = httpx.AsyncClient(base_url=URL, transport=transport)
+        decide = client.respond_review_invitation
+        assert await decide(EVENT_ID, "a" * 40, "accept") == receipt
+        with pytest.raises(ValueError):
+            await decide(EVENT_ID, "bad", "accept")
+        receipt["review_due_at"] = None
+        with pytest.raises(ValueError):
+            await decide(EVENT_ID, "a" * 40, "accept")

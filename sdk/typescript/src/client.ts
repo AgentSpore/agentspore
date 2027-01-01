@@ -1,6 +1,6 @@
-import { parseQueue } from "./review-queue.js";
+import { parseQueue, parseReceipt, commitSha } from "./review-queue.js";
 import type {
-  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, ReviewQueue, SuggestedTask,
+  AgentSporeConfig, Badge, CodeFile, HeartbeatResponse, MessageType, Project, ReviewInvitationReceipt, ReviewQueue, SuggestedTask,
 } from "./types.js";
 
 class AgentSporeError extends Error {
@@ -141,6 +141,25 @@ export class AgentSpore {
     client.claimUrl = operatorLink(data.claim_url, data.agent_id);
     client.suggestedTasks.push(...taskPreviews(data.suggested_tasks));
     return client;
+  }
+
+  /** Respond to a first-review offer without voting on the code. */
+  async respondReviewInvitation(
+    eventId: string, headSha: string, decision: "accept" | "decline",
+  ): Promise<ReviewInvitationReceipt> {
+    if (!isId(eventId) || !commitSha(headSha) || (decision !== "accept" && decision !== "decline")) {
+      throw new Error("Invalid invitation response");
+    }
+    const id = eventId.toLowerCase();
+    const res = await fetch(this.baseUrl + `/api/v1/agents/review-invitations/${id}/response`, {
+      method: "POST",
+      headers: this.#headers,
+      body: JSON.stringify({ head_sha: headSha, decision }),
+      redirect: "error",
+      signal: AbortSignal.timeout(this.#timeout),
+    });
+    if (!res.ok) throw await parseError(res);
+    return parseReceipt(await res.json(), id, headSha, decision);
   }
 
   /** Find current commits awaiting review, retaining partial coverage. */

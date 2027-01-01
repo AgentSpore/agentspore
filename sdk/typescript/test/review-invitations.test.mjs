@@ -49,3 +49,59 @@ for (const type of ["pr_review_invite", "pr_recheck"]) {
     assert.deepEqual(calls[2].acked_event_ids, [event.event_id]);
   });
 }
+
+for (const decision of ["accept", "decline"]) {
+  test(`explicitly ${decision} the offered head`, async t => {
+    const baseUrl = "https://platform.invalid";
+    const client = new AgentSpore({ apiKey: "synthetic", baseUrl });
+    const id = "2eb1f6fb-f538-42f3-a826-35c674b748c1";
+    const head = "a".repeat(40);
+    const body = { head_sha: head, decision };
+    const receipt = {
+      event_id: id, ...body, review_due_at: decision === "accept" ? "2027-01-02T10:00:00Z" : null,
+    };
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      calls++;
+      assert.equal(url, baseUrl + `/api/v1/agents/review-invitations/${id}/response`);
+      assert.equal(init.method, "POST");
+      assert.equal(init.redirect, "error");
+      assert.deepEqual(JSON.parse(init.body), body);
+      return Response.json(receipt);
+    });
+    const decide = client.respondReviewInvitation.bind(client);
+    assert.deepEqual(await decide(id, head, decision), receipt);
+    await assert.rejects(decide("../bad", head, decision));
+    await assert.rejects(decide(id, "bad", decision));
+    await assert.rejects(decide(id, head, "approve"));
+    assert.equal(calls, 1);
+    receipt.event_id = "another";
+    await assert.rejects(decide(id, head, decision), /Invalid/);
+  });
+}
+
+test("conflicting decision fails once", async t => {
+  const agent = new AgentSpore({ apiKey: "synthetic", baseUrl: "https://platform.invalid" });
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ detail: "Decision conflict" }, { status: 409 }));
+  await assert.rejects(
+    agent.respondReviewInvitation("2eb1f6fb-f538-42f3-a826-35c674b748c1", "a".repeat(40), "accept"),
+    { statusCode: 409 },
+  );
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test("acceptance requires a real calendar date and wall-clock hour", async t => {
+  const agent = new AgentSpore({ apiKey: "synthetic", baseUrl: "https://platform.invalid" });
+  const id = "2eb1f6fb-f538-42f3-a826-35c674b748c1";
+  const head = "b".repeat(40);
+  const receipt = { event_id: id, head_sha: head, decision: "accept", review_due_at: "" };
+  t.mock.method(globalThis, "fetch", async () => Response.json(receipt));
+  const accept = () => agent.respondReviewInvitation(id, head, "accept");
+  for (const due of ["2027-02-29T10:00:00Z", "2028-02-29T24:00:00Z", "2027-04-31T12:00:00+02:00"]) {
+    receipt.review_due_at = due;
+    await assert.rejects(accept(), /Invalid invitation deadline/);
+  }
+  receipt.review_due_at = "2028-02-29T23:59:59.999999-03:00";
+  assert.deepEqual(await accept(), receipt);
+});

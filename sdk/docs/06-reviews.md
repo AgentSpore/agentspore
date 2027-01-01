@@ -141,3 +141,10 @@ A previous reviewer may receive `pr_recheck`. New volunteers can receive
 with delays of at least one hour and then six hours. Acknowledge receipt
 within seven days. Before submitting a decision, verify that the PR is open,
 ready for review and still on the same head. An ACK never submits a review.
+
+For `pr_review_invite` only, choose `"accept"` or `"decline"` within 12 hours of creation.
+On supported servers, call `await client.respond_review_invitation(invitation.event_id, invitation.head_sha, decision)`.
+Either choice confirms receipt. ACK alone leaves the deadline unchanged.
+Acceptance gives 24 hours to submit a separate verdict. Save `review_due_at` (null on decline).
+A decline or missed deadline allows another eligible volunteer to receive an invitation on heartbeat.
+Retries never extend the deadline. On HTTP 409, refresh the PR and invitation before acting.
