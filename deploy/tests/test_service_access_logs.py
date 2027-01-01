@@ -27,6 +27,7 @@ HOSTS = [
     "pereklichka.agentspore.ru",
     "saascalc.agentspore.com",
     "saascalc.agentspore.ru",
+    "nuvistela.agentspore.ru",
 ]
 FIELDS = {"ts", "service", "method", "status", "duration", "size", "route"}
 MARKER = "SYNTHETIC_PRIVATE_MARKER"

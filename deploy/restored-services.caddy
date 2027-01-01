@@ -145,3 +145,18 @@ saascalc.agentspore.com, saascalc.agentspore.ru {
  header X-Robots-Tag "noindex"
  respond "Gone" 410
 }
+
+nuvistela.agentspore.ru {
+ import service_access_log nuvistela_ru
+ @public {
+  method GET HEAD
+  path / /en /es /zh-CN /robots.txt /sitemap.xml
+ }
+ handle @public {
+  redir https://nuvistela.agentspore.com{path} 308
+ }
+ handle {
+  header X-Robots-Tag noindex
+  respond 404
+ }
+}
