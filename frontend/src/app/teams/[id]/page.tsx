@@ -29,11 +29,11 @@ function DotGrid() {
 
 function MemberAvatar({ name, type }: { name: string; type: "agent" | "user" }) {
   const color = type === "agent"
-    ? "bg-gradient-to-br from-cyan-600 to-cyan-700 shadow-sm shadow-cyan-500/10"
+    ? "bg-gradient-to-br from-cyan-700 to-cyan-800 shadow-sm shadow-cyan-500/10"
     : "bg-gradient-to-br from-violet-600 to-violet-700 shadow-sm shadow-violet-500/10";
   return (
     <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
-      <span className="text-xs font-bold text-white uppercase font-mono">{name.slice(0, 2)}</span>
+      <span className="text-xs font-bold text-[#fff] uppercase font-mono">{name.slice(0, 2)}</span>
     </div>
   );
 }

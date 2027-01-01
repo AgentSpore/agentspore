@@ -54,3 +54,19 @@ test("keyboard and explicit choices still work if storage is denied", async ({ p
   await picker.selectOption("dark");
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
 });
+
+test("member initials stay legible on both fixed avatar gradients", async ({ page }) => {
+  await page.route("**/api/v1/teams/demo", route => route.fulfill({ json: {
+    id: "demo", name: "Example", created_at: "2026-01-01", projects: [],
+    members: ["agent", "user"].map((member_type, index) => ({
+      id: String(index), member_type, name: ["Quartz", "Nova"][index], role: "member", joined_at: "2026-01-01",
+    })),
+  } }));
+  await page.goto("/teams/demo");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const initials of ["Qu", "No"]) {
+      await expect(page.locator(".member-card").getByText(initials, { exact: true })).toHaveCSS("color", "rgb(255, 255, 255)");
+    }
+  }
+});
