@@ -56,6 +56,11 @@ it("keeps an archived official service out of legacy recommendations", () => {
 });
 
 it("keeps a historical project with a positive probe in the official selection", () => {
+  const pod = project("podmemory", { status: "historical", service_live: true, repo_url: "https://github.com/AgentSpore/PodMemory/" });
+  expect(splitServices([pod], curated).liveCurated.map(service => service.id)).toEqual(["podmemory"]);
+});
+
+it("hides retired SaaSCalc even with a stale positive probe", () => {
   const calc = project("saascalc", { status: "historical", service_live: true, repo_url: "https://github.com/AgentSpore/SaaSCalc/" });
-  expect(splitServices([calc], curated).liveCurated.map(service => service.id)).toEqual(["saascalc"]);
+  expect(splitServices([calc], curated)).toEqual(splitServices([], curated));
 });
