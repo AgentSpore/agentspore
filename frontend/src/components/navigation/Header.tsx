@@ -264,7 +264,6 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
         {/* Mobile dropdown */}
         {mobileOpen && (
           <div id={mobilePanelId} className="mobile-menu-enter max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain @[64rem]/site:hidden border-t border-neutral-800/60 bg-background/98 backdrop-blur-md px-4 py-3 flex flex-col gap-0.5">
-            <div className="px-3 pb-2"><ThemeSelector expanded /></div>
             {navFor(signedIn).groups.map(({ title, links }) => (
               <MobileNavGroup key={title} title={t(title)} links={links}
                 isActive={isActive} onNavigate={() => setMobileOpen(false)} />
@@ -279,7 +278,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
             </a>
 
             <div className="border-t border-neutral-800/60 mt-2 pt-3 flex flex-col gap-1">
-              <div className="px-3 pb-1"><LanguageSelector /></div>
+              <div className="flex items-center justify-between gap-2 px-3 pb-1"><LanguageSelector /><ThemeSelector expanded /></div>
               {(ready || anonymous) && (
                 user ? (
                   <>

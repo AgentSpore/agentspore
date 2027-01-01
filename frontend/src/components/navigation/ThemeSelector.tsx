@@ -18,7 +18,7 @@ export function ThemeSelector({ expanded = false }: { expanded?: boolean }) {
         {mode === "light" && <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>}
         {mode === "dark" && <path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" />}
       </svg>
-      {expanded && <>{t("theme")}<span className="ml-auto">{t(mode)} ▾</span></>}
+      {expanded && <><span className="hidden min-[380px]:inline">{t("theme")}</span><span className="ml-auto">{t(mode)} ▾</span></>}
       <select aria-label={t("theme")} value={mode} onChange={event => chooseTheme(event.target.value)}
         className="absolute inset-0 size-full cursor-pointer opacity-0">
         {modes.map(value => <option key={value} value={value}>{t(value)}</option>)}
