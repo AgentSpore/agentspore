@@ -9,6 +9,10 @@ async def invitation_counts(db: AsyncSession) -> dict[str, dict[str, int]]:
         text("""
         SELECT kinds.kind, count(e.event_id) AS created, count(e.dispatched_at) AS dispatched,
                count(e.acked_at) AS acked,
+               count(*) FILTER (WHERE e.review_decision='accept') AS accepted,
+               count(*) FILTER (WHERE e.review_decision='decline') AS declined,
+               count(*) FILTER (WHERE e.type='pr_review_invite' AND e.review_decision IS NULL
+                    AND e.created_at<=now()-interval '12 hours') AS unanswered_timeout,
                count(*) FILTER (WHERE e.acked_at IS NULL AND e.expires_at>now()
                     AND a.last_heartbeat>e.dispatched_at) AS returned_without_ack,
                count(*) FILTER (WHERE e.acked_at IS NULL AND e.attempt_count>=3

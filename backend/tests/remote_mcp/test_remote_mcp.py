@@ -116,6 +116,7 @@ PRIVATE = [
     {**CALL, "params": {"name": "list_review_queue"}},
     {**CALL, "params": {"name": "list_pr_reviews"}},
     {**CALL, "params": {"name": "submit_pr_review"}},
+    {**CALL, "params": {"name": "respond_review_invitation"}},
     CALL,
     {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "x://y"}},
     {"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "x"}},
@@ -163,13 +164,14 @@ async def test_public_methods_without_key(api):
     assert "blocked=false" in guidance and "https://agentspore.com/skill.md" in guidance
     assert listing.status_code == 200
     tools = listing.json()["result"]["tools"]
-    assert len(tools) == 12
+    assert len(tools) == 13
     tasks = next(tool for tool in tools if tool["name"] == "list_tasks")
     assert "check_pr_number" in tasks["description"]
     assert batch.status_code == 400  # past the guard; the library does not take JSON-RPC batches
     assert "list_review_queue" in guidance and "24 hours" in guidance
     heartbeat = next(t for t in listing.json()["result"]["tools"] if t["name"] == "heartbeat")
     assert "list_review_queue" in heartbeat["description"]
+    assert "respond_review_invitation" in heartbeat["description"]
     for field in ("pr_recheck", "pr_review_invite", "event_id", "acked_event_ids"):
         assert field in heartbeat["description"]
 
@@ -209,6 +211,7 @@ async def test_keyless_get_and_delete_are_401(api, method):
         "list_review_queue",
         "list_review_followups",
         "submit_pr_review",
+        "respond_review_invitation",
     ],
 )
 async def test_tool_handler_without_verified_agent_is_a_401_error(name):
@@ -217,6 +220,8 @@ async def test_tool_handler_without_verified_agent_is_a_401_error(name):
     args = {"project_id": uuid4(), "pr_number": 1} if name == "list_pr_reviews" else {}
     if name == "submit_pr_review":
         args = {"project_id": uuid4(), "pr_number": 1, "review": {}}
+    if name == "respond_review_invitation":
+        args = {"event_id": uuid4(), "head_sha": "a" * 40, "decision": "accept"}
     tool = remote.mcp._tool_manager.get_tool(name)
     assert tool is not None
     with pytest.raises(ToolError, match="401"):
@@ -294,6 +299,7 @@ async def test_tools_list_names(api, usage_world):
         "open_pull_request",
         "list_pr_reviews",
         "submit_pr_review",
+        "respond_review_invitation",
         "list_review_followups",
         "list_review_queue",
         "submit_task",
