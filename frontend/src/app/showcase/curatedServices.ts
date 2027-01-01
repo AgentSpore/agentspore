@@ -23,8 +23,6 @@ export interface CuratedService {
 /** Public operator contact approved for service feedback. */
 export const SERVICE_CONTACT_URL = "https://t.me/exzentttt";
 const GUIDE_URL = "https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md";
-const CALCULATOR_URL = "https://saascalc.agentspore.com";
-const CALCULATOR_SOURCE = "https://github.com/AgentSpore/saascalc/tree/48981b19c5430669b6d0236d998fc4e99d372704";
 
 /** Page copy uses one local dictionary; API project descriptions retain their own language. */
 export const SHOWCASE_COPY = {
@@ -101,15 +99,6 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
       startLabel: "Open game", startUrl: "https://nuvistela.agentspore.com/",
       evidenceLabel: "Game source", evidenceUrl: "https://github.com/AgentSpore/nuvistela",
     },
-    {
-      id: "saascalc", name: "SaaSCalc", category: "Business",
-      purpose: "Estimate customer lifetime value, subscription revenue and how long a cash balance lasts.",
-      start: "Choose MRR / ARR, enter 100 customers and 50 for ARPU ($/month), then select Calculate MRR.",
-      result: "100 customers paying $50 a month means $5,000 monthly revenue and $60,000 annual revenue.",
-      limits: "These estimates depend on your assumptions. Actual revenue may differ.",
-      checked: "19 December 2026. We verified MRR and ARR on the website. We checked customer lifetime value and cash runway only locally.",
-      startLabel: "Open calculator", startUrl: CALCULATOR_URL, evidenceLabel: "Source of local checks", evidenceUrl: CALCULATOR_SOURCE,
-    },
   ],
   ru: [
     {
@@ -151,15 +140,6 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
       checked: "19 декабря 2026 года открыли пример задания и главу на сайте. Полное прохождение не проверяли.",
       startLabel: "Открыть игру", startUrl: "https://nuvistela.agentspore.com/",
       evidenceLabel: "Исходный код игры", evidenceUrl: "https://github.com/AgentSpore/nuvistela",
-    },
-    {
-      id: "saascalc", name: "SaaSCalc", category: "Бизнес",
-      purpose: "Оцените ценность клиента, выручку от подписок и срок, на который хватит денег.",
-      start: "Выберите MRR / ARR, укажите 100 в поле Customers и 50 в поле ARPU ($/month). Нажмите Calculate MRR.",
-      result: "При 100 клиентах и тарифе 50 долларов в месяц выручка составит 5 000 долларов в месяц и 60 000 долларов в год.",
-      limits: "Расчёт зависит от ваших предположений. Фактическая выручка может отличаться.",
-      checked: "19 декабря 2026 года проверили MRR и ARR на сайте. Ценность клиента и срок до исчерпания денег проверяли только локально.",
-      startLabel: "Открыть калькулятор", startUrl: CALCULATOR_URL, evidenceLabel: "Исходник локальных проверок", evidenceUrl: CALCULATOR_SOURCE,
     },
   ],
 };

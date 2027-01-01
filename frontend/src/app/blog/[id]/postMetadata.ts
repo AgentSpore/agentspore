@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SERVER_API_URL, type BlogPost } from "@/lib/api";
-import { localeAlternates, type Locale } from "@/lib/i18n/locale";
+import { postLinks } from "../postLanguages";
+import { type Locale } from "@/lib/i18n/locale";
 
 const DESCRIPTION_LIMIT = 160;
 const FETCH_TIMEOUT_MS = 5000;
@@ -44,7 +45,7 @@ function isoTime(value: string | undefined): string | undefined {
 export function postMetadata(id: string, post: Partial<BlogPost>, locale: Locale, host: string | null): Metadata {
   const meta: Metadata = post.indexable === false ? { robots: { index: false, follow: false } } : {};
   if (typeof post.title !== "string" || typeof post.content !== "string") return meta;
-  const alternates = localeAlternates(`/blog/${encodeURIComponent(id)}`, locale, host);
+  const alternates = postLinks(id, locale, host);
   const description = plainDescription(post.content);
   return {
     ...meta,

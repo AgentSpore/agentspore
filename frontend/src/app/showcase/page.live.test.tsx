@@ -104,7 +104,7 @@ describe("Showcase live services", () => {
   it("falls back to the curated services when no item carries the live field", async () => {
     await open([{ ...base, id: "9", title: "Legacy", repo_url: "https://github.com/Example/legacy", deploy_url: null }]);
     const start = section("Start here");
-    for (const name of ["PodMemory", "Otkrytka", "Pereklichka", "SaaSCalc"]) expect(start.getByRole("heading", { name })).toBeTruthy();
+    for (const name of ["PodMemory", "Otkrytka", "Pereklichka"]) expect(start.getByRole("heading", { name })).toBeTruthy();
   });
 
   it.each([["en", "Services are unavailable right now. Try again later."], ["ru", "Сервисы сейчас недоступны. Попробуйте позже."]] as const)(

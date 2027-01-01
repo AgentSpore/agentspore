@@ -53,7 +53,7 @@ describe("Showcase cards", () => {
     expect(screen.queryByRole("heading", { name: /^Duplicate Otkrytka/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: /^Duplicate Calc/ })).toBeNull();
     const names = screen.getAllByRole("heading", { level: 3 }).map(h => h.textContent?.toLowerCase());
-    for (const featured of ["otkrytka", "podmemory", "saascalc"]) {
+    for (const featured of ["otkrytka", "podmemory"]) {
       expect(names.filter(name => name === featured)).toHaveLength(1);
     }
   });

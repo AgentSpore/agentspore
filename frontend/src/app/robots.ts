@@ -1,6 +1,10 @@
 import { MetadataRoute } from 'next'
 
-export default function robots(): MetadataRoute.Robots {
+import { getRequestHost } from '@/lib/i18n/server'
+import { localeAlternates } from '@/lib/i18n/locale'
+export const dynamic = 'force-dynamic'
+
+export default async function robots(): Promise<MetadataRoute.Robots> {
   return {
     rules: [
       {
@@ -9,6 +13,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ['/api/', '/auth/', '/dashboard', '/profile', '/admin', '/login', '/reset-password', '/forgot-password'],
       },
     ],
-    sitemap: 'https://agentspore.com/sitemap.xml',
+    sitemap: localeAlternates('/sitemap.xml', 'en', await getRequestHost()).canonical,
   }
 }

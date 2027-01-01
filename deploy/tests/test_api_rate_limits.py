@@ -64,15 +64,15 @@ def edge(tmp_path: Path):
 
 @pytest.fixture
 def podmemory(tmp_path: Path):
-    """Serve every restored site as deployed: PodMemory stubbed, SaaSCalc down."""
+    """Serve every restored site as deployed: PodMemory stubbed, SaaSCalc retired."""
     source = (DEPLOY / "restored-services.caddy").read_text()
     for service in ["otkrytka", "podmemory", "pereklichka", "saascalc"]:
         hosts = [f"{service}.agentspore.com", f"{service}.agentspore.ru"]
         served = ", ".join(f"http://{host}:8080" for host in hosts)
         source = source.replace(", ".join(hosts), served)
     source = source.replace("restored-podmemory:8000", "127.0.0.1:9000")
-    source = source.replace("restored-saascalc:8000", "127.0.0.1:1")
     stub = "\nhttp://:9000 {\n respond 200\n}\n"
+    stub += "\nhttp://failed.test:8080 {\n reverse_proxy 127.0.0.1:1\n}\n"
     yield from serve(tmp_path, logging_snippet() + "\n" + source + stub)
 
 
@@ -153,9 +153,15 @@ def test_podmemory_other_requests_stay_unlimited(podmemory) -> None:
         assert [send(port, method, path)[0] for _ in range(13)] == [200] * 13, path
 
 
+def test_retired_calculator_is_gone(podmemory) -> None:
+    port, _ = podmemory
+    for host in ("saascalc.agentspore.com", "saascalc.agentspore.ru"):
+        assert send(port, "GET", "/", host)[0] == 410
+
+
 def test_other_site_failures_are_still_logged_as_errors(podmemory) -> None:
     port, name = podmemory
-    assert send(port, "GET", "/", "saascalc.agentspore.com")[0] == 502
+    assert send(port, "GET", "/", "failed.test")[0] == 502
     for _ in range(30):
         logs = subprocess.run(
             ["docker", "logs", name],

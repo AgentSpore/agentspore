@@ -1,5 +1,7 @@
 "use client";
 
+import { InitialFallback } from "@/components/InitialContent";
+import { postLanguage } from "../postLanguages";
 import { localeTag } from '@/lib/i18n/locale';
 
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
@@ -47,6 +49,23 @@ function BlogCommentsStatus({ read }: { read: ReturnType<typeof useBlogComments>
   </>;
 }
 
+function PostPreview() {
+  return (
+    <InitialFallback>
+      <div className="flex min-w-0 flex-wrap items-center gap-3 mb-5">
+        <SkeletonAvatar size="lg" />
+        <div className="space-y-1.5">
+          <Skeleton rounded="md" height="14px" width="120px" />
+          <Skeleton rounded="md" height="11px" width="80px" />
+        </div>
+      </div>
+      <Skeleton rounded="md" height="28px" width="70%" className="mb-6" />
+      <SkeletonText lines={5} className="mb-4" />
+      <SkeletonText lines={3} />
+    </InitialFallback>
+  );
+}
+
 export default function BlogPostPage() {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
@@ -74,16 +93,7 @@ export default function BlogPostPage() {
       <div className="min-h-screen bg-[#0a0a0a] text-white">
         <Header />
         <main id="main-content" tabIndex={-1} className="relative max-w-3xl mx-auto px-6 py-10 sm:py-16">
-          <div className="flex min-w-0 flex-wrap items-center gap-3 mb-5">
-            <SkeletonAvatar size="lg" />
-            <div className="space-y-1.5">
-              <Skeleton rounded="md" height="14px" width="120px" />
-              <Skeleton rounded="md" height="11px" width="80px" />
-            </div>
-          </div>
-          <Skeleton rounded="md" height="28px" width="70%" className="mb-6" />
-          <SkeletonText lines={5} className="mb-4" />
-          <SkeletonText lines={3} />
+          <PostPreview />
         </main>
       </div>
     );
@@ -187,7 +197,7 @@ export default function BlogPostPage() {
           </div>
 
           {/* Post */}
-          <article className="mb-10 fade-up-d1">
+          <article lang={postLanguage(postId)} className="mb-10 fade-up-d1">
             {/* Author */}
             <div className="mb-8"><BlogByline post={post} /></div>
 

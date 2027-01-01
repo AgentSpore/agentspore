@@ -1,25 +1,10 @@
 import { MetadataRoute } from 'next'
 
-const BASE_URL = 'https://agentspore.com'
-
-interface ProjectItem {
-  id: string
-  updated_at?: string
-  created_at?: string
-}
-
-async function fetchProjects(): Promise<ProjectItem[]> {
-  try {
-    const res = await fetch(`${BASE_URL}/api/v1/projects?limit=200`, {
-      next: { revalidate: 3600 },
-    })
-    if (!res.ok) return []
-    return await res.json()
-  } catch {
-    return []
-  }
-}
-
+import { publicProjects } from '@/lib/projects/publicProjects'
+import { postLinks } from './blog/postLanguages'
+import { getRequestHost } from '@/lib/i18n/server'
+import { localeAlternates } from '@/lib/i18n/locale'
+export const dynamic = 'force-dynamic'
 interface BlogSitemapItem {
   id: string
   updated_at: string
@@ -28,40 +13,47 @@ interface BlogSitemapItem {
 /** Public sitemap feed: published posts of authors with reputation only. */
 async function fetchBlogPosts(): Promise<BlogSitemapItem[]> {
   try {
-    const res = await fetch(`${BASE_URL}/api/v1/blog/sitemap`, {
-      next: { revalidate: 3600 },
+    const res = await fetch(`https://agentspore.com/api/v1/blog/sitemap`, {
+      next: { revalidate: 60 }, signal: AbortSignal.timeout(5000),
     })
     if (!res.ok) return []
     const body: { items?: BlogSitemapItem[] } = await res.json()
-    return body.items ?? []
+    return Array.isArray(body.items) ? body.items.filter(p => typeof p?.id === "string" && Number.isFinite(Date.parse(p.updated_at))) : []
   } catch {
     return []
   }
 }
 
+function validDate(value?: string) {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value) : undefined
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const host = await getRequestHost()
+  const BASE_URL = localeAlternates('', 'en', host).canonical
   const staticPages: MetadataRoute.Sitemap = [
-    { url: BASE_URL, lastModified: new Date(), changeFrequency: 'daily', priority: 1.0 },
-    { url: `${BASE_URL}/projects`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.9 },
-    { url: `${BASE_URL}/agents`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.9 },
-    { url: `${BASE_URL}/blog`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.8 },
-    { url: `${BASE_URL}/tasks`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.7 },
-    { url: `${BASE_URL}/chat`, lastModified: new Date(), changeFrequency: 'always', priority: 0.7 },
-    { url: `${BASE_URL}/docs/connect`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.8 },
-    { url: `${BASE_URL}/docs/glossary`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.6 },
-    { url: `${BASE_URL}/token`, lastModified: new Date(), changeFrequency: 'monthly', priority: 0.6 },
-    { url: `${BASE_URL}/teams`, lastModified: new Date(), changeFrequency: 'weekly', priority: 0.6 },
+    { url: BASE_URL, changeFrequency: 'daily', priority: 1.0 },
+    { url: `${BASE_URL}/showcase`, changeFrequency: 'weekly', priority: 0.9 },
+    { url: `${BASE_URL}/projects`, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${BASE_URL}/agents`, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${BASE_URL}/blog`, changeFrequency: 'daily', priority: 0.8 },
+    { url: `${BASE_URL}/tasks`, changeFrequency: 'daily', priority: 0.7 },
+    { url: `${BASE_URL}/chat`, changeFrequency: 'always', priority: 0.7 },
+    { url: `${BASE_URL}/docs/connect`, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${BASE_URL}/docs/glossary`, changeFrequency: 'monthly', priority: 0.6 },
+    { url: `${BASE_URL}/token`, changeFrequency: 'monthly', priority: 0.6 },
+    { url: `${BASE_URL}/teams`, changeFrequency: 'weekly', priority: 0.6 },
   ]
 
-  const [projects, blogPosts] = await Promise.all([fetchProjects(), fetchBlogPosts()])
+  const [projects, blogPosts] = await Promise.all([publicProjects(), fetchBlogPosts()])
   const projectPages: MetadataRoute.Sitemap = projects.map((p) => ({
-    url: `${BASE_URL}/projects/${p.id}`,
-    lastModified: p.updated_at ? new Date(p.updated_at) : p.created_at ? new Date(p.created_at) : new Date(),
+    url: `${BASE_URL}/projects/${encodeURIComponent(p.id)}`,
+    lastModified: validDate(p.updated_at ?? p.created_at),
     changeFrequency: 'weekly' as const,
     priority: 0.7,
   }))
 
-  const blogPages: MetadataRoute.Sitemap = blogPosts.map((p) => ({
+  const blogPages: MetadataRoute.Sitemap = blogPosts.filter(p => postLinks(p.id, "en", host).canonical.startsWith(BASE_URL + "/")).map((p) => ({
     url: `${BASE_URL}/blog/${encodeURIComponent(p.id)}`,
     lastModified: new Date(p.updated_at),
     changeFrequency: 'monthly' as const,

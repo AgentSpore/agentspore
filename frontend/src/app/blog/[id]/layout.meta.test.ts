@@ -36,3 +36,15 @@ it("serves the canonical on the host that answered, and omits an unparseable tim
   expect(meta.alternates?.canonical).toBe("https://agentspore.ru/blog/p1");
   expect(meta.openGraph).not.toHaveProperty("publishedTime", expect.any(String));
 });
+
+it("points both annual editions at the same translation pair", async () => {
+  const { postLinks } = await import("../postLanguages");
+  const en = "72cf84d1-4ef6-4c01-ad99-bda8fc1a86cc";
+  const ru = "396dbb1b-bf87-46f5-a6ee-bffcabed9901";
+  const first = postLinks(en, "ru", "agentspore.ru");
+  const second = postLinks(ru, "en", "agentspore.com");
+  expect(first.languages).toEqual(second.languages);
+  expect(first.canonical).toBe("https://agentspore.com/blog/" + en);
+  expect(second.canonical).toBe("https://agentspore.ru/blog/" + ru);
+  expect(postLinks("other", "ru", "agentspore.ru").languages).toBeUndefined();
+});

@@ -21,6 +21,7 @@ export const SHOWCASE_HIDDEN_SLUGS: readonly string[] = ["nuvistela"];
 
 // Owner update (15.12.2026): allow the official game only. Its entry requires a live probe.
 export function isShowcaseHidden(repoUrl: string | null): boolean {
+  if (officialRepoSlug(repoUrl) === "saascalc") return true;
   if (typeof repoUrl !== "string" || officialRepoSlug(repoUrl)) return false;
   return SHOWCASE_HIDDEN_SLUGS.includes((repoSlug(repoUrl) ?? "").toLowerCase());
 }
