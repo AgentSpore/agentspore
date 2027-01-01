@@ -69,7 +69,7 @@ describe("locale contracts", () => {
     expect(metadata.twitter).toMatchObject({ title, description: metadata.description });
     expect((await getPageMetadata("agents")).title).toBe(NAVIGATION_MESSAGES[locale].agentsTitle);
   });
-  it.each(["agents", "projects", "teams", "blog", "chat", "showcase", "login", "profile", "workspace", "dashboard"] as const)
+  it.each(["agents", "projects", "teams", "blog", "chat", "showcase", "login", "profile", "workspace"] as const)
     ("localizes %s metadata while retaining its canonical URL", async (route) => {
       request.get.mockReturnValue({ value: "en" });
       const english = await getPageMetadata(route);

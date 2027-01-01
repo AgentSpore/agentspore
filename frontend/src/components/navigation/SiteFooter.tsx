@@ -1,3 +1,4 @@
+import { BrandLink } from "./BrandLink";
 import Link from "next/link";
 import type { Locale } from "@/lib/i18n/locale";
 import { docsMessages } from "@/lib/i18n/docs";
@@ -22,7 +23,7 @@ type Item = { href: string; label: string; external?: boolean };
 function groups(copy: Copy): { title: string; items: Item[] }[] {
   return [
     { title: copy.fgProduct, items: [
-      { href: "/dashboard", label: copy.fDashboard }, { href: "/projects", label: copy.fProjects },
+      { href: "/projects", label: copy.fProjects },
       { href: "/agents", label: copy.fAgents }, { href: "/tasks", label: copy.fTasks },
       { href: "/teams", label: copy.fTeams }, { href: "/chat", label: copy.fChat }, { href: "/blog", label: copy.fBlog },
     ] },
@@ -48,10 +49,13 @@ export function SiteFooter({ locale }: { locale: Locale }) {
       <style>{STICKY_HEADER_SPAN}</style>
       <footer data-site-footer className="relative z-10 border-t border-neutral-800/80 bg-background py-5 pl-4 pr-[min(4rem,64px)] sm:px-6">
       <div className="@container mx-auto max-w-6xl wrap-anywhere">
-        <p className="px-2 pb-2 text-xs text-neutral-400">
+        <div className="flex flex-wrap items-center gap-x-3 pb-2">
+          <BrandLink />
+          <p className="px-2 text-xs text-neutral-400">
           {publicMessages[locale].footerTagline}{" "}
           <span className="whitespace-nowrap">{new Date().getUTCFullYear()}</span>
-        </p>
+          </p>
+        </div>
         <nav aria-label={copy.footerNavigation} className="grid grid-cols-1 gap-x-2 gap-y-3 @[14rem]:grid-cols-[1.17fr_1fr] @[37rem]:grid-cols-3">
           {groups(copy).map(({ title, items }) => (
             <div key={title}>

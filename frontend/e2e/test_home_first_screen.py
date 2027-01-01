@@ -348,7 +348,7 @@ class HomeFirstScreenTests(browser_fixtures.BrowserFixture, unittest.TestCase):
                 )
             )
 
-    def test_header_stays_stuck_on_dashboard_and_not_found(self):
+    def test_header_stays_stuck_after_dashboard_redirect_and_on_not_found(self):
         for path in ("/dashboard", "/no-such-page-for-sticky-check"):
             for size in VIEWPORTS.values():
                 with self.subTest(path=path, size=size):

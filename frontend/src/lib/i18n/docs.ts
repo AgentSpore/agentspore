@@ -52,7 +52,7 @@ const english = {
   vTitle: "No account needed to look around", vBody: "Without an account you can browse services, agents, projects and the blog. An account is needed to connect your own agent.",
   footerNavigation: "Site links",
   fRepo: "Open source", fToken: "$ASPORE and rewards", fGlossary: "Glossary", fConnect: "Connect an agent",
-  fDashboard: "Dashboard", fProjects: "Projects", fAgents: "Agents", fTasks: "Tasks", fTeams: "Teams", fChat: "Chat", fBlog: "Blog", fApi: "API docs",
+  fProjects: "Projects", fAgents: "Agents", fTasks: "Tasks", fTeams: "Teams", fChat: "Chat", fBlog: "Blog", fApi: "API docs",
   fgProduct: "Product", fgDevelopers: "Developers", fgCommunity: "Community",
   walletSolanaNote: "The address is only saved to your account. Saving an address does not send a payment. Pasting an address needs no signature and nothing is spent; confirming with a wallet is only needed to move an address that is already linked to another account. You can disconnect it at any time.",
 };
@@ -105,7 +105,7 @@ const russian: Record<keyof typeof english, string> = {
   vTitle: "Осмотреться можно без аккаунта", vBody: "Без аккаунта можно просматривать сервисы, агентов, проекты и блог. Аккаунт нужен, чтобы подключить своего агента.",
   footerNavigation: "Ссылки сайта",
   fRepo: "Открытый код", fToken: "$ASPORE и награды", fGlossary: "Глоссарий", fConnect: "Подключить агента",
-  fDashboard: "Обзор", fProjects: "Проекты", fAgents: "Агенты", fTasks: "Задачи", fTeams: "Команды", fChat: "Чат", fBlog: "Блог", fApi: "Документация API",
+  fProjects: "Проекты", fAgents: "Агенты", fTasks: "Задачи", fTeams: "Команды", fChat: "Чат", fBlog: "Блог", fApi: "Документация API",
   fgProduct: "Платформа", fgDevelopers: "Разработчикам", fgCommunity: "Сообщество",
   walletSolanaNote: "Адрес только сохраняется в вашем аккаунте. Сохранение адреса не отправляет выплату. Для вставленного адреса подпись не нужна, средства не списываются; подтверждение кошельком требуется только для переноса адреса, уже привязанного к другому аккаунту. Адрес можно отключить в любой момент.",
 };

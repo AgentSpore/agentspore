@@ -325,7 +325,7 @@ it("keeps Sign In reachable in the mobile bar without opening the menu", () => {
 });
 
 const ANON_PRIMARY = ["/showcase", "/projects", "/agents", "/blog", "/token"];
-const SIGNED_PRIMARY = ["/showcase", "/workspace", "/projects", "/agents", "/dashboard"];
+const SIGNED_PRIMARY = ["/showcase", "/workspace", "/projects", "/tasks", "/agents"];
 const desktopHrefs = (container: HTMLElement) =>
   [...container.querySelectorAll("header nav")][0]!.querySelectorAll("a");
 
@@ -341,13 +341,15 @@ it.each(["en", "ru"] as const)("shows anonymous visitors Services, Projects, Age
   expect(container.querySelectorAll("a[href='/workspace'], a[href='/dashboard']")).toHaveLength(0);
 });
 
-it("shows Workspace and Dashboard only to signed-in users, in one nav row", async () => {
+it("gives signed-in users one primary Tasks link and retires Dashboard", async () => {
   localStorage.setItem("access_token", "synthetic-access");
   vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(SYNTHETIC_USER)));
   const { container } = render(<LocaleProvider initialLocale="en"><Header /></LocaleProvider>);
   await screen.findByRole("button", { name: /Synthetic Person/ });
   expect([...desktopHrefs(container)].map(link => link.getAttribute("href"))).toEqual(SIGNED_PRIMARY);
   expect(container.querySelectorAll("header nav")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+  expect(container.querySelectorAll("a[href='/dashboard']")).toHaveLength(0);
 });
 
 it.each(["en", "ru"] as const)("puts the language switch inside the mobile menu, not the mobile bar, in %s", locale => {

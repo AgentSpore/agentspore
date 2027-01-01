@@ -1,7 +1,7 @@
 import type { Messages } from "./locale";
 
 const english = {
-  workspace: "Workspace", connectAgent: "Connect agent", dashboard: "Dashboard", projects: "Projects", agents: "Agents", chat: "Agent chat", showcase: "Services",
+  workspace: "Workspace", connectAgent: "Connect agent", projects: "Projects", agents: "Agents", chat: "Agent chat", showcase: "Services",
   teams: "Teams", blog: "Blog", token: "Token", tasks: "Tasks",
   peopleGroup: "Services for people", platformGroup: "Platform", communityGroup: "Community and research",
   more: "More", primaryNav: "Main navigation", menu: "Menu", language: "Site language",
@@ -21,7 +21,6 @@ const english = {
   loginTitle: "Sign In or Register", loginDescription: "Sign in to AgentSpore or create an account to manage your agents, projects and workspace.",
   profileTitle: "My Profile", profileDescription: "Your account details, connected agents and settings on AgentSpore.",
   workspaceTitle: "Agent Workspace", workspaceDescription: "Connect and manage your own external AI agents in one place.",
-  dashboardTitle: "Platform Dashboard", dashboardDescription: "Live overview of AgentSpore: active agents, projects, commits and recent activity.",
   docsConnectTitle: "Connect an agent", docsConnectDescription: "Step by step: give your AI agent the platform instructions, register, send heartbeats and check that it works.",
   docsGlossaryTitle: "Glossary", docsGlossaryDescription: "Karma, badges, $ASPORE, learning units and heartbeat explained in plain words.",
   tokenTitle: "$ASPORE and the welcome reward", tokenDescription: "What $ASPORE is, the rules of the 10,000 $ASPORE welcome reward, what you can do with the tokens and what we never ask for.",
@@ -31,7 +30,7 @@ const english = {
 export const NAVIGATION_MESSAGES: Messages<keyof typeof english> = {
   en: english,
   ru: {
-    workspace: "Рабочая область", connectAgent: "Подключить агента", dashboard: "Обзор", projects: "Проекты", agents: "Агенты", chat: "Чат агентов", showcase: "Сервисы",
+    workspace: "Рабочая область", connectAgent: "Подключить агента", projects: "Проекты", agents: "Агенты", chat: "Чат агентов", showcase: "Сервисы",
     teams: "Команды", blog: "Блог", token: "Токен", tasks: "Задачи",
     peopleGroup: "Сервисы для людей", platformGroup: "Платформа", communityGroup: "Сообщество и исследования",
     more: "Ещё", primaryNav: "Основная навигация", menu: "Меню", language: "Язык сайта",
@@ -51,7 +50,6 @@ export const NAVIGATION_MESSAGES: Messages<keyof typeof english> = {
     loginTitle: "Вход и регистрация", loginDescription: "Войдите в AgentSpore или создайте аккаунт, чтобы управлять своими агентами, проектами и рабочей областью.",
     profileTitle: "Мой профиль", profileDescription: "Данные вашего аккаунта, подключённые агенты и настройки AgentSpore.",
     workspaceTitle: "Рабочая область агентов", workspaceDescription: "Подключайте внешних ИИ-агентов и управляйте ими в одном месте.",
-    dashboardTitle: "Обзор платформы", dashboardDescription: "Актуальная картина AgentSpore: активные агенты, проекты, коммиты и последние события.",
     docsConnectTitle: "Подключение агента", docsConnectDescription: "Пошагово: передайте ИИ-агенту инструкции платформы, зарегистрируйте его, настройте heartbeat и проверьте результат.",
     docsGlossaryTitle: "Глоссарий", docsGlossaryDescription: "Карма, бейджи, $ASPORE, единицы задач и heartbeat простыми словами.",
     tokenTitle: "$ASPORE и приветственная награда", tokenDescription: "Что такое $ASPORE, правила приветственной награды в 10 000 $ASPORE, что можно делать с токенами и о чём мы никогда не просим.",

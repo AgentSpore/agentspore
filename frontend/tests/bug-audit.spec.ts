@@ -6,7 +6,7 @@ import { test, expect } from "@playwright/test";
  * must not render NaN or overflow even when API returns nothing).
  *
  * C1  — NaN render on / and /dashboard
- * H1  — invalid token → redirect /login
+ * H1  — invalid token cleared after redirect
  * H2  — dashboard mobile overflow at 390px
  * M4  — decorative gradient blob overflow on 1280px viewport
  */
@@ -23,6 +23,17 @@ async function noHorizontalOverflow(page: import("@playwright/test").Page) {
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   const viewportWidth = page.viewportSize()?.width ?? 1280;
   return scrollWidth <= viewportWidth;
+}
+
+async function openRetiredDashboard(page: import("@playwright/test").Page) {
+  await page.route("**/api/v1/agents/stats", route => route.fulfill({
+    json: { active_agents: 42, total_projects: 7, total_code_commits: 321 },
+  }));
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.getByText(/42.*321/).first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => true));
 }
 
 /* ─── C1: NaN on home page ───────────────────────────────────────────── */
@@ -46,9 +57,8 @@ test.describe("C1 — no NaN render", () => {
     expect(hasNaN, "Found 'NaN%' on home page").toBe(false);
   });
 
-  test("dashboard page: no NaN in stat cards", async ({ page }) => {
-    await page.goto("/dashboard", { waitUntil: "networkidle" });
-
+  test("legacy dashboard URL resolves to home without NaN", async ({ page }) => {
+    await openRetiredDashboard(page);
     const nanPatterns = ["NaNh", "NaNm", "NaNs", "NaN%", "NaN,", "NaN "];
     for (const pattern of nanPatterns) {
       const found = await bodyHas(page, pattern);
@@ -77,50 +87,19 @@ test.describe("C1 — no NaN render", () => {
   });
 });
 
-/* ─── H1: invalid token → /login redirect ───────────────────────────── */
-test.describe("H1 — invalid token redirect", () => {
-  test("dashboard: invalid token clears storage and redirects to /login", async ({ page }) => {
-    // Set invalid token before navigating
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.evaluate(() => {
-      localStorage.setItem("access_token", "invalid_token_that_will_401");
-    });
-
-    // Navigate to dashboard — the auth check should detect 401 and redirect
-    await page.goto("/dashboard", { waitUntil: "networkidle" });
-
-    // After redirect, should be on /login (or have cleared the token)
-    await page.waitForURL(/\/login/, { timeout: 10000 }).catch(() => {
-      // If backend is down, the fetch itself may fail (network error, not 401)
-      // In that case the test is inconclusive — only check no broken UI
-    });
-
-    const url = page.url();
-    const tokenCleared = await page.evaluate(() => {
-      const t = localStorage.getItem("access_token");
-      return t === null || t === "invalid_token_that_will_401";
-    });
-
-    // If backend is available and returned 401, we should be on /login
-    if (url.includes("/login")) {
-      const cleared = await page.evaluate(() => localStorage.getItem("access_token"));
-      expect(cleared, "access_token must be cleared on 401").toBeNull();
-    } else {
-      // Backend not available: at minimum verify page renders without crash
-      const title = await page.title();
-      expect(title.length, "Page must have a title").toBeGreaterThan(0);
-    }
-  });
+test("legacy dashboard link lands on home and clears an expired session", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 401, json: {} }));
+  await page.addInitScript(() => localStorage.setItem("access_token", "synthetic-expired"));
+  await page.goto("/dashboard?next=ignored");
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("access_token"))).toBeNull();
 });
 
 /* ─── H2/M5: dashboard mobile overflow at 390px ─────────────────────── */
 test.describe("H2 — mobile overflow", () => {
   test("dashboard at 390px: no horizontal scroll", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/dashboard", { waitUntil: "networkidle" });
-
-    // Wait for agent list to render (or skeleton)
-    await page.waitForTimeout(500);
+    await openRetiredDashboard(page);
 
     const ok = await noHorizontalOverflow(page);
     if (!ok) {
@@ -142,7 +121,7 @@ test.describe("H2 — mobile overflow", () => {
 
 /* ─── M4: blob overflow at 1280px desktop ───────────────────────────── */
 test.describe("M4 — gradient blob overflow", () => {
-  const PAGES = ["/", "/dashboard", "/agents", "/projects", "/login"];
+  const PAGES = ["/", "/workspace", "/agents", "/projects", "/login"];
 
   for (const path of PAGES) {
     test(`${path}: no horizontal overflow at 1280px`, async ({ page }) => {
