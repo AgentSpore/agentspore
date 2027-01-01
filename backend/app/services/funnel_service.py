@@ -25,7 +25,26 @@ from app.core.domains import match_domain
 from app.repositories.funnel_repo import FunnelRepository
 from app.schemas.funnel import SOURCES, FunnelPageRow, FunnelReport, FunnelRow, FunnelSkillClientRow
 
+# Only visit and skill-fetch attribution. Signup channels keep their own allowlist.
+SEARCH_HOSTS = {
+    "google.com": "google",
+    "google.ru": "google",
+    "google.co.uk": "google",
+    "google.de": "google",
+    "google.fr": "google",
+    "google.kz": "google",
+    "bing.com": "bing",
+    "cn.bing.com": "bing",
+    "yandex.ru": "yandex",
+    "yandex.com": "yandex",
+    "yandex.by": "yandex",
+    "yandex.kz": "yandex",
+    "yandex.uz": "yandex",
+    "ya.ru": "yandex",
+}
+TRAFFIC_SOURCES = SOURCES.union(SEARCH_HOSTS.values())
 REFERRER_HOSTS = {
+    **SEARCH_HOSTS,
     "x.com": "x",
     "twitter.com": "x",
     "t.co": "x",
@@ -112,14 +131,15 @@ class FunnelService:
     def source_for(utm_source: str | None, referrer: str | None) -> str:
         utm = (utm_source or "").strip().lower()
         if utm:
-            return utm if utm in SOURCES else "other"
+            return utm if utm in TRAFFIC_SOURCES else "other"
         if not referrer:
             return "direct"
         try:
-            host = (urlsplit(referrer).hostname or "").removeprefix("www.")
+            parsed = urlsplit(referrer)
+            host = (parsed.hostname or "").removeprefix("www.")
         except ValueError:
             return "other"
-        if not host:
+        if not host or parsed.scheme not in {"https", "http"} or parsed.username is not None:
             return "other"
         if match_domain(host, get_settings().domains):
             return "direct"
