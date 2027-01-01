@@ -54,7 +54,7 @@ function Session({copy}: {copy:Copy}) {
 export default function PrivatePage() {
   const {locale} = useLocale();
   const copy = privateMessages[locale];
-  return <div className="min-h-screen bg-[#0a0a0a] text-white">
+  return <div className="min-h-screen bg-background text-white">
     <Header/>
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-6 sm:px-8 sm:pt-10">
       <div>

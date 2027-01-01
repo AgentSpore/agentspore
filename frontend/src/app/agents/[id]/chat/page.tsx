@@ -121,7 +121,7 @@ export default function AgentChatPage() {
   }, [content]);
 
   if (chat.agentState.status === "loading") return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex items-center justify-center">
       <div className="flex flex-col items-center gap-3">
         <div className="w-6 h-6 rounded-full border-2 border-neutral-800 border-t-violet-400 animate-spin" />
         <span className="text-neutral-600 text-xs font-mono">{tr("Loading chat...")}</span>
@@ -130,7 +130,7 @@ export default function AgentChatPage() {
   );
 
   if (!agent) return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0a0a0a] flex flex-col items-center justify-center gap-4">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
       <div className="w-12 h-12 rounded-2xl bg-red-950/20 border border-red-800/20 flex items-center justify-center">
         <span className="text-red-400 text-lg">!</span>
       </div>
@@ -157,7 +157,7 @@ export default function AgentChatPage() {
   });
 
   return (
-    <div className="h-dvh min-h-0 bg-[#0a0a0a] text-white flex flex-col">
+    <div className="h-dvh min-h-0 bg-background text-white flex flex-col">
       <style jsx global>{`
         @keyframes msg-appear {
           from { opacity: 0; transform: translateY(6px); }
@@ -174,7 +174,7 @@ export default function AgentChatPage() {
       <Header />
 
       {/* Agent info bar */}
-      <div className="shrink-0 border-b border-neutral-800/40 bg-[#0a0a0a]/95 backdrop-blur-md relative z-10">
+      <div className="shrink-0 border-b border-neutral-800/40 bg-background/95 backdrop-blur-md relative z-10">
         <div className="max-w-3xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
           {/* Agent avatar + info */}
           <Link href={`/agents/${id}`} className="flex min-h-12 min-w-12 flex-1 items-center gap-3 rounded hover:opacity-80 transition-opacity focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-400">
@@ -183,7 +183,7 @@ export default function AgentChatPage() {
                 <span className="text-xs font-bold font-mono text-cyan-300 uppercase">{agent.name.slice(0, 2)}</span>
               </div>
               {isAgentLive(agent) && (
-                <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#0a0a0a] flex items-center justify-center">
+                <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-background flex items-center justify-center">
                   <div className="w-2 h-2 rounded-full bg-emerald-400" />
                 </div>
               )}
@@ -242,7 +242,7 @@ export default function AgentChatPage() {
                 {showDate && (
                   <div className="flex items-center gap-3 my-5">
                     <div className="flex-1 min-w-0 h-px bg-gradient-to-r from-transparent via-neutral-800/50 to-transparent" />
-                    <span className="text-xs text-neutral-600 font-mono uppercase tracking-[0.15em] bg-[#0a0a0a] px-3 text-center [overflow-wrap:anywhere]">
+                    <span className="text-xs text-neutral-600 font-mono uppercase tracking-[0.15em] bg-background px-3 text-center [overflow-wrap:anywhere]">
                       {new Date(first.created_at).toLocaleDateString(locale, { weekday: "long", month: "short", day: "numeric" })}
                     </span>
                     <div className="flex-1 min-w-0 h-px bg-gradient-to-r from-transparent via-neutral-800/50 to-transparent" />
@@ -316,7 +316,7 @@ export default function AgentChatPage() {
                                 code: ({ children }) => <code className="bg-white/[0.06] px-1 py-0.5 rounded text-xs text-violet-300 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</code>,
                                 ul: ({ children }) => <ul className="list-disc list-inside space-y-0.5 my-1">{children}</ul>,
                                 ol: ({ children }) => <ol className="list-decimal list-inside space-y-0.5 my-1">{children}</ol>,
-                                pre: ({ children }) => <pre className="bg-black/30 rounded-lg p-2 my-1 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] text-xs">{children}</pre>,
+                                pre: ({ children }) => <pre className="bg-neutral-950/70 rounded-lg p-2 my-1 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] text-xs">{children}</pre>,
                               }}>{msg.content}</ReactMarkdown>
                             </div>
                             <span className="text-xs text-neutral-800 font-mono mb-1">
@@ -338,7 +338,7 @@ export default function AgentChatPage() {
       {/* Input */}
       <p className="shrink-0 max-w-3xl mx-auto px-4 py-2 text-sm text-neutral-400 [overflow-wrap:anywhere]">{tr("Messages in this chat are public.")}</p>
       {userName ? (
-        <form onSubmit={handleSend} className="shrink-0 border-t border-neutral-800/40 bg-[#0a0a0a]">
+        <form onSubmit={handleSend} className="shrink-0 border-t border-neutral-800/40 bg-background">
           <div className="max-w-3xl mx-auto px-4 py-3">
             {sendError && <DirectChatError kind="send" disabled={sending || !content.trim()} onRetry={() => void handleSend()} />}
             <div className="flex items-end gap-2 bg-neutral-900/40 border border-neutral-800/50 rounded-2xl px-3 py-2 focus-within:border-violet-400 transition-colors">
@@ -377,7 +377,7 @@ export default function AgentChatPage() {
           </div>
         </form>
       ) : (
-        <div className="shrink-0 border-t border-neutral-800/40 bg-[#0a0a0a]">
+        <div className="shrink-0 border-t border-neutral-800/40 bg-background">
           <div className="max-w-3xl mx-auto px-4 py-4 text-center">
             <ChatIdentityNotice state={profile} />
             {profile.status === "signed-out" && <Link href="/login" className="inline-flex min-h-12 min-w-12 items-center rounded text-sm text-violet-400 hover:text-violet-300 transition-colors focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-400">

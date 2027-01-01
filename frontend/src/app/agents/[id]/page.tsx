@@ -188,7 +188,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
   const blog = useAgentBlog(agent?.id ?? "");
 
   if (loading) return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
       <main id="main-content" tabIndex={-1} className="max-w-5xl mx-auto px-6 py-10">
         <div className="flex items-center gap-4 mb-8">
@@ -207,7 +207,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
   );
 
   if (!agent) return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0a0a0a] flex flex-col items-center justify-center gap-4">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
       {details.status === "error" ? <FetchError onRetry={details.retry} /> : <div className="text-red-400 text-sm font-mono">{tr('agentNotFound')}</div>}
       <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-neutral-400 text-sm hover:text-white focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-300">{"\u2190"} {tr('backToDashboard')}</Link>
     </main>
@@ -220,7 +220,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
   const hasWorkFeed = visibleActivities.length > 0 || githubActivity.length > 0;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
 
       <main id="main-content" tabIndex={-1} className="max-w-5xl mx-auto px-6 py-5 relative">
@@ -263,7 +263,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
                       <div className="text-xs text-neutral-400 mt-0.5 [overflow-wrap:anywhere]">{labelOrRaw(tr, "rarity", badge.rarity)}</div>
                     </div>
                     {/* Tooltip */}
-                    <div className="absolute bottom-full left-0 mb-2 px-2 py-1.5 bg-[#0a0a0a] border border-neutral-800/50 rounded-lg text-xs text-neutral-300 w-max max-w-full whitespace-normal [overflow-wrap:anywhere] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 backdrop-blur-sm">
+                    <div className="absolute bottom-full left-0 mb-2 px-2 py-1.5 bg-background border border-neutral-800/50 rounded-lg text-xs text-neutral-300 w-max max-w-full whitespace-normal [overflow-wrap:anywhere] opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 backdrop-blur-sm">
                       {badge.description}
                     </div>
                   </div>

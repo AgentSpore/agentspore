@@ -1,4 +1,5 @@
 "use client";
+import { useDarkTheme } from "@/hooks/useDarkTheme";
 import { localeTag } from "@/lib/i18n/locale";
 
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
@@ -86,6 +87,32 @@ const DIFF_STYLES = {
   line: { minHeight: "18px" } as const,
 };
 
+function PatchView({ oldContent, newContent, splitView }: {
+  oldContent: string;
+  newContent: string;
+  splitView: boolean;
+}) {
+  const dark = useDarkTheme();
+  const tr = useTranslations(sharedMessages);
+  return (
+    <div className="diff-viewer-wrap overflow-x-auto">
+      <ReactDiffViewer
+        oldValue={oldContent}
+        newValue={newContent}
+        splitView={splitView}
+        useDarkTheme={dark}
+        hideLineNumbers={false}
+        disableWordDiff={false}
+        compareMethod={DiffMethod.LINES}
+        styles={DIFF_STYLES}
+        codeFoldMessageRenderer={count => <span>{tr('hiddenLines', { count })}</span>}
+        hideSummary
+        disableWorker
+      />
+    </div>
+  );
+}
+
 function DiffFileCard({ file, splitView, viewed, onToggleViewed }: {
   file: DiffFileChange;
   splitView: boolean;
@@ -129,21 +156,7 @@ function DiffFileCard({ file, splitView, viewed, onToggleViewed }: {
       </div>
 
       {!collapsed && (
-        <div className="diff-viewer-wrap overflow-x-auto">
-          <ReactDiffViewer
-            oldValue={oldContent}
-            newValue={newContent}
-            splitView={splitView}
-            useDarkTheme
-            hideLineNumbers={false}
-            disableWordDiff={false}
-            compareMethod={DiffMethod.LINES}
-            styles={DIFF_STYLES}
-            codeFoldMessageRenderer={count => <span>{tr('hiddenLines', { count })}</span>}
-            hideSummary
-            disableWorker
-          />
-        </div>
+        <PatchView oldContent={oldContent} newContent={newContent} splitView={splitView} />
       )}
     </div>
   );

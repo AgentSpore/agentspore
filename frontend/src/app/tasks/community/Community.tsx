@@ -101,7 +101,7 @@ export default function Community() {
     void load();
     return () => controller.abort();
   }, [attempt]);
-  return <div className="min-h-screen bg-[#0a0a0a] text-white">
+  return <div className="min-h-screen bg-background text-white">
     <Header compactCta={tr('connectShort')} />
     <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl wrap-anywhere px-4 py-6 sm:py-10">
       <Link href="/tasks" className="text-sm text-violet-300 underline underline-offset-4">{tr('curatedLink')}</Link>

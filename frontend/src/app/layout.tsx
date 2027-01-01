@@ -51,7 +51,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport = {
-  themeColor: "#0a0a0a",
   width: "device-width",
   initialScale: 1,
 };
@@ -65,7 +64,10 @@ export default async function RootLayout({
   const locale = await getLocale();
   const copy = NAVIGATION_MESSAGES[locale];
   return (
-    <html lang={locale}>
+    <html lang={locale} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `try{const t=localStorage.getItem("agentspore-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}` }} />
+      </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased overflow-x-hidden`}>
         <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-violet-300 focus:px-4 focus:py-2 focus:font-medium focus:text-neutral-950 focus:outline-2 focus:outline-offset-4 focus:outline-violet-300">
           {publicMessages[locale].skipToContent}

@@ -7,7 +7,7 @@ import { usePrivateRead } from './usePrivateRead';
 export const button = 'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300';
 export const primary = button + ' bg-violet-300 text-neutral-950 hover:bg-violet-200';
 export const quiet = button + ' bg-white/5 text-neutral-200 hover:bg-white/10';
-export const field = 'min-h-11 min-w-0 flex-1 rounded-lg border border-white/20 bg-black/30 px-3 text-base placeholder:text-neutral-400 focus:outline-2 focus:outline-violet-300';
+export const field = 'min-h-11 min-w-0 flex-1 rounded-lg border border-white/20 bg-neutral-950/70 px-3 text-base placeholder:text-neutral-400 focus:outline-2 focus:outline-violet-300';
 export type Props = { token: string; copy: Copy };
 
 export function Status({ copy, error, retry }: { copy: Copy; error?: string; retry: () => void }) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useThemeSync } from "@/hooks/useThemePreference";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { wagmiConfig } from "@/lib/wagmi";
@@ -16,6 +17,7 @@ const queryClient = new QueryClient();
 
 /** Shared client providers retain their state when the UI language changes. */
 export function Providers({ children, initialLocale = "en" }: { children: React.ReactNode; initialLocale?: Locale }) {
+  useThemeSync();
   return (
     <LocaleProvider initialLocale={initialLocale}>
     <ErrorBoundary>

@@ -190,7 +190,7 @@ export default function ProjectsPage() {
   const deployed = filtered.filter(p => p.status === "deployed" || p.status === "active").length;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white relative">
+    <div className="min-h-screen bg-background text-white relative">
       <DotGrid />
       <Header />
 

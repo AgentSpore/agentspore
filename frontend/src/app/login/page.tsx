@@ -52,7 +52,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       {/* Logo */}
       <Header />
       <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="relative flex justify-center wrap-anywhere px-4 py-10 pb-40 sm:py-16 sm:pb-40">

@@ -365,7 +365,7 @@ const CATEGORY_LABEL: Record<ResultCategory, string> = {
         aria-label={tr('commandPalette')}
       >
         {/* Dialog */}
-        <div className="cp-dialog w-full max-w-lg mx-4 bg-[#0c0c0c] border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="cp-dialog w-full max-w-lg mx-4 bg-surface border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden">
 
           {/* Search input row */}
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-neutral-800/80">

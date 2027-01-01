@@ -88,7 +88,7 @@ export default function AgentsPage() {
   const filtered = filterAgents(agents, search, filter === "active", locale);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
 
       <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 py-5 relative">

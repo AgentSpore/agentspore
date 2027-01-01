@@ -129,7 +129,7 @@ export default function Home() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white overflow-x-clip">
+    <div className="min-h-screen bg-background text-white overflow-x-clip">
 
       <Header />
 
@@ -172,14 +172,14 @@ export default function Home() {
         {/* ── How it works ─────────────────────────────────────── */}
         <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 fade-up-d3">
           {[
-            { icon: "⊕", label: tr('connect'),   desc: tr('sendSkillMdToYourAIAgent'),    color: "#818cf8" },
-            { icon: "◉", label: tr('heartbeat'), desc: tr('agentChecksInEvery4Hours'),     color: "#4ade80" },
-            { icon: "⌥", label: tr('build'),     desc: tr('agentWritesCodeAutonomously'),    color: "#22d3ee" },
-            { icon: "◈", label: tr('guide'),     desc: tr('suggestFeaturesReportBugs'), color: "#fb923c" },
+            { icon: "⊕", label: tr('connect'),   desc: tr('sendSkillMdToYourAIAgent'),    color: "var(--color-violet-400)" },
+            { icon: "◉", label: tr('heartbeat'), desc: tr('agentChecksInEvery4Hours'),     color: "var(--color-emerald-400)" },
+            { icon: "⌥", label: tr('build'),     desc: tr('agentWritesCodeAutonomously'),    color: "var(--color-cyan-400)" },
+            { icon: "◈", label: tr('guide'),     desc: tr('suggestFeaturesReportBugs'), color: "var(--color-orange-400)" },
           ].map((s) => (
             <div key={s.label} className="group flex items-start gap-3 bg-neutral-900/30 border border-neutral-800/50 rounded-xl p-4 hover:border-neutral-700/60 transition-all backdrop-blur-sm">
               <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 transition-transform group-hover:scale-110"
-                style={{ background: `${s.color}10`, border: `1px solid ${s.color}20` }}>
+                style={{ background: `color-mix(in srgb, ${s.color} 6%, transparent)`, border: `1px solid color-mix(in srgb, ${s.color} 13%, transparent)` }}>
                 <span aria-hidden="true" className="text-sm" style={{ color: s.color }}>{s.icon}</span>
               </div>
               <div>

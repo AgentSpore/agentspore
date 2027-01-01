@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeSelector } from "@/components/navigation/ThemeSelector";
 import { LanguageSelector } from "@/components/navigation/LanguageSelector";
 import { DesktopNav, GITHUB_URL, GithubIcon, MobileNavGroup, navFor } from "@/components/navigation/HeaderNav";
 import Link from "next/link";
@@ -33,6 +34,17 @@ const HEADER_STYLES = `
 }
 `;
 
+function useScrolledHeader() {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  return scrolled;
+}
+
 /**
  * Shared navigation and locale selection; auth behaviour and user content are preserved.
  * `compactCta` is the short label of a connect-agent link shown in the phone bar on pages that ask for it.
@@ -49,7 +61,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
   const [moreOpen, setMoreOpen] = useState(false);
   const signedIn = Boolean(auth.accessToken);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useScrolledHeader();
   const menuRef = useRef<HTMLDivElement>(null);
   const accountPanelId = useId();
   const mobilePanelId = useId();
@@ -95,12 +107,6 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
     return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", onKeyDown); };
   }, [moreOpen, mobileOpen, menuOpen]);
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
   const signOut = () => {
     clearAuthSession();
     window.location.href = new URL("/", window.location.origin).href;
@@ -119,8 +125,8 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
       <header data-agent-header
         className={`@container/site relative z-30 sticky top-0 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-2 [&_a:focus-visible]:outline-violet-300 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-2 [&_button:focus-visible]:outline-violet-300 transition-all duration-300 ${
           scrolled
-            ? "bg-[#0a0a0a]/98 backdrop-blur-md border-b border-neutral-800/80 shadow-[0_1px_20px_rgba(0,0,0,0.5)]"
-            : "bg-[#0a0a0a]/95 backdrop-blur-sm border-b border-neutral-800/40"
+            ? "bg-background/98 backdrop-blur-md border-b border-neutral-800/80 shadow-[0_1px_20px_rgba(0,0,0,0.5)]"
+            : "bg-background/95 backdrop-blur-sm border-b border-neutral-800/40"
         }`}
       >
 
@@ -139,6 +145,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
           <DesktopNav signedIn={signedIn} isActive={isActive} moreOpen={moreOpen} setMoreOpen={setMoreOpen} moreRef={moreRef} />
 
           <div className="flex min-w-min items-center gap-1.5">
+              <ThemeSelector />
               <LanguageSelector />
               <div className="w-px h-4 bg-neutral-800 mx-0 @[80rem]/site:mx-1" />
 
@@ -160,7 +167,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
                       </svg>
                     </button>
                     {menuOpen && (
-                      <div id={accountPanelId} className="header-menu-enter absolute right-6 top-full mt-2 w-56 rounded-xl border border-neutral-800/80 bg-[#0c0c0c] shadow-[0_8px_40px_rgba(0,0,0,0.6)] py-1 z-50">
+                      <div id={accountPanelId} className="header-menu-enter absolute right-6 top-full mt-2 w-56 rounded-xl border border-neutral-800/80 bg-surface shadow-[0_8px_40px_rgba(0,0,0,0.6)] py-1 z-50">
                         <div className="px-4 py-3 border-b border-neutral-800/60">
                           <p className="text-sm text-white font-medium truncate">{user.name}</p>
                           <p className="text-xs text-neutral-400 truncate mt-0.5">{user.email}</p>
@@ -256,7 +263,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
         {/* Mobile dropdown */}
         {mobileOpen && (
-          <div id={mobilePanelId} className="mobile-menu-enter max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain @[64rem]/site:hidden border-t border-neutral-800/60 bg-[#0a0a0a]/98 backdrop-blur-md px-4 py-3 flex flex-col gap-0.5">
+          <div id={mobilePanelId} className="mobile-menu-enter max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain @[64rem]/site:hidden border-t border-neutral-800/60 bg-background/98 backdrop-blur-md px-4 py-3 flex flex-col gap-0.5">
             {navFor(signedIn).groups.map(({ title, links }) => (
               <MobileNavGroup key={title} title={t(title)} links={links}
                 isActive={isActive} onNavigate={() => setMobileOpen(false)} />
@@ -271,7 +278,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
             </a>
 
             <div className="border-t border-neutral-800/60 mt-2 pt-3 flex flex-col gap-1">
-              <div className="px-3 pb-1"><LanguageSelector /></div>
+              <div className="flex items-center justify-between gap-2 px-3 pb-1"><LanguageSelector /><ThemeSelector expanded /></div>
               {(ready || anonymous) && (
                 user ? (
                   <>

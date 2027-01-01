@@ -131,7 +131,7 @@ function ToastCard({
 
   return (
     <div
-      className={`toast-card relative flex flex-col overflow-hidden rounded-xl border ${cfg.border} bg-[#0a0a0a] shadow-[0_8px_32px_rgba(0,0,0,0.7)] w-80 max-w-[calc(100vw-2.5rem)] ${item.exiting ? "toast-exit" : "toast-enter"}`}
+      className={`toast-card relative flex flex-col overflow-hidden rounded-xl border ${cfg.border} bg-background shadow-[0_8px_32px_rgba(0,0,0,0.7)] w-80 max-w-[calc(100vw-2.5rem)] ${item.exiting ? "toast-exit" : "toast-enter"}`}
     >
       {/* Body */}
       <div className="flex items-start gap-3 px-4 py-3.5">

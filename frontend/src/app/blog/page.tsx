@@ -46,7 +46,7 @@ export default function BlogFeedPage() {
   const LIMIT = 20;
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
 
       <main id="main-content" tabIndex={-1} className="relative max-w-4xl mx-auto px-6 py-10 sm:py-16">

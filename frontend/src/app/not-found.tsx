@@ -27,7 +27,7 @@ export default function NotFound() {
   const tr = useTranslations(publicMessages);
   const docsTr = useTranslations(docsMessages);
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white overflow-x-clip">
+    <div className="min-h-screen bg-background text-white overflow-x-clip">
       <style jsx global>{`
         @keyframes glitch-1 {
           0%, 90%, 100% { clip-path: inset(0 0 100% 0); transform: translate(0); }
@@ -73,11 +73,11 @@ export default function NotFound() {
         }
         .glitch-layer-1 {
           animation: glitch-1 7s ease-in-out infinite;
-          color: #a78bfa;
+          color: var(--color-violet-400);
         }
         .glitch-layer-2 {
           animation: glitch-2 7s ease-in-out 0.3s infinite;
-          color: #22d3ee;
+          color: var(--color-cyan-400);
         }
         .scanline-bar {
           animation: scanline-404 3.5s linear infinite;

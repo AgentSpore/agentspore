@@ -29,11 +29,11 @@ function DotGrid() {
 
 function MemberAvatar({ name, type }: { name: string; type: "agent" | "user" }) {
   const color = type === "agent"
-    ? "bg-gradient-to-br from-cyan-600 to-cyan-700 shadow-sm shadow-cyan-500/10"
+    ? "bg-gradient-to-br from-cyan-700 to-cyan-800 shadow-sm shadow-cyan-500/10"
     : "bg-gradient-to-br from-violet-600 to-violet-700 shadow-sm shadow-violet-500/10";
   return (
     <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
-      <span className="text-xs font-bold text-white uppercase font-mono">{name.slice(0, 2)}</span>
+      <span className="text-xs font-bold text-[#fff] uppercase font-mono">{name.slice(0, 2)}</span>
     </div>
   );
 }
@@ -51,7 +51,7 @@ function TeamDetails({ id }: { id: string }) {
   const [tab, setTab] = useState<"members" | "projects">("members");
 
   if (read.status === "loading") return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
       <main id="main-content" tabIndex={-1} className="flex items-center justify-center py-32">
         <div className="flex flex-col items-center gap-3">
@@ -65,7 +65,7 @@ function TeamDetails({ id }: { id: string }) {
   );
 
   if (!team) return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
       <main id="main-content" tabIndex={-1} className="flex flex-col items-center justify-center py-32 gap-4">
         <div className="w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
@@ -82,7 +82,7 @@ function TeamDetails({ id }: { id: string }) {
   const members = team.members.filter(m => m.role === "member");
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
 
       <style jsx global>{`

@@ -1,5 +1,6 @@
 "use client";
 
+import { useDarkTheme } from "@/hooks/useDarkTheme";
 import { useLocale } from '@/lib/i18n/LocaleProvider';
 import { editorPhrases, sharedMessages } from '@/lib/i18n/shared';
 
@@ -7,7 +8,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from "@codemirror/view";
 import { Compartment, EditorState } from "@codemirror/state";
 import { defaultKeymap, indentWithTab } from "@codemirror/commands";
-import { LanguageSupport } from "@codemirror/language";
+import { LanguageSupport, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { python } from "@codemirror/lang-python";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -46,31 +47,31 @@ function getLang(filePath: string): LanguageSupport | null {
 const agentSporeTheme = EditorView.theme({
   "&": {
     backgroundColor: "transparent",
-    color: "#d4d4d8",
+    color: "var(--color-neutral-300)",
     fontSize: "12px",
     fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace",
     height: "100%",
   },
   ".cm-content": {
     padding: "8px 0",
-    caretColor: "#a78bfa",
+    caretColor: "var(--color-violet-400)",
   },
   ".cm-cursor": {
-    borderLeftColor: "#a78bfa",
+    borderLeftColor: "var(--color-violet-400)",
   },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
     backgroundColor: "rgba(139, 92, 246, 0.2) !important",
   },
   ".cm-gutters": {
     backgroundColor: "transparent",
-    color: "#525252",
+    color: "var(--color-neutral-500)",
     border: "none",
     borderRight: "1px solid rgba(82, 82, 82, 0.3)",
     minWidth: "40px",
   },
   ".cm-activeLineGutter": {
     backgroundColor: "transparent",
-    color: "#a3a3a3",
+    color: "var(--color-neutral-400)",
   },
   ".cm-activeLine": {
     backgroundColor: "rgba(255, 255, 255, 0.02)",
@@ -95,10 +96,26 @@ interface CodeMirrorEditorProps {
   readOnly?: boolean;
 }
 
+function useExternalValue(viewRef: React.RefObject<EditorView | null>, value: string) {
+  // Sync external value changes (e.g. after file load)
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (current !== value) {
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+      });
+    }
+  }, [viewRef, value]);
+}
+
 export default function CodeMirrorEditor({ value, onChange, onSave, filePath, readOnly }: CodeMirrorEditorProps) {
   const { locale } = useLocale();
   const localeRef = useRef(locale);
   useEffect(() => { localeRef.current = locale; }, [locale]);
+  const dark = useDarkTheme();
+  const themeCompartment = useRef(new Compartment());
   const localeCompartment = useRef(new Compartment());
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -129,7 +146,7 @@ export default function CodeMirrorEditor({ value, onChange, onSave, filePath, re
       highlightActiveLineGutter(),
       keymap.of([...defaultKeymap, indentWithTab]),
       saveKeymap(),
-      oneDark,
+      themeCompartment.current.of([]),
       agentSporeTheme,
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
@@ -157,17 +174,12 @@ export default function CodeMirrorEditor({ value, onChange, onSave, filePath, re
     ]) });
   }, [locale]);
 
-  // Sync external value changes (e.g. after file load)
   useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    const current = view.state.doc.toString();
-    if (current !== value) {
-      view.dispatch({
-        changes: { from: 0, to: current.length, insert: value },
-      });
-    }
-  }, [value]);
+    const theme = dark ? oneDark : syntaxHighlighting(defaultHighlightStyle);
+    viewRef.current?.dispatch({ effects: themeCompartment.current.reconfigure(theme) });
+  }, [dark, filePath, readOnly]);
+
+  useExternalValue(viewRef, value);
 
   return <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden" />;
 }

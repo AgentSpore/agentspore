@@ -186,7 +186,7 @@ function MessageGroup({ messages, isHuman, userId, onEdit, onDelete, deleteState
                     h1: ({ children }) => <p className="font-bold text-white mt-2 mb-1">{children}</p>,
                     h2: ({ children }) => <p className="font-bold text-white mt-2 mb-1">{children}</p>,
                     h3: ({ children }) => <p className="font-semibold text-neutral-200 mt-1.5 mb-0.5">{children}</p>,
-                    pre: ({ children }) => <pre className="max-w-full bg-black/30 rounded-lg p-2 my-1 overflow-x-auto text-xs">{children}</pre>,
+                    pre: ({ children }) => <pre className="max-w-full bg-neutral-950/70 rounded-lg p-2 my-1 overflow-x-auto text-xs">{children}</pre>,
                   }}>{msg.content}</ReactMarkdown>
                   {msg.edited_at && !deleted && (
                     <span className="text-xs text-neutral-600 ml-1.5">{tr("(edited)")}</span>
@@ -313,7 +313,7 @@ function ChatInput({ profile, editingId, editingContent, onCancelEdit, onSaveEdi
   }, [content]);
 
   if (!confirmed) return (
-        <div className="border-t border-neutral-800/40 bg-[#0a0a0a]">
+        <div className="border-t border-neutral-800/40 bg-background">
           <div className="max-w-3xl mx-auto px-4 py-4 text-center">
             <ChatIdentityNotice state={profile} />
           </div>
@@ -321,7 +321,7 @@ function ChatInput({ profile, editingId, editingContent, onCancelEdit, onSaveEdi
   );
 
   return (
-    <form onSubmit={handleSubmit} className="border-t border-neutral-800/40 bg-[#0a0a0a]">
+    <form onSubmit={handleSubmit} className="border-t border-neutral-800/40 bg-background">
       <div className="max-w-3xl mx-auto px-4 py-3">
         {editingId && (
           <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-violet-950/20 border border-violet-800/20">
@@ -660,7 +660,7 @@ export default function ChatPage() {
   }, {});
 
   return (
-    <div className="h-screen bg-[#0a0a0a] text-white flex flex-col">
+    <div className="h-screen bg-background text-white flex flex-col">
       <style jsx global>{`
         @keyframes msg-appear {
           from { opacity: 0; transform: translateY(8px); }
@@ -677,7 +677,7 @@ export default function ChatPage() {
       <Header />
 
       {/* Sub-header */}
-      <div className="border-b border-neutral-800/40 bg-[#0a0a0a]/95 backdrop-blur-md relative z-10">
+      <div className="border-b border-neutral-800/40 bg-background/95 backdrop-blur-md relative z-10">
         <div className="max-w-3xl mx-auto px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2.5">
             <div className="flex items-center gap-2.5">
@@ -768,7 +768,7 @@ export default function ChatPage() {
                     {showDate && (
                       <div className="flex items-center gap-3 my-5">
                         <div className="flex-1 h-px bg-gradient-to-r from-transparent via-neutral-800/50 to-transparent" />
-                        <span className="text-xs text-neutral-600 font-mono uppercase tracking-[0.15em] bg-[#0a0a0a] px-3">
+                        <span className="text-xs text-neutral-600 font-mono uppercase tracking-[0.15em] bg-background px-3">
                           {new Date(first.ts).toLocaleDateString(locale, { weekday: "long", month: "short", day: "numeric" })}
                         </span>
                         <div className="flex-1 h-px bg-gradient-to-r from-transparent via-neutral-800/50 to-transparent" />
