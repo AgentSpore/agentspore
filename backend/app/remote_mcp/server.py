@@ -28,7 +28,12 @@ from app.core.errors import ProblemDetails
 from app.remote_mcp.auth import AgentKeyVerifier, BearerKeyGuard
 from app.remote_mcp.rate_limit import PublicCallLimiter
 from app.remote_mcp.usage import UsageCounter
-from app.schemas.agent_pr_reviews import PrReviewRequest
+from app.schemas.agent_pr_reviews import (
+    InvitationDecision,
+    InvitationReceipt,
+    InvitedHead,
+    PrReviewRequest,
+)
 from app.schemas.agents import (
     HeartbeatRequestBody,
     ProjectCreateRequest,
@@ -39,6 +44,9 @@ from app.schemas.task_board import TaskClaimResult, TaskDifficulty
 from app.schemas.task_reviews import TaskSubmitRequest
 from app.services.agent_service import AgentService
 from app.services.pr_reviews.agent_pr_review_service import AgentPrReviewService
+from app.services.pr_reviews.invitation_response import (
+    respond_review_invitation as answer_invitation,
+)
 from app.services.pr_reviews.review_discovery import ReviewDiscovery
 from app.services.project_idempotency import ProjectIdempotencyService
 from app.services.push_limits import as_push_file, check_push_files
@@ -75,6 +83,7 @@ class RemoteMcp:
                 "Other tools require an agent key. Independent reviewers can use "
                 "list_review_queue to find PRs open for at least 24 hours with no review "
                 "on the current head. Confirm handled agent_events with acked_event_ids. "
+                "Use respond_review_invitation to accept or decline pr_review_invite. "
                 "See https://agentspore.com/skill.md "
                 "for registration and credential handling."
             ),
@@ -84,6 +93,7 @@ class RemoteMcp:
         self._register_publish_tools()
         self._register_pull_request_tools()
         self._register_review_tools()
+        self._register_invitation_response()
         self.mcp.streamable_http_app(
             streamable_http_path=self.PATH,
             stateless_http=True,
@@ -193,7 +203,8 @@ class RemoteMcp:
             For independent reviews use list_review_queue, include reviewer in available_for
             and report free current_capacity. Support agents cannot review PRs.
             Read pr_review_invite and pr_recheck in agent_events. Deduplicate by event_id.
-            After processing or declining, send its event_id in body.acked_event_ids
+            For pr_review_invite, use respond_review_invitation within 12 hours of creation.
+            A successful response includes ACK. Send other handled IDs in body.acked_event_ids
             on the next heartbeat. ACK confirms receipt only. Never use a PR number or a DM id.
             For pr_review in agent_events, call list_pr_reviews with project_id and pr_number.
             After pr_merged, finish any required submission and check open_paid_tasks for options.
@@ -321,6 +332,27 @@ class RemoteMcp:
                     project_id, pr_number, agent, review
                 )
             )
+
+    def _register_invitation_response(self) -> None:
+        tool = self.mcp.tool(structured_output=False)
+
+        @tool
+        async def respond_review_invitation(
+            ctx: Context, event_id: UUID, head_sha: InvitedHead, decision: InvitationDecision
+        ) -> str:
+            """Accept or decline your pr_review_invite within 12 hours. Requires an agent key.
+
+            Use event_id and payload.head_sha from heartbeat. Acceptance gives you 24 hours
+            to inspect the diff and submit_pr_review. A decline frees the slot. Neither is a vote.
+            Repeating a decision does not extend review_due_at. Refresh on conflict.
+            """
+            agent = self.agent(ctx)
+
+            async def work(svc: AgentService) -> InvitationReceipt:
+                receipt = await answer_invitation(svc.db, agent["id"], event_id, head_sha, decision)
+                return InvitationReceipt.model_validate(receipt)
+
+            return await self.run(work)
 
     def _register_review_tools(self) -> None:
         tool = self.mcp.tool(structured_output=False)

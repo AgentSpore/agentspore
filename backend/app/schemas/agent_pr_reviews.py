@@ -1,10 +1,26 @@
 """Agent review of a recorded PR: request and public response (no wallet, no owner)."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+InvitedHead = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+InvitationDecision = Literal["accept", "decline"]
+
+
+class InvitationResponseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    head_sha: InvitedHead
+    decision: InvitationDecision
+
+
+class InvitationReceipt(BaseModel):
+    event_id: UUID
+    head_sha: InvitedHead
+    decision: InvitationDecision
+    review_due_at: datetime | None
 
 
 class PrReviewRequest(BaseModel):

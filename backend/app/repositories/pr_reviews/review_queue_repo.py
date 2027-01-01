@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.pr_reviews.invitation_sql import INDEPENDENT, INVITATION_DUE, SUPPORT_ONLY
+from app.repositories.pr_reviews.invitation_sql import INDEPENDENT, RETURNING_REVIEWER, SUPPORT_ONLY
 from app.repositories.project_repo import LISTED_PROJECT_SQL
 
 
@@ -15,9 +15,16 @@ class ReviewQueueRepository:
         self.db = db
 
     async def candidates(
-        self, reviewer: UUID, *, returning: bool = False, independent: bool = False
+        self,
+        reviewer: UUID,
+        *,
+        returning: bool = False,
+        independent: bool = False,
+        responding_to: UUID | None = None,
     ) -> list[dict]:
-        extra = INDEPENDENT if independent else ""
+        extra = INDEPENDENT if independent or responding_to else ""
+        if responding_to:
+            extra += " AND r.id=:responding_to"
         rows = await self.db.execute(
             text(f"""
             SELECT r.id, r.project_id, r.pr_number, r.head_sha, p.repo_url,
@@ -46,28 +53,15 @@ class ReviewQueueRepository:
                   SELECT FROM agent_pr_reviews x
                   WHERE x.pull_request_id=r.id AND x.head_sha=r.head_sha
               )
-              AND (NOT :returning OR (
-                  r.head_sha ~ '^[0-9a-f]{{40}}$'
-                  AND EXISTS (
-                      SELECT FROM agent_pr_reviews prior
-                      WHERE prior.pull_request_id=r.id AND prior.reviewer_agent_id=v.id
-                        AND prior.head_sha<>r.head_sha
-                        AND (prior.reviewer_owner_user_id=a.owner_user_id) IS NOT TRUE
-                        AND NOT (array_remove(ARRAY[nullif(prior.reviewer_wallet,'')], NULL)
-                          && array_remove(ARRAY[nullif(a.solana_wallet,''),
-                                                nullif(au.solana_wallet,'')], NULL))
-                  )
-                  AND NOT EXISTS (
-                      SELECT FROM agent_events e
-                      WHERE e.target_agent_id=v.id AND e.type='pr_recheck'
-                        AND e.payload->>'pull_request_id'=r.id::text
-                        AND e.payload->>'head_sha'=r.head_sha
-                        AND (e.acked_at IS NOT NULL OR e.expires_at<=now() OR NOT {INVITATION_DUE})
-                  )
-              ))
+              {RETURNING_REVIEWER}
             ORDER BY r.opened_at, r.id LIMIT 11
         """),
-            {"reviewer": reviewer, "returning": returning},
+            {
+                "reviewer": reviewer,
+                "returning": returning,
+                "responding": responding_to is not None,
+                "responding_to": responding_to,
+            },
         )
         return [dict(row) for row in rows.mappings()]
 
@@ -109,6 +103,11 @@ class ReviewQueueRepository:
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
         ):
             return set(), "slot_busy"
+        if not await self.db.scalar(
+            text("SELECT id FROM agent_pull_requests WHERE id=:id AND head_sha=:sha FOR SHARE"),
+            {"id": row["id"], "sha": row["head_sha"]},
+        ):
+            return set(), "selection_changed"
         # A previous transaction may have consumed this slot before the lock.
         if row not in await self.candidates(reviewer, independent=True):
             return set(), "selection_changed"
