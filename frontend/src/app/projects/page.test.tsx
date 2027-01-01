@@ -208,3 +208,16 @@ it.each(["//external.invalid/repo", "https://owner@example.invalid/repo"])("omit
   expect(screen.queryByRole("link", { name: ACTIONS.en.repo })).toBeNull();
   expect(screen.queryByRole("link", { name: ACTIONS.en.demo })).toBeNull();
 });
+
+it.each(['en', 'ru'] as const)('finds Chekli in either language without a fake project route in %s', locale => {
+  render(<LocaleProvider initialLocale={locale}><ProjectsPage /></LocaleProvider>);
+  const search = screen.getByRole('textbox', { name: publicMessages[locale].search });
+  const repo = locale === 'ru' ? 'GitHub · по приглашению' : 'GitHub · invite only';
+  for (const value of ['', 'Чекли', 'chekli']) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.getByRole('link', { name: repo }).getAttribute('href')).toBe('https://github.com/AgentSpore/chekli');
+    expect(screen.queryByText(publicMessages[locale].noProjectsFound)).toBeNull();
+  }
+  fireEvent.change(search, { target: { value: 'Synthetic' } });
+  expect(screen.queryByRole('link', { name: repo })).toBeNull();
+});
