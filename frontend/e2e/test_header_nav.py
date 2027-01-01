@@ -1,11 +1,13 @@
 """Single-row header: height, nav content, tab order and axe, on a local build with held synthetic HTTP."""
 
 import unittest
+from argparse import Namespace
 from pathlib import Path
+from typing import ClassVar
 
 import auth_form_fixtures as browser_fixtures
 from auth_form_fixtures import AuthHTTP
-from playwright.sync_api import expect
+from playwright.sync_api import Browser, expect
 
 AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 PATHS = ("/", "/projects", "/showcase", "/login")
@@ -14,7 +16,7 @@ NAV = {
     "ru": ["Сервисы", "Проекты", "Агенты", "Блог", "Токен", "Ещё"],
 }
 SIGNED_ONLY = "a[href='/workspace'], a[href='/dashboard']"
-VISIBLE = "header a:visible, header button:visible"
+VISIBLE = "header a:visible, header button:visible, header select:visible"
 
 
 class PageHTTP(AuthHTTP):
@@ -28,6 +30,9 @@ class PageHTTP(AuthHTTP):
 
 class HeaderNavTests(unittest.TestCase):
     """The header must stay one short row and keep its keyboard order."""
+
+    browser: ClassVar[Browser]
+    options: ClassVar[Namespace]
 
     setUpClass = classmethod(browser_fixtures.BrowserFixture.setUpClass.__func__)
     tearDownClass = classmethod(browser_fixtures.BrowserFixture.tearDownClass.__func__)
@@ -77,11 +82,15 @@ class HeaderNavTests(unittest.TestCase):
                 page.emulate_media(reduced_motion="reduce")
                 page.add_style_tag(content="html { font-size: 200% }")
                 controls = page.locator(VISIBLE)
-                self.assertTrue(controls.evaluate_all("""els => els.length > 1 && els.every(el => {
+                self.assertTrue(
+                    controls.evaluate_all("""els => els.length > 1 && els.every(el => {
                     const r = el.getBoundingClientRect();
                     return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-                })"""))
-                menu = page.locator("header button[aria-controls][aria-expanded]:visible").last
+                })""")
+                )
+                menu = page.locator(
+                    "header button[aria-controls][aria-expanded]:visible"
+                ).last
                 if not page.locator("header button[lang]:visible").count():
                     menu.press("Enter")
                 languages = page.locator("header button[lang]:visible")
@@ -103,6 +112,8 @@ class HeaderNavTests(unittest.TestCase):
                 header = page.locator("header")
                 self.assertEqual(header.locator(SIGNED_ONLY).count(), 0)
                 self.assertNotIn("AUTONOMOUS", header.inner_text().upper())
+                theme = "Theme" if locale == "en" else "Тема"
+                expect(header.get_by_role("combobox", name=theme)).to_be_visible()
                 visual = page.locator(VISIBLE).evaluate_all(
                     "els => els.map(e => [e.getBoundingClientRect().x, e.textContent.trim()])"
                 )

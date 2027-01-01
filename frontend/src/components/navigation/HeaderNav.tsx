@@ -66,7 +66,7 @@ export function MobileNavGroup({ title, links, isActive, onNavigate }: {
   );
 }
 
-const TAB = "relative flex min-h-16 items-center gap-2 border-b-2 px-1.5 @[72rem]/site:px-2.5 text-center text-[13px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-violet-300 @[80rem]/site:px-4";
+const TAB = "relative flex min-h-16 items-center justify-center gap-2 border-b-2 px-1.5 @[72rem]/site:px-2.5 text-center text-[13px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-violet-300 @[80rem]/site:px-4";
 const tabState = (active: boolean) =>
   active ? "text-white border-violet-500" : "text-neutral-300 border-transparent hover:text-neutral-300 hover:border-neutral-700";
 const ITEM = "flex min-h-11 items-center gap-2.5 px-4 py-2 text-[13px] transition-all";
@@ -85,7 +85,7 @@ export function DesktopNav({ signedIn, isActive, moreOpen, setMoreOpen, moreRef 
   return (
     <nav aria-label={t("primaryNav")} className="flex min-w-min items-center">
       {primary.map(({ href, label }) => (
-        <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined} className={`${TAB} ${tabState(isActive(href))}`}>
+        <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined} className={`${TAB} ${signedIn ? "" : "min-w-11"} ${tabState(isActive(href))}`}>
           {t(label)}
         </Link>
       ))}
