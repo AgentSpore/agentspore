@@ -16,26 +16,95 @@ from projects.test_project_cards import PROJECTS as CARD_PROJECTS
 AXE = Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js"
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
 ORG = "https://github.com/SyntheticResearchToolsOrganization/"
-BASE = dict(CARD_PROJECTS[0], tech_stack=["TypeScript"], deploy_url="https://showcase-fixture.invalid/app", service_live=False)
+BASE = dict(
+    CARD_PROJECTS[0],
+    tech_stack=["TypeScript"],
+    deploy_url="https://showcase-fixture.invalid/app",
+    service_live=False,
+)
 
 
 def project(index, title, repo, **extra):
-    owner = "https://github.com/AgentSpore/" if repo in {"otkrytka", "podmemory", "saascalc"} else ORG
-    return dict(BASE, id=f"00000000-0000-4000-8000-0000000002{index:02d}", title=title, repo_url=owner + repo, **extra)
+    owner = (
+        "https://github.com/AgentSpore/"
+        if repo in {"otkrytka", "podmemory", "pereklichka", "saascalc"}
+        else ORG
+    )
+    return dict(
+        BASE,
+        id=f"00000000-0000-4000-8000-0000000002{index:02d}",
+        title=title,
+        repo_url=owner + repo,
+        **extra,
+    )
 
 
 PROJECTS = [
-    project(1, "Synthetic duplicate otkrytka", "otkrytka", description="Greeting cards", service_live=True),
-    project(2, "Synthetic duplicate podmemory", "podmemory", description="Flashcards", service_live=True),
-    project(3, "Synthetic verdict", "verdict", description="A synthetic English description", service_live=True),
+    project(
+        1,
+        "Synthetic duplicate otkrytka",
+        "otkrytka",
+        description="Greeting cards",
+        service_live=True,
+    ),
+    project(
+        2,
+        "Synthetic duplicate podmemory",
+        "podmemory",
+        description="Flashcards",
+        service_live=True,
+    ),
+    project(
+        3,
+        "Synthetic verdict",
+        "verdict",
+        description="A synthetic English description",
+        service_live=True,
+    ),
     project(4, "Synthetic empty", "dawntask", description=""),
-    project(5, "Synthetic russian", "vibecheck", description="Синтетическое описание на русском языке"),
-    project(6, "Synthetic hidden live", "nuvistela", description="Hidden live service", service_live=True),
-    project(8, "Synthetic duplicate saascalc", "saascalc", description="Calculator", service_live=True),
-    project(7, "Synthetic hidden archived", "Nuvistela", description="Hidden archived service"),
+    project(
+        5,
+        "Synthetic russian",
+        "vibecheck",
+        description="Синтетическое описание на русском языке",
+    ),
+    project(
+        6,
+        "Synthetic hidden live",
+        "nuvistela",
+        description="Hidden live service",
+        service_live=True,
+    ),
+    project(
+        9,
+        "Synthetic family",
+        "pereklichka",
+        description="Family guide",
+        service_live=True,
+    ),
+    project(
+        8,
+        "Synthetic duplicate saascalc",
+        "saascalc",
+        description="Calculator",
+        service_live=True,
+    ),
+    project(
+        7,
+        "Synthetic hidden archived",
+        "Nuvistela",
+        description="Hidden archived service",
+    ),
 ]
-DUPLICATES = {"Synthetic duplicate otkrytka", "Synthetic duplicate podmemory", "Synthetic duplicate saascalc"}
-FALLBACKS = {"en": "The author has not added a description yet.", "ru": "Автор пока не добавил описание."}
+DUPLICATES = {
+    "Synthetic duplicate otkrytka",
+    "Synthetic duplicate podmemory",
+    "Synthetic duplicate saascalc",
+}
+FALLBACKS = {
+    "en": "The author has not added a description yet.",
+    "ru": "Автор пока не добавил описание.",
+}
 PROBE = """() => {
   window.__cls = 0;
   new PerformanceObserver(list => { for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; })
@@ -65,7 +134,12 @@ class ShowcaseHTTP(AuthHTTP):
 
     def route(self, route):
         target = urlparse(route.request.url)
-        if route.request.method == "GET" and target.netloc == self.origin and target.path == "/api/v1/projects" and target.query == "limit=200":
+        if (
+            route.request.method == "GET"
+            and target.netloc == self.origin
+            and target.path == "/api/v1/projects"
+            and target.query == "limit=200"
+        ):
             route.fulfill(json=self.projects)
             return
         super().route(route)
@@ -75,9 +149,21 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
     options: Namespace
 
     def open_page(self, locale, width, height, projects=PROJECTS):
-        context = self.browser.new_context(viewport={"width": width, "height": height}, locale=locale, service_workers="block")
+        context = self.browser.new_context(
+            viewport={"width": width, "height": height},
+            locale=locale,
+            service_workers="block",
+        )
         self.addCleanup(context.close)
-        context.add_cookies([{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}])
+        context.add_cookies(
+            [
+                {
+                    "name": "agentspore_locale",
+                    "value": locale,
+                    "url": self.options.base_url,
+                }
+            ]
+        )
         context.add_init_script(f"({PROBE})()")
         fixture = ShowcaseHTTP(self.options.base_url, projects)
         context.route("**/*", fixture.route)
@@ -96,15 +182,41 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
     def check_cards(self, page):
         cards = page.evaluate(CARD_REACH)
         self.assertEqual(len(cards), 6)
+        self.assertNotIn("saascalc", page.locator("main").inner_text().lower())
+        self.assertEqual(page.locator('main a[href*="saascalc" i]').count(), 0)
+        self.assertEqual(
+            page.locator(
+                'main article a[data-card-link][href*="/pereklichka/"]'
+            ).count(),
+            1,
+        )
         for card in cards:
             self.assertEqual(card, {"links": 1, "reach": True, "nested": False})
 
     def check_no_repeats(self, page):
-        titles = [t.strip().lower() for t in page.locator("main h3").all_text_contents()]
+        titles = [
+            t.strip().lower() for t in page.locator("main h3").all_text_contents()
+        ]
         self.assertEqual(len(titles), len(set(titles)), titles)
-        self.assertFalse(any(d in t for t in page.locator("main h3").all_text_contents() for d in DUPLICATES), titles)
-        sources = page.locator('main a[href^="https://github.com/AgentSpore/"]').evaluate_all("els => els.map(e => e.href)")
-        self.assertFalse([h for h in sources if h.rsplit("/", 1)[-1] in ("otkrytka", "podmemory", "saascalc")], sources)
+        self.assertFalse(
+            any(
+                d in t
+                for t in page.locator("main h3").all_text_contents()
+                for d in DUPLICATES
+            ),
+            titles,
+        )
+        sources = page.locator(
+            'main a[href^="https://github.com/AgentSpore/"]'
+        ).evaluate_all("els => els.map(e => e.href)")
+        self.assertFalse(
+            [
+                h
+                for h in sources
+                if h.rsplit("/", 1)[-1] in ("otkrytka", "podmemory", "saascalc")
+            ],
+            sources,
+        )
 
     def check_stable_thumbs(self, page, locale):
         before = page.evaluate(THUMBS)
@@ -121,17 +233,32 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
     def check_nuvistela_absent(self, page):
         self.assertNotIn("nuvistela", page.locator("main").inner_text().lower())
         self.assertEqual(page.locator('main a[href*="uvistela" i]').count(), 0)
-        self.assertEqual(page.locator("main h3", has_text="Synthetic hidden").count(), 0)
+        self.assertEqual(
+            page.locator("main h3", has_text="Synthetic hidden").count(), 0
+        )
 
     def check_sections(self, page):
         archive = page.locator('main section[aria-labelledby="project-archive"]')
         titles = archive.locator("h3").all_text_contents()
-        self.assertEqual(sorted(t.split(":")[0] for t in titles), ["Synthetic empty", "Synthetic russian"])
-        self.assertEqual(page.locator('main section[aria-labelledby="selected-services"] h3', has_text="Synthetic verdict").count(), 1)
+        self.assertEqual(
+            sorted(t.split(":")[0] for t in titles),
+            ["Synthetic empty", "Synthetic russian"],
+        )
+        self.assertEqual(
+            page.locator(
+                'main section[aria-labelledby="selected-services"] h3',
+                has_text="Synthetic verdict",
+            ).count(),
+            1,
+        )
         self.assertEqual(archive.locator("h3", has_text="Synthetic verdict").count(), 0)
-        hrefs = archive.locator("a[data-card-link]").evaluate_all("els => els.map(e => e.href)")
+        hrefs = archive.locator("a[data-card-link]").evaluate_all(
+            "els => els.map(e => e.href)"
+        )
         self.assertTrue(hrefs and all(h.startswith(ORG) for h in hrefs), hrefs)
-        self.assertEqual(archive.locator('a[href*="showcase-fixture.invalid"]').count(), 0)
+        self.assertEqual(
+            archive.locator('a[href*="showcase-fixture.invalid"]').count(), 0
+        )
 
     def check_axe(self, page):
         page.add_script_tag(path=str(AXE))
@@ -141,8 +268,15 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_invalid_destinations_keep_project_navigation(self):
-        item = dict(PROJECTS[2], deploy_url="//external.invalid", repo_url="https://owner@example.invalid/tool")
-        for locale, (width, height) in (("ru", VIEWPORTS["mobile"]), ("en", VIEWPORTS["desktop"])):
+        item = dict(
+            PROJECTS[2],
+            deploy_url="//external.invalid",
+            repo_url="https://owner@example.invalid/tool",
+        )
+        for locale, (width, height) in (
+            ("ru", VIEWPORTS["mobile"]),
+            ("en", VIEWPORTS["desktop"]),
+        ):
             with self.subTest(locale=locale):
                 page = self.open_page(locale, width, height, [item])
                 archive = page.locator('section[aria-labelledby="project-archive"]')
@@ -155,7 +289,9 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
                 page.keyboard.press("Tab")
                 self.assertTrue(link.evaluate("el => el === document.activeElement"))
                 link.scroll_into_view_if_needed()
-                page.screenshot(path=str(self.options.screenshots / f"fallback-{locale}.png"))
+                page.screenshot(
+                    path=str(self.options.screenshots / f"fallback-{locale}.png")
+                )
                 self.doCleanups()
 
     def test_cards(self):
@@ -163,7 +299,14 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
             for label, (width, height) in VIEWPORTS.items():
                 with self.subTest(locale=locale, viewport=label):
                     page = self.open_page(locale, width, height)
-                    page.screenshot(animations="disabled", path=str(self.options.screenshots / f"showcase-{locale}-{label}-fold.png"), timeout=30000)
+                    page.screenshot(
+                        animations="disabled",
+                        path=str(
+                            self.options.screenshots
+                            / f"showcase-{locale}-{label}-fold.png"
+                        ),
+                        timeout=30000,
+                    )
                     self.check_first_title_in_fold(page, height)
                     self.check_cards(page)
                     self.check_no_repeats(page)
@@ -171,7 +314,15 @@ class ShowcaseCardTests(BrowserFixture, unittest.TestCase):
                     self.check_nuvistela_absent(page)
                     self.check_sections(page)
                     self.check_axe(page)
-                    page.screenshot(animations="disabled", path=str(self.options.screenshots / f"showcase-{locale}-{label}-full.png"), full_page=True, timeout=30000)
+                    page.screenshot(
+                        animations="disabled",
+                        path=str(
+                            self.options.screenshots
+                            / f"showcase-{locale}-{label}-full.png"
+                        ),
+                        full_page=True,
+                        timeout=30000,
+                    )
 
 
 if __name__ == "__main__":

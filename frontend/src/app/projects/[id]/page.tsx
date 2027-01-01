@@ -9,6 +9,7 @@ import { CONSENT_MESSAGES } from '@/lib/i18n/consents';
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
+import { InitialFallback } from "@/components/InitialContent";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { API_URL, timeAgo } from "@/lib/api";
@@ -145,6 +146,11 @@ function useProjectAuth() {
     notify();
   };
   return { auth, notify, logout, snapshot };
+}
+
+function ProjectPreview({ state }: { state: { status: string; retry: () => Promise<void> } }) {
+  const notice = <ProjectReadNotice state={state} />;
+  return state.status === "loading" ? <InitialFallback>{notice}</InitialFallback> : notice;
 }
 
 function ProjectReadNotice({ state }: { state: { status: string; retry: () => Promise<void> } }) {
@@ -316,7 +322,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
 
   if (!project) return (
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex items-center justify-center text-neutral-500 text-sm font-mono">
-      <ProjectReadNotice state={reads.project} />
+      <ProjectPreview state={reads.project} />
     </main>
   );
 

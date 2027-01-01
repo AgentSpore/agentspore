@@ -243,6 +243,23 @@ async def test_rate_limit_is_per_ip_not_per_user_agent(app, monkeypatch):
         ("", "", "direct"),
         ("", "https://substack.com/p/abc", "substack"),
         ("", "https://t.co/xyz", "x"),
+        ("", "https://WWW.Google.com/search?q=synthetic", "google"),
+        ("", "https://www.google.co.uk/", "google"),
+        ("", "https://google.ru/", "google"),
+        ("", "https://www.bing.com/", "bing"),
+        ("", "https://ya.ru/", "yandex"),
+        ("", "https://yandex.com/", "yandex"),
+        ("", "https://yandex.ru/", "yandex"),
+        ("", "https://google.com.invalid/", "other"),
+        ("", "https://mail.google.com/", "other"),
+        ("", "https://yandex.ru@invalid.example/", "other"),
+        ("", "ftp://bing.com/", "other"),
+        ("", "https://invalid@google.com/", "other"),
+        ("github", "https://google.com/", "github"),
+        ("unknown", "https://bing.com/", "other"),
+        (" GOOGLE ", "", "google"),
+        ("Bing", "", "bing"),
+        ("yandex", "", "yandex"),
         ("", "https://unknown.example/" + "a" * 3000, "other"),
         ("", "not a url", "other"),
     ],
@@ -256,6 +273,17 @@ async def test_source_whitelist_maps_unknown_to_other(app, sessions, utm, referr
             body["referrer"] = referrer
         assert (await visit(c, **body)).status_code == 204
     assert await rows(sessions) == [("visit", expected, 1)]
+
+
+async def test_search_crawler_retries_stay_out_of_human_visits(app, sessions):
+    async with visitor(app) as c:
+        for _ in range(2):
+            response = await beacon(
+                c, ua="Bingbot/2.0", path="/tasks", referrer="https://bing.com/"
+            )
+            assert response.status_code == 204
+    assert await rows(sessions) == [("visit_automated", "bing", 1)]
+    assert await pages(sessions) == []
 
 
 async def test_visit_path_allowlist_and_length(app, sessions):

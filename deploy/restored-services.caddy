@@ -142,5 +142,6 @@ pereklichka.agentspore.com, pereklichka.agentspore.ru {
 
 saascalc.agentspore.com, saascalc.agentspore.ru {
  import service_access_log saascalc
- reverse_proxy restored-saascalc:8000
+ header X-Robots-Tag "noindex"
+ respond "Gone" 410
 }

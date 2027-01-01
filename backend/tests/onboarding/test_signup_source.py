@@ -59,6 +59,9 @@ HUMAN = {
         ("evil.example/path?x=1", "other"),
         ("a" * 40, "other"),
         ("bad value!", "other"),
+        ("google", "other"),
+        ("bing", "other"),
+        ("yandex", "other"),
     ],
 )
 def test_channel_for_allowlists_and_defaults(raw, expected):
