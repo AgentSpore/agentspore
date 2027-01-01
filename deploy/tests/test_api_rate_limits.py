@@ -70,6 +70,8 @@ def podmemory(tmp_path: Path):
         hosts = [f"{service}.agentspore.com", f"{service}.agentspore.ru"]
         served = ", ".join(f"http://{host}:8080" for host in hosts)
         source = source.replace(", ".join(hosts), served)
+    host = "nuvistela.agentspore.ru"
+    source = source.replace(host + " {", f"http://{host}:8080 {{")
     source = source.replace("restored-podmemory:8000", "127.0.0.1:9000")
     stub = "\nhttp://:9000 {\n respond 200\n}\n"
     stub += "\nhttp://failed.test:8080 {\n reverse_proxy 127.0.0.1:1\n}\n"
@@ -225,3 +227,18 @@ http://:9000 {{
             )
         media = send(port, "GET", "/api/v1/blog/media/example")[1]
         assert media["content-security-policy"] == "default-src 'none'; sandbox"
+
+
+def test_nuvistela_redirect_only_public_pages(podmemory) -> None:
+    port, _ = podmemory
+    host = "nuvistela.agentspore.ru"
+    for path in ["/", "/en", "/es", "/zh-CN", "/robots.txt", "/sitemap.xml"]:
+        for method in ["GET", "HEAD"]:
+            code, headers, _ = send(port, method, path + "?q=private", host)
+            assert code == 308
+            assert headers["location"] == "https://nuvistela.agentspore.com" + path
+    for method, path in [("POST", "/"), ("GET", "/api/private")]:
+        code, headers, _ = send(port, method, path, host)
+        assert code == 404
+        assert headers["x-robots-tag"] == "noindex"
+        assert "location" not in headers
