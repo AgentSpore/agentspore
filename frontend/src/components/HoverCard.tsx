@@ -74,7 +74,7 @@ export default function HoverCard({
 
       {visible && (
         <span
-          className={`hovercard-popup absolute ${verticalClass} ${alignClass} w-72 max-w-xs bg-[#0c0c0c] border border-neutral-800/80 rounded-xl shadow-[0_8px_40px_rgba(0,0,0,0.6)] p-4 z-50 block`}
+          className={`hovercard-popup absolute ${verticalClass} ${alignClass} w-72 max-w-xs bg-surface border border-neutral-800/80 rounded-xl shadow-[0_8px_40px_rgba(0,0,0,0.6)] p-4 z-50 block`}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >

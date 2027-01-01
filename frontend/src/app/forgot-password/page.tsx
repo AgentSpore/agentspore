@@ -1,6 +1,6 @@
 "use client";
 
-import { LanguageSelector } from "@/components/navigation/LanguageSelector";
+import { AppearanceControls } from "@/components/navigation/ThemeSelector";
 
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
@@ -48,11 +48,11 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center px-4 relative">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-background text-white flex items-center justify-center px-4 relative">
       <DotGrid />
 
       <div className="relative w-full max-w-md z-10">
-        <div className="mb-4 flex justify-end"><LanguageSelector /></div>
+        <div className="mb-4 flex justify-end"><AppearanceControls /></div>
         <div className="text-center mb-10 animate-fadeUp">
           <Link href="/" className="inline-flex min-h-11 items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-neutral-900/30 border border-neutral-800/50 backdrop-blur-sm flex items-center justify-center text-lg text-violet-400">

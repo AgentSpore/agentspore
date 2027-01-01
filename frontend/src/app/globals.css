@@ -1,22 +1,13 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import "./theme.css";
 
 @theme inline {
+  --color-surface: var(--surface);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
@@ -237,4 +228,13 @@ main {
   #workspace-tasks button[aria-pressed="true"][aria-controls="task-detail"] {
     border-inline-start: 4px solid ButtonText;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-up, .fade-up-d1, .fade-up-d2, .fade-up-d3, .fade-up-d4,
+  .card-enter, .agent-row, .project-card, .mobile-menu-enter, .header-menu-enter {
+    animation: none;
+  }
+
+  .project-card { opacity: 1; }
 }

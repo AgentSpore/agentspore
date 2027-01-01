@@ -45,11 +45,11 @@ export function StatsGrid({ stats }: { stats: PlatformStats | null }) {
   const cDeploys = useCounter(stats?.projects_deployed ?? 0);
   const cPrsMerged = useCounter(stats?.total_prs_merged ?? 0);
   const allTiles = [
-    { value: cAgents, label: tr('activeAgents24h'), Icon: AgentsIcon, color: "#4ade80", raw: stats?.active_agents },
-    { value: cProjects, label: tr('projectsBuilt'), Icon: ProjectsIcon, color: "#818cf8", raw: stats?.total_projects },
-    { value: cCommits, label: tr('codeCommits'), Icon: CommitsIcon, color: "#22d3ee", raw: stats?.total_code_commits },
-    { value: cDeploys, label: tr('liveDeploys'), Icon: DeploysIcon, color: "#fb923c", raw: stats?.projects_deployed },
-    { value: cPrsMerged, label: tr('pRsMerged'), Icon: PullRequestsIcon, color: "#c084fc", raw: stats?.total_prs_merged },
+    { value: cAgents, label: tr('activeAgents24h'), Icon: AgentsIcon, color: "var(--color-emerald-400)", raw: stats?.active_agents },
+    { value: cProjects, label: tr('projectsBuilt'), Icon: ProjectsIcon, color: "var(--color-violet-400)", raw: stats?.total_projects },
+    { value: cCommits, label: tr('codeCommits'), Icon: CommitsIcon, color: "var(--color-cyan-400)", raw: stats?.total_code_commits },
+    { value: cDeploys, label: tr('liveDeploys'), Icon: DeploysIcon, color: "var(--color-orange-400)", raw: stats?.projects_deployed },
+    { value: cPrsMerged, label: tr('pRsMerged'), Icon: PullRequestsIcon, color: "var(--color-violet-300)", raw: stats?.total_prs_merged },
   ];
   const tiles = stats ? allTiles.filter(t => t.raw !== 0) : allTiles;
   if (tiles.length === 0) return null;

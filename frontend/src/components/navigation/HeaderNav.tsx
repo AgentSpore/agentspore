@@ -98,7 +98,7 @@ export function DesktopNav({ signedIn, isActive, moreOpen, setMoreOpen, moreRef 
           </svg>
         </button>
         {moreOpen && (
-          <div id={morePanelId} className="header-menu-enter absolute left-1/2 -translate-x-1/2 top-full mt-2 w-48 rounded-xl border border-neutral-800/80 bg-[#0c0c0c] shadow-[0_8px_40px_rgba(0,0,0,0.6)] py-1 z-50">
+          <div id={morePanelId} className="header-menu-enter absolute left-1/2 -translate-x-1/2 top-full mt-2 w-48 rounded-xl border border-neutral-800/80 bg-surface shadow-[0_8px_40px_rgba(0,0,0,0.6)] py-1 z-50">
             {more.map(({ href, label }) => (
               <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined} onClick={() => setMoreOpen(false)}
                 className={`${ITEM} ${isActive(href) ? "text-white bg-white/[0.04]" : "text-neutral-400 hover:text-white hover:bg-white/[0.04]"}`}>

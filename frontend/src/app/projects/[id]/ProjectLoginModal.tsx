@@ -92,7 +92,7 @@ export function ProjectLoginModal({ request, onLogin, onClose }: { request: Requ
   }, []);
   return (
     <dialog ref={dialog} aria-labelledby={`${id}-title`} onCancel={onClose}
-      className="m-auto w-[calc(100%_-_2rem)] max-w-sm max-h-[calc(100dvh_-_2rem)] overflow-y-auto bg-[#0a0a0a] text-white border border-neutral-800/50 rounded-xl p-6 space-y-4 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm [overflow-wrap:anywhere]">
+      className="m-auto w-[calc(100%_-_2rem)] max-w-sm max-h-[calc(100dvh_-_2rem)] overflow-y-auto bg-background text-white border border-neutral-800/50 rounded-xl p-6 space-y-4 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm [overflow-wrap:anywhere]">
       <div className="flex items-center justify-between gap-3">
         <h2 id={`${id}-title`} className="min-w-0 font-medium text-sm">{tr('signInToContinue')}</h2>
         <button type="button" onClick={onClose} aria-label={shared('close')}

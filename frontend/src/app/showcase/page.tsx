@@ -112,7 +112,7 @@ export default function ShowcasePage() {
   const { liveCurated, liveOther, archive } = splitServices(data ?? [], CURATED_SERVICES[language]);
   const shownSlugs = new Set([...liveCurated.map(service => service.id), ...[...liveOther, ...archive].map(project => officialRepoSlug(project.repo_url) ?? "")]);
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white relative">
+    <div className="min-h-screen bg-background text-white relative">
       <DotGrid />
       <Header />
       <main id="main-content" tabIndex={-1} lang={language} className="relative z-10 max-w-6xl mx-auto px-6 py-12">

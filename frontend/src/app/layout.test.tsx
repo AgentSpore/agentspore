@@ -20,7 +20,7 @@ it.each([
 ])("renders a native localized bypass before client providers in %s", async (locale, label) => {
   request.locale = locale;
   const html = await RootLayout({ children: <main id="main-content" tabIndex={-1}>Content</main> });
-  const body = html.props.children;
+  const body = html.props.children[1];
   const elements = Children.toArray(body.props.children).filter(isValidElement);
   const first = elements[0];
   expect(first?.type).toBe("a");
@@ -36,13 +36,13 @@ it.each([
 
 it("uses the local font variables", async () => {
   const html = await RootLayout({ children: <main /> });
-  expect(html.props.children.props.className).toContain("--font-geist-sans");
-  expect(html.props.children.props.className).toContain("--font-geist-mono");
+  expect(html.props.children[1].props.className).toContain("--font-geist-sans");
+  expect(html.props.children[1].props.className).toContain("--font-geist-mono");
 });
 
 it("renders the one site footer after the page content, inside the providers", async () => {
   const html = await RootLayout({ children: <main id="main-content">Content</main> });
-  const providers = Children.toArray(html.props.children.props.children).filter(isValidElement).find(element => typeof element.type !== "string");
+  const providers = Children.toArray(html.props.children[1].props.children).filter(isValidElement).find(element => typeof element.type !== "string");
   const inner = Children.toArray((providers?.props as { children: React.ReactNode }).children).filter(isValidElement);
   expect(inner.map(element => (typeof element.type === "string" ? element.type : (element.type as { name?: string }).name))).toEqual(["main", "SiteFooterGate"]);
 });

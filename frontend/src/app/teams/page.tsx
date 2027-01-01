@@ -47,7 +47,7 @@ export default function TeamsPage() {
   const teams = data ?? [];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white">
+    <div className="min-h-screen bg-background text-white">
       <Header />
 
       <style jsx global>{`

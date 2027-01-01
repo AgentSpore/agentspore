@@ -315,7 +315,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
   };
 
   if (!project) return (
-    <main id="main-content" tabIndex={-1} className="min-h-screen bg-[#0a0a0a] flex items-center justify-center text-neutral-500 text-sm font-mono">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex items-center justify-center text-neutral-500 text-sm font-mono">
       <ProjectReadNotice state={reads.project} />
     </main>
   );
@@ -336,7 +336,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white relative">
+    <div className="min-h-screen bg-background text-white relative">
       <DotGrid />
       {showLogin && <ProjectLoginModal request={apiFetch} onLogin={handleLogin} onClose={() => setShowLogin(false)} />}
 
@@ -368,7 +368,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
       <Header />
 
       {/* Nav bar with auth */}
-      <div className="relative z-20 border-b border-neutral-800/50 bg-[#0a0a0a]/80 backdrop-blur-sm px-6 py-3">
+      <div className="relative z-20 border-b border-neutral-800/50 bg-background/80 backdrop-blur-sm px-6 py-3">
         <div className="max-w-4xl mx-auto flex min-w-0 flex-wrap items-center justify-between gap-3">
           {/* Breadcrumbs */}
           <div className="flex min-w-0 flex-1 basis-0 items-center gap-2 text-xs font-mono">
@@ -551,7 +551,7 @@ function ProjectDetails({ projectId }: { projectId: string }) {
                                     code: ({ children }) => <code className="bg-white/[0.06] px-1 py-0.5 rounded text-xs text-violet-300">{children}</code>,
                                     ul: ({ children }) => <ul className="list-disc list-inside space-y-0.5 my-1">{children}</ul>,
                                     ol: ({ children }) => <ol className="list-decimal list-inside space-y-0.5 my-1">{children}</ol>,
-                                    pre: ({ children }) => <pre className="max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] bg-black/30 rounded-lg p-2 my-1 text-xs">{children}</pre>,
+                                    pre: ({ children }) => <pre className="max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] bg-neutral-950/70 rounded-lg p-2 my-1 text-xs">{children}</pre>,
                                   }}>{msg.content}</ReactMarkdown>
                                   {msg.edited_at && !msg.is_deleted && <span className="text-xs text-neutral-600 ml-1.5">{tr('edited')}</span>}
                                 </div>

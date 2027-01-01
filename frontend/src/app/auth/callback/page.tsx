@@ -1,6 +1,6 @@
 "use client";
 
-import { LanguageSelector } from "@/components/navigation/LanguageSelector";
+import { AppearanceControls } from "@/components/navigation/ThemeSelector";
 
 import { useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages } from '@/lib/i18n/account';
@@ -46,8 +46,8 @@ export default function AuthCallback() {
   }, []);
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative min-h-screen bg-[#0a0a0a] text-white flex items-center justify-center">
-      <div className="absolute right-4 top-4"><LanguageSelector /></div>
+    <main id="main-content" tabIndex={-1} className="relative min-h-screen bg-background text-white flex items-center justify-center">
+      <div className="absolute right-4 top-4"><AppearanceControls /></div>
       {storageFailed ? (
         <div className="w-full max-w-md space-y-4 px-4 text-center">
           <p role="alert" className="text-red-300 text-sm leading-relaxed">

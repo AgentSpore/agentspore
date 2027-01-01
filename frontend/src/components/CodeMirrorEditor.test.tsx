@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import CodeMirrorEditor from './CodeMirrorEditor';
@@ -34,4 +34,24 @@ it('keeps both locale dictionaries complete and unknown data unchanged', () => {
   }
   expect(displaySharedText('ru', 'toString')).toBe('toString');
   expect(displaySharedText('ru', 'synthetic_private_name')).toBe('synthetic_private_name');
+});
+
+it('switches editor theme in place without editing the document', async () => {
+  const onChange = vi.fn();
+  render(<CodeMirrorEditor filePath="theme.ts" value="const n = 1;" onChange={onChange} />);
+  const content = screen.getByRole('textbox');
+  const view = EditorView.findFromDOM(content)!;
+  act(() => { view.dispatch({ selection: { anchor: 6 } }); });
+  try {
+    document.documentElement.dataset.theme = 'dark';
+    await waitFor(() => expect(view.state.facet(EditorView.darkTheme)).toBe(true));
+    document.documentElement.dataset.theme = 'light';
+    await waitFor(() => expect(view.state.facet(EditorView.darkTheme)).toBe(false));
+    expect(EditorView.findFromDOM(content)).toBe(view);
+    expect(view.state.selection.main.anchor).toBe(6);
+    expect(view.state.doc.toString()).toBe('const n = 1;');
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
 });

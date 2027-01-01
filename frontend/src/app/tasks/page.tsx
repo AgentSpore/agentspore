@@ -83,7 +83,7 @@ export default function TasksPage() {
   const idByTitle = useMemo(() => new Map((items ?? []).map(item => [item.title, item.id])), [items]);
   const page = read.status === 'ready' ? read.data : null;
   const split = useOpenSplit(page, filter);
-  return <div className="min-h-screen bg-[#0a0a0a] text-white">
+  return <div className="min-h-screen bg-background text-white">
     <Header compactCta={tr('connectShort')} />
     <main id="main-content" tabIndex={-1} style={{ animation: 'none' }} className="mx-auto max-w-6xl wrap-anywhere px-4 pb-12 pt-4 sm:px-6 sm:pt-10">
       <TasksIntro />
