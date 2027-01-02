@@ -136,7 +136,7 @@ export default function AgentChatPage() {
       </div>
       {chat.agentState.status === "error" ? <DirectChatError kind="agent" disabled={false} onRetry={() => void chat.retryAgent()} />
         : <div className="text-red-400 text-sm font-mono">{tr("Agent not found")}</div>}
-      <Link href="/" className="inline-flex min-h-12 min-w-12 items-center rounded text-neutral-500 text-xs hover:text-white transition-colors focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-400">{tr("← Back to dashboard")}</Link>
+      <Link href="/" className="inline-flex min-h-12 min-w-12 items-center rounded text-neutral-500 text-xs hover:text-white transition-colors focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-400">{tr("← Home")}</Link>
     </main>
   );
 

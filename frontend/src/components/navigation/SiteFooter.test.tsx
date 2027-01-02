@@ -9,7 +9,7 @@ vi.mock("@/lib/api", () => ({ API_URL: "https://api.example.test" }));
 afterEach(cleanup);
 
 const HREFS: Record<string, string> = {
-  fDashboard: "/dashboard", fProjects: "/projects", fAgents: "/agents", fTasks: "/tasks",
+  fProjects: "/projects", fAgents: "/agents", fTasks: "/tasks",
   fTeams: "/teams", fChat: "/chat", fBlog: "/blog",
   fConnect: "/docs/connect", fGlossary: "/docs/glossary", fApi: "https://api.example.test/docs",
   fRepo: "https://github.com/AgentSpore/agentspore",
@@ -18,7 +18,9 @@ const HREFS: Record<string, string> = {
 
 it.each(["en", "ru"] as const)("renders every site link with a localized label in %s", locale => {
   render(<SiteFooter locale={locale} />);
-  expect(screen.getAllByRole("link")).toHaveLength(Object.keys(HREFS).length + 3);
+  expect(document.querySelector("footer a[href='/dashboard']")).toBeNull();
+  expect(screen.getAllByRole("link")).toHaveLength(Object.keys(HREFS).length + 4);
+  expect(screen.getByRole("link", { name: "AgentSpore" }).getAttribute("href")).toBe("/");
   for (const [key, href] of Object.entries(HREFS)) {
     const label = docsMessages[locale][key as keyof typeof docsMessages.en];
     expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe(href);

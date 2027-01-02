@@ -70,3 +70,11 @@
 :where(input:not([type="checkbox"], [type="radio"]), textarea, select).border:not(:focus, [aria-invalid="true"], :disabled) {
   border-color: light-dark(#83899b, #797d8b);
 }
+
+.brand-dark { display: none; }
+:root[data-theme="dark"] .brand-light { display: none; }
+:root[data-theme="dark"] .brand-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .brand-light { display: none; }
+  :root:not([data-theme]) .brand-dark { display: block; }
+}

@@ -44,7 +44,7 @@ PAGES = {
     "/profile": set(),
 }
 PREFETCH = set(PAGES) | set(
-    "/ /workspace /projects /tasks /agents /showcase /dashboard /chat /teams /blog /token"
+    "/ /workspace /projects /tasks /agents /showcase /chat /teams /blog /token"
     " /docs/connect".split()
 )
 GETS = {
@@ -130,7 +130,7 @@ class AuthHTTP:
         if target.netloc != self.origin or target.scheme != "http":
             self.reject(route)
             return
-        if request.method == "GET" and target.path.startswith("/_next/"):
+        if request.method == "GET" and self.accepts_asset(target):
             route.continue_()
             return
         if funnel_beacon.answer(route, target):
@@ -147,17 +147,23 @@ class AuthHTTP:
                 self.requests.append({"action": action, "body": body})
                 self.pending.append(route)
                 return
-        if (
-            request.method == "GET"
-            and target.path == "/favicon.ico"
-            and (
-                not target.query
-                or re.fullmatch(r"favicon\.[a-z0-9]{1,48}\.ico", target.query)
-            )
-        ):
-            route.fulfill(status=204)
-            return
         self.reject(route)
+
+    @staticmethod
+    def accepts_asset(target: ParseResult) -> bool:
+        if target.path.startswith("/_next/"):
+            return True
+        if target.path in {
+            "/agentspore-logo-light-bg.png",
+            "/agentspore-logo-dark-bg.png",
+        }:
+            return not target.query
+        if target.path not in {"/favicon.ico", "/icon.svg", "/apple-icon.png"}:
+            return False
+        name, ext = target.path[1:].split(".")
+        return not target.query or bool(
+            re.fullmatch(rf"{name}\.[a-z0-9_-]{{1,48}}\.{ext}", target.query)
+        )
 
 
 class BrowserFixture:

@@ -176,7 +176,7 @@ it.each([200, 503, 'network'] as const)('keeps resend account-neutral after %s',
 });
 
 it('redirects to the profile with the email-verified marker after success', async () => {
-  const destination = { href: '', origin: window.location.origin };
+  const destination = { href: window.location.href, origin: window.location.origin };
   vi.stubGlobal('window', new Proxy(window, {
     get: (target, property) => property === 'location' ? destination : Reflect.get(target, property),
   }));

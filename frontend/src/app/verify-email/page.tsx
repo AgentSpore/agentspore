@@ -7,6 +7,7 @@ import { localeTag } from '@/lib/i18n/locale';
 import { useLocale, useTranslations } from '@/lib/i18n/LocaleProvider';
 import { accountMessages, displayAccountLabel } from '@/lib/i18n/account';
 
+import { BrandLink } from "@/components/navigation/BrandLink";
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
@@ -136,12 +137,7 @@ function VerifyEmailInner() {
         <div className="mb-4 flex justify-end"><AppearanceControls /></div>
         {/* Logo */}
         <div className="text-center mb-10 animate-fadeUp">
-          <Link href="/" className="inline-flex min-h-11 min-w-11 items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-neutral-900/30 border border-neutral-800/50 backdrop-blur-sm flex items-center justify-center text-lg text-cyan-400">
-              &gt;_
-            </div>
-            <span className="text-xl font-bold font-mono">AgentSpore</span>
-          </Link>
+          <BrandLink large />
         </div>
 
         <div className="bg-neutral-900/30 border border-neutral-800/50 rounded-xl backdrop-blur-sm p-8 animate-fadeUp animation-delay-100">

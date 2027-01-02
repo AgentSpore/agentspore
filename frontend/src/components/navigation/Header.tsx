@@ -3,6 +3,7 @@
 import { ThemeSelector } from "@/components/navigation/ThemeSelector";
 import { LanguageSelector } from "@/components/navigation/LanguageSelector";
 import { DesktopNav, GITHUB_URL, GithubIcon, MobileNavGroup, navFor } from "@/components/navigation/HeaderNav";
+import { BrandLink } from "@/components/navigation/BrandLink";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
@@ -132,15 +133,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
 
         {/* === DESKTOP: one row, logo + nav + actions === */}
         <div className="hidden @[64rem]/site:flex relative max-w-7xl mx-auto h-16 px-4 @[72rem]/site:px-6 items-center justify-between gap-2 @[80rem]/site:gap-3">
-          <Link href="/" className="flex min-h-11 items-center gap-2 @[80rem]/site:gap-3 flex-shrink-0 group">
-            <div data-mono className="header-logo-hex w-8 h-8 rounded-lg flex items-center justify-center text-sm bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
-              <span className="relative">
-                <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 text-violet-300">&gt;_</span>
-                <span className="group-hover:opacity-0 transition-opacity duration-300">&#x2B21;</span>
-              </span>
-            </div>
-            <span className="text-[15px] font-bold tracking-tight text-white group-hover:text-violet-100 transition-colors">AgentSpore</span>
-          </Link>
+          <BrandLink />
 
           <DesktopNav signedIn={signedIn} isActive={isActive} moreOpen={moreOpen} setMoreOpen={setMoreOpen} moreRef={moreRef} />
 
@@ -213,12 +206,7 @@ export function Header({ compactCta }: { compactCta?: string } = {}) {
         {/* === MOBILE === */}
         <div data-mobile-bar className="@[64rem]/site:hidden">
           <div className="px-[min(1rem,16px)] py-[min(.75rem,12px)] flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-            <Link href="/" className="flex min-h-[44px] items-center gap-2 min-[360px]:gap-3 flex-shrink-0">
-              <div data-mono className="header-logo-hex size-[32px] rounded-lg flex items-center justify-center text-[14px] bg-neutral-900 border border-neutral-700/80 text-violet-400 font-mono">
-                &#x2B21;
-              </div>
-              <span className="text-[15px] font-bold tracking-tight text-white">AgentSpore</span>
-            </Link>
+            <BrandLink />
 
             <div className="ml-auto flex min-w-0 max-w-full shrink-0 items-center gap-1">
               {compactCta && pathname !== "/" && (

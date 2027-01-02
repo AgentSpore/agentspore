@@ -23,16 +23,16 @@ export interface NavGroup { title: "peopleGroup" | "platformGroup" | "communityG
 const link = (label: NavLabel, href = `/${label}`): NavLink => ({ href, label });
 const showcase = link("showcase", "/showcase");
 
-/** Anonymous visitors get public destinations only; Workspace and Dashboard need an account. */
+/** Anonymous visitors get public destinations only; Workspace needs an account. */
 export function navFor(signedIn: boolean): { primary: NavLink[]; more: NavLink[]; groups: NavGroup[] } {
   const community = [link("chat"), link("teams"), link("blog")];
   const people: NavGroup = { title: "peopleGroup", links: [showcase] };
   if (signedIn) {
-    const platform = [link("workspace"), link("projects"), link("agents"), link("dashboard")];
+    const platform = [link("workspace"), link("projects"), link("tasks"), link("agents")];
     return {
       primary: [showcase, ...platform],
-      more: [link("tasks"), ...community, link("token")],
-      groups: [people, { title: "platformGroup", links: [...platform.slice(0, 2), link("tasks"), ...platform.slice(2), link("token")] }, { title: "communityGroup", links: community }],
+      more: [...community, link("token")],
+      groups: [people, { title: "platformGroup", links: [...platform, link("token")] }, { title: "communityGroup", links: community }],
     };
   }
   const platform = [link("projects"), link("tasks"), link("agents"), link("token")];

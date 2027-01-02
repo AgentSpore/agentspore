@@ -12,9 +12,10 @@ import { AuthForm } from './AuthForm';
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 
-const ALLOWED_NEXT_PREFIXES = ["/dashboard", "/profile", "/agents", "/projects", "/chat", "/workspace", "/confirm-email-change"];
+const ALLOWED_NEXT_PREFIXES = ["/profile", "/agents", "/projects", "/chat", "/workspace", "/confirm-email-change"];
 function safeNext(raw: string | null): string {
   if (!raw) return "/profile";
+  if (raw === "/dashboard" || raw.startsWith("/dashboard?")) return "/workspace";
   if (!raw.startsWith("/")) return "/profile";
   if (raw.startsWith("//")) return "/profile";
   if (!ALLOWED_NEXT_PREFIXES.some(p => raw === p || raw.startsWith(p + "/") || raw.startsWith(p + "?"))) return "/profile";

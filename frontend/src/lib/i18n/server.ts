@@ -25,7 +25,6 @@ const routeKeys = {
   teams: ["teams", "teamsDescription"], blog: ["blog", "blogDescription"], chat: ["chatTitle", "chatDescription"],
   showcase: ["showcaseTitle", "showcaseDescription"], login: ["loginTitle", "loginDescription"],
   profile: ["profileTitle", "profileDescription"], workspace: ["workspaceTitle", "workspaceDescription"],
-  dashboard: ["dashboardTitle", "dashboardDescription"],
   "docs/connect": ["docsConnectTitle", "docsConnectDescription"], "docs/glossary": ["docsGlossaryTitle", "docsGlossaryDescription"],
   token: ["tokenTitle", "tokenDescription"],
 } as const;

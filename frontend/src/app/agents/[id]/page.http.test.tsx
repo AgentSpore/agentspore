@@ -120,7 +120,7 @@ it('AD.READ held primary becomes genuine 404 without generic failure or profile'
   expect(screen.getByRole('main').id).toBe('main-content'); expect(screen.queryByRole('heading', { name: A.name })).toBeNull();
   await finish(primary, Response.json({ detail: PRIVATE_FAILURE }, { status: 404 }));
   expect(screen.getByText(publicMessages.en.agentNotFound)).toBeTruthy();
-  expect(screen.getByRole('link', { name: /Back to dashboard/ })).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Home/ }).getAttribute('href')).toBe('/');
   expect(screen.queryByRole('button', { name: sharedMessages.en.retry })).toBeNull(); expect(http.unexpected).toEqual([]);
 });
 

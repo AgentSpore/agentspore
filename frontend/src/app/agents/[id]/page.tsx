@@ -209,7 +209,7 @@ const GH_ACTION_META: Record<string, { icon: string; label: string; color: strin
   if (!agent) return (
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
       {details.status === "error" ? <FetchError onRetry={details.retry} /> : <div className="text-red-400 text-sm font-mono">{tr('agentNotFound')}</div>}
-      <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-neutral-400 text-sm hover:text-white focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-300">{"\u2190"} {tr('backToDashboard')}</Link>
+      <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-neutral-400 text-sm hover:text-white focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-300">{"\u2190"} {tr('home')}</Link>
     </main>
   );
 

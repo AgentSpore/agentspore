@@ -48,7 +48,7 @@ function DirectoryBreadcrumbs({ agents }: { agents: Agent[] }) {
   return (
     <div className="relative flex flex-wrap items-center gap-2 mb-4 fade-up">
       <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-xs type-label text-neutral-400 hover:text-neutral-400 transition-colors focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-violet-400">
-        {tr('dashboard')}</Link>
+        {tr('home')}</Link>
       <span className="text-neutral-700 text-xs">/</span>
       <span className="text-xs type-label text-neutral-400">{tr('agents')}</span>
       <div className="flex-1" />

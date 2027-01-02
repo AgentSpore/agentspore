@@ -37,6 +37,14 @@ it.each(['en', 'ru'] as const)('opens registration from its incoming link in %s'
   vi.stubGlobal('fetch', providersFetch({ github: false, google: false }));
   render(<LocaleProvider initialLocale={locale}><LoginPage /></LocaleProvider>);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(accountMessages[locale].createAccount);
+  const brands = screen.getAllByRole('link', { name: 'AgentSpore' });
+  expect(brands).toHaveLength(2);
+  for (const brand of brands) {
+    expect(brand.getAttribute('href')).toBe('/');
+    expect([...brand.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual([
+      '/agentspore-logo-light-bg.png', '/agentspore-logo-dark-bg.png',
+    ]);
+  }
   expect(screen.getByLabelText(accountMessages[locale].name)).toHaveProperty('required', true);
   expect(screen.getByLabelText(accountMessages[locale].password).getAttribute('autocomplete')).toBe('new-password');
 });
@@ -45,12 +53,15 @@ it.each([
   ['/workspace', '/workspace'],
   ['/workspace?view=tasks', '/workspace?view=tasks'],
   ['/projects', '/projects'],
+  ['/dashboard', '/workspace'],
+  ['/dashboard?next=//invalid.example', '/workspace'],
+  ['/dashboard-other', '/profile'],
   ['https://external.example.invalid/workspace', '/profile'],
   ['//external.example.invalid/workspace', '/profile'],
   ['/workspace-untrusted', '/profile'],
 ])('redirects a successful sign-in safely: %s', async (next, expected) => {
   navigation.query = new URLSearchParams({ next }).toString();
-  const destination = { href: '' };
+  const destination = { href: window.location.href };
   vi.stubGlobal('window', new Proxy(window, {
     get: (target, property) => property === 'location' ? destination : Reflect.get(target, property),
   }));
