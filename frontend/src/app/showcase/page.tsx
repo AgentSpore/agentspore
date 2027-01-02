@@ -1,7 +1,7 @@
 "use client";
 import { useContext } from "react";
 import { ShowcaseSeed } from "./ShowcaseSeed";
-import { PublicServiceCards, usePublicServices } from "@/components/PublicServiceCards";
+import { PublicServiceCards, usePublicServices } from "@/components/services/PublicServiceCards";
 
 import Link from "next/link";
 import { publicMessages } from "@/lib/i18n/public";

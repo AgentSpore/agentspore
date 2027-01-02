@@ -1,5 +1,5 @@
 "use client";
-import { PublicServiceCards, usePublicServices } from "@/components/PublicServiceCards";
+import { PublicServiceCards, usePublicServices } from "@/components/services/PublicServiceCards";
 
 import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import Link from "next/link";

@@ -64,3 +64,14 @@ it("hides retired SaaSCalc even with a stale positive probe", () => {
   const calc = project("saascalc", { status: "historical", service_live: true, repo_url: "https://github.com/AgentSpore/SaaSCalc/" });
   expect(splitServices([calc], curated)).toEqual(splitServices([], curated));
 });
+
+it("keeps a seventh live service in the initial showcase selection", () => {
+  const others = Array.from({ length: 6 }, (_, index) =>
+    project("other" + index, { service_live: true, deploy_url: "https://example.test/" }));
+  const seventh = project("podmemory", { repo_url: "https://github.com/AgentSpore/podmemory", service_live: true });
+  for (const services of Object.values(CURATED_SERVICES)) {
+    const selection = splitServices([...others, seventh], services);
+    expect(selection.liveCurated.map(item => item.id)).toEqual(["podmemory"]);
+    expect(selection.liveOther).toHaveLength(6);
+  }
+});

@@ -1,5 +1,5 @@
 "use client";
-import { matchesPublicService, PublicServiceCards, usePublicServices } from "@/components/PublicServiceCards";
+import { matchesPublicService, PublicServiceCards, usePublicServices } from "@/components/services/PublicServiceCards";
 import { privateMessages } from "@/lib/i18n/privateProjects";
 
 import { docsMessages } from "@/lib/i18n/docs";

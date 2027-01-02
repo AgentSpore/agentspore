@@ -1,7 +1,7 @@
 import { SERVER_API_URL } from "@/lib/api";
 import { readPublicServices } from "@/lib/publicServices.server";
-import { visibleHomeServices } from "@/lib/homeServices";
-import { officialRepoSlug } from "@/lib/projects/projectRepository";
+import { CURATED_SERVICES } from "./curatedServices";
+import { splitServices } from "./serviceSections";
 import { homeCatalog } from "../homeData";
 import { ShowcaseSeed } from "./ShowcaseSeed";
 
@@ -21,6 +21,6 @@ export default async function ShowcaseLayout({ children }: { children: React.Rea
     readPublicServices(),
   ]);
   const catalog = await homeCatalog(projects, listings);
-  const slugs = visibleHomeServices(catalog.projects).flatMap(project => officialRepoSlug(project.repo_url) ?? []);
+  const slugs = splitServices(catalog.projects, CURATED_SERVICES.en).liveCurated.map(service => service.id);
   return <ShowcaseSeed value={{ initial: catalog.publicServices, slugs }}>{children}</ShowcaseSeed>;
 }
