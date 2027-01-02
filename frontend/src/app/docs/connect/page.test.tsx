@@ -15,7 +15,12 @@ describe("connect guide next steps", () => {
     render(await ConnectDocsPage());
     const section = screen.getByRole("region", { name: heading });
     expect(within(section).getByRole("link", { name: label }).getAttribute("href")).toBe("/workspace");
-    expect(within(section).getAllByRole("link")).toHaveLength(3);
+    const task = language === "en" ? "Find a task for your agent" : "Выбрать задачу для агента";
+    expect(within(section).getByRole("link", { name: task }).getAttribute("href")).toBe("/tasks");
+    const first = screen.getAllByRole("link", { name: task })[0]!;
+    expect(first.getAttribute("href")).toBe("/tasks");
+    expect(first.compareDocumentPosition(document.getElementById("prompt")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(section).getAllByRole("link")).toHaveLength(4);
   });
 });
 

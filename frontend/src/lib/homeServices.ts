@@ -8,6 +8,7 @@ export type HomeServiceProject = Pick<Project, "id" | "title" | "description" | 
 export interface HomeServicesData {
   status: "loading" | "ready" | "error";
   projects: HomeServiceProject[];
+  publicServices?: import("./publicServices").PublicService[];
 }
 
 function isCatalogRecord(value: unknown): value is Record<string, unknown> {

@@ -112,6 +112,14 @@ class AuthHTTP:
         request = route.request
         if request.method != "GET" or target.query:
             return False
+        if (
+            target.path == "/public-services.json"
+            and "authorization" not in request.headers
+            and "cookie" not in request.headers
+            and request.resource_type == "fetch"
+        ):
+            route.fulfill(json=[])
+            return True
         if target.path in GETS:
             route.fulfill(json=GETS[target.path])
             return True

@@ -48,7 +48,9 @@ PROJECTS = [
     },
     {
         "id": "00000000-0000-4000-8000-000000000102",
-        "title": ("Synthetic building project — длинное название ещё не опубликованного проекта"),
+        "title": (
+            "Synthetic building project — длинное название ещё не опубликованного проекта"
+        ),
         "description": (
             "Synthetic non-live description. Длинный текст второго проекта для п"
             "роверки переноса и доступности независимых кнопок. Building means s"
@@ -114,6 +116,14 @@ class ProjectCardTests(detail.DetailBrowser):
         """Serve exact list contracts, hold synthetic votes and reject unknown traffic."""
         request, target = route.request, urlparse(route.request.url)
         local = target.netloc == urlparse(self.options.base_url).netloc
+        if (
+            request.method == "GET"
+            and target.path == "/public-services.json"
+            and not target.query
+            and "authorization" not in request.headers
+            and local
+        ):
+            return route.fulfill(json=[])
         if local and request.method == "GET" and target.path == "/api/v1/projects":
             self.requested.append(target.path + "?" + target.query)
             query = parse_qs(target.query)
@@ -124,14 +134,24 @@ class ProjectCardTests(detail.DetailBrowser):
             rows = [
                 p
                 for p in PROJECTS
-                if all(p[key] == query[key][0] for key in ("category", "status") if key in query)
+                if all(
+                    p[key] == query[key][0]
+                    for key in ("category", "status")
+                    if key in query
+                )
             ]
             offset = int(query.get("offset", ["0"])[0])
             limit = int(query.get("limit", ["100"])[0])
             rows = sorted(rows, key=lambda p: str(p["created_at"]), reverse=True)[
                 offset : offset + limit
             ]
-            payload = SERVER_ERROR if self.mode == "error" else [] if self.mode == "empty" else rows
+            payload = (
+                SERVER_ERROR
+                if self.mode == "error"
+                else []
+                if self.mode == "empty"
+                else rows
+            )
             route.fulfill(status=503 if self.mode == "error" else 200, json=payload)
         elif (
             local
@@ -146,11 +166,19 @@ class ProjectCardTests(detail.DetailBrowser):
     def open_page(self, locale, width, mode="populated"):
         """Open isolated anonymous state and wait for finite font/animation layout."""
         context = self.browser.new_context(
-            viewport={"width": width, "height": 900}, locale=locale, service_workers="block"
+            viewport={"width": width, "height": 900},
+            locale=locale,
+            service_workers="block",
         )
         self.addCleanup(context.close)
         context.add_cookies(
-            [{"name": "agentspore_locale", "value": locale, "url": self.options.base_url}]
+            [
+                {
+                    "name": "agentspore_locale",
+                    "value": locale,
+                    "url": self.options.base_url,
+                }
+            ]
         )
         self.mode, self.unexpected, self.requested = mode, [], []
         self.votes, self.pending_votes = [], []
@@ -181,11 +209,16 @@ class ProjectCardTests(detail.DetailBrowser):
         records["page"] = page.evaluate(
             "() => ({viewport: innerWidth, documentWidth: document.documentElement.scrollWidth})"
         )
-        records["requests"], records["unexpected"] = list(self.requested), list(self.unexpected)
+        records["requests"], records["unexpected"] = (
+            list(self.requested),
+            list(self.unexpected),
+        )
         (self.options.screenshots / f"{tag}.json").write_text(
             json.dumps(records, ensure_ascii=False, indent=2)
         )
-        page.screenshot(path=str(self.options.screenshots / f"{tag}.png"), full_page=True)
+        page.screenshot(
+            path=str(self.options.screenshots / f"{tag}.png"), full_page=True
+        )
 
     def measure_actions(self, controls):
         """Measure each independent target after scrolling its own hit area into view."""
@@ -213,12 +246,16 @@ class ProjectCardTests(detail.DetailBrowser):
             with self.subTest(action=record["name"]):
                 self.assertGreaterEqual(record["width"], 44, record)
                 self.assertGreaterEqual(record["height"], 44, record)
-                self.assertGreaterEqual(record["x"], max(0, record["parentX"]) - 1, record)
+                self.assertGreaterEqual(
+                    record["x"], max(0, record["parentX"]) - 1, record
+                )
                 self.assertLessEqual(record["right"], record["parentRight"] + 1, record)
                 self.assertGreaterEqual(
                     record["viewportTop"], max(0, record["headerBottom"]) - 1, record
                 )
-                self.assertLessEqual(record["viewportBottom"], record["viewportHeight"] + 1, record)
+                self.assertLessEqual(
+                    record["viewportBottom"], record["viewportHeight"] + 1, record
+                )
                 self.assertTrue(record["hit"], record)
 
     def test_populated_cards_targets_text_and_keyboard_in_six_layouts(self):
@@ -232,22 +269,29 @@ class ProjectCardTests(detail.DetailBrowser):
                         controls = cards.locator("h3 a, button, a[target]")
                         records = {
                             "actions": self.measure_actions(controls),
-                            "text": cards.evaluate_all("cards => cards.flatMap(" + TEXT + ")"),
+                            "text": cards.evaluate_all(
+                                "cards => cards.flatMap(" + TEXT + ")"
+                            ),
                         }
                         records["keyboard"] = self.keyboard_actions(page, controls, tag)
                         self.save(page, tag, records)
                         with self.subTest(property="controls"):
                             self.assertEqual(cards.count(), 2)
                             self.assertEqual(len(records["actions"]), 9)
-                            self.assert_actions(records["actions"] + records["keyboard"])
+                            self.assert_actions(
+                                records["actions"] + records["keyboard"]
+                            )
                         with self.subTest(property="text"):
                             self.assertTrue(records["text"])
                             self.assertEqual(
-                                [t for t in records["text"] if t["size"] < MIN_TEXT_PX], []
+                                [t for t in records["text"] if t["size"] < MIN_TEXT_PX],
+                                [],
                             )
                         for focus in records["keyboard"]:
                             with self.subTest(focus=focus["name"]):
-                                self.assertTrue(focus["focused"] and focus["focusVisible"], focus)
+                                self.assertTrue(
+                                    focus["focused"] and focus["focusVisible"], focus
+                                )
                                 self.assertNotEqual(focus["outline"], "none", focus)
                                 self.assertGreater(focus["outlineWidth"], 0, focus)
                         self.assertLessEqual(records["page"]["documentWidth"], width)
@@ -296,7 +340,9 @@ class ProjectCardTests(detail.DetailBrowser):
                         records = {"actions": self.measure_actions(controls)}
                         self.save(page, f"{mode}-{locale}", records)
                         self.assertEqual(page.locator("article").count(), 0)
-                        self.assertEqual(len(records["actions"]), 2 if mode == "empty" else 1)
+                        self.assertEqual(
+                            len(records["actions"]), 2 if mode == "empty" else 1
+                        )
                         self.assert_actions(records["actions"])
                         self.assertLessEqual(records["page"]["documentWidth"], 320)
                         if mode == "error":

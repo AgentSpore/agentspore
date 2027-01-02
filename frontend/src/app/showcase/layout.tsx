@@ -1,3 +1,10 @@
+import { SERVER_API_URL } from "@/lib/api";
+import { readPublicServices } from "@/lib/publicServices.server";
+import { CURATED_SERVICES } from "./curatedServices";
+import { splitServices } from "./serviceSections";
+import { homeCatalog } from "../homeData";
+import { ShowcaseSeed } from "./ShowcaseSeed";
+
 import type { Metadata } from "next";
 import { getPageMetadata } from "@/lib/i18n/server";
 
@@ -6,6 +13,14 @@ export function generateMetadata(): Promise<Metadata> {
   return getPageMetadata("showcase");
 }
 
-export default function ShowcaseLayout({ children }: { children: React.ReactNode }) {
-  return children;
+/** Only pass approved destinations and public slugs into the initial view. */
+export default async function ShowcaseLayout({ children }: { children: React.ReactNode }) {
+  if (!/^https?:\/\//.test(SERVER_API_URL)) return children;
+  const [projects, listings] = await Promise.allSettled([
+    fetch(`${SERVER_API_URL}/api/v1/projects?limit=200`, { cache: "no-store", signal: AbortSignal.timeout(3000) }),
+    readPublicServices(),
+  ]);
+  const catalog = await homeCatalog(projects, listings);
+  const slugs = splitServices(catalog.projects, CURATED_SERVICES.en).liveCurated.map(service => service.id);
+  return <ShowcaseSeed value={{ initial: catalog.publicServices, slugs }}>{children}</ShowcaseSeed>;
 }

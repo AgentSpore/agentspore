@@ -22,7 +22,7 @@ export interface CuratedService {
 
 /** Public operator contact approved for service feedback. */
 export const SERVICE_CONTACT_URL = "https://t.me/exzentttt";
-const GUIDE_URL = "https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md";
+const PEREKLICHKA_URL = "https://pereklichka.agentspore.com/";
 
 /** Page copy uses one local dictionary; API project descriptions retain their own language. */
 export const SHOWCASE_COPY = {
@@ -66,7 +66,7 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
       result: "Read saved notes, reveal card answers and export a backup. Your library stays in this browser.",
       limits: "A backup is needed for this workflow. Creating new summaries and transcribing media are not verified as available. Clearing browser storage removes saved material unless backed up.",
       checked: "21 October 2026: public library import, Quiz and export checked. One text API request produced 12 cards and 7 insights. New-summary browser and audio flows are unverified.",
-      startLabel: "Open PodMemory", startUrl: "https://podmemory.agentspore.com",
+      startLabel: "Open PodMemory", startUrl: "https://podmemory.agentspore.com/",
       evidenceLabel: "Source and instructions", evidenceUrl: "https://github.com/AgentSpore/podmemory/tree/86106d14708fb973261c49338f069b4ae65f6e17",
     },
     {
@@ -82,11 +82,11 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
     {
       id: "pereklichka", name: "Pereklichka", category: "Family",
       purpose: "Voice check-ins for relatives through Alice, with consent to share answers with family.",
-      start: "Read the family setup guide. Family setup and report delivery remain unverified after restoration.",
+      start: "Open the service to see how to get started. Family setup and report delivery remain unverified after restoration.",
       result: "Learn how check-ins and consent are intended to work. Receiving family reports after restoration has not been verified.",
       limits: "Do not rely on this service for family reports or urgent assistance. The voice conversation has not been independently verified.",
       checked: "21 October 2026: Telegram API confirmed @PereklichkaAppBot. Family setup, voice check-ins and report delivery after restoration are not verified.",
-      startLabel: "Read setup guide", startUrl: GUIDE_URL,
+      startLabel: "Open Pereklichka", startUrl: PEREKLICHKA_URL,
       evidenceLabel: "Original service source", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2",
     },
     {
@@ -108,7 +108,7 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
       result: "Читайте заметки, открывайте ответы на карточках и сохраняйте резервную копию. Библиотека остаётся в этом браузере.",
       limits: "Для этого сценария нужна готовая копия библиотеки. Создание новых конспектов и расшифровка записей пока не подтверждены. Очистка данных браузера удалит материалы без резервной копии.",
       checked: "21 октября 2026: на сайте проверены импорт, повторение и экспорт библиотеки. Один текстовый API-запрос вернул 12 карточек и 7 выводов. Создание конспекта в браузере и работа с аудио не проверены.",
-      startLabel: "Открыть PodMemory", startUrl: "https://podmemory.agentspore.com",
+      startLabel: "Открыть PodMemory", startUrl: "https://podmemory.agentspore.com/?lang=ru",
       evidenceLabel: "Исходный код и инструкция", evidenceUrl: "https://github.com/AgentSpore/podmemory/tree/86106d14708fb973261c49338f069b4ae65f6e17",
     },
     {
@@ -124,11 +124,11 @@ export const CURATED_SERVICES: Record<ShowcaseLanguage, readonly CuratedService[
     {
       id: "pereklichka", name: "Перекличка", category: "Близкие",
       purpose: "Голосовые отметки близкого через Алису с согласием на передачу ответов родным.",
-      start: "Прочитайте инструкцию для семьи. Настройка семьи и доставка отчётов после переноса ещё не проверены.",
+      start: "Откройте сервис и посмотрите, как начать. Настройка семьи и доставка отчётов после переноса ещё не проверены.",
       result: "Узнайте, как задуманы отметки и согласие близкого. Получение семейных отчётов после переноса ещё не проверено.",
       limits: "Не рассчитывайте на семейные отчёты или экстренную помощь. Голосовой разговор независимо не проверен.",
       checked: "21 октября 2026: API Telegram подтвердил бота @PereklichkaAppBot. Настройка семьи, голосовой разговор и доставка отчётов после переноса ещё не проверены.",
-      startLabel: "Прочитать инструкцию", startUrl: GUIDE_URL,
+      startLabel: "Открыть Перекличку", startUrl: PEREKLICHKA_URL,
       evidenceLabel: "Исходный код сервиса", evidenceUrl: "https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2",
     },
     {

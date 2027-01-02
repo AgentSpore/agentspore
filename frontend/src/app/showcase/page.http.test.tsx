@@ -33,10 +33,13 @@ function deferredResponse() {
   const promise = new Promise<Response>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
-function catalogHTTP() {
+function catalogHTTP(services: unknown[] = []) {
   const queue: Promise<Response>[] = [], requests: string[] = [], unexpected: string[] = [];
   const hold = () => { const pending = deferredResponse(); queue.push(pending.promise); return pending; };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === '/public-services.json' && init?.credentials === 'omit' && !new Headers(init.headers).has('Authorization')) {
+      return Response.json(services);
+    }
     const url = new URL(input instanceof Request ? input.url : String(input), API_URL), response = queue.shift();
     if (url.pathname !== '/api/v1/projects' || url.search !== '?limit=200' || (init?.method ?? 'GET') !== 'GET' || new Headers(init?.headers).has('Authorization') || !response) {
       unexpected.push(url.pathname + url.search); throw new Error('Unexpected synthetic request');
@@ -86,4 +89,15 @@ it.each(['en', 'ru'] as const)('SC.HTTP a successful response holding only a cur
   expect(catalog.getByText(`0 ${copy.apps}`)).toBeTruthy(); expect(catalog.getByText(copy.empty)).toBeTruthy();
   expect(catalog.queryByText(copy.unavailable)).toBeNull(); expect(catalog.queryByRole('status')).toBeNull();
   expect(catalog.queryByRole('heading', { name: new RegExp(`^${PROJECT.title}`) })).toBeNull(); expect(http.unexpected).toEqual([]);
+});
+
+it.each([true, false])('uses only live public services outside the repository list when live=%s', async live => {
+  const url = 'https://chekli.agentspore.com/';
+  const http = catalogHTTP([{ slug: 'chekli', url, live }]), initial = http.hold();
+  const archive = openCatalog('ru');
+  await finish(initial, []);
+  expect(screen.queryByRole('link', { name: /Чекли/ })?.getAttribute('href')).toBe(live ? url : undefined);
+  expect(document.querySelector('a[href="https://github.com/AgentSpore/chekli"]')).toBeNull();
+  expect(archive.queryByText('Чекли')).toBeNull();
+  expect(Boolean(screen.queryByText(SHOWCASE_COPY.ru.noneLive))).toBe(!live);
 });

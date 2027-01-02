@@ -91,8 +91,8 @@ describe("Showcase service selection", () => {
       if (!(card instanceof HTMLElement)) throw new Error("Service card is missing");
     }
 
-    expect(family.getByRole("link", { name: "Read setup guide" }).getAttribute("href"))
-      .toBe("https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md");
+    expect(family.getByRole("link", { name: "Open Pereklichka" }).getAttribute("href"))
+      .toBe("https://pereklichka.agentspore.com/");
     expect(family.getByRole("link", { name: "Original service source" }).getAttribute("href"))
       .toBe("https://github.com/AgentSpore/pereklichka/tree/4dc195d40aadca40b3eaa2e8425ec051107d6be2");
     expect(family.getByText(/voice conversation.*not been independently verified/i)).toBeTruthy();
@@ -113,8 +113,8 @@ describe("Showcase service selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Русский" }));
     expect(screen.getByRole("button", { name: "Русский" }).getAttribute("aria-pressed")).toBe("true");
     const family = featuredCard("Перекличка");
-    expect(family.getByRole("link", { name: "Прочитать инструкцию" }).getAttribute("href"))
-      .toBe("https://github.com/AgentSpore/pereklichka/blob/4dc195d40aadca40b3eaa2e8425ec051107d6be2/docs/user-guide.md");
+    expect(family.getByRole("link", { name: "Открыть Перекличку" }).getAttribute("href"))
+      .toBe("https://pereklichka.agentspore.com/");
     expect(family.getByText("Не рассчитывайте на семейные отчёты или экстренную помощь. Голосовой разговор независимо не проверен.")).toBeTruthy();
     expect(document.querySelector('a[href*="saascalc" i]')).toBeNull();
     expect(screen.getByRole("heading", { name: "Архив проектов" })).toBeTruthy();
@@ -133,11 +133,12 @@ describe("Showcase service selection", () => {
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(await screen.findByRole("status")).toHaveProperty("textContent", expect.stringContaining("Stale"));
     expect(screen.getByRole("heading", { name: /^Live Verdict/ })).toBeTruthy();
-    expect(featuredCard("Pereklichka").getByRole("link", { name: "Read setup guide" })).toBeTruthy();
+    expect(featuredCard("Pereklichka").getByRole("link", { name: "Open Pereklichka" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await act(async () => {});
     expect(screen.queryByRole("status")).toBeNull();
-    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport.mock.calls.filter(([url]) => String(url).includes("/api/v1/projects?"))).toHaveLength(3);
+    expect(transport.mock.calls.filter(([url]) => url === "/public-services.json")).toHaveLength(2);
   });
 });
 

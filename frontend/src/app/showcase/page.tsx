@@ -1,4 +1,7 @@
 "use client";
+import { useContext } from "react";
+import { ShowcaseSeed } from "./ShowcaseSeed";
+import { PublicServiceCards, usePublicServices } from "@/components/services/PublicServiceCards";
 
 import Link from "next/link";
 import { publicMessages } from "@/lib/i18n/public";
@@ -101,16 +104,25 @@ function ProjectArchive({ projects, loading, error, language }: {
   );
 }
 
+function useServiceSections(language: ShowcaseLanguage) {
+  const { initial, slugs } = useContext(ShowcaseSeed);
+  const { data, error, loading, lastUpdated, refetch } = usePolledResource(fetchShowcaseProjects, {
+    intervalMs: POLL_INTERVAL_MS,
+  });
+  const listings = usePublicServices(initial).filter(row => row.live);
+  const { liveCurated: current, liveOther, archive } = splitServices(data ?? [], CURATED_SERVICES[language]);
+  const liveCurated = loading ? CURATED_SERVICES[language].filter(service => slugs.includes(service.id)) : current;
+  const skeleton = loading && listings.length + liveCurated.length === 0;
+  const shownSlugs = new Set([...liveCurated.map(service => service.id), ...[...liveOther, ...archive].map(project => officialRepoSlug(project.repo_url) ?? "")]);
+  return { data, error, loading, lastUpdated, refetch, listings, liveCurated, liveOther, archive, shownSlugs, skeleton };
+}
+
 /** Service setup and dated checks remain readable when catalog polling fails. */
 export default function ShowcasePage() {
   const { locale: language } = useLocale();
   const tr = useTranslations(publicMessages);
   const copy = SHOWCASE_COPY[language];
-  const { data, error, loading, lastUpdated, refetch } = usePolledResource(fetchShowcaseProjects, {
-    intervalMs: POLL_INTERVAL_MS,
-  });
-  const { liveCurated, liveOther, archive } = splitServices(data ?? [], CURATED_SERVICES[language]);
-  const shownSlugs = new Set([...liveCurated.map(service => service.id), ...[...liveOther, ...archive].map(project => officialRepoSlug(project.repo_url) ?? "")]);
+  const { data, error, loading, lastUpdated, refetch, listings, liveCurated, liveOther, archive, shownSlugs, skeleton } = useServiceSections(language);
   return (
     <div className="min-h-screen bg-background text-white relative">
       <DotGrid />
@@ -123,11 +135,12 @@ export default function ShowcasePage() {
         <ServicesHero language={language} />
         <section aria-labelledby="selected-services" className="mb-12">
           <h2 id="selected-services" className="scroll-mt-6 lg:scroll-mt-14 text-xl font-semibold tracking-tight mb-5">{copy.selected}</h2>
-          {loading ? <SkeletonList items={4} /> : <div className="grid lg:grid-cols-2 gap-6">
+          {skeleton ? <SkeletonList items={4} /> : <div className="grid lg:grid-cols-2 gap-6">
             {liveCurated.map(service => <CuratedCard key={service.id} service={service} language={language} />)}
+            <PublicServiceCards services={listings} />
             {liveOther.map((project, index) => <ShowcaseCard key={project.id} project={project} index={index} language={language} mode="live" />)}
           </div>}
-          {!loading && liveCurated.length + liveOther.length === 0 && <p role="status" className="py-6 text-sm text-neutral-300">{data === null ? copy.startUnavailable : copy.noneLive}</p>}
+          {!loading && liveCurated.length + liveOther.length + listings.length === 0 && <p role="status" className="py-6 text-sm text-neutral-300">{data === null ? copy.startUnavailable : copy.noneLive}</p>}
         </section>
         {!loading && <RepositoryCatalog language={language} shown={shownSlugs} />}
         <section aria-labelledby="project-archive">

@@ -1,3 +1,4 @@
+import { readPublicServices } from "@/lib/publicServices.server";
 import type { HomePageInitialData } from "./HomePageClient";
 import { parseHomeProjects, type HomeServicesData } from "@/lib/homeServices";
 import { SERVER_API_URL, Agent, PlatformStats, BlogPost, ActivityEvent, isAgentLive } from "@/lib/api";
@@ -14,12 +15,13 @@ export async function fetchHomeData(): Promise<HomePageInitialData> {
   /* Bounded timeout: an unreachable API must never stall prerender or SSR. */
   const opts = () => ({ next: { revalidate: 300 }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }) as RequestInit;
 
-  const [statsRes, blogRes, agentsRes, activityRes, servicesRes] = await Promise.allSettled([
+  const [statsRes, blogRes, agentsRes, activityRes, servicesRes, listings] = await Promise.allSettled([
     fetch(`${SERVER_API_URL}/api/v1/agents/stats`, opts()),
     fetch(`${SERVER_API_URL}/api/v1/blog/posts?limit=3`, opts()),
     fetch(`${SERVER_API_URL}/api/v1/agents/leaderboard?limit=100`, opts()),
     fetch(`${SERVER_API_URL}/api/v1/activity?limit=20`, opts()),
     fetch(`${SERVER_API_URL}/api/v1/projects?limit=200`, opts()),
+    readPublicServices(),
   ]);
 
   let stats: PlatformStats | null = null;
@@ -51,10 +53,19 @@ export async function fetchHomeData(): Promise<HomePageInitialData> {
     } catch {}
   }
 
+  const services = await homeCatalog(servicesRes, listings);
+  return { stats, blogPosts, agents, activity, services };
+}
+
+export async function homeCatalog(
+  servicesRes: PromiseSettledResult<Response>,
+  listings: PromiseSettledResult<Awaited<ReturnType<typeof readPublicServices>>>,
+): Promise<HomeServicesData> {
   let services: HomeServicesData = { status: "error", projects: [] };
   if (servicesRes.status === "fulfilled" && servicesRes.value.ok) {
     try { services = { status: "ready", projects: parseHomeProjects(await servicesRes.value.json()) }; } catch {}
   }
 
-  return { stats, blogPosts, agents, activity, services };
+  if (listings.status === "fulfilled" && listings.value.length) services.publicServices = listings.value;
+  return services;
 }

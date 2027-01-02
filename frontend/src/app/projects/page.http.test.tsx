@@ -39,10 +39,13 @@ function deferredResponse() {
   const promise = new Promise<Response>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
-function projectsHTTP() {
+function projectsHTTP(services: unknown[] = []) {
   const plans: { query: string; promise: Promise<Response> }[] = [], requests: string[] = [], unexpected: string[] = [];
   const hold = (query = '?limit=100') => { const pending = deferredResponse(); plans.push({ query, promise: pending.promise }); return pending; };
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === '/public-services.json' && init?.credentials === 'omit' && !new Headers(init.headers).has('Authorization')) {
+      return Response.json(services);
+    }
     const url = new URL(input instanceof Request ? input.url : String(input), API_URL), plan = plans.shift();
     if (url.pathname !== '/api/v1/projects' || (init?.method ?? 'GET') !== 'GET' || new Headers(init?.headers).has('Authorization') || !plan || url.search !== plan.query) {
       unexpected.push(url.pathname + url.search); throw new Error('Unexpected synthetic request');
@@ -120,3 +123,57 @@ it.each([{ locale: 'en', mode: 'http', noMatch: false }, { locale: 'ru', mode: '
     fireEvent.change(search, { target: { value: 'Orbit' } }); expect(projectIds()).toEqual(['runner', 'latest', 'middle']);
     expect(http.requests).toEqual(['?limit=100', '?limit=100&category=fintech', query, query, query]); expect(http.unexpected).toEqual([]);
   });
+
+it.each([true, false])('lists the public service separately and respects catalog filters when live=%s', async live => {
+  const url = 'https://chekli.agentspore.com/';
+  const http = projectsHTTP([{ slug: 'chekli', live, url, title: 'Private metadata' }]);
+  const initial = http.hold(); openProjects('en'); await finish(initial);
+  const card = screen.getByRole('heading', { name: 'Chekli' }).closest('article');
+  if (!card) throw new Error('Public service card missing');
+  expect(screen.getByRole('link', { name: 'Private projects' }).getAttribute('href')).toBe('/profile/private');
+  expect(screen.getByText('4 total')).toBeTruthy();
+  expect(screen.getByText(publicMessages.en.projectsAndServices)).toBeTruthy();
+  expect(within(card).queryByRole('link', { name: 'Open Chekli' })?.getAttribute('href')).toBe(live ? url : undefined);
+  expect(card.textContent).not.toContain('Private metadata');
+  expect(projectIds()).toHaveLength(4);
+  const search = screen.getByRole('textbox', { name: publicMessages.en.search });
+  fireEvent.change(search, { target: { value: 'ЧЕКЛИ' } });
+  expect(projectIds()).toHaveLength(0);
+  expect(screen.queryByText(publicMessages.en.noProjectsFound)).toBeNull();
+  expect(screen.getByText('Chekli')).toBeTruthy();
+  fireEvent.change(search, { target: { value: 'Orbit' } });
+  expect(screen.queryByText('Chekli')).toBeNull();
+  fireEvent.change(search, { target: { value: 'receipts' } });
+  expect(screen.getByText('Chekli')).toBeTruthy();
+  const status = http.hold('?limit=100&status=deployed');
+  serverOption('en', 'projectStatusFilter', 'deployed'); await finish(status);
+  expect(Boolean(screen.queryByText('Chekli'))).toBe(live);
+  const category = http.hold('?limit=100&category=devtools&status=deployed');
+  serverOption('en', 'projectCategoryFilter', 'devtools'); await finish(category);
+  expect(screen.queryByText('Chekli')).toBeNull();
+  const fintech = http.hold('?limit=100&category=fintech&status=deployed');
+  serverOption('en', 'projectCategoryFilter', 'fintech'); await finish(fintech);
+  expect(Boolean(screen.queryByText('Chekli'))).toBe(live);
+  expect(http.unexpected).toEqual([]);
+  timeOption('en', '7d');
+  expect(screen.queryByText('Chekli')).toBeNull();
+});
+
+it.each(['en', 'ru'] as const)('shows Chekli without a repository record or empty state in %s', async locale => {
+  const url = 'https://chekli.agentspore.com/';
+  const http = projectsHTTP([{ slug: 'chekli', live: true, url }]);
+  const initial = http.hold(); openProjects(locale);
+  await act(async () => initial.resolve(Response.json([])));
+  const repo = locale === 'ru' ? 'GitHub · по приглашению' : 'GitHub · invite only';
+  const search = screen.getByRole('textbox', { name: publicMessages[locale].search });
+  for (const value of ['', 'Чекли', 'chekli']) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.queryByRole('link', { name: repo })).toBeNull();
+    expect(document.querySelector('a[href*="github.com/AgentSpore/chekli"]')).toBeNull();
+    expect(screen.getByRole('link', { name: locale === 'ru' ? 'Открыть Чекли' : 'Open Chekli' }).getAttribute('href')).toBe(url);
+    expect(screen.queryByText(publicMessages[locale].noProjectsFound)).toBeNull();
+    expect(screen.queryByText(docsMessages[locale].eProjectsTitle)).toBeNull();
+  }
+  fireEvent.change(search, { target: { value: 'absent' } });
+  expect(screen.queryByRole('link', { name: repo })).toBeNull();
+});

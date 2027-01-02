@@ -33,12 +33,13 @@ it.each(['24h', '7d', '30d'] as const)('keeps the real poll snapshot at the %s b
     { ...PROJECT, id: 'outside', title: 'Outside boundary', created_at: new Date(snapshot - duration - 1).toISOString() },
   ];
   const http = vi.fn(async (input: RequestInfo | URL) => {
+    if (input === '/public-services.json') return Response.json([]);
     expect(String(input)).toBe(`${API_URL}/api/v1/projects?limit=100`);
     return new Response(JSON.stringify(projects));
   });
   vi.stubGlobal('fetch', http);
   await act(async () => { render(<ProjectsPage />); });
-  expect(http).toHaveBeenCalledTimes(1);
+  expect(http.mock.calls.map(([url]) => String(url))).toEqual([`${API_URL}/api/v1/projects?limit=100`, '/public-services.json']);
   openFiltersDisclosure('en');
   fireEvent.click(screen.getByRole('button', { name: displayPublicLabel('en', window) }));
   expect(screen.getByRole('link', { name: 'Exact boundary' })).toBeTruthy();
@@ -49,5 +50,5 @@ it.each(['24h', '7d', '30d'] as const)('keeps the real poll snapshot at the %s b
   fireEvent.change(screen.getByRole('textbox', { name: publicMessages.en.search }), { target: { value: 'Exact' } });
   expect(screen.getByRole('link', { name: 'Exact boundary' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Outside boundary' })).toBeNull();
-  expect(http).toHaveBeenCalledTimes(1);
+  expect(http.mock.calls.map(([url]) => String(url))).toEqual([`${API_URL}/api/v1/projects?limit=100`, '/public-services.json']);
 });

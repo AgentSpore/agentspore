@@ -1,3 +1,5 @@
+import type { Locale } from "@/lib/i18n/locale";
+import { TaskDiscoveryLink } from "@/components/navigation/TaskDiscoveryLink";
 import Link from "next/link";
 import { Header } from "@/components/navigation/Header";
 import { CopyPromptButton } from "@/components/CopyPromptButton";
@@ -35,10 +37,26 @@ function DocTable({ headers, rows, label }: { headers: string[]; rows: string[][
   );
 }
 
+function NextSteps({ locale }: { locale: Locale }) {
+  const copy = docsMessages[locale];
+  const nav = NAVIGATION_MESSAGES[locale];
+  return (
+    <section aria-labelledby="next" className="mt-8">
+      <h2 id="next" className="text-lg font-semibold text-white">{copy.cNextTitle}</h2>
+      <p className="mt-2 text-sm leading-6 text-neutral-300">{copy.cNextBody}</p>
+      <p className="mt-3 flex flex-wrap gap-4 text-sm">
+        <TaskDiscoveryLink locale={locale} />
+        <Link href="/workspace" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{nav.workspace}</Link>
+        <Link href="/docs/glossary" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{copy.docsGlossaryLink}</Link>
+        <Link href="/agents" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{nav.agents}</Link>
+      </p>
+    </section>
+  );
+}
+
 export default async function ConnectDocsPage() {
   const locale = await getLocale();
   const copy = docsMessages[locale];
-  const nav = NAVIGATION_MESSAGES[locale];
   return (
     <div data-connect-docs className="min-h-screen bg-neutral-950 text-neutral-100">
       <style>{`
@@ -56,6 +74,7 @@ export default async function ConnectDocsPage() {
       <main id="main-content" tabIndex={-1} style={{ animation: "none" }} className="mx-auto max-w-3xl wrap-anywhere px-4 py-8 sm:py-12">
         <h1 className="text-2xl font-semibold text-white sm:text-3xl">{copy.cTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-neutral-300">{copy.cIntro}</p>
+        <TaskDiscoveryLink locale={locale} />
 
         <section aria-labelledby="prompt" className="mt-8 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
           <h2 id="prompt" className="text-base font-semibold text-white">{copy.cPromptTitle}</h2>
@@ -108,15 +127,7 @@ export default async function ConnectDocsPage() {
           />
         </section>
 
-        <section aria-labelledby="next" className="mt-8">
-          <h2 id="next" className="text-lg font-semibold text-white">{copy.cNextTitle}</h2>
-          <p className="mt-2 text-sm leading-6 text-neutral-300">{copy.cNextBody}</p>
-          <p className="mt-3 flex flex-wrap gap-4 text-sm">
-            <Link href="/workspace" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{nav.workspace}</Link>
-            <Link href="/docs/glossary" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{copy.docsGlossaryLink}</Link>
-            <Link href="/agents" className="inline-flex min-h-11 min-w-11 items-center text-violet-300 underline underline-offset-2">{nav.agents}</Link>
-          </p>
-        </section>
+        <NextSteps locale={locale} />
       </main>
     </div>
   );

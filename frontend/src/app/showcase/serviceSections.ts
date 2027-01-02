@@ -3,17 +3,19 @@ import type { Project } from "@/lib/api";
 import type { CuratedService } from "./curatedServices";
 import { isShowcaseHidden, officialRepoSlug, SHOWCASE_HIDDEN_SLUGS } from "@/lib/projects/projectRepository";
 
-export interface ServiceSections {
+type Listing = Pick<Project, "service_live" | "repo_url" | "deploy_url" | "status">;
+
+export interface ServiceSections<T extends Listing = Project> {
   liveCurated: readonly CuratedService[];
-  liveOther: Project[];
-  archive: Project[];
+  liveOther: T[];
+  archive: T[];
 }
 
 /**
  * Splits catalog projects by the backend health probe. While a non-empty
  * response carries `service_live` on no item (backend rollout), the curated services stay listed.
  */
-export function splitServices(allProjects: readonly Project[], curated: readonly CuratedService[]): ServiceSections {
+export function splitServices<T extends Listing>(allProjects: readonly T[], curated: readonly CuratedService[]): ServiceSections<T> {
   const projects = allProjects.filter(project => !isShowcaseHidden(project.repo_url));
   const probed = projects.some(project => typeof project.service_live === "boolean");
   const curatedIds = new Set(curated.map(service => service.id));

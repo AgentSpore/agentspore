@@ -22,7 +22,9 @@ describe("real homepage service cards", () => {
     expect(cards).toHaveLength(2);
     expect(cards[0]?.textContent).toMatch(/backup|резервная копия/);
     expect(screen.queryByText("A broad promise from API")).toBeNull();
-    expect(screen.getByRole("link", { name: locale === "en" ? "Read setup guide" : "Прочитать инструкцию" }).getAttribute("href")).toContain("/docs/user-guide.md");
+    expect(screen.getByRole("link", { name: locale === "en" ? "Open Pereklichka" : "Открыть Перекличку" }).getAttribute("href")).toBe("https://pereklichka.agentspore.com/");
+    expect(cards[0]?.querySelector('a[target="_blank"]')?.getAttribute("href")).toBe("https://podmemory.agentspore.com/" + (locale === "ru" ? "?lang=ru" : ""));
+    expect(cards[1]?.querySelector('a[href^="https://github.com/AgentSpore/pereklichka/"]')).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "SaaSCalc" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Otkrytka" })).toBeNull();
     expect(within(cards[0]!).getByRole("link", { name: locale === "en" ? "About the project" : "О проекте" }).getAttribute("href")).toBe(`/projects/${podmemory.id}`);
@@ -76,4 +78,18 @@ describe("real homepage service cards", () => {
     expect(within(notice).getByRole("link").getAttribute("href")).toBe("/showcase");
     expect(screen.getByRole("link", { name: "All services and instructions" })).toBe(within(notice).getByRole("link"));
   });
+});
+
+it.each(["ru","en"] as const)("renders only approved live public services in SSR without a project record (%s)", locale => {
+  const service = { slug: "chekli", url: "https://chekli.agentspore.com/", live: true };
+  const renderCatalog = (publicServices: typeof service[]) => renderToStaticMarkup(
+    <LocaleProvider initialLocale={locale}><HomeServices initialData={{ status: "ready", projects: [], publicServices }} /></LocaleProvider>
+  );
+  const html = renderCatalog([service, service]);
+  expect(html).toContain(locale === "ru" ? "Чекли" : "Chekli");
+  expect(html.split(service.url)).toHaveLength(2);
+  expect(html).not.toContain("github.com/AgentSpore/chekli");
+  expect(html).toContain('rel="noopener noreferrer"');
+  expect(html).not.toMatch(/\/projects\/|No deployed services/);
+  expect(renderCatalog([{ ...service, live: false }, { ...service, url: "https://unexpected.invalid/" }, { ...service, slug: "unknown" }])).not.toContain("<article");
 });
