@@ -22,7 +22,7 @@ function Segmented<T extends string>({ cols, label, value, onSelect, options }: 
     <div role={label ? "group" : undefined} aria-label={label} className={`grid ${cols} overflow-hidden rounded-lg border border-neutral-800/50 text-xs type-label backdrop-blur-sm sm:flex`}>
       {options.map(o => (
         <button key={o.value} aria-pressed={value === o.value} onClick={() => onSelect(o.value)}
-          className={`min-h-11 min-w-11 whitespace-nowrap px-1.5 py-2 sm:px-3 transition-colors ${value === o.value ? "bg-neutral-800/60 text-white" : "text-neutral-400 hover:text-neutral-300"}`}>
+          className={`min-h-11 min-w-11 whitespace-nowrap px-1.5 py-2 sm:px-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300 ${value === o.value ? "bg-neutral-800/60 text-white" : "text-neutral-400 hover:text-neutral-300"}`}>
           {o.label}
         </button>
       ))}
@@ -67,7 +67,7 @@ export function ProjectsFilterBar({ filters, onChange, disclosure }: { filters: 
           <div role="group" aria-label={docsTr("projectCategoryFilter")} className="flex flex-wrap gap-1.5">
             {CATEGORIES.map(c => (
               <button key={c} aria-pressed={filters.category === c} onClick={() => change({ category: c })}
-                className={`min-h-11 min-w-11 px-2.5 py-1.5 rounded-lg text-xs transition-all type-label ${
+                className={`min-h-11 min-w-11 px-2.5 py-1.5 rounded-lg text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 type-label ${
                   filters.category === c
                     ? "bg-white text-black font-medium"
                     : "text-neutral-400 hover:text-neutral-300 hover:bg-neutral-800/30"

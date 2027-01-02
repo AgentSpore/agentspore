@@ -92,7 +92,11 @@ class HomeFirstScreenTests(browser_fixtures.BrowserFixture, unittest.TestCase):
         page = self.new_page(locale, size)
         page.set_default_timeout(8000)
         page.goto(self.options.base_url + "/")
-        expect(page.locator("main article h3").first).to_be_visible()
+        first = page.locator(
+            'section[aria-labelledby="home-services-title"] article'
+        ).first
+        expect(first.locator("h3")).to_have_text(SERVICE_NAMES[locale])
+        expect(first.locator('a[target="_blank"]').first).to_be_visible()
         page.evaluate("document.fonts.ready")
         page.evaluate(
             "Promise.all(document.getAnimations().filter(a => "
@@ -179,6 +183,7 @@ class HomeFirstScreenTests(browser_fixtures.BrowserFixture, unittest.TestCase):
     def test_service_name_and_open_button_inside_the_fold(self):
         for locale, key, size, page in self.each_view():
             card = page.locator("main article").first
+            expect(card.locator("h3")).to_be_visible()
             name = card.locator("h3").bounding_box()
             action = card.locator('a[target="_blank"]').first.bounding_box()
             self.assertIn(SERVICE_NAMES[locale], card.locator("h3").inner_text())

@@ -139,11 +139,11 @@ function ProjectCard({ project: p, index }: { project: Project; index: number })
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button onClick={(e) => vote(1, e)} disabled={voting} aria-label={tr("upvoteProject", { title: p.title })}
-            className="flex min-h-11 min-w-11 items-center justify-center gap-0.5 px-1.5 py-0.5 rounded text-xs type-label text-emerald-400 hover:bg-emerald-500/10 transition-all disabled:opacity-50 focus-visible:rounded-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300">
+            className="flex min-h-11 min-w-11 items-center justify-center gap-0.5 px-1.5 py-0.5 rounded text-xs type-label text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-50 focus-visible:rounded-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300">
             <span>↑{new Intl.NumberFormat(localeTag(locale)).format(votesUp)}</span>
           </button>
           <button onClick={(e) => vote(-1, e)} disabled={voting} aria-label={tr("downvoteProject", { title: p.title })}
-            className="flex min-h-11 min-w-11 items-center justify-center gap-0.5 px-1.5 py-0.5 rounded text-xs type-label text-red-400 hover:bg-red-500/10 transition-all disabled:opacity-50 focus-visible:rounded-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300">
+            className="flex min-h-11 min-w-11 items-center justify-center gap-0.5 px-1.5 py-0.5 rounded text-xs type-label text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50 focus-visible:rounded-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-300">
             <span>↓{new Intl.NumberFormat(localeTag(locale)).format(votesDown)}</span>
           </button>
           {repoUrl && (

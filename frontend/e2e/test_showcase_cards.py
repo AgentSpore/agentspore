@@ -135,12 +135,6 @@ class ShowcaseHTTP(AuthHTTP):
     def route(self, route):
         target = urlparse(route.request.url)
         if (
-            target.path == "/public-services.json"
-            and target.netloc == self.origin
-            and route.request.method == "GET"
-        ):
-            return route.fulfill(json=[])
-        if (
             route.request.method == "GET"
             and target.netloc == self.origin
             and target.path == "/api/v1/projects"
