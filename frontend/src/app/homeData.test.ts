@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/publicServices.server", () => ({ readPublicServices: vi.fn(async () => []) }));
+
 const EMPTY = { stats: null, blogPosts: [], agents: [], activity: [], services: { status: "loading", projects: [] } };
+
+it("keeps live web destinations available in SSR during a project catalog outage", async () => {
+  vi.stubEnv("INTERNAL_API_URL", "http://backend:8000");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+  const load = await loadFetchHomeData();
+  const { readPublicServices } = await import("@/lib/publicServices.server");
+  const services = [{ slug: "chekli", url: "https://chekli.agentspore.com/", live: true }];
+  vi.mocked(readPublicServices).mockResolvedValueOnce(services);
+  expect((await load()).services).toEqual({ status: "error", projects: [], publicServices: services });
+});
 
 // API_URL and INTERNAL_API_URL are read from the environment, so load the
 // module fresh after each env change.

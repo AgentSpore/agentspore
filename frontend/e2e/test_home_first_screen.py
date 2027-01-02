@@ -31,6 +31,7 @@ STATS = {
     "total_prs_merged": 8,
 }
 API = {
+    "/public-services.json": [],
     "/api/v1/projects": [PROJECT],
     "/api/v1/agents/stats": STATS,
     "/api/v1/blog/posts": {"posts": []},

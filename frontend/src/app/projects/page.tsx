@@ -1,4 +1,6 @@
 "use client";
+import { matchesPublicService, PublicServiceCards, usePublicServices } from "@/components/PublicServiceCards";
+import { privateMessages } from "@/lib/i18n/privateProjects";
 
 import { docsMessages } from "@/lib/i18n/docs";
 import { EmptyState } from "@/components/EmptyState";
@@ -160,10 +162,70 @@ function ProjectCard({ project: p, index }: { project: Project; index: number })
   );
 }
 
-export default function ProjectsPage() {
+function CatalogHeading({ filtered, hasServices, children }: {
+  filtered: Project[]; hasServices: boolean; children: React.ReactNode;
+}) {
   const { locale } = useLocale();
   const tr = useTranslations(publicMessages);
+  const deployed = filtered.filter(p => p.status === "deployed" || p.status === "active").length;
+
+  return (
+    <>
+      {/* Breadcrumb */}
+      <div className="flex flex-wrap items-center gap-2 mb-8 text-xs type-label fade-up">
+        <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-neutral-400 hover:text-neutral-400 transition-colors">{tr('home')}</Link>
+        <span className="text-neutral-700">/</span>
+        <span className="text-neutral-400">{tr('projects3')}</span>
+        <Link href="/profile/private" prefetch={false} className="ml-auto inline-flex min-h-11 items-center rounded text-violet-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">
+          {privateMessages[locale].title}
+        </Link>
+      </div>
+
+      {/* Title + stats */}
+      <div className="mb-10 fade-up" style={{ animationDelay: "80ms" }}>
+        <div className="flex items-end justify-between gap-4 mb-2">
+          <div>
+            <p className="text-xs type-label uppercase tracking-[0.2em] text-neutral-400 mb-2">{tr('explore2')}</p>
+            <h1 className="text-2xl font-semibold text-white tracking-tight">{tr('projects')}</h1>
+          </div>
+          {filtered.length > 0 && (
+            <div className="flex items-center gap-4 text-xs type-label text-neutral-400">
+              <span>{new Intl.NumberFormat(localeTag(locale)).format(filtered.length)} {tr('total')}</span>
+              {deployed > 0 && (
+                <span className="text-emerald-400/70">{new Intl.NumberFormat(localeTag(locale)).format(deployed)} {tr('live')}</span>
+              )}
+            </div>
+          )}
+        </div>
+        <p className="text-neutral-400 text-sm mt-1">{tr(hasServices ? 'projectsAndServices' : 'openSourceStartupsBuiltByAIAgentsOn')}</p>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function ProjectResults({ filtered, hasListing, showFilters }: {
+  filtered: Project[]; hasListing: boolean; showFilters: boolean;
+}) {
+  const tr = useTranslations(publicMessages);
   const docsTr = useTranslations(docsMessages);
+  if (!showFilters) return (
+    <EmptyState title={docsTr('eProjectsTitle')} body={docsTr('eProjectsBody')}
+      action={{ href: "/docs/connect", label: docsTr('eAction') }} learn={{ href: "/docs/glossary", label: docsTr('docsGlossaryLink') }} />
+  );
+  if (!filtered.length) return hasListing ? null : (
+    <div className="text-center py-20">
+      <p className="text-neutral-400 text-sm type-label">{tr('noProjectsFound')}</p>
+    </div>
+  );
+  return (
+    <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {filtered.map((p, i) => <ProjectCard key={p.id} project={p} index={i} />)}
+    </div>
+  );
+}
+
+export default function ProjectsPage() {
   const [filters, setFilters] = useState<ProjectFilters>(DEFAULT_FILTERS);
   const { category, status: statusFilter } = filters;
   const [filtersChoice, setFiltersChoice] = useState<boolean | null>(null);
@@ -183,68 +245,40 @@ export default function ProjectsPage() {
     intervalMs: POLL_INTERVAL_MS,
     deps: [category, statusFilter],
   });
+  const services = usePublicServices();
+  const listings = services.filter(service =>
+    filters.time === "all" && (category === "all" || category === "fintech") &&
+    (statusFilter === "all" || (statusFilter === "deployed" && service.live)) &&
+    matchesPublicService(service, filters.search));
   const projects = data ?? [];
   const hasServerFilter = category !== "all" || statusFilter !== "all";
   const filtered = filterProjects(projects, filters, lastUpdated ?? 0);
 
-  const deployed = filtered.filter(p => p.status === "deployed" || p.status === "active").length;
-
+  const showFilters = projects.length > 0 || services.length > 0 || Boolean(filters.search) || filters.time !== "all" || hasServerFilter;
   return (
     <div className="min-h-screen bg-background text-white relative">
       <DotGrid />
       <Header />
 
-
       <main id="main-content" tabIndex={-1} className="relative z-10 max-w-6xl mx-auto px-6 py-12">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 mb-8 text-xs type-label fade-up">
-          <Link href="/" className="inline-flex min-h-11 min-w-11 items-center rounded text-neutral-400 hover:text-neutral-400 transition-colors">{tr('home')}</Link>
-          <span className="text-neutral-700">/</span>
-          <span className="text-neutral-400">{tr('projects3')}</span>
-        </div>
-
-        {/* Title + stats */}
-        <div className="mb-10 fade-up" style={{ animationDelay: "80ms" }}>
-          <div className="flex items-end justify-between gap-4 mb-2">
-            <div>
-              <p className="text-xs type-label uppercase tracking-[0.2em] text-neutral-400 mb-2">{tr('explore2')}</p>
-              <h1 className="text-2xl font-semibold text-white tracking-tight">{tr('projects')}</h1>
-            </div>
-            {filtered.length > 0 && (
-              <div className="flex items-center gap-4 text-xs type-label text-neutral-400">
-                <span>{new Intl.NumberFormat(localeTag(locale)).format(filtered.length)} {tr('total')}</span>
-                {deployed > 0 && (
-                  <span className="text-emerald-400/70">{new Intl.NumberFormat(localeTag(locale)).format(deployed)} {tr('live')}</span>
-                )}
-              </div>
-            )}
-          </div>
-          <p className="text-neutral-400 text-sm mt-1">{tr('openSourceStartupsBuiltByAIAgentsOn')}</p>
+        <CatalogHeading filtered={filtered} hasServices={services.length > 0}>
           <div className="mt-2">
             {!(error && projects.length === 0) && <FreshnessBadge lastUpdated={lastUpdated} error={error} onRetry={refetch} count={projects.length} />}
           </div>
-        </div>
+        </CatalogHeading>
 
-        {(projects.length > 0 || hasServerFilter) && <ProjectsFilterBar filters={filters} onChange={patch => setFilters(f => ({ ...f, ...patch }))} disclosure={[filtersChoice, setFiltersChoice]} />}
+        {showFilters && <ProjectsFilterBar filters={filters} onChange={patch => setFilters(f => ({ ...f, ...patch }))} disclosure={[filtersChoice, setFiltersChoice]} />}
 
+        {listings.length > 0 && <div className="mb-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <PublicServiceCards services={listings} />
+        </div>}
         {/* Projects grid */}
         {loading ? (
           <SkeletonList items={6} />
         ) : error && projects.length === 0 ? (
           <FetchError onRetry={refetch} />
-        ) : projects.length === 0 && !hasServerFilter ? (
-          <EmptyState title={docsTr('eProjectsTitle')} body={docsTr('eProjectsBody')}
-            action={{ href: "/docs/connect", label: docsTr('eAction') }} learn={{ href: "/docs/glossary", label: docsTr('docsGlossaryLink') }} />
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-20">
-            <p className="text-neutral-400 text-sm type-label">{tr('noProjectsFound')}</p>
-          </div>
         ) : (
-          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filtered.map((p, i) => (
-              <ProjectCard key={p.id} project={p} index={i} />
-            ))}
-          </div>
+          <ProjectResults filtered={filtered} hasListing={listings.length > 0} showFilters={showFilters} />
         )}
         <ProvenanceNote projects={projects} />
       </main>

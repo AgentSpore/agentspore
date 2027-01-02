@@ -44,10 +44,10 @@ describe("homepage service boundary", () => {
       expect(curatedHomeService({ ...project, repo_url }, "en")).toBeUndefined();
     }
   });
-  it("keeps Pereklichka's guide and honest limits in both languages", () => {
+  it("keeps Pereklichka's launch link and honest limits in both languages", () => {
     for (const locale of ["en", "ru"] as const) {
       const known = curatedHomeService({ ...project, repo_url: "https://github.com/AgentSpore/pereklichka" }, locale);
-      expect(known?.startUrl).toContain("/docs/user-guide.md");
+      expect(known?.startUrl).toBe("https://pereklichka.agentspore.com/");
       expect(known?.limits).toMatch(/Do not rely|Не рассчитывайте/);
     }
   });

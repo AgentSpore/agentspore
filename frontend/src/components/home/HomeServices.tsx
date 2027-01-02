@@ -1,4 +1,5 @@
 "use client";
+import { PublicServiceCards, usePublicServices } from "@/components/PublicServiceCards";
 
 import { projectExternalUrl } from "@/lib/projects/projectExternalUrl";
 import Link from "next/link";
@@ -51,6 +52,12 @@ export function HomeNewHere() {
   );
 }
 
+function ServiceSource({ service, label }: { service: ReturnType<typeof curatedHomeService>; label: string }) {
+  if (service?.id !== "pereklichka") return null;
+  return <a href={service.evidenceUrl} target="_blank" rel="noopener noreferrer"
+    className="inline-flex min-h-11 items-center text-sm text-neutral-300 underline underline-offset-4">{label}</a>;
+}
+
 function HomeServiceCard({ project }: { project: HomeServiceProject }) {
   const { locale } = useLocale();
   const text = useTranslations(WORKSPACE_MESSAGES);
@@ -64,6 +71,7 @@ function HomeServiceCard({ project }: { project: HomeServiceProject }) {
       <p className="mt-2 text-sm leading-relaxed text-neutral-300 [overflow-wrap:anywhere]">{known?.purpose ?? (project.description || copy.noDescription)}</p>
       <div className="mt-auto flex flex-wrap items-center gap-3 pt-4">
         {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-violet-300 px-4 py-2 text-sm font-semibold text-violet-950 transition-colors hover:bg-violet-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{known?.startLabel ?? text('homeServiceOpen')}</a>}
+        <ServiceSource service={known} label={copy.viewSource} />
         <Link href={`/projects/${encodeURIComponent(project.id)}`} className="inline-flex min-h-11 items-center rounded px-1 text-sm text-neutral-300 underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-300">{text('homeServiceDetails')}</Link>
       </div>
     </article>
@@ -108,13 +116,18 @@ export function HomeServices({ initialData }: { initialData?: HomeServicesData }
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, []);
   const projects = visibleHomeServices(data.projects);
+  const listings = usePublicServices(initialData?.publicServices).filter(row => row.live);
+  const empty = !projects.length && !listings.length;
   return (
     <section aria-labelledby="home-services-title" className="relative mx-auto max-w-7xl px-4 pb-8 pt-2 sm:px-6 sm:pb-12">
-      <CatalogHeader empty={projects.length === 0} status={data.status} />
+      <CatalogHeader empty={empty} status={data.status} />
       {projects.length > 0 && data.status === "error" && (
         <p role="status" className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-5 text-sm text-amber-100">{text('homeServicesStale')}</p>
       )}
-      {projects.length > 0 && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{projects.map(project => <HomeServiceCard key={project.id} project={project} />)}</div>}
+      {!empty && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {projects.map(project => <HomeServiceCard key={project.id} project={project} />)}
+        <PublicServiceCards services={listings} />
+      </div>}
       <p className="mt-5 text-xs leading-relaxed text-neutral-400">
         {projects.length > 0 && text('homeServicesNote')}{" "}
         <Link href="/projects" className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-300">{text('homeServicesHistory')}</Link>
